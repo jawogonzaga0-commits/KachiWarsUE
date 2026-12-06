@@ -49,6 +49,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") int32 GetActivePlayerCount() const { return ActivePlayerCount; }
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") int32 GetSpectatorCount() const { return SpectatorCount; }
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") float GetHeroSelectRemaining() const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Match") float GetPreMatchCountdownRemaining() const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Match") float GetPreMatchStageElapsed() const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Match") bool IsSlotBotEnabled(uint8 Team, int32 SlotIndex) const;
 	const FKWLobbyPlayer* FindLobbyPlayer(int32 PlayerId) const;
 	const FKWLobbyPlayer* FindSlotOccupant(uint8 Team, int32 SlotIndex) const;
 	bool IsClassLockedOnTeam(uint8 Team, FName ClassId, int32 ExcludePlayerId = 0) const;
@@ -104,6 +107,14 @@ public:
 	UPROPERTY(Replicated) FString LanHostAddress;
 	UPROPERTY(Replicated) FString LobbyName;
 	UPROPERTY(Replicated) bool bFillWithBots = true;
+	/** Per-slot AI bot bitmask: bits 0..4 = Red slots 0..4, bits 5..9 = Blue slots 0..4. */
+	UPROPERTY(Replicated) uint16 SlotBotMask = 0x03FF;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Match") EKWPreMatchStage PreMatchStage = EKWPreMatchStage::None;
+	UPROPERTY(Replicated) double PreMatchStageStartTime = 0.0;
+	UPROPERTY(Replicated) double PreMatchCountdownEndTime = 0.0;
+	UPROPERTY(Replicated) float PreMatchCountdownDuration = 3.0f;
+	UPROPERTY(Replicated) int32 PreMatchReadyHumans = 0;
+	UPROPERTY(Replicated) int32 PreMatchTotalHumans = 1;
 	UPROPERTY(Replicated) double HeroSelectEndTime = 0.0;
 	UPROPERTY(Replicated) float HeroSelectDuration = 45.f;
 	UPROPERTY(Replicated) TArray<FKWLobbyPlayer> LobbyPlayers;

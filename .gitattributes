@@ -3,6 +3,7 @@
 
 # Keep Unix LF for macOS / Linux shell scripts
 *.sh text eol=lf
+*.command text eol=lf
 
 # Keep Windows CRLF for batch / PowerShell scripts
 *.bat text eol=crlf

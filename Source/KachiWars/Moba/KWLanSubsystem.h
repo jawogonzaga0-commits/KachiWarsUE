@@ -26,9 +26,11 @@ struct KACHIWARS_API FKWLanServerInfo
 	UPROPERTY(BlueprintReadOnly) int32 MaxPlayers = 8;
 	UPROPERTY(BlueprintReadOnly) FString Phase = TEXT("ACTIVE");
 	UPROPERTY(BlueprintReadOnly) FName HostClassId = TEXT("kachi");
+	UPROPERTY(BlueprintReadOnly) int32 ProtocolVersion = 1;
 	double LastSeenTime = 0.0;
 
 	FString EndpointString() const { return FString::Printf(TEXT("%s:%d"), *Address, Port); }
+	bool IsCompatibleBuild() const { return ProtocolVersion == 2; }
 };
 
 UCLASS()
@@ -39,6 +41,8 @@ class KACHIWARS_API UKWLanSubsystem : public UGameInstanceSubsystem
 public:
 	static constexpr int32 GamePort = 7777;
 	static constexpr int32 DiscoveryPort = 17777;
+	/** Bump whenever replicated UPROPERTY layouts (e.g. AKWGameState) change so Mac/Windows mismatch is flagged cleanly. */
+	static constexpr int32 LanProtocolVersion = 2;
 
 	static UKWLanSubsystem* Get(const UObject* WorldContext);
 
@@ -50,7 +54,7 @@ public:
 
 	// ---- Host Listen Server + UDP Beacon ----
 	UFUNCTION(BlueprintCallable, Category = "KW|LAN")
-	void HostLanMatch(UObject* WorldContext, FName ClassId, int32 KillLimit, int32 TeamSize, int32 PreferredTeam = -1, bool bOpenRoomLobby = true);
+	void HostLanMatch(UObject* WorldContext, FName ClassId, int32 KillLimit, int32 TeamSize, int32 PreferredTeam = -1, bool bOpenRoomLobby = true, bool bFillBots = true);
 	void StartHostBeacon(int32 InTeamSize, int32 InKillLimit, FName InHostClass, const FString& InitialPhase = TEXT("ACTIVE"));
 	void UpdateHostBeaconStats(int32 InPlayerCount, int32 InMaxPlayers, const FString& InPhase, int32 InTeamSize = 0, int32 InKillLimit = 0);
 	FString GetLocalPlayerName() const { return HostName; }
@@ -79,7 +83,11 @@ public:
 	/** Last status / error message shown inside the Main Menu LAN panel. */
 	FString LastStatusMessage;
 	double LastStatusTime = 0.0;
-	void SetStatus(const FString& Msg);
+	bool bLastStatusIsError = false;
+	bool bReturnToLanTab = false;
+	bool bIsConnecting = false;
+	void SetStatus(const FString& Msg, bool bIsError = false);
+	void NotifyEnteredMainMenu();
 
 	/** Persisted player preferences across OpenLevel / ClientTravel. */
 	FName PendingClassId = TEXT("kachi");
@@ -89,14 +97,19 @@ public:
 private:
 	void SendBeaconOnce();
 	bool TickHostBeacon(float DeltaTime);
+	void HandleNetworkFailure(UWorld* World, UNetDriver* NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString);
+	void HandleTravelFailure(UWorld* World, ETravelFailure::Type FailureType, const FString& ErrorString);
 
 	FSocket* ListenSocket = nullptr;
 	FSocket* SendSocket = nullptr;
 	FTSTicker::FDelegateHandle BeaconTicker;
+	FDelegateHandle NetworkFailureHandle;
+	FDelegateHandle TravelFailureHandle;
 	TArray<FKWLanServerInfo> DiscoveredServers;
 
 	bool bHostingBeacon = false;
-	FString CachedLocalIp;
+	mutable FString CachedLocalIp;
+	mutable double CachedLocalIpTime = -100.0;
 	FString HostName;
 	int32 HostTeamSize = 4;
 	int32 HostKillLimit = 50;

@@ -370,21 +370,30 @@ int32 UKWHeroData::StreakBonusGold(int32 Streak)
 
 FText UKWHeroData::StreakName(int32 Streak)
 {
-	static const TCHAR* Names[] = { TEXT("On Fire"), TEXT("Overclocked"), TEXT("Unchained"), TEXT("Overdrive"), TEXT("Meltdown"),
-		TEXT("Supernova"), TEXT("Ascendant"), TEXT("Beyond Ascendant"), TEXT("Crimson Storm") };
-	if (Streak < 3) return FText::GetEmpty();
-	if (Streak >= 12) return FText::FromString(TEXT("Transcendent"));
-	return FText::FromString(Names[Streak - 3]);
+	// Matches exact UE Announcer voice clips (KWAudioSubsystem::HandleAnnouncement) & web Vercel banner callouts.
+	switch (Streak)
+	{
+	case 3:  return FText::FromString(TEXT("KILLING SPREE!"));
+	case 4:  return FText::FromString(TEXT("DOMINATING!"));
+	case 5:  return FText::FromString(TEXT("MEGA KILL!"));
+	case 6:  return FText::FromString(TEXT("UNSTOPPABLE!"));
+	case 7:  return FText::FromString(TEXT("WICKED SICK!"));
+	case 8:  return FText::FromString(TEXT("MONSTER KILL!"));
+	case 9:  return FText::FromString(TEXT("BLOOD LUST!"));
+	case 10: return FText::FromString(TEXT("GODLIKE!"));
+	default: return Streak >= 11 ? FText::FromString(TEXT("BEYOND GODLIKE!")) : FText::GetEmpty();
+	}
 }
 
 FText UKWHeroData::MultiKillName(int32 Count)
 {
+	// Matches exact UE Announcer voice clips (double_kill, triple_kill, quadra_kill, ultra_kill, rampage) & web Vercel banner.
 	switch (Count)
 	{
-	case 2: return FText::FromString(TEXT("Double Strike"));
-	case 3: return FText::FromString(TEXT("Triple Strike"));
-	case 4: return FText::FromString(TEXT("Quad Strike"));
-	case 5: return FText::FromString(TEXT("Ultra Strike"));
-	default: return Count >= 6 ? FText::FromString(TEXT("Arena Rampage")) : FText::GetEmpty();
+	case 2:  return FText::FromString(TEXT("DOUBLE KILL!"));
+	case 3:  return FText::FromString(TEXT("TRIPLE KILL!"));
+	case 4:  return FText::FromString(TEXT("QUADRA KILL!"));
+	case 5:  return FText::FromString(TEXT("ULTRA KILL!"));
+	default: return Count >= 6 ? FText::FromString(TEXT("RAMPAGE!")) : FText::GetEmpty();
 	}
 }

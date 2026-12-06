@@ -686,6 +686,36 @@ void AKWPlayerController::RequestLobbySetSettings(int32 NewTeamSize, int32 NewKi
 	else { ServerLobbySetSettings(NewTeamSize, NewKillLimit, bFillBots); }
 }
 
+void AKWPlayerController::RequestLobbyToggleSlotBot(uint8 Team, int32 SlotIndex)
+{
+	if (HasAuthority()) { ServerLobbyToggleSlotBot_Implementation(Team, SlotIndex); }
+	else { ServerLobbyToggleSlotBot(Team, SlotIndex); }
+}
+
+void AKWPlayerController::RequestLobbyCycleHero()
+{
+	if (HasAuthority()) { ServerLobbyCycleHero_Implementation(); }
+	else { ServerLobbyCycleHero(); }
+}
+
+void AKWPlayerController::RequestLobbyStartMatchDirect()
+{
+	if (HasAuthority()) { ServerLobbyStartMatchDirect_Implementation(); }
+	else { ServerLobbyStartMatchDirect(); }
+}
+
+void AKWPlayerController::RequestPreMatchLoaded()
+{
+	if (HasAuthority()) { ServerPreMatchLoaded_Implementation(); }
+	else { ServerPreMatchLoaded(); }
+}
+
+void AKWPlayerController::RequestPreMatchForceStart()
+{
+	if (HasAuthority()) { ServerPreMatchForceStart_Implementation(); }
+	else { ServerPreMatchForceStart(); }
+}
+
 void AKWPlayerController::RequestLobbyBalancedShuffle()
 {
 	if (HasAuthority()) { ServerLobbyBalancedShuffle_Implementation(); }
@@ -763,6 +793,46 @@ void AKWPlayerController::ServerLobbySetSettings_Implementation(int32 NewTeamSiz
 	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
 	{
 		GM->LobbySetSettings(this, NewTeamSize, NewKillLimit, bFillBots);
+	}
+}
+
+void AKWPlayerController::ServerLobbyToggleSlotBot_Implementation(uint8 Team, int32 SlotIndex)
+{
+	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
+	{
+		GM->LobbyToggleSlotBot(this, Team, SlotIndex);
+	}
+}
+
+void AKWPlayerController::ServerLobbyCycleHero_Implementation()
+{
+	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
+	{
+		GM->LobbyCycleHero(this);
+	}
+}
+
+void AKWPlayerController::ServerLobbyStartMatchDirect_Implementation()
+{
+	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
+	{
+		GM->LobbyStartMatchDirect(this);
+	}
+}
+
+void AKWPlayerController::ServerPreMatchLoaded_Implementation()
+{
+	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
+	{
+		GM->HandlePlayerArenaLoaded(this);
+	}
+}
+
+void AKWPlayerController::ServerPreMatchForceStart_Implementation()
+{
+	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
+	{
+		GM->PreMatchForceStart(this);
 	}
 }
 

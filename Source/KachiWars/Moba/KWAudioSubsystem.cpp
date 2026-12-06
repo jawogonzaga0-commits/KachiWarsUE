@@ -505,6 +505,7 @@ void UKWAudioSubsystem::UpdateMusicState(float Dt)
 		case EKWMatchPhase::Lobby:
 		case EKWMatchPhase::RoomLobby:
 		case EKWMatchPhase::HeroSelect:
+		case EKWMatchPhase::PreMatch:
 			Desired = EKWMusicTheme::Menu;
 			break;
 		case EKWMatchPhase::Ended:
@@ -1126,7 +1127,17 @@ void UKWAudioSubsystem::EnqueueAnnouncer(FName ClipId, FName StingerId, int32 Pr
 	Item.ClipId = ClipId;
 	Item.StingerId = NAME_None;
 	Item.Priority = Priority;
-	AnnouncerQueue.Add(Item);
+	// Insert highest-priority callouts first (FIFO within equal priority) so voice order matches AKWHUD::BannerQueue 1:1
+	int32 InsertIdx = AnnouncerQueue.Num();
+	for (int32 i = 0; i < AnnouncerQueue.Num(); ++i)
+	{
+		if (AnnouncerQueue[i].Priority < Priority)
+		{
+			InsertIdx = i;
+			break;
+		}
+	}
+	AnnouncerQueue.Insert(Item, InsertIdx);
 	UpdateAnnouncerQueue();
 }
 
@@ -1282,20 +1293,20 @@ void UKWAudioSubsystem::HandleAnnouncement(const FKWAnnouncement& Announcement)
 	int32 Prio = Announcement.Priority;
 
 	if (Id == TEXT("first_blood")) { Clip = TEXT("first_blood"); Prio = 10; }
-	else if (Id == TEXT("multi_2")) { Clip = TEXT("double_kill"); Prio = 7; }
-	else if (Id == TEXT("multi_3")) { Clip = TEXT("triple_kill"); Prio = 8; }
+	else if (Id == TEXT("multi_2")) { Clip = TEXT("double_kill"); Prio = 9; }
+	else if (Id == TEXT("multi_3")) { Clip = TEXT("triple_kill"); Prio = 9; }
 	else if (Id == TEXT("multi_4")) { Clip = TEXT("quadra_kill"); Prio = 9; }
 	else if (Id == TEXT("multi_5")) { Clip = TEXT("ultra_kill"); Prio = 10; }
 	else if (Id == TEXT("multi_6")) { Clip = TEXT("rampage"); Prio = 10; }
-	else if (Id == TEXT("streak_3")) { Clip = TEXT("killing_spree"); Prio = 6; }
+	else if (Id == TEXT("streak_3")) { Clip = TEXT("killing_spree"); Prio = 7; }
 	else if (Id == TEXT("streak_4")) { Clip = TEXT("dominating"); Prio = 7; }
-	else if (Id == TEXT("streak_5")) { Clip = TEXT("mega_kill"); Prio = 8; }
-	else if (Id == TEXT("streak_6")) { Clip = TEXT("unstoppable"); Prio = 9; }
-	else if (Id == TEXT("streak_7")) { Clip = TEXT("wicked_sick"); Prio = 9; }
-	else if (Id == TEXT("streak_8")) { Clip = TEXT("monster_kill"); Prio = 10; }
-	else if (Id == TEXT("streak_9")) { Clip = TEXT("blood_lust"); Prio = 10; }
-	else if (Id == TEXT("streak_10")) { Clip = TEXT("godlike"); Prio = 10; }
-	else if (Id == TEXT("streak_11") || Id == TEXT("streak_12")) { Clip = TEXT("beyond_godlike"); Prio = 10; }
+	else if (Id == TEXT("streak_5")) { Clip = TEXT("mega_kill"); Prio = 7; }
+	else if (Id == TEXT("streak_6")) { Clip = TEXT("unstoppable"); Prio = 7; }
+	else if (Id == TEXT("streak_7")) { Clip = TEXT("wicked_sick"); Prio = 7; }
+	else if (Id == TEXT("streak_8")) { Clip = TEXT("monster_kill"); Prio = 7; }
+	else if (Id == TEXT("streak_9")) { Clip = TEXT("blood_lust"); Prio = 7; }
+	else if (Id == TEXT("streak_10")) { Clip = TEXT("godlike"); Prio = 7; }
+	else if (Id == TEXT("streak_11") || Id == TEXT("streak_12")) { Clip = TEXT("beyond_godlike"); Prio = 7; }
 	else if (Id == TEXT("shutdown")) { Clip = TEXT("shutdown"); Prio = 8; }
 	else if (Id == TEXT("ownage")) { Clip = TEXT("ownage"); Prio = 8; }
 	else if (Id == TEXT("match_start")) { Clip = TEXT("match_start"); Stinger = TEXT("match_start_horn"); Prio = 10; }

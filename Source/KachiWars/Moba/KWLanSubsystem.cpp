@@ -1,6 +1,8 @@
 #include "KWLanSubsystem.h"
 #include "KachiWars.h"
+#include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
+#include "Engine/NetDriver.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
@@ -10,6 +12,56 @@
 #include "IPAddress.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/App.h"
+
+namespace
+{
+	bool IsPrivate172(const FString& Ip)
+	{
+		if (!Ip.StartsWith(TEXT("172."))) return false;
+		TArray<FString> Octets;
+		Ip.ParseIntoArray(Octets, TEXT("."), false);
+		if (Octets.Num() != 4) return false;
+		const int32 Second = FCString::Atoi(*Octets[1]);
+		return Second >= 16 && Second <= 31;
+	}
+
+	/** Rank candidate LAN IPv4 addresses so real Wi-Fi/Ethernet (192.168.*, 10.*) beat Windows WSL/Hyper-V/Docker virtual switches (172.16-31.*.1). */
+	int32 ScoreLanIPv4(const FString& S)
+	{
+		if (S.IsEmpty() || S.StartsWith(TEXT("127.")) || S.StartsWith(TEXT("0.")) || S.StartsWith(TEXT("169.254.")))
+		{
+			return -1;
+		}
+		if (S.StartsWith(TEXT("192.168.")))
+		{
+			// Avoid typical virtual host-only .56.1 / .137.1 if another 192.168.* exists, but keep 192.168.* top tier
+			return S.EndsWith(TEXT(".1")) ? 90 : 100;
+		}
+		if (S.StartsWith(TEXT("10.")))
+		{
+			return S.EndsWith(TEXT(".1")) ? 75 : 85;
+		}
+		if (IsPrivate172(S))
+		{
+			// Windows WSL / Hyper-V / Docker default switches almost always end in .1 (e.g. 172.21.144.1, 172.23.80.1)
+			return S.EndsWith(TEXT(".1")) ? 10 : 60;
+		}
+		// Tailscale (100.64-127.*) or other routable interface as fallback
+		if (S.StartsWith(TEXT("100.")))
+		{
+			return 40;
+		}
+		return 30;
+	}
+
+	FString ComputeSlash24Broadcast(const FString& Ip)
+	{
+		TArray<FString> Octets;
+		Ip.ParseIntoArray(Octets, TEXT("."), false);
+		if (Octets.Num() != 4) return FString();
+		return FString::Printf(TEXT("%s.%s.%s.255"), *Octets[0], *Octets[1], *Octets[2]);
+	}
+}
 
 UKWLanSubsystem* UKWLanSubsystem::Get(const UObject* WorldContext)
 {
@@ -31,65 +83,131 @@ void UKWLanSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	HostName.ReplaceInline(TEXT("\n"), TEXT(""));
 	HostName.ReplaceInline(TEXT("\r"), TEXT(""));
 	CachedLocalIp = GetLocalIPv4();
+	if (GEngine)
+	{
+		NetworkFailureHandle = GEngine->OnNetworkFailure().AddUObject(this, &UKWLanSubsystem::HandleNetworkFailure);
+		TravelFailureHandle = GEngine->OnTravelFailure().AddUObject(this, &UKWLanSubsystem::HandleTravelFailure);
+	}
 }
 
 void UKWLanSubsystem::Deinitialize()
 {
+	if (GEngine)
+	{
+		if (NetworkFailureHandle.IsValid())
+		{
+			GEngine->OnNetworkFailure().Remove(NetworkFailureHandle);
+			NetworkFailureHandle.Reset();
+		}
+		if (TravelFailureHandle.IsValid())
+		{
+			GEngine->OnTravelFailure().Remove(TravelFailureHandle);
+			TravelFailureHandle.Reset();
+		}
+	}
 	StopHostBeacon();
 	StopDiscovery();
 	Super::Deinitialize();
 }
 
+void UKWLanSubsystem::NotifyEnteredMainMenu()
+{
+	bIsConnecting = false;
+}
+
+void UKWLanSubsystem::HandleNetworkFailure(UWorld* World, UNetDriver* NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString)
+{
+	bIsConnecting = false;
+	bReturnToLanTab = true;
+	FString Friendly;
+	switch (FailureType)
+	{
+	case ENetworkFailure::NetChecksumMismatch:
+		Friendly = TEXT("BUILD MISMATCH with Host — update Mac & Windows to the exact same KachiWars build!");
+		break;
+	case ENetworkFailure::OutdatedClient:
+	case ENetworkFailure::OutdatedServer:
+		Friendly = TEXT("VERSION MISMATCH with Host — rebuild both Mac & Windows from the same project.");
+		break;
+	case ENetworkFailure::ConnectionTimeout:
+	case ENetworkFailure::PendingConnectionFailure:
+		Friendly = FString::Printf(TEXT("TIMED OUT joining %s — check Host is in LAN Lobby, same Wi-Fi, & UDP 7777 open."), *LastJoinAddress);
+		break;
+	case ENetworkFailure::ConnectionLost:
+		Friendly = TEXT("DISCONNECTED from LAN Host.");
+		break;
+	default:
+		Friendly = FString::Printf(TEXT("LAN join failed (%s): %s"), ENetworkFailure::ToString(FailureType), *ErrorString.Left(96));
+		break;
+	}
+	SetStatus(Friendly, true);
+}
+
+void UKWLanSubsystem::HandleTravelFailure(UWorld* World, ETravelFailure::Type FailureType, const FString& ErrorString)
+{
+	bIsConnecting = false;
+	bReturnToLanTab = true;
+	SetStatus(FString::Printf(TEXT("LAN travel failed (%s): %s"), ETravelFailure::ToString(FailureType), *ErrorString.Left(96)), true);
+}
+
 FString UKWLanSubsystem::GetLocalIPv4() const
 {
+	const double Now = FPlatformTime::Seconds();
+	if (!CachedLocalIp.IsEmpty() && (Now - CachedLocalIpTime) < 10.0)
+	{
+		return CachedLocalIp;
+	}
+	FString BestIp;
+	int32 BestScore = -1;
 	if (ISocketSubsystem* SS = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM))
 	{
 		TArray<TSharedPtr<FInternetAddr>> Addrs;
 		if (SS->GetLocalAdapterAddresses(Addrs))
 		{
-			FString Fallback;
 			for (const TSharedPtr<FInternetAddr>& Addr : Addrs)
 			{
 				if (!Addr.IsValid()) continue;
 				const FString S = Addr->ToString(false);
-				if (S.StartsWith(TEXT("127.")) || S.StartsWith(TEXT("0.")) || S.StartsWith(TEXT("169.254.")))
+				const int32 Score = ScoreLanIPv4(S);
+				if (Score > BestScore)
 				{
-					continue;
+					BestScore = Score;
+					BestIp = S;
 				}
-				// Prefer RFC1918 private LAN subnets (192.168.*, 10.*, 172.16-31.*)
-				if (S.StartsWith(TEXT("192.168.")) || S.StartsWith(TEXT("10.")) || S.StartsWith(TEXT("172.")))
-				{
-					return S;
-				}
-				if (Fallback.IsEmpty())
-				{
-					Fallback = S;
-				}
-			}
-			if (!Fallback.IsEmpty())
-			{
-				return Fallback;
 			}
 		}
-		bool bCanBindAll = false;
-		TSharedRef<FInternetAddr> HostAddr = SS->GetLocalHostAddr(*GLog, bCanBindAll);
-		const FString S = HostAddr->ToString(false);
-		if (!S.IsEmpty() && S != TEXT("0.0.0.0"))
+		if (BestIp.IsEmpty())
 		{
-			return S;
+			bool bCanBindAll = false;
+			TSharedRef<FInternetAddr> HostAddr = SS->GetLocalHostAddr(*GLog, bCanBindAll);
+			const FString S = HostAddr->ToString(false);
+			if (ScoreLanIPv4(S) >= 0)
+			{
+				BestIp = S;
+			}
 		}
 	}
-	return TEXT("127.0.0.1");
+	CachedLocalIp = BestIp.IsEmpty() ? TEXT("127.0.0.1") : BestIp;
+	CachedLocalIpTime = Now;
+	return CachedLocalIp;
 }
 
-void UKWLanSubsystem::SetStatus(const FString& Msg)
+void UKWLanSubsystem::SetStatus(const FString& Msg, bool bIsError)
 {
 	LastStatusMessage = Msg;
 	LastStatusTime = FPlatformTime::Seconds();
-	UE_LOG(LogKachiWars, Display, TEXT("KWLAN: %s"), *Msg);
+	bLastStatusIsError = bIsError;
+	if (bIsError)
+	{
+		UE_LOG(LogKachiWars, Warning, TEXT("KWLAN ERROR: %s"), *Msg);
+	}
+	else
+	{
+		UE_LOG(LogKachiWars, Display, TEXT("KWLAN: %s"), *Msg);
+	}
 }
 
-void UKWLanSubsystem::HostLanMatch(UObject* WorldContext, FName ClassId, int32 KillLimit, int32 TeamSize, int32 PreferredTeam, bool bOpenRoomLobby)
+void UKWLanSubsystem::HostLanMatch(UObject* WorldContext, FName ClassId, int32 KillLimit, int32 TeamSize, int32 PreferredTeam, bool bOpenRoomLobby, bool bFillBots)
 {
 	UWorld* W = WorldContext ? WorldContext->GetWorld() : nullptr;
 	if (!W)
@@ -107,9 +225,9 @@ void UKWLanSubsystem::HostLanMatch(UObject* WorldContext, FName ClassId, int32 K
 	FString SafeName = HostName;
 	SafeName.ReplaceInline(TEXT("?"), TEXT(""));
 	SafeName.ReplaceInline(TEXT(" "), TEXT("_"));
-	const FString Opts = FString::Printf(TEXT("listen?KWNoMenu=1?KWLan=1%s?KWPlayerClass=%s?KWKillLimit=%d?KWTeamSize=%d?KWTeam=%s?KWName=%s"),
+	const FString Opts = FString::Printf(TEXT("listen?KWNoMenu=1?KWLan=1%s?KWPlayerClass=%s?KWKillLimit=%d?KWTeamSize=%d?KWFillBots=%d?KWTeam=%s?KWName=%s"),
 		bOpenRoomLobby ? TEXT("?KWLobby=1") : TEXT(""),
-		*ClassId.ToString(), FMath::Max(1, KillLimit), FMath::Clamp(TeamSize, 1, 5), *TeamStr, *SafeName);
+		*ClassId.ToString(), FMath::Max(1, KillLimit), FMath::Clamp(TeamSize, 1, 5), bFillBots ? 1 : 0, *TeamStr, *SafeName);
 	SetStatus(FString::Printf(TEXT("%s on %s:%d..."), bOpenRoomLobby ? TEXT("Creating LAN Lobby") : TEXT("Hosting LAN"), *GetLocalIPv4(), GamePort));
 	UGameplayStatics::OpenLevel(W, FName(*Level), true, Opts);
 }
@@ -192,24 +310,53 @@ void UKWLanSubsystem::SendBeaconOnce()
 	{
 		return;
 	}
-	const FString Payload = FString::Printf(TEXT("KWLAN1|%s|%s|%d|%d|%d|%d|%d|%s|%s"),
-		*HostName, *CachedLocalIp, GamePort, HostTeamSize, HostKillLimit, HostPlayerCount, HostMaxPlayers, *HostPhase, *HostClassId.ToString());
+	const FString Payload = FString::Printf(TEXT("KWLAN1|%s|%s|%d|%d|%d|%d|%d|%s|%s|%d"),
+		*HostName, *CachedLocalIp, GamePort, HostTeamSize, HostKillLimit, HostPlayerCount, HostMaxPlayers, *HostPhase, *HostClassId.ToString(), LanProtocolVersion);
 	FTCHARToUTF8 Utf8(*Payload);
 
-	auto SendTo = [&](const TCHAR* DestIp)
+	TSet<FString> Targets;
+	Targets.Add(TEXT("255.255.255.255"));
+	Targets.Add(TEXT("127.0.0.1"));
+
+	// Send directed /24 subnet broadcasts on every active LAN adapter (fixes multi-homed Windows WSL/Hyper-V & macOS en0!)
+	TArray<TSharedPtr<FInternetAddr>> LocalAddrs;
+	if (SS->GetLocalAdapterAddresses(LocalAddrs))
+	{
+		for (const TSharedPtr<FInternetAddr>& Local : LocalAddrs)
+		{
+			if (!Local.IsValid()) continue;
+			const FString IpStr = Local->ToString(false);
+			if (ScoreLanIPv4(IpStr) >= 30)
+			{
+				const FString Bcast = ComputeSlash24Broadcast(IpStr);
+				if (!Bcast.IsEmpty())
+				{
+					Targets.Add(Bcast);
+				}
+			}
+		}
+	}
+	else if (!CachedLocalIp.IsEmpty() && CachedLocalIp != TEXT("127.0.0.1"))
+	{
+		const FString Bcast = ComputeSlash24Broadcast(CachedLocalIp);
+		if (!Bcast.IsEmpty())
+		{
+			Targets.Add(Bcast);
+		}
+	}
+
+	for (const FString& DestIp : Targets)
 	{
 		TSharedRef<FInternetAddr> Addr = SS->CreateInternetAddr();
 		bool bValid = false;
-		Addr->SetIp(DestIp, bValid);
+		Addr->SetIp(*DestIp, bValid);
 		Addr->SetPort(DiscoveryPort);
 		if (bValid)
 		{
 			int32 Sent = 0;
 			SendSocket->SendTo(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length(), Sent, *Addr);
 		}
-	};
-	SendTo(TEXT("255.255.255.255"));
-	SendTo(TEXT("127.0.0.1"));
+	}
 }
 
 void UKWLanSubsystem::StartDiscovery()
@@ -287,6 +434,7 @@ void UKWLanSubsystem::PollDiscovery()
 			Info.MaxPlayers = FMath::Max(2, FCString::Atoi(*Parts[7]));
 			Info.Phase = Parts[8];
 			Info.HostClassId = FName(*Parts[9]);
+			Info.ProtocolVersion = Parts.Num() >= 11 ? FCString::Atoi(*Parts[10]) : 1;
 			Info.LastSeenTime = Now;
 
 			// Deduplicate by HostName + Port (since host sends both 255.255.255.255 and 127.0.0.1 on the same machine)
@@ -326,14 +474,23 @@ bool UKWLanSubsystem::JoinLanMatch(APlayerController* PC, const FString& Address
 		return false;
 	}
 	FString Addr = AddressOrEndpoint.TrimStartAndEnd();
+	Addr.RemoveFromStart(TEXT("http://"), ESearchCase::IgnoreCase);
+	Addr.RemoveFromStart(TEXT("https://"), ESearchCase::IgnoreCase);
+	Addr.ReplaceInline(TEXT(" "), TEXT(""));
+	if (Addr.Equals(TEXT("localhost"), ESearchCase::IgnoreCase))
+	{
+		Addr = TEXT("127.0.0.1");
+	}
 	if (Addr.IsEmpty())
 	{
-		SetStatus(TEXT("Enter a LAN IP address (e.g. 192.168.1.10 or 127.0.0.1)"));
+		SetStatus(TEXT("Enter a LAN IP address (e.g. 192.168.1.10 or 127.0.0.1)"), true);
 		return false;
 	}
 	LastJoinAddress = Addr;
 	PendingClassId = ClassId;
 	PendingPreferredTeam = PreferredTeam;
+	bReturnToLanTab = false;
+	bIsConnecting = true;
 	StopHostBeacon();
 	StopDiscovery();
 

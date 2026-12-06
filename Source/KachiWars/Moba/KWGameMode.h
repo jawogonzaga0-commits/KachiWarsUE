@@ -64,11 +64,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") bool IsInMainMenu() const;
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") bool IsInRoomLobby() const;
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") bool IsInHeroSelect() const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Match") bool IsInPreMatch() const;
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") FName GetSelectedPlayerClass() const { return SelectedPlayerClass; }
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") void SetMenuPreviewClass(FName ClassId);
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") void SetAiDifficulty(EKWAiDifficulty InDifficulty);
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") EKWAiDifficulty GetAiDifficulty() const { return AiDifficulty; }
-	UFUNCTION(BlueprintCallable, Category = "KW|Match") void StartMatchFromMenu(FName ClassId, int32 InKillLimit, int32 InTeamSize);
+	UFUNCTION(BlueprintCallable, Category = "KW|Match") bool GetFillWithBots() const { return bFillWithBots; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Match") void StartMatchFromMenu(FName ClassId, int32 InKillLimit, int32 InTeamSize, bool bInFillBots = true);
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") void StartSpectateFromMenu(int32 InKillLimit, int32 InTeamSize);
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") void RestartMatch();
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") void ReturnToMainMenu();
@@ -81,6 +83,9 @@ public:
 	void LobbySendChat(class AKWPlayerController* PC, const FString& Message);
 	void LobbyAddSystemChat(const FString& Message);
 	void LobbySetSettings(class AKWPlayerController* PC, int32 NewTeamSize, int32 NewKillLimit, bool bNewFillBots);
+	void LobbyToggleSlotBot(class AKWPlayerController* PC, uint8 Team, int32 SlotIndex);
+	void LobbyCycleHero(class AKWPlayerController* PC);
+	void LobbyStartMatchDirect(class AKWPlayerController* PC);
 	void LobbyBalancedShuffle(class AKWPlayerController* PC);
 	void LobbySwapTeams(class AKWPlayerController* PC);
 	void LobbyKickPlayer(class AKWPlayerController* PC, int32 TargetPlayerId);
@@ -89,6 +94,8 @@ public:
 	void HeroSelectLockIn(class AKWPlayerController* PC, FName ClassId);
 	void HeroSelectBackToLobby(class AKWPlayerController* PC);
 	void HeroSelectForceStart(class AKWPlayerController* PC);
+	void HandlePlayerArenaLoaded(class AKWPlayerController* PC);
+	void PreMatchForceStart(class AKWPlayerController* PC);
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") FVector GetFountainLocation(uint8 Team) const;
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") FBox2D GetCameraBounds() const { return CameraBounds; }
 	AKWWaveManager* GetWaveManager() const { return WaveManager; }
@@ -115,6 +122,11 @@ protected:
 	void RemoveLobbyPlayer(class AKWPlayerController* PC);
 	void LaunchMatchFromHeroSelect();
 	void TickHeroSelectTimer();
+	void BeginPreMatchCountdown(float Seconds);
+	void TickPreMatch();
+	void FinishPreMatchAndStartActive();
+	void ClearFightOverlayStage();
+	void RecomputePreMatchReadyCounts();
 	void SyncLobbyBeacon();
 	void SetupMatch();
 	void SpawnStructures();
@@ -151,15 +163,20 @@ protected:
 	bool bLobbyOption = false;
 	bool bHeroSelectOption = false;
 	bool bFillWithBots = true;
+	uint16 SlotBotMask = 0x03FF;
 	bool bLaunchedFromLobby = false;
 	bool bSpectateOption = false;
 	bool bPassive = false;
 	int32 NextLobbyPlayerId = 1;
+	float PreMatchGroundZ = 0.f;
+	int32 LastPreMatchCountBeep = 0;
 	float TimeScale = 1.f;
 	FBox2D CameraBounds = FBox2D(FVector2D(-5200.f, -3800.f), FVector2D(5200.f, 3800.f));
 	FTimerHandle EconomyTimer;
 	FTimerHandle PerfTimer;
 	FTimerHandle HeroSelectTimer;
+	FTimerHandle PreMatchTimer;
+	FTimerHandle PreMatchFightClearTimer;
 
 	// perf accumulators (no allocations)
 	int64 PerfFrames = 0;

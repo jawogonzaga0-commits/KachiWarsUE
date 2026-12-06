@@ -101,11 +101,17 @@ void AKWHUD::BeginPlay()
 	OptionsDraft = GetSettingsData();
 	if (UKWLanSubsystem* Lan = UKWLanSubsystem::Get(this))
 	{
+		Lan->NotifyEnteredMainMenu();
 		if (!Lan->LastJoinAddress.IsEmpty())
 		{
 			LanIpInput = Lan->LastJoinAddress;
 		}
 		MenuLanPreferredTeam = Lan->PendingPreferredTeam;
+		if (Lan->bReturnToLanTab)
+		{
+			MenuModeTab = 1;
+			Lan->bReturnToLanTab = false;
+		}
 	}
 
 	if (GEngine && GEngine->GameViewport && GetWorld() && GetWorld()->IsGameWorld())
@@ -114,7 +120,7 @@ void AKWHUD::BeginPlay()
 		HudWidgetContainer = SNew(SWeakWidget).PossiblyNullContent(HudWidget);
 		GEngine->GameViewport->AddViewportWidgetContent(HudWidgetContainer.ToSharedRef(), 5);
 	}
-	UE_LOG(LogKWHud, Display, TEXT("KWHUD: ready (portraits=%d, skillIcons=%d, itemIcons=%d, widget=%s, show='%s')"), PortraitBrushes.Num(), SkillIconBrushes.Num(), ItemIconBrushes.Num(), HudWidget.IsValid() ? TEXT("yes") : TEXT("no"), *Show);
+	UE_LOG(LogKWHud, Display, TEXT("KWHUD: ready (portraits=%d, skillIcons=%d, heroSkillIcons=%d, itemIcons=%d, widget=%s, show='%s')"), PortraitBrushes.Num(), SkillIconBrushes.Num(), HeroSkillIconBrushes.Num(), ItemIconBrushes.Num(), HudWidget.IsValid() ? TEXT("yes") : TEXT("no"), *Show);
 }
 
 void AKWHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -208,6 +214,29 @@ void AKWHUD::LoadTextures()
 			SkillIconBrushes.Add((uint8)It.Slot, B);
 		}
 	}
+	// Load 60 per-hero active skill icons (/Game/KachiWars/UI/SkillIcons/HeroSkills/T_Skill_<classId>_<slot>)
+	{
+		static const TCHAR* GHeroSkillSlots[6] = { TEXT("q"), TEXT("w"), TEXT("e"), TEXT("d"), TEXT("r"), TEXT("f") };
+		for (const TCHAR* Cid : GClassPortraitIds)
+		{
+			for (const TCHAR* SlotLetter : GHeroSkillSlots)
+			{
+				const FString AssetName = FString::Printf(TEXT("T_Skill_%s_%s"), Cid, SlotLetter);
+				const FString Path = FString::Printf(TEXT("/Game/KachiWars/UI/SkillIcons/HeroSkills/%s.%s"), *AssetName, *AssetName);
+				UTexture2D* Tex = LoadObject<UTexture2D>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+				if (!Tex)
+				{
+					continue;
+				}
+				HeroSkillIconTextures.Add(Tex);
+				FSlateBrush B;
+				B.SetResourceObject(Tex);
+				B.ImageSize = FVector2D(Tex->GetSizeX(), Tex->GetSizeY());
+				B.DrawAs = ESlateBrushDrawType::Image;
+				HeroSkillIconBrushes.Add(FName(*FString::Printf(TEXT("%s_%s"), Cid, SlotLetter)), B);
+			}
+		}
+	}
 	// Load generated artistic item icons (/Game/KachiWars/UI/ItemIcons/T_Item_<id>)
 	for (const FKWItemDef& Def : UKWItemData::GetItems())
 	{
@@ -275,6 +304,7 @@ void AKWHUD::Tick(float DeltaSeconds)
 			MenuKillLimit = GM->KillLimit;
 			MenuTeamSize = GM->TeamSize;
 			MenuAiDifficulty = GM->GetAiDifficulty();
+			MenuFillBots = GM->GetFillWithBots();
 			const FString CurLvl = UGameplayStatics::GetCurrentLevelName(this, true);
 			MenuMapIndex = CurLvl.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase) ? 1 : 0;
 			bMenuSynced = true;
@@ -284,7 +314,7 @@ void AKWHUD::Tick(float DeltaSeconds)
 	const bool bMainMenu = IsInMainMenu();
 	if (UKWLanSubsystem* Lan = UKWLanSubsystem::Get(this))
 	{
-		const bool bWantDiscovery = bMainMenu && MenuModeTab == 1;
+		const bool bWantDiscovery = bMainMenu && MenuModeTab == 1 && !Lan->bIsConnecting;
 		if (bWantDiscovery)
 		{
 			if (!bLanDiscoveryActive)
@@ -302,17 +332,57 @@ void AKWHUD::Tick(float DeltaSeconds)
 		}
 	}
 	const AKWGameState* GS = GetKWGameState();
+	// Drive smooth local Pre-Match loading animation (0..100%) and notify server once ready!
+	if (GS && GS->GetPhase() == EKWMatchPhase::PreMatch)
+	{
+		if (GS->PreMatchStage == EKWPreMatchStage::Loading || GS->PreMatchStage == EKWPreMatchStage::Waiting)
+		{
+			PreMatchLocalLoadPct = FMath::Min(100.f, PreMatchLocalLoadPct + FMath::Clamp(DeltaSeconds, 0.f, 0.1f) * 86.f);
+			if (PreMatchLocalLoadPct >= 100.f && !bSentPreMatchLoaded)
+			{
+				bSentPreMatchLoaded = true;
+				if (AKWPlayerController* KWPC = GetKWController())
+				{
+					KWPC->RequestPreMatchLoaded();
+				}
+			}
+		}
+		else if (GS->PreMatchStage == EKWPreMatchStage::Countdown)
+		{
+			PreMatchLocalLoadPct = 100.f;
+			const int32 SecInt = FMath::Max(1, FMath::CeilToInt(GS->GetPreMatchCountdownRemaining()));
+			if (SecInt != PreMatchLastCountInt)
+			{
+				PreMatchLastCountInt = SecInt;
+				PreMatchCountPopStart = Now();
+			}
+		}
+	}
+	else if (GS && GS->PreMatchStage == EKWPreMatchStage::Fight)
+	{
+		if (PreMatchLastCountInt != -1)
+		{
+			PreMatchLastCountInt = -1;
+			PreMatchCountPopStart = Now();
+		}
+	}
+	else
+	{
+		PreMatchLocalLoadPct = 0.f;
+		bSentPreMatchLoaded = false;
+		PreMatchLastCountInt = 0;
+	}
 	const bool bEnded = IsEndScreenVisible();
 	const FKWUserSettingsData& Settings = GetSettingsData();
 	if (PC)
 	{
 		const FKey ShopKey = Settings.ShopKey.IsValid() ? Settings.ShopKey : EKeys::N;
 		const FKey TabKey = Settings.ScoreboardKey.IsValid() ? Settings.ScoreboardKey : EKeys::Tab;
-		if (!bMainMenu && !IsInRoomLobby() && !IsInHeroSelect() && !bEnded && !IsPauseMenuOpen() && !IsOptionsOpen() && PC->WasInputKeyJustPressed(ShopKey))
+		if (!bMainMenu && !IsInRoomLobby() && !IsInHeroSelect() && !IsInPreMatch() && !bEnded && !IsPauseMenuOpen() && !IsOptionsOpen() && PC->WasInputKeyJustPressed(ShopKey))
 		{
 			ToggleShop();
 		}
-		if (!bMainMenu && !IsInRoomLobby() && !IsInHeroSelect() && !bEnded && !IsPauseMenuOpen() && !IsOptionsOpen() && PC->WasInputKeyJustPressed(TabKey))
+		if (!bMainMenu && !IsInRoomLobby() && !IsInHeroSelect() && !IsInPreMatch() && !bEnded && !IsPauseMenuOpen() && !IsOptionsOpen() && PC->WasInputKeyJustPressed(TabKey))
 		{
 			ToggleScoreboard();
 		}
@@ -336,7 +406,7 @@ void AKWHUD::Tick(float DeltaSeconds)
 			{
 				bControlsOpen = false;
 			}
-			else if (bMainMenu || IsInRoomLobby() || IsInHeroSelect())
+			else if (bMainMenu || IsInRoomLobby() || IsInHeroSelect() || IsInPreMatch())
 			{
 				bLobbyChatFocused = false;
 				bHeroSearchFocused = false;
@@ -438,9 +508,18 @@ bool AKWHUD::IsInHeroSelect() const
 	return false;
 }
 
+bool AKWHUD::IsInPreMatch() const
+{
+	if (const AKWGameState* GS = GetKWGameState())
+	{
+		return GS->GetPhase() == EKWMatchPhase::PreMatch;
+	}
+	return false;
+}
+
 void AKWHUD::TogglePause()
 {
-	if (IsInMainMenu() || IsInRoomLobby() || IsInHeroSelect())
+	if (IsInMainMenu() || IsInRoomLobby() || IsInHeroSelect() || IsInPreMatch())
 	{
 		return;
 	}
@@ -777,6 +856,30 @@ const FSlateBrush* AKWHUD::GetPortraitBrush(const AKWHeroCharacter* Hero) const
 	return GetPortraitBrushForClass(Hero ? Hero->GetClassDef().Id : FName(TEXT("kachi")), Hero && Hero->IsDead());
 }
 
+const FSlateBrush* AKWHUD::GetHeroSkillIcon(FName ClassId, EKWSkillSlot Slot) const
+{
+	const TCHAR* SlotLetter = nullptr;
+	switch (Slot)
+	{
+	case EKWSkillSlot::Q: SlotLetter = TEXT("q"); break;
+	case EKWSkillSlot::W: SlotLetter = TEXT("w"); break;
+	case EKWSkillSlot::E: SlotLetter = TEXT("e"); break;
+	case EKWSkillSlot::D: SlotLetter = TEXT("d"); break;
+	case EKWSkillSlot::R: SlotLetter = TEXT("r"); break;
+	case EKWSkillSlot::F: SlotLetter = TEXT("f"); break;
+	default: break;
+	}
+	if (SlotLetter && !ClassId.IsNone())
+	{
+		const FName Key(*FString::Printf(TEXT("%s_%s"), *ClassId.ToString(), SlotLetter));
+		if (const FSlateBrush* Brush = HeroSkillIconBrushes.Find(Key))
+		{
+			return Brush;
+		}
+	}
+	return GetSkillIcon(Slot);
+}
+
 void AKWHUD::GetClassGearNames(FName ClassId, FString& OutWeapon, FString& OutArmor) const
 {
 	if (GearTable)
@@ -908,7 +1011,7 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 		return true;
 	}
 
-	// Room Lobby & Hero Selection screens take full viewport input priority
+	// Room Lobby, Hero Selection & Pre-Match Loading/Waiting screens take full viewport input priority
 	if (IsInRoomLobby())
 	{
 		return HandleRoomLobbyMouseDown(P, Button);
@@ -916,6 +1019,10 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 	if (IsInHeroSelect())
 	{
 		return HandleHeroSelectMouseDown(P, Button);
+	}
+	if (IsInPreMatch())
+	{
+		return HandlePreMatchMouseDown(P, Button);
 	}
 
 	// Main Menu (Three.js-style front end: LOCAL SOLO + LAN MULTIPLAYER + ONLINE SOON)
@@ -957,13 +1064,13 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 				if (bWant3Lane != bCurIs3Lane)
 				{
 					const FName TargetMap = bWant3Lane ? FName(TEXT("/Game/KachiWars/Maps/L_Arena_3Lane")) : FName(TEXT("/Game/KachiWars/Maps/L_Arena"));
-					const FString Opts = FString::Printf(TEXT("KWNoMenu=1?KWMap=%s?KWPlayerClass=%s?KWKillLimit=%d?KWTeamSize=%d?KWAiDiff=%d"),
-						bWant3Lane ? TEXT("3Lane") : TEXT("Classic"), *MenuSelectedClass.ToString(), MenuKillLimit, MenuTeamSize, (int32)MenuAiDifficulty);
+					const FString Opts = FString::Printf(TEXT("KWNoMenu=1?KWMap=%s?KWPlayerClass=%s?KWKillLimit=%d?KWTeamSize=%d?KWAiDiff=%d?KWFillBots=%d"),
+						bWant3Lane ? TEXT("3Lane") : TEXT("Classic"), *MenuSelectedClass.ToString(), MenuKillLimit, MenuTeamSize, (int32)MenuAiDifficulty, MenuFillBots ? 1 : 0);
 					UGameplayStatics::OpenLevel(this, TargetMap, true, Opts);
 				}
 				else if (GM)
 				{
-					GM->StartMatchFromMenu(MenuSelectedClass, MenuKillLimit, MenuTeamSize);
+					GM->StartMatchFromMenu(MenuSelectedClass, MenuKillLimit, MenuTeamSize, MenuFillBots);
 				}
 				return true;
 			}
@@ -1009,15 +1116,15 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 						SafeName.ReplaceInline(TEXT("?"), TEXT(""));
 						SafeName.ReplaceInline(TEXT(" "), TEXT("_"));
 						const FName TargetMap = bWant3Lane ? FName(TEXT("/Game/KachiWars/Maps/L_Arena_3Lane")) : FName(TEXT("/Game/KachiWars/Maps/L_Arena"));
-						const FString Opts = FString::Printf(TEXT("listen?KWNoMenu=1?KWLan=1?KWLobby=1?KWMap=%s?KWPlayerClass=%s?KWKillLimit=%d?KWTeamSize=%d?KWAiDiff=%d?KWTeam=%s?KWName=%s"),
-							bWant3Lane ? TEXT("3Lane") : TEXT("Classic"), *MenuSelectedClass.ToString(), FMath::Max(1, MenuKillLimit), FMath::Clamp(MenuTeamSize, 1, 5), (int32)MenuAiDifficulty, *TeamStr, *SafeName);
+						const FString Opts = FString::Printf(TEXT("listen?KWNoMenu=1?KWLan=1?KWLobby=1?KWMap=%s?KWPlayerClass=%s?KWKillLimit=%d?KWTeamSize=%d?KWAiDiff=%d?KWFillBots=%d?KWTeam=%s?KWName=%s"),
+							bWant3Lane ? TEXT("3Lane") : TEXT("Classic"), *MenuSelectedClass.ToString(), FMath::Max(1, MenuKillLimit), FMath::Clamp(MenuTeamSize, 1, 5), (int32)MenuAiDifficulty, MenuFillBots ? 1 : 0, *TeamStr, *SafeName);
 						Lan->SetStatus(FString::Printf(TEXT("Creating %s LAN Lobby on %s:%d..."), bWant3Lane ? TEXT("3-Lane") : TEXT("Classic"), *Lan->GetLocalIPv4(), UKWLanSubsystem::GamePort));
 						UGameplayStatics::OpenLevel(this, TargetMap, true, Opts);
 					}
 					else
 					{
 						if (GM) { GM->SetAiDifficulty(MenuAiDifficulty); }
-						Lan->HostLanMatch(this, MenuSelectedClass, MenuKillLimit, MenuTeamSize, PrefTeam);
+						Lan->HostLanMatch(this, MenuSelectedClass, MenuKillLimit, MenuTeamSize, PrefTeam, true, MenuFillBots);
 					}
 					return true;
 				}
@@ -1084,10 +1191,16 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 				QuitApplication();
 				return true;
 			}
-			static const int32 TeamChoices[4] = { 2, 3, 4, 5 };
-			for (int32 I = 0; I < 4; ++I)
+			if (MenuFillBotsRect.GetSize().X > 1.f && MenuFillBotsRect.IsInside(P))
 			{
-				if (MenuTeamRects[I].IsInside(P))
+				MenuFillBots = !MenuFillBots;
+				if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+				return true;
+			}
+			static const int32 TeamChoices[5] = { 1, 2, 3, 4, 5 };
+			for (int32 I = 0; I < 5; ++I)
+			{
+				if (MenuTeamRects[I].GetSize().X > 1.f && MenuTeamRects[I].IsInside(P))
 				{
 					MenuTeamSize = TeamChoices[I];
 					if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
@@ -1841,6 +1954,12 @@ void AKWHUD::PaintHud(FKWDraw& D)
 		if (IsOptionsOpen()) { D.L = 14; PaintOptions(D); }
 		return;
 	}
+	if (IsInPreMatch() && GS && (GS->PreMatchStage == EKWPreMatchStage::Loading || GS->PreMatchStage == EKWPreMatchStage::Waiting))
+	{
+		D.L = 4;
+		PaintPreMatchOverlay(D);
+		return;
+	}
 	if (IsInMainMenu())
 	{
 		D.L = 4;
@@ -1925,5 +2044,10 @@ void AKWHUD::PaintHud(FKWDraw& D)
 	if (bEnded)
 	{
 		D.L = 14; PaintEndScreen(D);
+	}
+	if (GS && (GS->PreMatchStage == EKWPreMatchStage::Countdown || GS->PreMatchStage == EKWPreMatchStage::Fight))
+	{
+		D.L = 18;
+		PaintPreMatchOverlay(D);
 	}
 }

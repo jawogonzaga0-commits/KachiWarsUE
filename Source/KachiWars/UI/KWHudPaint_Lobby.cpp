@@ -93,7 +93,7 @@ namespace
 }
 
 // =====================================================================================================================
-// 1. MULTIPLAYER PRE-MATCH ROOM LOBBY (Dota 2 Custom Lobby Inspired — LAN Active, Online-Ready)
+// 1. SIMPLIFIED MATCH ROOM LOBBY (Clean 1-Screen Team Setup, AI BOTS ON/OFF + Per-Slot AI, Collapsed Advanced Options)
 // =====================================================================================================================
 
 void AKWHUD::PaintRoomLobby(FKWDraw& D)
@@ -104,9 +104,9 @@ void AKWHUD::PaintRoomLobby(FKWDraw& D)
 	const bool bIsHost = GetWorld() && GetWorld()->GetAuthGameMode<AKWGameMode>() != nullptr;
 	const int32 MyId = KWPC ? KWPC->LobbyPlayerId : 0;
 	const FKWLobbyPlayer* MyEntry = GS ? GS->FindLobbyPlayer(MyId) : nullptr;
-	const int32 TeamSize = GS ? FMath::Clamp(GS->TeamSize, 2, 5) : MenuTeamSize;
+	const int32 TeamSize = GS ? FMath::Clamp(GS->TeamSize, 1, 5) : FMath::Clamp(MenuTeamSize, 1, 5);
 	const int32 KillLimit = GS ? FMath::Max(1, GS->GetKillLimit()) : MenuKillLimit;
-	const bool bFillBots = GS ? GS->bFillWithBots : true;
+	const bool bFillBots = GS ? GS->bFillWithBots : MenuFillBots;
 	const FString HostAddr = (GS && !GS->LanHostAddress.IsEmpty()) ? GS->LanHostAddress
 		: (UKWLanSubsystem::Get(this) ? FString::Printf(TEXT("%s:%d"), *UKWLanSubsystem::Get(this)->GetLocalIPv4(), UKWLanSubsystem::GamePort) : TEXT("127.0.0.1:7777"));
 	const float Pulse = 0.62f + 0.38f * FMath::Sin((float)Now() * 3.8f);
@@ -115,216 +115,202 @@ void AKWHUD::PaintRoomLobby(FKWDraw& D)
 	for (int32 I = 0; I < 5; ++I)
 	{
 		LobbyRedSlotRects[I] = LobbyBlueSlotRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+		LobbyRedBotBtnRects[I] = LobbyBlueBotBtnRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 		LobbyRedKickRects[I] = LobbyBlueKickRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 		LobbyRedKickIds[I] = LobbyBlueKickIds[I] = 0;
+		LobbyTeamSizeRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	}
 	for (int32 I = 0; I < 4; ++I)
 	{
 		LobbySpecSlotRects[I] = LobbySpecKickRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 		LobbySpecKickIds[I] = 0;
-		LobbyTeamSizeRects[I] = LobbyKillLimitRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+		LobbyKillLimitRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	}
-	LobbyFillBotsRect = LobbyShuffleRect = LobbySwapRect = LobbyReadyRect = LobbyStartSelectRect = LobbyLeaveRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	LobbyFillBotsRect = LobbyAdvancedToggleRect = LobbySpectateBtnRect = LobbyQuickStartRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	LobbyShuffleRect = LobbySwapRect = LobbyReadyRect = LobbyStartSelectRect = LobbyLeaveRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 
 	// Backdrop dim over live 3D Coliseum
 	D.L = BaseL;
-	D.RectGradV(0.f, 0.f, D.Size.X, D.Size.Y, FLinearColor(0.01f, 0.025f, 0.05f, 0.72f), FLinearColor(0.005f, 0.015f, 0.03f, 0.84f));
+	D.RectGradV(0.f, 0.f, D.Size.X, D.Size.Y, FLinearColor(0.01f, 0.025f, 0.05f, 0.74f), FLinearColor(0.005f, 0.015f, 0.03f, 0.86f));
 
-	// Main Lobby Glass Shell
-	const float PX = 96.f, PY = 30.f, PW = D.Size.X - 192.f, PH = D.Size.Y - 60.f;
+	// Clean Centered Glass Shell
+	const float PX = 140.f, PY = 42.f, PW = D.Size.X - 280.f, PH = D.Size.Y - 84.f;
 	D.L = BaseL + 1;
-	DrawPanel(D, PX, PY, PW, PH, 18.f, Cyan, true);
-	D.Rect(PX, PY + 18.f, 4.f, PH - 36.f, KWUI::Red);
-	D.Rect(PX + PW - 4.f, PY + 18.f, 4.f, PH - 36.f, Blue);
+	DrawPanel(D, PX, PY, PW, PH, 16.f, Cyan, true);
+	D.Rect(PX, PY + 16.f, 4.f, PH - 32.f, KWUI::Red);
+	D.Rect(PX + PW - 4.f, PY + 16.f, 4.f, PH - 32.f, Blue);
 
-	// ---- TOP HEADER BAR ----
+	// ---- SIMPLE TOP HEADER BAR ----
 	if (BrandMark)
 	{
 		D.L = BaseL + 2;
-		D.Image(BrandBrush, PX + 24.f, PY + 18.f, 42.f, 42.f * 515.f / 576.f);
+		D.Image(BrandBrush, PX + 24.f, PY + 18.f, 40.f, 40.f * 515.f / 576.f);
 	}
 	D.L = BaseL + 1;
-	// Online Future-Ready badge next to LAN title
-	const FLinearColor Purp = Hex(TEXT("A855F7"));
-	D.Chamfer(PX + 362.f, PY + 20.f, 198.f, 22.f, 5.f, 2.f, 5.f, 2.f, Hex(TEXT("1C1433"), 0.85f));
-	D.ChamferStroke(PX + 362.f, PY + 20.f, 198.f, 22.f, 5.f, 2.f, 5.f, 2.f, WithA(Purp, 0.65f), 1.f);
-	// LAN IP badge
-	D.Chamfer(PX + 572.f, PY + 20.f, 206.f, 22.f, 5.f, 2.f, 5.f, 2.f, Hex(TEXT("072035"), 0.9f));
-	D.ChamferStroke(PX + 572.f, PY + 20.f, 206.f, 22.f, 5.f, 2.f, 5.f, 2.f, WithA(Cyan, 0.7f), 1.f);
-	D.Disc(FVector2f(PX + 584.f, PY + 31.f), 3.5f, WithA(Emerald, Pulse));
+	D.Chamfer(PX + 318.f, PY + 20.f, 210.f, 24.f, 5.f, 2.f, 5.f, 2.f, Hex(TEXT("072035"), 0.92f));
+	D.ChamferStroke(PX + 318.f, PY + 20.f, 210.f, 24.f, 5.f, 2.f, 5.f, 2.f, WithA(Cyan, 0.72f), 1.f);
+	D.Disc(FVector2f(PX + 332.f, PY + 32.f), 3.6f, WithA(Emerald, Pulse));
 
 	D.L = BaseL + 2;
-	D.Text(TEXT("LAN MATCH LOBBY"), PX + 76.f, PY + 15.f, Font(TEXT("Black"), 18.5f), White);
-	D.Text(FString::Printf(TEXT("%s   \u00B7   CLASSIC KILL RACE   \u00B7   %s"),
+	D.Text(TEXT("MATCH LOBBY"), PX + 74.f, PY + 14.f, Font(TEXT("Black"), 18.5f), White);
+	D.Text(FString::Printf(TEXT("%s   \u00B7   %s"),
 		GS && !GS->LobbyName.IsEmpty() ? *GS->LobbyName.ToUpper() : TEXT("KACHI ARENA"),
-		bIsHost ? TEXT("YOU ARE HOST") : TEXT("CONNECTED CLIENT")),
-		PX + 76.f, PY + 46.f, Font(TEXT("Bold"), 8.0f), Hex(TEXT("9AD7FF")));
-	D.TextV(TEXT("ONLINE LOBBY  \u00B7  COMING SOON"), PX + 461.f, PY + 31.f, Font(TEXT("Black"), 6.6f), Hex(TEXT("D8B4FE")), EAlign::Center);
-	D.TextV(FString::Printf(TEXT("LAN IP  %s"), *HostAddr), PX + 594.f, PY + 31.f, Font(TEXT("Black"), 7.6f), Cyan);
-
-	// Match Settings Strip (Host can edit live; Clients see live synced pills)
-	static const int32 TeamChoices[4] = { 2, 3, 4, 5 };
-	static const int32 KillChoices[4] = { 15, 30, 50, 100 };
-	const float SetY = PY + 44.f;
-	const float PillH = 26.f;
-	const float PillGap = 4.f;
-	{
-		float Sx = PX + 824.f;
-		D.L = BaseL + 2;
-		D.Text(TEXT("TEAM SIZE"), Sx, PY + 22.f, Font(TEXT("Black"), 6.8f), Hex(TEXT("8FB3CC")));
-		for (int32 I = 0; I < 4; ++I)
-		{
-			const float W = 46.f;
-			LobbyTeamSizeRects[I] = FBox2f(FVector2f(Sx, SetY), FVector2f(Sx + W, SetY + PillH));
-			const bool bAct = TeamSize == TeamChoices[I];
-			const bool bHov = bIsHost && LobbyTeamSizeRects[I].IsInside(MouseRef);
-			D.L = BaseL + 1;
-			D.Chamfer(Sx, SetY, W, PillH, 4.f, 2.f, 4.f, 2.f,
-				bAct ? WithA(Cyan, 0.30f) : (bHov ? Hex(TEXT("22618A"), 0.7f) : Hex(TEXT("081C2C"), 0.9f)));
-			D.ChamferStroke(Sx, SetY, W, PillH, 4.f, 2.f, 4.f, 2.f,
-				bAct ? Cyan : (bHov ? White : Hex(TEXT("22618A"), 0.6f)), bAct ? 1.4f : 1.f);
-			D.L = BaseL + 2;
-			D.TextV(FString::Printf(TEXT("%dv%d"), TeamChoices[I], TeamChoices[I]), Sx + W * 0.5f, SetY + PillH * 0.5f, Font(TEXT("Black"), 7.8f), bAct ? White : Silver, EAlign::Center);
-			Sx += W + PillGap;
-		}
-		Sx += 14.f;
-		D.L = BaseL + 2;
-		D.Text(TEXT("KILL LIMIT"), Sx, PY + 22.f, Font(TEXT("Black"), 6.8f), Hex(TEXT("8FB3CC")));
-		for (int32 I = 0; I < 4; ++I)
-		{
-			const float W = 44.f;
-			LobbyKillLimitRects[I] = FBox2f(FVector2f(Sx, SetY), FVector2f(Sx + W, SetY + PillH));
-			const bool bAct = KillLimit == KillChoices[I];
-			const bool bHov = bIsHost && LobbyKillLimitRects[I].IsInside(MouseRef);
-			D.L = BaseL + 1;
-			D.Chamfer(Sx, SetY, W, PillH, 4.f, 2.f, 4.f, 2.f,
-				bAct ? WithA(KWUI::Red, 0.36f) : (bHov ? Hex(TEXT("22618A"), 0.7f) : Hex(TEXT("081C2C"), 0.9f)));
-			D.ChamferStroke(Sx, SetY, W, PillH, 4.f, 2.f, 4.f, 2.f,
-				bAct ? Hex(TEXT("FF5A5F")) : (bHov ? White : Hex(TEXT("22618A"), 0.6f)), bAct ? 1.4f : 1.f);
-			D.L = BaseL + 2;
-			D.TextV(FString::FromInt(KillChoices[I]), Sx + W * 0.5f, SetY + PillH * 0.5f, Font(TEXT("Black"), 7.8f), bAct ? White : Silver, EAlign::Center);
-			Sx += W + PillGap;
-		}
-		Sx += 14.f;
-		D.L = BaseL + 2;
-		D.Text(TEXT("EMPTY SLOTS"), Sx, PY + 22.f, Font(TEXT("Black"), 6.8f), Hex(TEXT("8FB3CC")));
-		LobbyFillBotsRect = FBox2f(FVector2f(Sx, SetY), FVector2f(Sx + 114.f, SetY + PillH));
-		const bool bFillHov = bIsHost && LobbyFillBotsRect.IsInside(MouseRef);
-		D.L = BaseL + 1;
-		D.Chamfer(Sx, SetY, 114.f, PillH, 4.f, 2.f, 4.f, 2.f,
-			bFillBots ? WithA(Emerald, 0.24f) : (bFillHov ? Hex(TEXT("22618A"), 0.7f) : Hex(TEXT("081C2C"), 0.9f)));
-		D.ChamferStroke(Sx, SetY, 114.f, PillH, 4.f, 2.f, 4.f, 2.f,
-			bFillBots ? Emerald : (bFillHov ? White : Hex(TEXT("3B5163"), 0.8f)), 1.2f);
-		D.L = BaseL + 2;
-		D.TextV(bFillBots ? TEXT("AI BOTS: ON") : TEXT("AI BOTS: OFF"), Sx + 57.f, SetY + PillH * 0.5f, Font(TEXT("Black"), 7.4f), bFillBots ? Emerald : Silver, EAlign::Center);
-	}
+		bIsHost ? TEXT("HOST") : TEXT("PLAYER")),
+		PX + 74.f, PY + 45.f, Font(TEXT("Bold"), 8.0f), Hex(TEXT("9AD7FF")));
+	D.TextV(FString::Printf(TEXT("LAN  %s"), *HostAddr), PX + 344.f, PY + 32.f, Font(TEXT("Black"), 7.8f), Cyan);
 
 	// Leave Lobby button top-right
-	LobbyLeaveRect = FBox2f(FVector2f(PX + PW - 156.f, PY + 24.f), FVector2f(PX + PW - 24.f, PY + 62.f));
+	LobbyLeaveRect = FBox2f(FVector2f(PX + PW - 156.f, PY + 20.f), FVector2f(PX + PW - 24.f, PY + 56.f));
 	const bool bLeaveHov = LobbyLeaveRect.IsInside(MouseRef);
 	D.L = BaseL + 1;
-	D.Chamfer(LobbyLeaveRect.Min.X, LobbyLeaveRect.Min.Y, 132.f, 38.f, 7.f, 3.f, 7.f, 3.f,
+	D.Chamfer(LobbyLeaveRect.Min.X, LobbyLeaveRect.Min.Y, 132.f, 36.f, 6.f, 3.f, 6.f, 3.f,
 		bLeaveHov ? WithA(KWUI::Red, 0.42f) : Hex(TEXT("1A1219"), 0.85f));
-	D.ChamferStroke(LobbyLeaveRect.Min.X, LobbyLeaveRect.Min.Y, 132.f, 38.f, 7.f, 3.f, 7.f, 3.f,
+	D.ChamferStroke(LobbyLeaveRect.Min.X, LobbyLeaveRect.Min.Y, 132.f, 36.f, 6.f, 3.f, 6.f, 3.f,
 		bLeaveHov ? Hex(TEXT("FF5A5F")) : WithA(KWUI::Red, 0.65f), 1.2f);
 	D.L = BaseL + 2;
-	D.TextV(bIsHost ? TEXT("CLOSE LOBBY") : TEXT("LEAVE LOBBY"), LobbyLeaveRect.GetCenter().X, LobbyLeaveRect.GetCenter().Y, Font(TEXT("Black"), 8.6f), bLeaveHov ? White : Hex(TEXT("FFC9CB")), EAlign::Center);
+	D.TextV(bIsHost ? TEXT("CLOSE LOBBY") : TEXT("LEAVE LOBBY"), LobbyLeaveRect.GetCenter().X, LobbyLeaveRect.GetCenter().Y, Font(TEXT("Black"), 8.4f), bLeaveHov ? White : Hex(TEXT("FFC9CB")), EAlign::Center);
 
 	D.L = BaseL + 1;
-	D.Rect(PX + 24.f, PY + 82.f, PW - 48.f, 1.5f, Hex(TEXT("22618A"), 0.55f));
+	D.Rect(PX + 24.f, PY + 74.f, PW - 48.f, 1.5f, Hex(TEXT("22618A"), 0.55f));
 
-	// ---- DUAL-TEAM COLUMNS (RED TEAM vs BLUE TEAM — Dota 2 Custom Lobby Layout) ----
-	const float ColGap = 32.f;
-	const float ColW = (PW - 64.f - ColGap) * 0.5f;
-	const float ColY = PY + 98.f;
-	const float TeamHdrH = 48.f;
-	const float RowH = 58.f, RowGap = 8.f;
+	// ---- CLEAN SINGLE-ROW MATCH RULES BAR (TEAM SIZE 1v1..5v5 | KILL GOAL | AI BOTS ON/OFF) ----
+	static const int32 TeamChoices[5] = { 1, 2, 3, 4, 5 };
+	static const int32 KillChoices[4] = { 15, 30, 50, 100 };
+	const float RuleBarY = PY + 86.f;
+	const float RuleBarH = 54.f;
+	D.L = BaseL + 1;
+	D.Chamfer(PX + 28.f, RuleBarY, PW - 56.f, RuleBarH, 8.f, 3.f, 8.f, 3.f, Hex(TEXT("061624"), 0.88f));
+	D.ChamferStroke(PX + 28.f, RuleBarY, PW - 56.f, RuleBarH, 8.f, 3.f, 8.f, 3.f, Hex(TEXT("22618A"), 0.55f), 1.f);
+
+	const float PillH = 30.f;
+	const float PillY = RuleBarY + 12.f;
+	float Sx = PX + 46.f;
+	D.L = BaseL + 2;
+	D.TextV(TEXT("TEAMS"), Sx, RuleBarY + RuleBarH * 0.5f, Font(TEXT("Black"), 8.0f), Hex(TEXT("8FB3CC")));
+	Sx += 62.f;
+	for (int32 I = 0; I < 5; ++I)
+	{
+		const float W = 50.f;
+		LobbyTeamSizeRects[I] = FBox2f(FVector2f(Sx, PillY), FVector2f(Sx + W, PillY + PillH));
+		const bool bAct = TeamSize == TeamChoices[I];
+		const bool bHov = bIsHost && LobbyTeamSizeRects[I].IsInside(MouseRef);
+		D.L = BaseL + 1;
+		D.Chamfer(Sx, PillY, W, PillH, 5.f, 2.f, 5.f, 2.f,
+			bAct ? WithA(Cyan, 0.30f) : (bHov ? Hex(TEXT("22618A"), 0.7f) : Hex(TEXT("0A2033"), 0.9f)));
+		D.ChamferStroke(Sx, PillY, W, PillH, 5.f, 2.f, 5.f, 2.f,
+			bAct ? Cyan : (bHov ? White : Hex(TEXT("22618A"), 0.55f)), bAct ? 1.5f : 1.f);
+		D.L = BaseL + 2;
+		D.TextV(FString::Printf(TEXT("%dv%d"), TeamChoices[I], TeamChoices[I]), Sx + W * 0.5f, PillY + PillH * 0.5f, Font(TEXT("Black"), 8.2f), bAct ? White : Silver, EAlign::Center);
+		Sx += W + 5.f;
+	}
+
+	Sx += 26.f;
+	D.L = BaseL + 2;
+	D.TextV(TEXT("KILL GOAL"), Sx, RuleBarY + RuleBarH * 0.5f, Font(TEXT("Black"), 8.0f), Hex(TEXT("8FB3CC")));
+	Sx += 84.f;
+	for (int32 I = 0; I < 4; ++I)
+	{
+		const float W = 48.f;
+		LobbyKillLimitRects[I] = FBox2f(FVector2f(Sx, PillY), FVector2f(Sx + W, PillY + PillH));
+		const bool bAct = KillLimit == KillChoices[I];
+		const bool bHov = bIsHost && LobbyKillLimitRects[I].IsInside(MouseRef);
+		D.L = BaseL + 1;
+		D.Chamfer(Sx, PillY, W, PillH, 5.f, 2.f, 5.f, 2.f,
+			bAct ? WithA(KWUI::Red, 0.36f) : (bHov ? Hex(TEXT("22618A"), 0.7f) : Hex(TEXT("0A2033"), 0.9f)));
+		D.ChamferStroke(Sx, PillY, W, PillH, 5.f, 2.f, 5.f, 2.f,
+			bAct ? Hex(TEXT("FF5A5F")) : (bHov ? White : Hex(TEXT("22618A"), 0.55f)), bAct ? 1.5f : 1.f);
+		D.L = BaseL + 2;
+		D.TextV(FString::FromInt(KillChoices[I]), Sx + W * 0.5f, PillY + PillH * 0.5f, Font(TEXT("Black"), 8.2f), bAct ? White : Silver, EAlign::Center);
+		Sx += W + 5.f;
+	}
+
+	// Prominent AI BOTS ON / OFF Toggle Pill on right of rules bar
+	const float AiW = 248.f;
+	const float AiX = PX + PW - 44.f - AiW;
+	LobbyFillBotsRect = FBox2f(FVector2f(AiX, PillY), FVector2f(AiX + AiW, PillY + PillH));
+	const bool bFillHov = bIsHost && LobbyFillBotsRect.IsInside(MouseRef);
+	D.L = BaseL + 1;
+	D.Chamfer(AiX, PillY, AiW, PillH, 6.f, 2.f, 6.f, 2.f,
+		bFillBots ? WithA(Emerald, 0.25f) : WithA(KWUI::Red, 0.28f));
+	D.ChamferStroke(AiX, PillY, AiW, PillH, 6.f, 2.f, 6.f, 2.f,
+		bFillHov ? White : (bFillBots ? Emerald : Hex(TEXT("FF6B70"))), 1.5f);
+	D.L = BaseL + 2;
+	D.TextV(bFillBots ? TEXT("AI BOTS: ON  (AUTO-FILL)") : TEXT("AI BOTS: OFF  (HUMANS ONLY)"),
+		AiX + AiW * 0.5f, PillY + PillH * 0.5f, Font(TEXT("Black"), 8.0f), bFillBots ? Emerald : Hex(TEXT("FFC9CB")), EAlign::Center);
+
+	// ---- CLEAN 2-COLUMN TEAM ROSTERS (RED vs BLUE — ONLY ACTIVE SLOTS SHOWN!) ----
+	const float ColGap = 28.f;
+	const float ColW = (PW - 56.f - ColGap) * 0.5f;
+	const float ColY = RuleBarY + RuleBarH + 16.f;
+	const float TeamHdrH = 44.f;
+	const float RowH = 60.f, RowGap = 8.f;
 
 	for (int32 Team = 0; Team < 2; ++Team)
 	{
-		const float CX = PX + 32.f + Team * (ColW + ColGap);
+		const float CX = PX + 28.f + Team * (ColW + ColGap);
 		const FLinearColor TC = Team == 0 ? KWUI::Red : Blue;
 		const FLinearColor TDark = Team == 0 ? Hex(TEXT("4A0E12"), 0.88f) : Hex(TEXT("0A2D4F"), 0.88f);
 
-		// Count players on this team
-		int32 TeamCount = 0;
-		if (GS)
+		int32 HumanCnt = 0, BotCnt = 0;
+		for (int32 S = 0; S < TeamSize; ++S)
 		{
-			for (const FKWLobbyPlayer& P : GS->LobbyPlayers) { if (P.Team == Team) ++TeamCount; }
+			if (GS && GS->FindSlotOccupant((uint8)Team, S)) ++HumanCnt;
+			else if (GS ? GS->IsSlotBotEnabled((uint8)Team, S) : bFillBots) ++BotCnt;
 		}
 
-		// Team Header Banner
+		// Team Header
 		D.L = BaseL + 1;
-		D.ChamferGradV(CX, ColY, ColW, TeamHdrH, 10.f, 4.f, 4.f, 4.f, TDark, Hex(TEXT("071A29"), 0.92f));
+		D.ChamferGradV(CX, ColY, ColW, TeamHdrH, 9.f, 4.f, 4.f, 4.f, TDark, Hex(TEXT("071A29"), 0.92f));
 		D.Rect(CX, ColY, 5.f, TeamHdrH, TC);
-		D.ChamferStroke(CX, ColY, ColW, TeamHdrH, 10.f, 4.f, 4.f, 4.f, WithA(TC, 0.85f), 1.3f);
-		// Emblem badge
-		D.Chamfer(CX + 16.f, ColY + 9.f, 30.f, 30.f, 6.f, 6.f, 6.f, 6.f, WithA(TC, 0.30f));
-		D.ChamferStroke(CX + 16.f, ColY + 9.f, 30.f, 30.f, 6.f, 6.f, 6.f, 6.f, TC, 1.4f);
+		D.ChamferStroke(CX, ColY, ColW, TeamHdrH, 9.f, 4.f, 4.f, 4.f, WithA(TC, 0.85f), 1.3f);
 		D.L = BaseL + 2;
-		D.TextV(Team == 0 ? TEXT("R") : TEXT("B"), CX + 31.f, ColY + 24.f, Font(TEXT("Black"), 12.f), White, EAlign::Center);
-		D.TextV(Team == 0 ? TEXT("RED TEAM") : TEXT("BLUE TEAM"), CX + 58.f, ColY + 18.f, Font(TEXT("Black"), 13.f), White);
-		D.TextV(Team == 0 ? TEXT("WEST COLISEUM") : TEXT("EAST COLISEUM"), CX + 58.f, ColY + 35.f, Font(TEXT("Bold"), 7.0f), Team == 0 ? Hex(TEXT("FF8A8D")) : Hex(TEXT("8FD0FF")));
-		D.TextV(FString::Printf(TEXT("%d / %d PLAYERS"), TeamCount, TeamSize), CX + ColW - 16.f, ColY + 24.f, Font(TEXT("Black"), 9.0f), Team == 0 ? Hex(TEXT("FFC9CB")) : Cyan, EAlign::Right);
+		D.TextV(Team == 0 ? TEXT("RED TEAM") : TEXT("BLUE TEAM"), CX + 18.f, ColY + TeamHdrH * 0.5f, Font(TEXT("Black"), 12.5f), White);
+		const FString CountStr = BotCnt > 0
+			? FString::Printf(TEXT("%d HUMAN  +  %d AI"), HumanCnt, BotCnt)
+			: FString::Printf(TEXT("%d / %d PLAYERS"), HumanCnt, TeamSize);
+		D.TextV(CountStr, CX + ColW - 16.f, ColY + TeamHdrH * 0.5f, Font(TEXT("Black"), 8.6f), Team == 0 ? Hex(TEXT("FFC9CB")) : Cyan, EAlign::Right);
 
-		// 5 Seat Rows
-		for (int32 Slot = 0; Slot < 5; ++Slot)
+		// Active Team Slots (1..TeamSize only — no disabled dead clutter!)
+		for (int32 Slot = 0; Slot < TeamSize; ++Slot)
 		{
 			const float RY = ColY + TeamHdrH + 10.f + Slot * (RowH + RowGap);
 			const FBox2f RowR(FVector2f(CX, RY), FVector2f(CX + ColW, RY + RowH));
-			const bool bActiveSeat = Slot < TeamSize;
-			const FKWLobbyPlayer* Occ = (GS && bActiveSeat) ? GS->FindSlotOccupant((uint8)Team, Slot) : nullptr;
-			if (bActiveSeat)
-			{
-				if (Team == 0) LobbyRedSlotRects[Slot] = RowR;
-				else LobbyBlueSlotRects[Slot] = RowR;
-			}
-			const bool bHov = bActiveSeat && !Occ && RowR.IsInside(MouseRef);
-
-			D.L = BaseL + 1;
-			if (!bActiveSeat)
-			{
-				D.Chamfer(CX, RY, ColW, RowH, 6.f, 2.f, 6.f, 2.f, Hex(TEXT("05101A"), 0.55f));
-				D.ChamferStroke(CX, RY, ColW, RowH, 6.f, 2.f, 6.f, 2.f, Hex(TEXT("1C3346"), 0.45f), 1.f);
-				D.L = BaseL + 2;
-				D.TextV(FString::Printf(TEXT("SLOT %d  \u00B7  DISABLED IN %dv%d"), Slot + 1, TeamSize, TeamSize),
-					CX + 20.f, RY + RowH * 0.5f, Font(TEXT("Bold"), 8.0f), Hex(TEXT("446075")));
-				continue;
-			}
+			const FKWLobbyPlayer* Occ = GS ? GS->FindSlotOccupant((uint8)Team, Slot) : nullptr;
+			if (Team == 0) LobbyRedSlotRects[Slot] = RowR;
+			else LobbyBlueSlotRects[Slot] = RowR;
 
 			if (Occ)
 			{
 				const bool bIsMe = Occ->PlayerId == MyId;
 				const FKWHeroClassDef HDef = UKWHeroData::GetClassDef(Occ->SelectedClass);
+				const bool bSelfHov = bIsMe && RowR.IsInside(MouseRef);
+				D.L = BaseL + 1;
 				D.ChamferGradV(CX, RY, ColW, RowH, 7.f, 3.f, 7.f, 3.f,
-					bIsMe ? WithA(TC, 0.24f) : Hex(TEXT("0A2236"), 0.92f), Hex(TEXT("061522"), 0.94f));
+					bIsMe ? WithA(TC, bSelfHov ? 0.34f : 0.24f) : Hex(TEXT("0A2236"), 0.92f), Hex(TEXT("061522"), 0.94f));
 				D.Rect(CX, RY + 6.f, 3.5f, RowH - 12.f, bIsMe ? Gold : TC);
 				D.ChamferStroke(CX, RY, ColW, RowH, 7.f, 3.f, 7.f, 3.f,
-					bIsMe ? Gold : WithA(TC, 0.65f), bIsMe ? 1.6f : 1.1f);
+					bIsMe ? (bSelfHov ? White : Gold) : WithA(TC, 0.65f), bIsMe ? 1.6f : 1.1f);
 
-				// Mini 3D Kachi Portrait
 				const float PortS = 44.f;
 				if (const FSlateBrush* PB = GetPortraitBrushForClass(HDef.Id))
 				{
 					D.L = BaseL + 2;
-					D.TexChamfer(*PB, CX + 14.f, RY + 7.f, PortS, PortS, 6.f, GetPortraitUV(HDef.Id), FLinearColor::White);
+					D.TexChamfer(*PB, CX + 14.f, RY + 8.f, PortS, PortS, 6.f, GetPortraitUV(HDef.Id), FLinearColor::White);
 				}
 				D.L = BaseL + 3;
-				D.ChamferStroke(CX + 14.f, RY + 7.f, PortS, PortS, 6.f, 6.f, 6.f, 6.f, TC, 1.3f);
+				D.ChamferStroke(CX + 14.f, RY + 8.f, PortS, PortS, 6.f, 6.f, 6.f, 6.f, TC, 1.3f);
 
-				// Ready pill on right
 				const float KickSpace = (bIsHost && !Occ->bIsHost) ? 38.f : 0.f;
 				const float ReadyW = 92.f;
 				const float ReadyX = CX + ColW - 14.f - KickSpace - ReadyW;
-				D.Chamfer(ReadyX, RY + 16.f, ReadyW, 26.f, 5.f, 2.f, 5.f, 2.f,
+				D.Chamfer(ReadyX, RY + 17.f, ReadyW, 26.f, 5.f, 2.f, 5.f, 2.f,
 					Occ->bReady ? WithA(Emerald, 0.24f) : Hex(TEXT("0D2234"), 0.9f));
-				D.ChamferStroke(ReadyX, RY + 16.f, ReadyW, 26.f, 5.f, 2.f, 5.f, 2.f,
+				D.ChamferStroke(ReadyX, RY + 17.f, ReadyW, 26.f, 5.f, 2.f, 5.f, 2.f,
 					Occ->bReady ? Emerald : Hex(TEXT("3B5163"), 0.7f), 1.1f);
 
-				// Kick X button for host on remote players
 				if (bIsHost && !Occ->bIsHost)
 				{
-					const FBox2f KickR(FVector2f(CX + ColW - 38.f, RY + 16.f), FVector2f(CX + ColW - 12.f, RY + 42.f));
+					const FBox2f KickR(FVector2f(CX + ColW - 38.f, RY + 17.f), FVector2f(CX + ColW - 12.f, RY + 43.f));
 					if (Team == 0) { LobbyRedKickRects[Slot] = KickR; LobbyRedKickIds[Slot] = Occ->PlayerId; }
 					else { LobbyBlueKickRects[Slot] = KickR; LobbyBlueKickIds[Slot] = Occ->PlayerId; }
 					const bool bKHov = KickR.IsInside(MouseRef);
@@ -338,155 +324,213 @@ void AKWHUD::PaintRoomLobby(FKWDraw& D)
 				if (Occ->bIsHost) TagStr += TEXT("  [HOST]");
 				if (bIsMe) TagStr += TEXT("  [YOU]");
 				D.Text(Occ->PlayerName + TagStr, CX + 70.f, RY + 11.f, Font(TEXT("Black"), 10.5f), bIsMe ? Gold : White);
-				D.Text(FString::Printf(TEXT("Prefers %s  \u00B7  %s"), *HDef.DisplayName.ToString(), *UKWHeroData::GetAttrShort(HDef.Classification)),
-					CX + 70.f, RY + 33.f, Font(TEXT("Medium"), 7.6f), Hex(TEXT("9AD7FF")));
-				D.TextV(Occ->bReady ? TEXT("READY \u2713") : TEXT("NOT READY"), ReadyX + ReadyW * 0.5f, RY + 29.f, Font(TEXT("Black"), 7.6f), Occ->bReady ? Emerald : Silver, EAlign::Center);
+				D.Text(FString::Printf(TEXT("%s  \u00B7  %s%s"),
+					*HDef.DisplayName.ToString(), *UKWHeroData::GetAttrShort(HDef.Classification),
+					bIsMe ? TEXT("   (Click to switch hero)") : TEXT("")),
+					CX + 70.f, RY + 34.f, Font(TEXT("Medium"), 7.6f), Hex(TEXT("9AD7FF")));
+				D.TextV(Occ->bReady ? TEXT("READY \u2713") : TEXT("NOT READY"), ReadyX + ReadyW * 0.5f, RY + 30.f, Font(TEXT("Black"), 7.6f), Occ->bReady ? Emerald : Silver, EAlign::Center);
 			}
 			else
 			{
+				const bool bSlotHasBot = GS ? GS->IsSlotBotEnabled((uint8)Team, Slot) : bFillBots;
+				const float BotBtnW = bIsHost ? (bSlotHasBot ? 98.f : 72.f) : 0.f;
+				const FBox2f BotBtnR = bIsHost
+					? FBox2f(FVector2f(CX + ColW - 14.f - BotBtnW, RY + 16.f), FVector2f(CX + ColW - 14.f, RY + 44.f))
+					: FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+				if (Team == 0) LobbyRedBotBtnRects[Slot] = BotBtnR;
+				else LobbyBlueBotBtnRects[Slot] = BotBtnR;
+				const bool bBotBtnHov = bIsHost && BotBtnR.IsInside(MouseRef);
+				const bool bRowHov = RowR.IsInside(MouseRef) && !bBotBtnHov;
+
+				D.L = BaseL + 1;
 				D.Chamfer(CX, RY, ColW, RowH, 7.f, 3.f, 7.f, 3.f,
-					bHov ? WithA(TC, 0.22f) : Hex(TEXT("071826"), 0.80f));
+					bRowHov ? WithA(TC, 0.22f) : (bSlotHasBot ? Hex(TEXT("081E30"), 0.88f) : Hex(TEXT("06131E"), 0.72f)));
 				D.ChamferStroke(CX, RY, ColW, RowH, 7.f, 3.f, 7.f, 3.f,
-					bHov ? Cyan : Hex(TEXT("22618A"), 0.58f), bHov ? 1.5f : 1.f);
+					bRowHov ? Cyan : (bSlotHasBot ? WithA(Emerald, 0.45f) : Hex(TEXT("22618A"), 0.45f)), bRowHov ? 1.5f : 1.f);
+
+				if (bIsHost)
+				{
+					D.Chamfer(BotBtnR.Min.X, BotBtnR.Min.Y, BotBtnW, 28.f, 5.f, 2.f, 5.f, 2.f,
+						bSlotHasBot
+							? (bBotBtnHov ? WithA(KWUI::Red, 0.55f) : WithA(Emerald, 0.18f))
+							: (bBotBtnHov ? WithA(Cyan, 0.35f) : Hex(TEXT("0D263A"), 0.92f)));
+					D.ChamferStroke(BotBtnR.Min.X, BotBtnR.Min.Y, BotBtnW, 28.f, 5.f, 2.f, 5.f, 2.f,
+						bBotBtnHov ? White : (bSlotHasBot ? Emerald : Hex(TEXT("5C768A"), 0.8f)), 1.1f);
+				}
+
 				D.L = BaseL + 2;
-				D.TextV(bHov ? TEXT("+   CLICK TO JOIN SLOT") : TEXT("Join Slot"),
-					CX + 22.f, RY + RowH * 0.5f, Font(bHov ? TEXT("Black") : TEXT("Bold"), 9.6f), bHov ? White : Silver);
-				D.TextV(bFillBots ? TEXT("AI BOT AUTO-FILL") : TEXT("OPEN SEAT"),
-					CX + ColW - 18.f, RY + RowH * 0.5f, Font(TEXT("Bold"), 7.4f), Hex(TEXT("5C768A")), EAlign::Right);
+				D.TextV(bRowHov ? TEXT("+  CLICK TO JOIN SEAT") : (bSlotHasBot ? TEXT("AI BOT SLOT  (Click to take seat)") : TEXT("OPEN SLOT  (Click to join)")),
+					CX + 20.f, RY + RowH * 0.5f, Font(bRowHov ? TEXT("Black") : TEXT("Bold"), 9.2f),
+					bRowHov ? White : (bSlotHasBot ? Light : Hex(TEXT("7FA6C2"))));
+
+				if (bIsHost)
+				{
+					D.TextV(bSlotHasBot ? (bBotBtnHov ? TEXT("\u00D7 REMOVE AI") : TEXT("AI BOT  \u00D7")) : TEXT("+ AI"),
+						BotBtnR.GetCenter().X, BotBtnR.GetCenter().Y, Font(TEXT("Black"), 7.4f),
+						bBotBtnHov ? White : (bSlotHasBot ? Emerald : Cyan), EAlign::Center);
+				}
+				else
+				{
+					D.TextV(bSlotHasBot ? TEXT("AI BOT") : TEXT("OPEN"),
+						CX + ColW - 18.f, RY + RowH * 0.5f, Font(TEXT("Black"), 7.6f),
+						bSlotHasBot ? Emerald : Hex(TEXT("5C768A")), EAlign::Right);
+				}
 			}
 		}
 	}
 
-	// ---- CENTER ACTION BAR (Balanced Shuffle / Swap / Ready / Enter Hero Select) ----
-	const float BarY = ColY + TeamHdrH + 10.f + 5.f * (RowH + RowGap) + 10.f;
-	const float BarH = 46.f;
-	const float Cx = D.Size.X * 0.5f;
+	// ---- OPTIONAL COLLAPSED ADVANCED DRAWER (Shuffle, Swap, Broadcast Channels 1..4) ----
+	int32 SpecCount = 0;
+	if (GS) { for (const FKWLobbyPlayer& P : GS->LobbyPlayers) { if (P.Team == 2) ++SpecCount; } }
+
+	const float FootH = 56.f;
+	const float FootY = PY + PH - FootH - 18.f;
+	const float ChatH = bLobbyAdvancedOpen ? 164.f : 196.f;
+	const float ChatY = FootY - ChatH - 14.f;
+	const float ChatW = bLobbyAdvancedOpen ? 560.f : (PW - 56.f);
+
+	static const TArray<FKWLobbyChatMessage> EmptyChat;
+	DrawLobbyChatBox(D, GS ? GS->LobbyChat : EmptyChat, LobbyChatInput, bLobbyChatFocused,
+		PX + 28.f, ChatY, ChatW, ChatH, BaseL, MouseRef, Now(), LobbyChatInputRect, LobbyChatSendRect, TEXT("LOBBY CHAT"));
+
+	if (bLobbyAdvancedOpen)
+	{
+		const float AdvX = PX + 28.f + ChatW + 18.f;
+		const float AdvW = (PX + PW - 28.f) - AdvX;
+		D.L = BaseL + 1;
+		D.Chamfer(AdvX, ChatY, AdvW, ChatH, 10.f, 4.f, 10.f, 4.f, Hex(TEXT("071522"), 0.92f));
+		D.ChamferStroke(AdvX, ChatY, AdvW, ChatH, 10.f, 4.f, 10.f, 4.f, Hex(TEXT("A855F7"), 0.55f), 1.1f);
+		D.L = BaseL + 2;
+		D.Text(TEXT("ADVANCED: SHUFFLE & SPECTATOR CHANNELS"), AdvX + 14.f, ChatY + 10.f, Font(TEXT("Black"), 8.0f), Hex(TEXT("D8B4FE")));
+
+		if (bIsHost)
+		{
+			const float BtnW = (AdvW - 36.f) * 0.5f;
+			LobbyShuffleRect = FBox2f(FVector2f(AdvX + 14.f, ChatY + 34.f), FVector2f(AdvX + 14.f + BtnW, ChatY + 64.f));
+			LobbySwapRect = FBox2f(FVector2f(AdvX + 22.f + BtnW, ChatY + 34.f), FVector2f(AdvX + AdvW - 14.f, ChatY + 64.f));
+			const bool bShH = LobbyShuffleRect.IsInside(MouseRef);
+			const bool bSwH = LobbySwapRect.IsInside(MouseRef);
+			D.L = BaseL + 1;
+			D.Chamfer(LobbyShuffleRect.Min.X, LobbyShuffleRect.Min.Y, BtnW, 30.f, 5.f, 2.f, 5.f, 2.f, bShH ? Hex(TEXT("1D5A82"), 0.95f) : Hex(TEXT("0D263A"), 0.92f));
+			D.ChamferStroke(LobbyShuffleRect.Min.X, LobbyShuffleRect.Min.Y, BtnW, 30.f, 5.f, 2.f, 5.f, 2.f, bShH ? White : Cyan, 1.f);
+			D.Chamfer(LobbySwapRect.Min.X, LobbySwapRect.Min.Y, BtnW, 30.f, 5.f, 2.f, 5.f, 2.f, bSwH ? Hex(TEXT("1D5A82"), 0.95f) : Hex(TEXT("0D263A"), 0.92f));
+			D.ChamferStroke(LobbySwapRect.Min.X, LobbySwapRect.Min.Y, BtnW, 30.f, 5.f, 2.f, 5.f, 2.f, bSwH ? White : Hex(TEXT("5C768A")), 1.f);
+			D.L = BaseL + 2;
+			D.TextV(TEXT("BALANCED SHUFFLE"), LobbyShuffleRect.GetCenter().X, LobbyShuffleRect.GetCenter().Y, Font(TEXT("Black"), 7.8f), White, EAlign::Center);
+			D.TextV(TEXT("SWAP SIDES"), LobbySwapRect.GetCenter().X, LobbySwapRect.GetCenter().Y, Font(TEXT("Black"), 7.8f), White, EAlign::Center);
+		}
+
+		const float ChTop = ChatY + (bIsHost ? 74.f : 36.f);
+		const float ChH = 36.f, ChGap = 8.f;
+		const float ChW = (AdvW - 36.f) * 0.5f;
+		for (int32 Ch = 0; Ch < 4; ++Ch)
+		{
+			const float X = AdvX + 14.f + (Ch % 2) * (ChW + 8.f);
+			const float Y = ChTop + (Ch / 2) * (ChH + ChGap);
+			const FBox2f CardR(FVector2f(X, Y), FVector2f(X + ChW, Y + ChH));
+			LobbySpecSlotRects[Ch] = CardR;
+			const FKWLobbyPlayer* Spec = GS ? GS->FindSlotOccupant(2, Ch) : nullptr;
+			const bool bIsMe = Spec && Spec->PlayerId == MyId;
+			const bool bHov = !Spec && CardR.IsInside(MouseRef);
+			D.L = BaseL + 1;
+			D.Chamfer(X, Y, ChW, ChH, 5.f, 2.f, 5.f, 2.f, Spec ? Hex(TEXT("18102C"), 0.92f) : (bHov ? Hex(TEXT("22143D"), 0.90f) : Hex(TEXT("091A2A"), 0.86f)));
+			D.ChamferStroke(X, Y, ChW, ChH, 5.f, 2.f, 5.f, 2.f, bIsMe ? Cyan : (Spec ? Hex(TEXT("A855F7")) : (bHov ? Hex(TEXT("C084FC")) : Hex(TEXT("22618A"), 0.55f))), 1.f);
+			D.L = BaseL + 2;
+			D.TextV(Spec ? FString::Printf(TEXT("CH%d: %s"), Ch + 1, *Spec->PlayerName.Left(14)) : FString::Printf(TEXT("SPECTATE CH %d"), Ch + 1),
+				X + 10.f, Y + ChH * 0.5f, Font(TEXT("Bold"), 7.6f), Spec ? White : (bHov ? Hex(TEXT("E9D5FF")) : Silver));
+		}
+	}
+
+	// ---- CLEAN FOOTER BAR (Left: Spectate + More Options | Right: Ready / Pick Hero / START MATCH) ----
+	const bool bMeReady = MyEntry && MyEntry->bReady;
+	const bool bMeSpec = MyEntry && MyEntry->Team == 2;
+	float Lx = PX + 28.f;
+	{
+		const float SpecW = 152.f;
+		LobbySpectateBtnRect = FBox2f(FVector2f(Lx, FootY + 6.f), FVector2f(Lx + SpecW, FootY + FootH - 6.f));
+		const bool bSH = LobbySpectateBtnRect.IsInside(MouseRef);
+		D.L = BaseL + 1;
+		D.Chamfer(LobbySpectateBtnRect.Min.X, LobbySpectateBtnRect.Min.Y, SpecW, FootH - 12.f, 6.f, 2.f, 6.f, 2.f,
+			bMeSpec ? Hex(TEXT("581C87"), 0.92f) : (bSH ? Hex(TEXT("3B0764"), 0.9f) : Hex(TEXT("0A1D2E"), 0.9f)));
+		D.ChamferStroke(LobbySpectateBtnRect.Min.X, LobbySpectateBtnRect.Min.Y, SpecW, FootH - 12.f, 6.f, 2.f, 6.f, 2.f,
+			bSH ? White : Hex(TEXT("A855F7"), 0.78f), 1.2f);
+		D.L = BaseL + 2;
+		D.TextV(FString::Printf(TEXT("SPECTATE (%d)"), SpecCount), LobbySpectateBtnRect.GetCenter().X, LobbySpectateBtnRect.GetCenter().Y, Font(TEXT("Black"), 8.2f), Hex(TEXT("E9D5FF")), EAlign::Center);
+		Lx += SpecW + 10.f;
+
+		const float AdvBtnW = 166.f;
+		LobbyAdvancedToggleRect = FBox2f(FVector2f(Lx, FootY + 6.f), FVector2f(Lx + AdvBtnW, FootY + FootH - 6.f));
+		const bool bAH = LobbyAdvancedToggleRect.IsInside(MouseRef);
+		D.L = BaseL + 1;
+		D.Chamfer(LobbyAdvancedToggleRect.Min.X, LobbyAdvancedToggleRect.Min.Y, AdvBtnW, FootH - 12.f, 6.f, 2.f, 6.f, 2.f,
+			bLobbyAdvancedOpen ? Hex(TEXT("1D4E70"), 0.9f) : (bAH ? Hex(TEXT("13344F"), 0.9f) : Hex(TEXT("0A1D2E"), 0.9f)));
+		D.ChamferStroke(LobbyAdvancedToggleRect.Min.X, LobbyAdvancedToggleRect.Min.Y, AdvBtnW, FootH - 12.f, 6.f, 2.f, 6.f, 2.f,
+			bAH ? Cyan : Hex(TEXT("22618A"), 0.7f), 1.1f);
+		D.L = BaseL + 2;
+		D.TextV(bLobbyAdvancedOpen ? TEXT("\u25BE HIDE OPTIONS") : TEXT("\u25B8 MORE OPTIONS"), LobbyAdvancedToggleRect.GetCenter().X, LobbyAdvancedToggleRect.GetCenter().Y, Font(TEXT("Black"), 8.0f), bAH ? White : Silver, EAlign::Center);
+	}
+
+	float Rx = PX + PW - 28.f;
 	if (bIsHost)
 	{
-		const float ShW = 178.f, SwW = 140.f, RdW = 148.f, StW = 264.f, Gap = 12.f;
-		const float TotalW = ShW + SwW + RdW + StW + Gap * 3.f;
-		float Bx = Cx - TotalW * 0.5f;
+		const float StartW = 248.f;
+		Rx -= StartW;
+		LobbyQuickStartRect = FBox2f(FVector2f(Rx, FootY + 2.f), FVector2f(Rx + StartW, FootY + FootH - 2.f));
+		const bool bQH = LobbyQuickStartRect.IsInside(MouseRef);
+		D.L = BaseL + 1;
+		D.ChamferGradV(LobbyQuickStartRect.Min.X, LobbyQuickStartRect.Min.Y, StartW, FootH - 4.f, 9.f, 3.f, 9.f, 3.f,
+			bQH ? Hex(TEXT("E71E24")) : KWUI::Red, bQH ? KWUI::Red : DeepRed);
+		D.ChamferStroke(LobbyQuickStartRect.Min.X, LobbyQuickStartRect.Min.Y, StartW, FootH - 4.f, 9.f, 3.f, 9.f, 3.f,
+			bQH ? White : WithA(White, 0.45f), 1.7f);
+		D.L = BaseL + 2;
+		D.TextV(TEXT("\u25B6   START MATCH"), LobbyQuickStartRect.GetCenter().X, LobbyQuickStartRect.GetCenter().Y, Font(TEXT("Black"), 11.5f), White, EAlign::Center);
 
-		auto DrawActionBtn = [&](FBox2f& OutR, float W, const TCHAR* Label, const FLinearColor& Fill, const FLinearColor& HovFill, const FLinearColor& Border, bool bPrimary = false)
-		{
-			OutR = FBox2f(FVector2f(Bx, BarY), FVector2f(Bx + W, BarY + BarH));
-			const bool bH = OutR.IsInside(MouseRef);
-			D.L = BaseL + 1;
-			if (bPrimary)
-			{
-				D.ChamferGradV(Bx, BarY, W, BarH, 9.f, 3.f, 9.f, 3.f, bH ? HovFill : Fill, bH ? Fill : DeepRed);
-			}
-			else
-			{
-				D.Chamfer(Bx, BarY, W, BarH, 7.f, 3.f, 7.f, 3.f, bH ? HovFill : Fill);
-			}
-			D.ChamferStroke(Bx, BarY, W, BarH, bPrimary ? 9.f : 7.f, 3.f, bPrimary ? 9.f : 7.f, 3.f, bH ? White : Border, bPrimary ? 1.6f : 1.2f);
-			D.L = BaseL + 2;
-			D.TextV(Label, Bx + W * 0.5f, BarY + BarH * 0.5f, Font(TEXT("Black"), bPrimary ? 10.5f : 8.6f), White, EAlign::Center);
-			Bx += W + Gap;
-		};
+		const float PickW = 166.f;
+		Rx -= (PickW + 10.f);
+		LobbyStartSelectRect = FBox2f(FVector2f(Rx, FootY + 6.f), FVector2f(Rx + PickW, FootY + FootH - 6.f));
+		const bool bPH = LobbyStartSelectRect.IsInside(MouseRef);
+		D.L = BaseL + 1;
+		D.Chamfer(LobbyStartSelectRect.Min.X, LobbyStartSelectRect.Min.Y, PickW, FootH - 12.f, 7.f, 3.f, 7.f, 3.f,
+			bPH ? Hex(TEXT("1D8FE1"), 0.85f) : Hex(TEXT("0D314F"), 0.92f));
+		D.ChamferStroke(LobbyStartSelectRect.Min.X, LobbyStartSelectRect.Min.Y, PickW, FootH - 12.f, 7.f, 3.f, 7.f, 3.f,
+			bPH ? White : Cyan, 1.3f);
+		D.L = BaseL + 2;
+		D.TextV(TEXT("PICK HERO"), LobbyStartSelectRect.GetCenter().X, LobbyStartSelectRect.GetCenter().Y, Font(TEXT("Black"), 9.2f), White, EAlign::Center);
 
-		DrawActionBtn(LobbyShuffleRect, ShW, TEXT("BALANCED SHUFFLE"), Hex(TEXT("0D263A"), 0.92f), Hex(TEXT("1D5A82"), 0.95f), Cyan);
-		DrawActionBtn(LobbySwapRect, SwW, TEXT("SWAP SIDES"), Hex(TEXT("0D263A"), 0.92f), Hex(TEXT("1D5A82"), 0.95f), Hex(TEXT("5C768A")));
-		const bool bMeReady = MyEntry && MyEntry->bReady;
-		DrawActionBtn(LobbyReadyRect, RdW, bMeReady ? TEXT("READY \u2713") : TEXT("READY UP"),
-			bMeReady ? Hex(TEXT("14532D"), 0.95f) : Hex(TEXT("0D263A"), 0.92f),
-			bMeReady ? Emerald : Hex(TEXT("15803D"), 0.95f), bMeReady ? Emerald : Hex(TEXT("22C55E"), 0.7f));
-		DrawActionBtn(LobbyStartSelectRect, StW, TEXT("\u25B6   ENTER HERO SELECT"), KWUI::Red, Hex(TEXT("E71E24")), WithA(White, 0.5f), true);
+		const float ReadyW = 142.f;
+		Rx -= (ReadyW + 10.f);
+		LobbyReadyRect = FBox2f(FVector2f(Rx, FootY + 6.f), FVector2f(Rx + ReadyW, FootY + FootH - 6.f));
+		const bool bRH = LobbyReadyRect.IsInside(MouseRef);
+		D.L = BaseL + 1;
+		D.Chamfer(LobbyReadyRect.Min.X, LobbyReadyRect.Min.Y, ReadyW, FootH - 12.f, 7.f, 3.f, 7.f, 3.f,
+			bMeReady ? Hex(TEXT("14532D"), 0.95f) : (bRH ? Hex(TEXT("15803D"), 0.92f) : Hex(TEXT("0D263A"), 0.92f)));
+		D.ChamferStroke(LobbyReadyRect.Min.X, LobbyReadyRect.Min.Y, ReadyW, FootH - 12.f, 7.f, 3.f, 7.f, 3.f,
+			bMeReady ? Emerald : Hex(TEXT("22C55E"), 0.7f), 1.2f);
+		D.L = BaseL + 2;
+		D.TextV(bMeReady ? TEXT("READY \u2713") : TEXT("READY UP"), LobbyReadyRect.GetCenter().X, LobbyReadyRect.GetCenter().Y, Font(TEXT("Black"), 8.8f), White, EAlign::Center);
 	}
 	else
 	{
-		const bool bMeReady = MyEntry && MyEntry->bReady;
-		const float RdW = 190.f;
-		LobbyReadyRect = FBox2f(FVector2f(Cx - 260.f, BarY), FVector2f(Cx - 260.f + RdW, BarY + BarH));
-		const bool bRHov = LobbyReadyRect.IsInside(MouseRef);
+		const float WaitW = 290.f;
+		Rx -= WaitW;
 		D.L = BaseL + 1;
-		D.Chamfer(LobbyReadyRect.Min.X, BarY, RdW, BarH, 8.f, 3.f, 8.f, 3.f,
-			bMeReady ? Hex(TEXT("14532D"), 0.95f) : (bRHov ? Hex(TEXT("15803D"), 0.92f) : Hex(TEXT("0D263A"), 0.92f)));
-		D.ChamferStroke(LobbyReadyRect.Min.X, BarY, RdW, BarH, 8.f, 3.f, 8.f, 3.f, bMeReady ? Emerald : Cyan, 1.4f);
-		D.Chamfer(Cx - 54.f, BarY, 314.f, BarH, 8.f, 3.f, 8.f, 3.f, Hex(TEXT("071826"), 0.86f));
-		D.ChamferStroke(Cx - 54.f, BarY, 314.f, BarH, 8.f, 3.f, 8.f, 3.f, Hex(TEXT("22618A"), 0.65f), 1.f);
+		D.Chamfer(Rx, FootY + 6.f, WaitW, FootH - 12.f, 7.f, 3.f, 7.f, 3.f, Hex(TEXT("071826"), 0.88f));
+		D.ChamferStroke(Rx, FootY + 6.f, WaitW, FootH - 12.f, 7.f, 3.f, 7.f, 3.f, Hex(TEXT("22618A"), 0.65f), 1.f);
 		D.L = BaseL + 2;
-		D.TextV(bMeReady ? TEXT("READY  \u2713") : TEXT("READY UP"), LobbyReadyRect.GetCenter().X, BarY + BarH * 0.5f, Font(TEXT("Black"), 10.f), White, EAlign::Center);
-		D.TextV(TEXT("Waiting for Host to start Hero Select..."), Cx + 103.f, BarY + BarH * 0.5f, Font(TEXT("Bold"), 8.4f), Hex(TEXT("9AD7FF")), EAlign::Center);
-	}
+		D.TextV(TEXT("Waiting for Host to start match..."), Rx + WaitW * 0.5f, FootY + FootH * 0.5f, Font(TEXT("Bold"), 8.4f), Hex(TEXT("9AD7FF")), EAlign::Center);
 
-	// ---- BOTTOM SECTION: 4 BROADCAST / SPECTATOR CHANNELS (Left) + LOBBY CHAT (Right) ----
-	const float BotY = BarY + BarH + 18.f;
-	const float BotH = (PY + PH - 20.f) - BotY;
-	const float SpecAreaW = 1044.f;
-	const float SpecX = PX + 32.f;
-
-	// Broadcast Channels 2x2 Grid (exact Dota 2 Lobby order: CH 1/2 left col, CH 3/4 right col)
-	const float ChGapX = 16.f, ChGapY = 12.f;
-	const float ChW = (SpecAreaW - ChGapX) * 0.5f;
-	const float ChH = (BotH - 28.f - ChGapY) * 0.5f;
-	int32 SpecCount = 0;
-	if (GS)
-	{
-		for (const FKWLobbyPlayer& P : GS->LobbyPlayers) { if (P.Team == 2) ++SpecCount; }
-	}
-	D.L = BaseL + 2;
-	D.Text(TEXT("BROADCAST / SPECTATOR CHANNELS"), SpecX, BotY, Font(TEXT("Black"), 9.2f), Hex(TEXT("D8B4FE")));
-	D.Text(FString::Printf(TEXT("%d / 4 WATCHING"), SpecCount), SpecX + SpecAreaW, BotY + 1.f, Font(TEXT("Bold"), 8.0f), Hex(TEXT("C084FC")), EAlign::Right);
-
-	for (int32 Ch = 0; Ch < 4; ++Ch)
-	{
-		const int32 Col = Ch / 2;
-		const int32 Row = Ch % 2;
-		const float X = SpecX + Col * (ChW + ChGapX);
-		const float Y = BotY + 24.f + Row * (ChH + ChGapY);
-		const FBox2f CardR(FVector2f(X, Y), FVector2f(X + ChW, Y + ChH));
-		LobbySpecSlotRects[Ch] = CardR;
-		const FKWLobbyPlayer* Spec = GS ? GS->FindSlotOccupant(2, Ch) : nullptr;
-		const bool bIsMe = Spec && Spec->PlayerId == MyId;
-		const bool bHov = !Spec && CardR.IsInside(MouseRef);
-
+		const float ReadyW = 178.f;
+		Rx -= (ReadyW + 10.f);
+		LobbyReadyRect = FBox2f(FVector2f(Rx, FootY + 4.f), FVector2f(Rx + ReadyW, FootY + FootH - 4.f));
+		const bool bRH = LobbyReadyRect.IsInside(MouseRef);
 		D.L = BaseL + 1;
-		D.Chamfer(X, Y, ChW, ChH, 9.f, 3.f, 9.f, 3.f,
-			Spec ? Hex(TEXT("18102C"), 0.92f) : (bHov ? Hex(TEXT("22143D"), 0.90f) : Hex(TEXT("071522"), 0.86f)));
-		D.ChamferStroke(X, Y, ChW, ChH, 9.f, 3.f, 9.f, 3.f,
-			bIsMe ? Cyan : (Spec ? Purp : (bHov ? Hex(TEXT("C084FC")) : Hex(TEXT("22618A"), 0.55f))), (bIsMe || bHov) ? 1.5f : 1.f);
-		D.Rect(X + 10.f, Y + 32.f, ChW - 20.f, 1.f, Hex(TEXT("A855F7"), 0.30f));
-
+		D.Chamfer(LobbyReadyRect.Min.X, LobbyReadyRect.Min.Y, ReadyW, FootH - 8.f, 8.f, 3.f, 8.f, 3.f,
+			bMeReady ? Hex(TEXT("14532D"), 0.95f) : (bRH ? Hex(TEXT("15803D"), 0.92f) : Hex(TEXT("0D263A"), 0.92f)));
+		D.ChamferStroke(LobbyReadyRect.Min.X, LobbyReadyRect.Min.Y, ReadyW, FootH - 8.f, 8.f, 3.f, 8.f, 3.f,
+			bMeReady ? Emerald : Cyan, 1.4f);
 		D.L = BaseL + 2;
-		D.TextV(FString::Printf(TEXT("BROADCAST CHANNEL %d"), Ch + 1), X + 14.f, Y + 16.f, Font(TEXT("Black"), 8.4f), Light);
-		if (Spec)
-		{
-			D.TextV(bIsMe ? TEXT("YOUR CHANNEL \u2713") : TEXT("OCCUPIED"), X + ChW - 14.f, Y + 16.f, Font(TEXT("Black"), 7.4f), bIsMe ? Cyan : Hex(TEXT("C084FC")), EAlign::Right);
-			D.L = BaseL + 1;
-			D.Disc(FVector2f(X + 24.f, Y + 58.f), 5.f, WithA(Purp, 0.35f * Pulse));
-			D.Disc(FVector2f(X + 24.f, Y + 58.f), 3.4f, Hex(TEXT("E879F9")));
-			if (bIsHost && !Spec->bIsHost)
-			{
-				const FBox2f KickR(FVector2f(X + ChW - 36.f, Y + 46.f), FVector2f(X + ChW - 12.f, Y + 70.f));
-				LobbySpecKickRects[Ch] = KickR;
-				LobbySpecKickIds[Ch] = Spec->PlayerId;
-				const bool bKHov = KickR.IsInside(MouseRef);
-				D.Chamfer(KickR.Min.X, KickR.Min.Y, 24.f, 24.f, 4.f, 2.f, 4.f, 2.f, bKHov ? KWUI::Red : Hex(TEXT("1C141A"), 0.9f));
-				D.Line(KickR.GetCenter() + FVector2f(-4, -4), KickR.GetCenter() + FVector2f(4, 4), White, 1.6f);
-				D.Line(KickR.GetCenter() + FVector2f(4, -4), KickR.GetCenter() + FVector2f(-4, 4), White, 1.6f);
-			}
-			D.L = BaseL + 2;
-			D.TextV(Spec->PlayerName + (Spec->bIsHost ? TEXT("  [HOST]") : TEXT("")) + (bIsMe ? TEXT("  [YOU]") : TEXT("")),
-				X + 38.f, Y + 58.f, Font(TEXT("Black"), 10.5f), bIsMe ? Gold : White);
-			D.Text(TEXT("Live Spectator  \u00B7  Free Cam, 1-9 Hero Jump & Broadcast HUD"),
-				X + 38.f, Y + 78.f, Font(TEXT("Medium"), 7.4f), Hex(TEXT("C4B5FD")));
-		}
-		else
-		{
-			D.TextV(TEXT("Join Channel"), X + ChW - 14.f, Y + 16.f, Font(TEXT("Black"), 8.0f), bHov ? White : Cyan, EAlign::Right);
-			D.TextV(bHov ? TEXT("Click to join Broadcast Channel as Live Spectator") : TEXT("Open Broadcast Seat  \u00B7  Watch live without taking a hero slot"),
-				X + ChW * 0.5f, Y + ChH * 0.62f, Font(TEXT("Medium"), 7.8f), bHov ? Hex(TEXT("E9D5FF")) : Hex(TEXT("5C768A")), EAlign::Center);
-		}
+		D.TextV(bMeReady ? TEXT("READY  \u2713") : TEXT("READY UP"), LobbyReadyRect.GetCenter().X, LobbyReadyRect.GetCenter().Y, Font(TEXT("Black"), 9.8f), White, EAlign::Center);
 	}
-
-	// Lobby Chat Box on bottom-right
-	const float ChatX = SpecX + SpecAreaW + 20.f;
-	const float ChatW = (PX + PW - 32.f) - ChatX;
-	static const TArray<FKWLobbyChatMessage> EmptyChat;
-	DrawLobbyChatBox(D, GS ? GS->LobbyChat : EmptyChat, LobbyChatInput, bLobbyChatFocused,
-		ChatX, BotY, ChatW, BotH, BaseL, MouseRef, Now(), LobbyChatInputRect, LobbyChatSendRect, TEXT("LOBBY CHAT & ACTIVITY"));
 
 	D.L = BaseL;
 }
@@ -501,6 +545,7 @@ bool AKWHUD::HandleRoomLobbyMouseDown(FVector2f P, const FKey& Button)
 	AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr;
 	const AKWGameState* GS = GetKWGameState();
 	const bool bIsHost = GM != nullptr;
+	const int32 MyId = KWPC ? KWPC->LobbyPlayerId : 0;
 
 	if (LobbyChatInputRect.IsInside(P))
 	{
@@ -535,32 +580,78 @@ bool AKWHUD::HandleRoomLobbyMouseDown(FVector2f P, const FKey& Button)
 		return true;
 	}
 
-	// Kick buttons (checked before slot rows!)
-	if (bIsHost && KWPC)
+	if (LobbyAdvancedToggleRect.IsInside(P))
 	{
-		for (int32 I = 0; I < 5; ++I)
-		{
-			if (LobbyRedKickIds[I] > 0 && LobbyRedKickRects[I].IsInside(P)) { KWPC->RequestLobbyKickPlayer(LobbyRedKickIds[I]); return true; }
-			if (LobbyBlueKickIds[I] > 0 && LobbyBlueKickRects[I].IsInside(P)) { KWPC->RequestLobbyKickPlayer(LobbyBlueKickIds[I]); return true; }
-		}
-		for (int32 I = 0; I < 4; ++I)
-		{
-			if (LobbySpecKickIds[I] > 0 && LobbySpecKickRects[I].IsInside(P)) { KWPC->RequestLobbyKickPlayer(LobbySpecKickIds[I]); return true; }
-		}
+		bLobbyAdvancedOpen = !bLobbyAdvancedOpen;
+		if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+		return true;
 	}
 
-	// Team Slots + Broadcast Channels
-	if (KWPC)
+	// Host Kick & Per-Slot +AI / X buttons (checked BEFORE seat rows!)
+	if (bIsHost && KWPC)
 	{
 		UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this);
 		for (int32 I = 0; I < 5; ++I)
 		{
-			if (LobbyRedSlotRects[I].IsInside(P)) { if (Audio) Audio->PlayUiSfx(TEXT("lobby_join")); KWPC->RequestLobbyJoinSlot(KWTeam::Red, I); return true; }
-			if (LobbyBlueSlotRects[I].IsInside(P)) { if (Audio) Audio->PlayUiSfx(TEXT("lobby_join")); KWPC->RequestLobbyJoinSlot(KWTeam::Blue, I); return true; }
+			if (LobbyRedKickIds[I] > 0 && LobbyRedKickRects[I].IsInside(P)) { KWPC->RequestLobbyKickPlayer(LobbyRedKickIds[I]); return true; }
+			if (LobbyBlueKickIds[I] > 0 && LobbyBlueKickRects[I].IsInside(P)) { KWPC->RequestLobbyKickPlayer(LobbyBlueKickIds[I]); return true; }
+			if (LobbyRedBotBtnRects[I].GetSize().X > 1.f && LobbyRedBotBtnRects[I].IsInside(P)) { if (Audio) Audio->PlayUiSfx(TEXT("ui_click")); KWPC->RequestLobbyToggleSlotBot(KWTeam::Red, I); return true; }
+			if (LobbyBlueBotBtnRects[I].GetSize().X > 1.f && LobbyBlueBotBtnRects[I].IsInside(P)) { if (Audio) Audio->PlayUiSfx(TEXT("ui_click")); KWPC->RequestLobbyToggleSlotBot(KWTeam::Blue, I); return true; }
+		}
+	}
+
+	if (KWPC)
+	{
+		UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this);
+		if (LobbySpectateBtnRect.IsInside(P))
+		{
+			if (Audio) Audio->PlayUiSfx(TEXT("lobby_join"));
+			int32 FreeCh = 0;
+			if (GS) { for (int32 C = 0; C < 4; ++C) { if (!GS->FindSlotOccupant(2, C)) { FreeCh = C; break; } } }
+			KWPC->RequestLobbyJoinSlot(2, FreeCh);
+			return true;
+		}
+		for (int32 I = 0; I < 5; ++I)
+		{
+			if (LobbyRedSlotRects[I].GetSize().X > 1.f && LobbyRedSlotRects[I].IsInside(P))
+			{
+				const FKWLobbyPlayer* Occ = GS ? GS->FindSlotOccupant(KWTeam::Red, I) : nullptr;
+				if (Occ && Occ->PlayerId == MyId)
+				{
+					if (Audio) Audio->PlayUiSfx(TEXT("ui_click"));
+					KWPC->RequestLobbyCycleHero();
+				}
+				else
+				{
+					if (Audio) Audio->PlayUiSfx(TEXT("lobby_join"));
+					KWPC->RequestLobbyJoinSlot(KWTeam::Red, I);
+				}
+				return true;
+			}
+			if (LobbyBlueSlotRects[I].GetSize().X > 1.f && LobbyBlueSlotRects[I].IsInside(P))
+			{
+				const FKWLobbyPlayer* Occ = GS ? GS->FindSlotOccupant(KWTeam::Blue, I) : nullptr;
+				if (Occ && Occ->PlayerId == MyId)
+				{
+					if (Audio) Audio->PlayUiSfx(TEXT("ui_click"));
+					KWPC->RequestLobbyCycleHero();
+				}
+				else
+				{
+					if (Audio) Audio->PlayUiSfx(TEXT("lobby_join"));
+					KWPC->RequestLobbyJoinSlot(KWTeam::Blue, I);
+				}
+				return true;
+			}
 		}
 		for (int32 I = 0; I < 4; ++I)
 		{
-			if (LobbySpecSlotRects[I].IsInside(P)) { if (Audio) Audio->PlayUiSfx(TEXT("lobby_join")); KWPC->RequestLobbyJoinSlot(2, I); return true; }
+			if (LobbySpecSlotRects[I].GetSize().X > 1.f && LobbySpecSlotRects[I].IsInside(P))
+			{
+				if (Audio) Audio->PlayUiSfx(TEXT("lobby_join"));
+				KWPC->RequestLobbyJoinSlot(2, I);
+				return true;
+			}
 		}
 		if (LobbyReadyRect.IsInside(P))
 		{
@@ -570,21 +661,56 @@ bool AKWHUD::HandleRoomLobbyMouseDown(FVector2f P, const FKey& Button)
 		}
 		if (bIsHost && GS)
 		{
-			static const int32 TeamChoices[4] = { 2, 3, 4, 5 };
+			static const int32 TeamChoices[5] = { 1, 2, 3, 4, 5 };
 			static const int32 KillChoices[4] = { 15, 30, 50, 100 };
+			for (int32 I = 0; I < 5; ++I)
+			{
+				if (LobbyTeamSizeRects[I].GetSize().X > 1.f && LobbyTeamSizeRects[I].IsInside(P))
+				{
+					if (Audio) Audio->PlayUiSfx(TEXT("ui_click"));
+					KWPC->RequestLobbySetSettings(TeamChoices[I], GS->GetKillLimit(), GS->bFillWithBots);
+					return true;
+				}
+			}
 			for (int32 I = 0; I < 4; ++I)
 			{
-				if (LobbyTeamSizeRects[I].IsInside(P)) { if (Audio) Audio->PlayUiSfx(TEXT("ui_click")); KWPC->RequestLobbySetSettings(TeamChoices[I], GS->GetKillLimit(), GS->bFillWithBots); return true; }
-				if (LobbyKillLimitRects[I].IsInside(P)) { if (Audio) Audio->PlayUiSfx(TEXT("ui_click")); KWPC->RequestLobbySetSettings(GS->TeamSize, KillChoices[I], GS->bFillWithBots); return true; }
+				if (LobbyKillLimitRects[I].GetSize().X > 1.f && LobbyKillLimitRects[I].IsInside(P))
+				{
+					if (Audio) Audio->PlayUiSfx(TEXT("ui_click"));
+					KWPC->RequestLobbySetSettings(GS->TeamSize, KillChoices[I], GS->bFillWithBots);
+					return true;
+				}
 			}
-			if (LobbyFillBotsRect.IsInside(P)) { if (Audio) Audio->PlayUiSfx(TEXT("ui_click")); KWPC->RequestLobbySetSettings(GS->TeamSize, GS->GetKillLimit(), !GS->bFillWithBots); return true; }
-			if (LobbyShuffleRect.IsInside(P)) { if (Audio) Audio->PlayUiSfx(TEXT("ui_click")); KWPC->RequestLobbyBalancedShuffle(); return true; }
-			if (LobbySwapRect.IsInside(P)) { if (Audio) Audio->PlayUiSfx(TEXT("ui_click")); KWPC->RequestLobbySwapTeams(); return true; }
+			if (LobbyFillBotsRect.IsInside(P))
+			{
+				if (Audio) Audio->PlayUiSfx(TEXT("ui_click"));
+				KWPC->RequestLobbySetSettings(GS->TeamSize, GS->GetKillLimit(), !GS->bFillWithBots);
+				return true;
+			}
+			if (LobbyShuffleRect.GetSize().X > 1.f && LobbyShuffleRect.IsInside(P))
+			{
+				if (Audio) Audio->PlayUiSfx(TEXT("ui_click"));
+				KWPC->RequestLobbyBalancedShuffle();
+				return true;
+			}
+			if (LobbySwapRect.GetSize().X > 1.f && LobbySwapRect.IsInside(P))
+			{
+				if (Audio) Audio->PlayUiSfx(TEXT("ui_click"));
+				KWPC->RequestLobbySwapTeams();
+				return true;
+			}
 			if (LobbyStartSelectRect.IsInside(P))
+			{
+				if (Audio) Audio->PlayUiSfx(TEXT("ui_click"));
+				bRoomLobbyForced = false;
+				KWPC->RequestLobbyStartHeroSelect();
+				return true;
+			}
+			if (LobbyQuickStartRect.IsInside(P))
 			{
 				if (Audio) Audio->PlayUiSfx(TEXT("hero_lock_in"));
 				bRoomLobbyForced = false;
-				KWPC->RequestLobbyStartHeroSelect();
+				KWPC->RequestLobbyStartMatchDirect();
 				return true;
 			}
 		}
@@ -780,11 +906,12 @@ void AKWHUD::PaintHeroSelect(FKWDraw& D)
 			{
 				const float TextX = Team == 0 ? (SX + 90.f) : (SX + SideW - 90.f);
 				const EAlign Al = Team == 0 ? EAlign::Left : EAlign::Right;
+				const bool bSlotBot = bActiveSeat && GS && GS->IsSlotBotEnabled((uint8)Team, Slot);
 				D.L = BaseL + 2;
-				D.TextV(bActiveSeat ? TEXT("AI") : TEXT("-"), PCent.X, PCent.Y, Font(TEXT("Black"), 11.f), Hex(TEXT("5C768A")), EAlign::Center);
-				D.Text(bActiveSeat ? ((GS && GS->bFillWithBots) ? TEXT("AI BOT AUTO-DRAFT") : TEXT("EMPTY SEAT")) : TEXT("INACTIVE SLOT"),
+				D.TextV(bSlotBot ? TEXT("AI") : TEXT("-"), PCent.X, PCent.Y, Font(TEXT("Black"), 11.f), Hex(TEXT("5C768A")), EAlign::Center);
+				D.Text(bActiveSeat ? (bSlotBot ? TEXT("AI BOT AUTO-DRAFT") : TEXT("EMPTY SEAT")) : TEXT("INACTIVE SLOT"),
 					TextX, RY + 24.f, Font(TEXT("Bold"), 8.6f), Hex(TEXT("5C768A")), Al);
-				if (bActiveSeat && GS && GS->bFillWithBots)
+				if (bSlotBot)
 				{
 					D.Text(TEXT("Balanced Role Assigned on Start"), TextX, RY + 44.f, Font(TEXT("Medium"), 7.2f), Hex(TEXT("446075")), Al);
 				}
@@ -1018,25 +1145,26 @@ void AKWHUD::PaintHeroSelect(FKWDraw& D)
 	const FString AttrFull = UKWHeroData::GetAttrFullName(Sel.Classification);
 	const float AttrW = D.Measure(AttrFull, Font(TEXT("Black"), 7.6f)).X + 18.f;
 	D.L = BaseL + 1;
-	D.Chamfer(InfoX, PrevY + 16.f, AttrW, 20.f, 4.f, 2.f, 4.f, 2.f, WithA(SelAttrCol, 0.25f));
-	D.ChamferStroke(InfoX, PrevY + 16.f, AttrW, 20.f, 4.f, 2.f, 4.f, 2.f, SelAttrCol, 1.2f);
+	D.Chamfer(InfoX, PrevY + 14.f, AttrW, 20.f, 4.f, 2.f, 4.f, 2.f, WithA(SelAttrCol, 0.25f));
+	D.ChamferStroke(InfoX, PrevY + 14.f, AttrW, 20.f, 4.f, 2.f, 4.f, 2.f, SelAttrCol, 1.2f);
 	D.L = BaseL + 2;
-	D.TextV(AttrFull, InfoX + AttrW * 0.5f, PrevY + 26.f, Font(TEXT("Black"), 7.6f), SelAttrCol, EAlign::Center);
+	D.TextV(AttrFull, InfoX + AttrW * 0.5f, PrevY + 24.f, Font(TEXT("Black"), 7.6f), SelAttrCol, EAlign::Center);
 	D.TextV(FString::Printf(TEXT("%s   \u00B7   %s"), *Sel.Role.ToString().ToUpper(), bRanged ? TEXT("RANGED") : TEXT("MELEE")),
-		InfoX + AttrW + 12.f, PrevY + 26.f, Font(TEXT("Bold"), 8.0f), Cyan);
-	D.Text(Sel.DisplayName.ToString().ToUpper(), InfoX, PrevY + 40.f, Font(TEXT("Black"), 18.5f), White);
+		InfoX + AttrW + 12.f, PrevY + 24.f, Font(TEXT("Bold"), 8.0f), Cyan);
+	D.Text(Sel.DisplayName.ToString().ToUpper(), InfoX, PrevY + 36.f, Font(TEXT("Black"), 18.5f), White);
 	D.Text(FString::Printf(TEXT("WEAPON: %s   \u00B7   ARMOR: %s"), *WeaponName, *ArmorName),
-		InfoX, PrevY + 74.f, Font(TEXT("Medium"), 7.8f), Hex(TEXT("B7D9F0")));
+		InfoX, PrevY + 64.f, Font(TEXT("Medium"), 7.8f), Hex(TEXT("B7D9F0")));
 
-	// Skills Q W E D R F
+	// Skills Q W E D R F with per-hero skill icons & corner keybind badges
 	static const TCHAR* KeyLabels[6] = { TEXT("Q"), TEXT("W"), TEXT("E"), TEXT("D"), TEXT("R"), TEXT("F") };
 	FString HoveredSkill;
-	const float SkW = 72.f, SkH = 26.f, SkGap = 7.f;
+	const float SkS = 54.f, SkGap = 11.f;
 	for (int32 I = 0; I < 6; ++I)
 	{
-		const float SX = InfoX + I * (SkW + SkGap);
-		const float SY = PrevY + 98.f;
-		const FBox2f SR(FVector2f(SX, SY), FVector2f(SX + SkW, SY + SkH));
+		const EKWSkillSlot Slot = KWSlotFromIndex(I);
+		const float SX = InfoX + I * (SkS + SkGap);
+		const float SY = PrevY + 84.f;
+		const FBox2f SR(FVector2f(SX, SY), FVector2f(SX + SkS, SY + SkS));
 		const bool bSH = SR.IsInside(MouseRef);
 		const FLinearColor SC = SelSkills.IsValidIndex(I) ? SelSkills[I].VfxColor : Cyan;
 		if (bSH && SelSkills.IsValidIndex(I))
@@ -1044,17 +1172,31 @@ void AKWHUD::PaintHeroSelect(FKWDraw& D)
 			HoveredSkill = FString::Printf(TEXT("[%s] %s"), KeyLabels[I], *SelSkills[I].DisplayName.ToString());
 		}
 		D.L = BaseL + 1;
-		D.Chamfer(SX, SY, SkW, SkH, 5.f, 2.f, 5.f, 2.f, bSH ? WithA(SC, 0.35f) : Hex(TEXT("0A2438"), 0.9f));
-		D.ChamferStroke(SX, SY, SkW, SkH, 5.f, 2.f, 5.f, 2.f, bSH ? White : WithA(SC, 0.78f), 1.1f);
-		D.L = BaseL + 2;
-		D.TextV(KeyLabels[I], SX + SkW * 0.5f, SY + SkH * 0.5f, Font(TEXT("Black"), 8.6f), White, EAlign::Center);
+		D.Chamfer(SX, SY, SkS, SkS, 6.f, 2.f, 6.f, 2.f, Hex(TEXT("061420"), 0.94f));
+		if (const FSlateBrush* Icon = GetHeroSkillIcon(Sel.Id, Slot))
+		{
+			D.L = BaseL + 2;
+			D.TexChamfer(*Icon, SX + 1.5f, SY + 1.5f, SkS - 3.f, SkS - 3.f, 5.f, FBox2f(FVector2f(0.f, 0.f), FVector2f(1.f, 1.f)), FLinearColor::White);
+		}
+		else
+		{
+			D.L = BaseL + 2;
+			D.ChamferGradV(SX + 1.5f, SY + 1.5f, SkS - 3.f, SkS - 3.f, 5.f, 2.f, 5.f, 2.f, Lerp(SC, Navy, 0.48f), Hex(TEXT("061420")));
+			DrawSkillGlyph(D, Slot, FVector2f(SX + SkS * 0.5f, SY + SkS * 0.5f + 2.f), SkS * 0.56f, Light);
+		}
+		D.L = BaseL + 3;
+		D.ChamferStroke(SX, SY, SkS, SkS, 6.f, 2.f, 6.f, 2.f, bSH ? White : WithA(SC, 0.88f), bSH ? 2.0f : 1.3f);
+		const float BadgeW = 18.f, BadgeH = 15.f;
+		D.Chamfer(SX + 1.5f, SY + 1.5f, BadgeW, BadgeH, 4.f, 0.f, 4.f, 0.f, bSH ? SC : Hex(TEXT("05121D"), 0.88f));
+		D.ChamferStroke(SX + 1.5f, SY + 1.5f, BadgeW, BadgeH, 4.f, 0.f, 4.f, 0.f, bSH ? White : WithA(SC, 0.78f), 0.9f);
+		D.TextV(KeyLabels[I], SX + 1.5f + BadgeW * 0.5f, SY + 1.5f + BadgeH * 0.5f, Font(TEXT("Black"), 7.4f), bSH ? Ink : White, EAlign::Center);
 	}
 	D.L = BaseL + 2;
 	D.Text(FString::Printf(TEXT("STR %.0f (+%.1f)     AGI %.0f (+%.1f)     INT %.0f (+%.1f)"),
 		Sel.Str, Sel.StrGain, Sel.Agi, Sel.AgiGain, Sel.Int, Sel.IntGain),
-		InfoX, PrevY + 136.f, Font(TEXT("Bold"), 8.4f), Light);
+		InfoX, PrevY + 146.f, Font(TEXT("Bold"), 8.4f), Light);
 	D.Text(!HoveredSkill.IsEmpty() ? HoveredSkill : UKWHeroData::GetAttrBonusSummary(Sel.Classification),
-		InfoX, PrevY + 158.f, Font(TEXT("Bold"), 7.8f), !HoveredSkill.IsEmpty() ? Gold : WithA(SelAttrCol, 0.95f));
+		InfoX, PrevY + 167.f, Font(TEXT("Bold"), 7.8f), !HoveredSkill.IsEmpty() ? Gold : WithA(SelAttrCol, 0.95f));
 
 	// Right column of preview strip: Combat Profile Bars
 	const float StatX = CenterX + CenterW - 310.f, StatW = 286.f;
@@ -1242,6 +1384,308 @@ bool AKWHUD::HandleHeroSelectMouseDown(FVector2f P, const FKey& Button)
 			Audio->PlayHeroVoice(LockId, TEXT("ult"), true, true);
 		}
 		return true;
+	}
+	return true;
+}
+
+// =====================================================================================================================
+// 3. PRE-MATCH LOADING ANIMATION, WAITING FOR OTHER PLAYERS & 3-2-1-FIGHT! COUNTDOWN
+// =====================================================================================================================
+
+void AKWHUD::PaintPreMatchOverlay(FKWDraw& D)
+{
+	const AKWGameState* GS = GetKWGameState();
+	if (!GS || GS->PreMatchStage == EKWPreMatchStage::None)
+	{
+		PreMatchForceStartRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+		return;
+	}
+
+	const int32 BaseL = D.L;
+	const float Cx = D.Size.X * 0.5f;
+	const float Cy = D.Size.Y * 0.5f;
+	const double T = Now();
+	const float Pulse = 0.58f + 0.42f * FMath::Sin((float)T * 5.2f);
+	const bool bIsHost = GetWorld() && GetWorld()->GetAuthGameMode<AKWGameMode>() != nullptr;
+	const EKWPreMatchStage Stage = GS->PreMatchStage;
+	const FString MapLabel = GS->ModeName.IsEmpty() ? TEXT("CLASSIC KILL RACE") : GS->ModeName.ToString().ToUpper();
+
+	PreMatchForceStartRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+
+	// ---- STAGE A: COUNTDOWN (3 -> 2 -> 1) & FIGHT! OVER LIVE 3D ARENA ----
+	if (Stage == EKWPreMatchStage::Countdown || Stage == EKWPreMatchStage::Fight)
+	{
+		const bool bFight = (Stage == EKWPreMatchStage::Fight);
+		const float PopElapsed = (float)FMath::Max(0.0, T - PreMatchCountPopStart);
+		const float PopT = FMath::Clamp(PopElapsed / 0.28f, 0.f, 1.f);
+		const float PopScale = FMath::Lerp(1.65f, 1.0f, 1.f - FMath::Pow(1.f - PopT, 3.f));
+		const float AlphaFade = bFight ? FMath::Clamp(1.f - FMath::Max(0.f, PopElapsed - 0.50f) / 0.38f, 0.f, 1.f) : 1.f;
+
+		D.L = BaseL;
+		D.RectGradV(0.f, 0.f, D.Size.X, D.Size.Y,
+			FLinearColor(0.01f, 0.03f, 0.06f, (bFight ? 0.32f : 0.52f) * AlphaFade),
+			FLinearColor(0.005f, 0.015f, 0.035f, (bFight ? 0.44f : 0.68f) * AlphaFade));
+
+		// Animated shockwave ring behind countdown number
+		const float RingR = bFight ? (110.f + PopElapsed * 240.f) : (96.f + PopT * 42.f);
+		const FLinearColor RingCol = bFight ? WithA(Gold, 0.55f * AlphaFade) : WithA(Cyan, 0.42f * (1.f - PopT * 0.55f));
+		D.L = BaseL + 1;
+		D.Ring(FVector2f(Cx, Cy), RingR, RingR + 5.f, RingCol);
+		D.Ring(FVector2f(Cx, Cy), RingR * 0.78f, RingR * 0.78f + 2.5f, WithA(bFight ? KWUI::Red : Blue, 0.42f * AlphaFade));
+
+		D.L = BaseL + 2;
+		const FString Kicker = bFight ? TEXT("ARENA GATES OPEN  \u2014  ENGAGE!") : TEXT("MATCH STARTING IN");
+		D.TextV(Kicker, Cx, Cy - 118.f, Font(TEXT("Black"), 15.f), WithA(Cyan, AlphaFade), EAlign::Center);
+
+		const int32 SecVal = FMath::Max(1, FMath::CeilToInt(GS->GetPreMatchCountdownRemaining()));
+		const FString BigTxt = bFight ? TEXT("FIGHT!") : FString::FromInt(SecVal);
+		const FLinearColor BigCol = bFight ? WithA(Gold, AlphaFade) : WithA(White, AlphaFade);
+		D.TextScaled(BigTxt, Cx, Cy + 4.f, PopScale,
+			Font(TEXT("Black"), bFight ? 92.f : 112.f, 4.f, FLinearColor(0.f, 0.f, 0.f, 0.90f * AlphaFade)), BigCol);
+
+		// Map + Kill Limit pill strip underneath
+		const FString MetaLine = FString::Printf(TEXT("%s   \u00B7   FIRST TO %d KILLS"), *MapLabel, GS->GetKillLimit());
+		D.TextV(MetaLine, Cx, Cy + 116.f, Font(TEXT("Black"), 10.5f), WithA(Light, 0.88f * AlphaFade), EAlign::Center);
+		D.L = BaseL;
+		return;
+	}
+
+	// ---- STAGE B: LOADING ANIMATION & WAITING FOR OTHER PLAYERS (X/Y READY) ----
+	const bool bWaiting = (Stage == EKWPreMatchStage::Waiting) || (bSentPreMatchLoaded && GS->PreMatchTotalHumans > 1);
+	const int32 PctInt = FMath::Clamp(FMath::RoundToInt(PreMatchLocalLoadPct), 0, 100);
+
+	// Fullscreen PC Worth dark tech backdrop
+	D.L = BaseL;
+	D.RectGradV(0.f, 0.f, D.Size.X, D.Size.Y, Hex(TEXT("081C2E"), 0.97f), Hex(TEXT("040C16"), 0.99f));
+	D.RectGradH(0.f, 0.f, 480.f, D.Size.Y, WithA(KWUI::Red, 0.14f), WithA(KWUI::Red, 0.f));
+	D.RectGradH(D.Size.X - 480.f, 0.f, 480.f, D.Size.Y, WithA(Blue, 0.f), WithA(Blue, 0.14f));
+
+	// Top PC Worth Logo + Match Pills
+	float TopY = 66.f;
+	if (BrandLogo)
+	{
+		const float LogoH = 54.f;
+		const float LogoW = LogoH * (BrandLogo->GetSizeX() / FMath::Max(1.f, (float)BrandLogo->GetSizeY()));
+		D.L = BaseL + 2;
+		D.Image(BrandLogoBrush, Cx - LogoW * 0.5f, TopY, LogoW, LogoH);
+		TopY += LogoH + 18.f;
+	}
+	else if (BrandMark)
+	{
+		D.L = BaseL + 2;
+		D.Image(BrandBrush, Cx - 28.f, TopY, 56.f, 56.f * 515.f / 576.f);
+		TopY += 72.f;
+	}
+
+	const FString ModeMeta = FString::Printf(TEXT("%s   \u00B7   FIRST TO %d KILLS%s"),
+		*MapLabel, GS->GetKillLimit(),
+		GS->IsLanMatch() ? *FString::Printf(TEXT("   \u00B7   LAN %s"), *GS->LanHostAddress) : TEXT(""));
+	const float MetaW = FMath::Max(320.f, D.Measure(ModeMeta, Font(TEXT("Black"), 9.5f)).X + 44.f);
+	D.L = BaseL + 1;
+	D.Chamfer(Cx - MetaW * 0.5f, TopY, MetaW, 30.f, 6.f, 2.f, 6.f, 2.f, Hex(TEXT("0B243A"), 0.92f));
+	D.ChamferStroke(Cx - MetaW * 0.5f, TopY, MetaW, 30.f, 6.f, 2.f, 6.f, 2.f, WithA(Cyan, 0.65f), 1.2f);
+	D.L = BaseL + 2;
+	D.TextV(ModeMeta, Cx, TopY + 15.f, Font(TEXT("Black"), 9.5f), Cyan, EAlign::Center);
+
+	// ---- RED TEAM vs BLUE TEAM LINEUP WITH LIVE READY / LOADING BADGES ----
+	struct FPreCard
+	{
+		FString Name;
+		FName ClassId;
+		bool bHuman = false;
+		bool bHost = false;
+		bool bReady = true;
+	};
+	TArray<FPreCard> TeamCards[2];
+	const AKWPlayerController* LocalPC = GetKWController();
+	const int32 LocalId = LocalPC ? LocalPC->LobbyPlayerId : 0;
+
+	// Add human entries from replicated LobbyPlayers
+	for (const FKWLobbyPlayer& LP : GS->LobbyPlayers)
+	{
+		if (LP.Team > KWTeam::Blue) continue;
+		FPreCard C;
+		C.Name = LP.PlayerName;
+		C.ClassId = LP.SelectedClass;
+		C.bHuman = true;
+		C.bHost = LP.bIsHost;
+		C.bReady = LP.bArenaLoaded || ((LP.PlayerId == LocalId || (bIsHost && LP.bIsHost)) && PctInt >= 100);
+		TeamCards[LP.Team].Add(C);
+	}
+	// Add spawned AI bots (skip already-listed human heroes)
+	for (uint8 Team = 0; Team < 2; ++Team)
+	{
+		TArray<AKWHeroCharacter*> Spawned = GS->GetTeamHeroes(Team);
+		for (AKWHeroCharacter* H : Spawned)
+		{
+			if (!H || H->IsPlayerHero()) continue;
+			FPreCard C;
+			C.Name = H->GetDisplayName().ToString();
+			C.ClassId = H->GetClassDef().Id;
+			C.bHuman = false;
+			C.bHost = false;
+			C.bReady = true;
+			TeamCards[Team].Add(C);
+		}
+	}
+
+	const float ListTop = TopY + 62.f;
+	const float ColW = 470.f;
+	const float VsGap = 110.f;
+	const float RedX = Cx - VsGap * 0.5f - ColW;
+	const float BlueX = Cx + VsGap * 0.5f;
+	const float CardH = 62.f, CardGap = 10.f;
+
+	for (int32 Team = 0; Team < 2; ++Team)
+	{
+		const float X = Team == 0 ? RedX : BlueX;
+		const FLinearColor TC = Team == 0 ? KWUI::Red : Blue;
+		D.L = BaseL + 2;
+		D.Text(Team == 0 ? TEXT("RED TEAM") : TEXT("BLUE TEAM"), Team == 0 ? X : (X + ColW), ListTop,
+			Font(TEXT("Black"), 11.5f), Team == 0 ? Hex(TEXT("FF6B70")) : Hex(TEXT("60A5FA")),
+			Team == 0 ? EAlign::Left : EAlign::Right);
+		D.L = BaseL + 1;
+		D.Rect(X, ListTop + 26.f, ColW, 2.f, WithA(TC, 0.72f));
+
+		if (TeamCards[Team].Num() == 0)
+		{
+			D.Chamfer(X, ListTop + 38.f, ColW, CardH, 8.f, 3.f, 8.f, 3.f, Hex(TEXT("071826"), 0.65f));
+			D.ChamferStroke(X, ListTop + 38.f, ColW, CardH, 8.f, 3.f, 8.f, 3.f, Hex(TEXT("22618A"), 0.35f), 1.f);
+			D.L = BaseL + 2;
+			D.TextV(TEXT("No players on this team"), X + ColW * 0.5f, ListTop + 38.f + CardH * 0.5f, Font(TEXT("Bold"), 8.6f), Hex(TEXT("5C768A")), EAlign::Center);
+		}
+		else
+		{
+			for (int32 I = 0; I < FMath::Min(5, TeamCards[Team].Num()); ++I)
+			{
+				const FPreCard& C = TeamCards[Team][I];
+				const float RY = ListTop + 38.f + I * (CardH + CardGap);
+				const FKWHeroClassDef HDef = UKWHeroData::GetClassDef(C.ClassId);
+
+				D.L = BaseL + 1;
+				D.ChamferGradV(X, RY, ColW, CardH, 8.f, 3.f, 8.f, 3.f, Hex(TEXT("0A2236"), 0.92f), Hex(TEXT("061522"), 0.95f));
+				D.Rect(Team == 0 ? X : (X + ColW - 4.f), RY + 6.f, 4.f, CardH - 12.f, TC);
+				D.ChamferStroke(X, RY, ColW, CardH, 8.f, 3.f, 8.f, 3.f,
+					C.bReady ? WithA(Emerald, 0.68f) : WithA(Gold, 0.55f + 0.35f * Pulse), 1.3f);
+
+				const float PortS = 46.f;
+				if (const FSlateBrush* PB = GetPortraitBrushForClass(HDef.Id))
+				{
+					D.L = BaseL + 2;
+					D.TexChamfer(*PB, X + 14.f, RY + 8.f, PortS, PortS, 6.f, GetPortraitUV(HDef.Id), FLinearColor::White);
+				}
+				D.L = BaseL + 3;
+				D.ChamferStroke(X + 14.f, RY + 8.f, PortS, PortS, 6.f, 6.f, 6.f, 6.f, TC, 1.3f);
+
+				const float BadgeW = 104.f;
+				const float BadgeX = X + ColW - 16.f - BadgeW;
+				D.Chamfer(BadgeX, RY + 18.f, BadgeW, 26.f, 5.f, 2.f, 5.f, 2.f,
+					C.bReady ? WithA(Emerald, 0.22f) : WithA(Gold, 0.16f));
+				D.ChamferStroke(BadgeX, RY + 18.f, BadgeW, 26.f, 5.f, 2.f, 5.f, 2.f,
+					C.bReady ? Emerald : WithA(Gold, 0.6f + 0.4f * Pulse), 1.1f);
+
+				D.L = BaseL + 4;
+				D.Text(C.Name, X + 72.f, RY + 11.f, Font(TEXT("Black"), 10.5f), White);
+				D.Text(FString::Printf(TEXT("%s  \u00B7  %s"),
+					*HDef.DisplayName.ToString().ToUpper(),
+					C.bHuman ? (C.bHost ? TEXT("HOST") : TEXT("PLAYER")) : TEXT("AI BOT")),
+					X + 72.f, RY + 35.f, Font(TEXT("Bold"), 7.4f), Hex(TEXT("9AD7FF")));
+				D.TextV(C.bReady ? TEXT("READY \u2713") : TEXT("LOADING..."),
+					BadgeX + BadgeW * 0.5f, RY + 31.f, Font(TEXT("Black"), 7.6f),
+					C.bReady ? Emerald : WithA(Gold, 0.65f + 0.35f * Pulse), EAlign::Center);
+			}
+		}
+	}
+
+	// Center VS Emblem
+	D.L = BaseL + 2;
+	D.TextV(TEXT("VS"), Cx, ListTop + 148.f, Font(TEXT("Black"), 26.f, 2.f), Gold, EAlign::Center);
+
+	// ---- ANIMATED DUAL COUNTER-ROTATING NEON SPINNER + SHIMMER PROGRESS BAR ----
+	const float SpinY = D.Size.Y - 244.f;
+	const FVector2f SpinC(Cx, SpinY);
+	const float AOuter = FMath::Fmod((float)T * 4.4f, 2.f * PI);
+	const float AInner = -FMath::Fmod((float)T * 3.1f, 2.f * PI);
+
+	D.L = BaseL + 1;
+	D.Ring(SpinC, 42.f, 47.f, WithA(Cyan, 0.16f));
+	D.Ring(SpinC, 42.f, 47.f, Cyan, AOuter, AOuter + PI * 1.15f, 36);
+	D.Ring(SpinC, 30.f, 34.5f, WithA(KWUI::Red, 0.18f));
+	D.Ring(SpinC, 30.f, 34.5f, Hex(TEXT("FF5A5F")), AInner, AInner + PI * 1.10f, 32);
+
+	D.L = BaseL + 2;
+	const FString CenterStat = bWaiting
+		? FString::Printf(TEXT("%d/%d"), FMath::Max(1, GS->PreMatchReadyHumans), FMath::Max(1, GS->PreMatchTotalHumans))
+		: FString::Printf(TEXT("%d%%"), PctInt);
+	D.TextV(CenterStat, Cx, SpinY, Font(TEXT("Black"), 14.5f), White, EAlign::Center);
+
+	// Shimmer Progress Bar
+	const float BarW = 580.f, BarH = 12.f;
+	const float BarX = Cx - BarW * 0.5f, BarY = SpinY + 66.f;
+	const float BarFrac = bWaiting ? 1.f : FMath::Clamp(PreMatchLocalLoadPct / 100.f, 0.06f, 1.f);
+	D.L = BaseL + 1;
+	D.Bar(BarX, BarY, BarW, BarH, BarFrac, KWUI::Red, Cyan, Hex(TEXT("071826"), 0.94f), 4.f);
+	D.ChamferStroke(BarX, BarY, BarW, BarH, 4.f, 4.f, 4.f, 4.f, WithA(Cyan, 0.52f), 1.1f);
+	// Sweeping animated shimmer highlight along filled bar
+	const float GlintFrac = FMath::Fmod((float)T * 0.72f, 1.f);
+	const float FillPx = BarW * BarFrac;
+	const float GlintW = FMath::Min(96.f, FillPx * 0.45f);
+	const float GlintX = BarX + GlintFrac * FMath::Max(0.f, FillPx - GlintW);
+	if (GlintW > 8.f)
+	{
+		D.RectGradH(GlintX, BarY + 1.f, GlintW, BarH - 2.f, WithA(White, 0.f), WithA(White, 0.42f));
+	}
+
+	// Status Headline
+	FString StatusHeadline;
+	if (bWaiting)
+	{
+		StatusHeadline = FString::Printf(TEXT("WAITING FOR OTHER PLAYERS...  (%d/%d READY)"),
+			FMath::Max(1, GS->PreMatchReadyHumans), FMath::Max(1, GS->PreMatchTotalHumans));
+	}
+	else if (PctInt < 40)
+	{
+		StatusHeadline = TEXT("LOADING 3D ARENA & TEXTURES...");
+	}
+	else if (PctInt < 82)
+	{
+		StatusHeadline = TEXT("SPAWNING CHAMPIONS & TOWERS...");
+	}
+	else
+	{
+		StatusHeadline = TEXT("SYNCHRONIZING MATCH STATE...");
+	}
+	D.L = BaseL + 2;
+	D.TextV(StatusHeadline, Cx, BarY + 34.f, Font(TEXT("Black"), 12.5f), bWaiting ? Gold : White, EAlign::Center);
+
+	// Host Escape Button after 3.5s in Waiting stage
+	if (bWaiting && bIsHost && GS->GetPreMatchStageElapsed() >= 3.5f)
+	{
+		const float ForceW = 300.f, ForceH = 42.f;
+		PreMatchForceStartRect = FBox2f(FVector2f(Cx - ForceW * 0.5f, BarY + 62.f), FVector2f(Cx + ForceW * 0.5f, BarY + 62.f + ForceH));
+		const bool bFH = PreMatchForceStartRect.IsInside(MouseRef);
+		D.L = BaseL + 1;
+		D.ChamferGradV(PreMatchForceStartRect.Min.X, PreMatchForceStartRect.Min.Y, ForceW, ForceH, 7.f, 3.f, 7.f, 3.f,
+			bFH ? Gold : Hex(TEXT("D97706")), bFH ? Hex(TEXT("D97706")) : Hex(TEXT("92400E")));
+		D.ChamferStroke(PreMatchForceStartRect.Min.X, PreMatchForceStartRect.Min.Y, ForceW, ForceH, 7.f, 3.f, 7.f, 3.f,
+			bFH ? White : Gold, 1.5f);
+		D.L = BaseL + 2;
+		D.TextV(TEXT("FORCE START COUNTDOWN NOW  \u25B6"), PreMatchForceStartRect.GetCenter().X, PreMatchForceStartRect.GetCenter().Y,
+			Font(TEXT("Black"), 9.5f), White, EAlign::Center);
+	}
+
+	D.L = BaseL;
+}
+
+bool AKWHUD::HandlePreMatchMouseDown(FVector2f P, const FKey& Button)
+{
+	if (Button == EKeys::LeftMouseButton && PreMatchForceStartRect.GetSize().X > 1.f && PreMatchForceStartRect.IsInside(P))
+	{
+		if (AKWPlayerController* KWPC = GetKWController())
+		{
+			if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("hero_lock_in")); }
+			KWPC->RequestPreMatchForceStart();
+		}
 	}
 	return true;
 }

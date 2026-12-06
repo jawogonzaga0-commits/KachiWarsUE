@@ -168,13 +168,15 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 	MenuLanIpRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	MenuLanJoinIpRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	MenuLanWatchIpRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	MenuFillBotsRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	for (int32 I = 0; I < 5; ++I) { MenuTeamRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector); }
 	for (int32 I = 0; I < 4; ++I) { MenuLanTeamRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector); MenuDiffRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector); }
 	for (int32 I = 0; I < 2; ++I) { MenuMapRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector); }
 	MenuLanRoomRects.Reset();
 	MenuLanWatchRects.Reset();
 	MenuLanRoomEndpoints.Reset();
 
-	static const int32 TeamChoices[4] = { 2, 3, 4, 5 };
+	static const int32 TeamChoices[5] = { 1, 2, 3, 4, 5 };
 	static const int32 KillChoices[4] = { 15, 30, 50, 100 };
 
 	if (MenuModeTab == 0)
@@ -194,9 +196,9 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 		DrawPlayTriangle(D, FVector2f(BtnX + 34.f, CurY + 37.f), 9.5f, White);
 		D.L = BaseL + 2;
 		D.Text(TEXT("PLAY LOCAL ARENA"), BtnX + 66.f, CurY + 14.f, Font(TEXT("Black"), 15.f), White);
-		D.Text(FString::Printf(TEXT("%dv%d  \u00B7  %dK  \u00B7  AI %s  \u00B7  %s"),
+		D.Text(FString::Printf(TEXT("%dv%d  \u00B7  %dK  \u00B7  %s  \u00B7  %s"),
 			MenuTeamSize, MenuTeamSize, MenuKillLimit,
-			KWAiDifficultyName(MenuAiDifficulty),
+			MenuFillBots ? KWAiDifficultyName(MenuAiDifficulty) : TEXT("AI OFF"),
 			MenuMapIndex == 1 ? TEXT("3-Lane Rift") : TEXT("Classic")),
 			BtnX + 66.f, CurY + 42.f, Font(TEXT("Medium"), 7.8f), FLinearColor(1.f, 1.f, 1.f, 0.88f));
 		D.TextV(TEXT("\u25B6"), BtnX + BtnW - 18.f, CurY + 37.f, Font(TEXT("Black"), 12.5f), White, EAlign::Right);
@@ -234,25 +236,39 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 		D.L = BaseL + 2;
 		D.Text(TEXT("MATCH SETTINGS"), BtnX + 16.f, CurY + 10.f, Font(TEXT("Black"), 8.3f), Cyan);
 
+		// AI BOTS ON / OFF Toggle Pill on Match Settings Header
+		const float AiBtnW = 128.f, AiBtnH = 22.f;
+		MenuFillBotsRect = FBox2f(FVector2f(BtnX + BtnW - 16.f - AiBtnW, CurY + 6.f), FVector2f(BtnX + BtnW - 16.f, CurY + 6.f + AiBtnH));
+		const bool bAiHov = MenuFillBotsRect.IsInside(MouseRef);
+		D.L = BaseL + 1;
+		D.Chamfer(MenuFillBotsRect.Min.X, MenuFillBotsRect.Min.Y, AiBtnW, AiBtnH, 4.f, 2.f, 4.f, 2.f,
+			MenuFillBots ? WithA(Emerald, 0.28f) : WithA(KWUI::Red, 0.30f));
+		D.ChamferStroke(MenuFillBotsRect.Min.X, MenuFillBotsRect.Min.Y, AiBtnW, AiBtnH, 4.f, 2.f, 4.f, 2.f,
+			bAiHov ? White : (MenuFillBots ? Emerald : Hex(TEXT("FF6B70"))), 1.2f);
+		D.L = BaseL + 2;
+		D.TextV(MenuFillBots ? TEXT("AI BOTS: ON") : TEXT("AI BOTS: OFF"), MenuFillBotsRect.GetCenter().X, MenuFillBotsRect.GetCenter().Y,
+			Font(TEXT("Black"), 7.2f), MenuFillBots ? Emerald : Hex(TEXT("FF9A9E")), EAlign::Center);
+
 		D.Text(TEXT("TEAM SIZE"), BtnX + 16.f, CurY + 32.f, Font(TEXT("Bold"), 7.2f), Hex(TEXT("8FB3CC")));
-		const float PillGap = 7.f;
+		const float PillGap = 6.f;
+		const float PillW5 = (BtnW - 32.f - PillGap * 4.f) / 5.f;
 		const float PillW = (BtnW - 32.f - PillGap * 3.f) / 4.f;
 		const float PillH = 31.f;
-		for (int32 I = 0; I < 4; ++I)
+		for (int32 I = 0; I < 5; ++I)
 		{
-			const float PX = BtnX + 16.f + I * (PillW + PillGap);
+			const float PX = BtnX + 16.f + I * (PillW5 + PillGap);
 			const float PY = CurY + 48.f;
-			MenuTeamRects[I] = FBox2f(FVector2f(PX, PY), FVector2f(PX + PillW, PY + PillH));
+			MenuTeamRects[I] = FBox2f(FVector2f(PX, PY), FVector2f(PX + PillW5, PY + PillH));
 			const bool bAct = MenuTeamSize == TeamChoices[I];
 			const bool bHov = MenuTeamRects[I].IsInside(MouseRef);
 			D.L = BaseL + 1;
-			D.Chamfer(PX, PY, PillW, PillH, 6.f, 2.f, 6.f, 2.f,
+			D.Chamfer(PX, PY, PillW5, PillH, 6.f, 2.f, 6.f, 2.f,
 				bAct ? Hex(TEXT("1D8FE1"), 0.36f) : (bHov ? Hex(TEXT("22618A"), 0.55f) : Hex(TEXT("0C263B"), 0.85f)));
-			D.ChamferStroke(PX, PY, PillW, PillH, 6.f, 2.f, 6.f, 2.f,
+			D.ChamferStroke(PX, PY, PillW5, PillH, 6.f, 2.f, 6.f, 2.f,
 				bAct ? Cyan : (bHov ? Light : Hex(TEXT("22618A"), 0.65f)), bAct ? 1.6f : 1.f);
 			D.L = BaseL + 2;
 			D.TextV(FString::Printf(TEXT("%dv%d"), TeamChoices[I], TeamChoices[I]),
-				PX + PillW * 0.5f, PY + PillH * 0.5f, Font(TEXT("Black"), 9.8f), bAct ? White : Silver, EAlign::Center);
+				PX + PillW5 * 0.5f, PY + PillH * 0.5f, Font(TEXT("Black"), 8.8f), bAct ? White : Silver, EAlign::Center);
 		}
 
 		D.L = BaseL + 2;
@@ -401,24 +417,25 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 			BtnX + BtnW - 14.f, CurY + 17.f, Font(TEXT("Black"), 9.2f), Cyan, EAlign::Right);
 
 		const float PillGap = 6.f;
+		const float PillW5 = (BtnW - 28.f - PillGap * 4.f) / 5.f;
 		const float PillW4 = (BtnW - 28.f - PillGap * 3.f) / 4.f;
 		const float PillH = 29.f;
 		D.Text(TEXT("TEAM SIZE"), BtnX + 14.f, CurY + 40.f, Font(TEXT("Bold"), 7.f), Hex(TEXT("8FB3CC")));
-		for (int32 I = 0; I < 4; ++I)
+		for (int32 I = 0; I < 5; ++I)
 		{
-			const float PX = BtnX + 14.f + I * (PillW4 + PillGap);
+			const float PX = BtnX + 14.f + I * (PillW5 + PillGap);
 			const float PY = CurY + 54.f;
-			MenuTeamRects[I] = FBox2f(FVector2f(PX, PY), FVector2f(PX + PillW4, PY + PillH));
+			MenuTeamRects[I] = FBox2f(FVector2f(PX, PY), FVector2f(PX + PillW5, PY + PillH));
 			const bool bAct = MenuTeamSize == TeamChoices[I];
 			const bool bHov = MenuTeamRects[I].IsInside(MouseRef);
 			D.L = BaseL + 1;
-			D.Chamfer(PX, PY, PillW4, PillH, 5.f, 2.f, 5.f, 2.f,
+			D.Chamfer(PX, PY, PillW5, PillH, 5.f, 2.f, 5.f, 2.f,
 				bAct ? Hex(TEXT("1D8FE1"), 0.36f) : (bHov ? Hex(TEXT("22618A"), 0.55f) : Hex(TEXT("0C263B"), 0.85f)));
-			D.ChamferStroke(PX, PY, PillW4, PillH, 5.f, 2.f, 5.f, 2.f,
+			D.ChamferStroke(PX, PY, PillW5, PillH, 5.f, 2.f, 5.f, 2.f,
 				bAct ? Cyan : (bHov ? Light : Hex(TEXT("22618A"), 0.65f)), bAct ? 1.5f : 1.f);
 			D.L = BaseL + 2;
 			D.TextV(FString::Printf(TEXT("%dv%d"), TeamChoices[I], TeamChoices[I]),
-				PX + PillW4 * 0.5f, PY + PillH * 0.5f, Font(TEXT("Black"), 9.f), bAct ? White : Silver, EAlign::Center);
+				PX + PillW5 * 0.5f, PY + PillH * 0.5f, Font(TEXT("Black"), 8.2f), bAct ? White : Silver, EAlign::Center);
 		}
 
 		D.L = BaseL + 2;
@@ -543,12 +560,13 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 				D.L = BaseL + 2;
 				D.Text(FString::Printf(TEXT("%s (%s)"), *Rm.HostName.Left(10), *Rm.Address),
 					RowR.Min.X + 8.f, RowY + 4.f, Font(TEXT("Black"), 7.8f), White);
-				const FString PhaseBadge = Rm.Phase.Equals(TEXT("LOBBY"), ESearchCase::IgnoreCase) ? TEXT("IN LOBBY")
-					: (Rm.Phase.Equals(TEXT("PICKING"), ESearchCase::IgnoreCase) ? TEXT("DRAFT") : TEXT("LIVE"));
+				const FString PhaseBadge = !Rm.IsCompatibleBuild() ? TEXT("OLD BUILD")
+					: (Rm.Phase.Equals(TEXT("LOBBY"), ESearchCase::IgnoreCase) ? TEXT("IN LOBBY")
+						: (Rm.Phase.Equals(TEXT("PICKING"), ESearchCase::IgnoreCase) ? TEXT("DRAFT") : TEXT("LIVE")));
 				D.Text(FString::Printf(TEXT("%s \u00B7 %dv%d \u00B7 %d/%dP \u00B7 %dK"),
 					*PhaseBadge, Rm.TeamSize, Rm.TeamSize, Rm.PlayerCount, Rm.MaxPlayers, Rm.KillLimit),
 					RowR.Min.X + 8.f, RowY + 20.f, Font(TEXT("Medium"), 6.8f),
-					Rm.Phase.Equals(TEXT("LOBBY"), ESearchCase::IgnoreCase) ? Cyan : (Rm.Phase.Equals(TEXT("PICKING"), ESearchCase::IgnoreCase) ? Gold : Hex(TEXT("9AD7FF"))));
+					!Rm.IsCompatibleBuild() ? Hex(TEXT("FF6B70")) : (Rm.Phase.Equals(TEXT("LOBBY"), ESearchCase::IgnoreCase) ? Cyan : (Rm.Phase.Equals(TEXT("PICKING"), ESearchCase::IgnoreCase) ? Gold : Hex(TEXT("9AD7FF")))));
 				D.TextV(TEXT("WATCH"), WatchR.GetCenter().X, WatchR.GetCenter().Y, Font(TEXT("Black"), 7.0f), White, EAlign::Center);
 				D.TextV(TEXT("JOIN"), Jx + JoinW * 0.5f, RowY + 19.f, Font(TEXT("Black"), 7.2f), White, EAlign::Center);
 			}
@@ -594,16 +612,34 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 		D.TextV(TEXT("JOIN"), MenuLanJoinIpRect.GetCenter().X, MenuLanJoinIpRect.GetCenter().Y, Font(TEXT("Black"), 8.6f), White, EAlign::Center);
 		D.TextV(TEXT("WATCH"), MenuLanWatchIpRect.GetCenter().X, MenuLanWatchIpRect.GetCenter().Y, Font(TEXT("Black"), 8.4f), White, EAlign::Center);
 
-		// Optional live status line (e.g. "Connecting to 192.168.1.42:7777...")
+		// Optional live status / error line (errors persist 20s in a red alert box so build/firewall issues are obvious!)
 		CurY += IpCardH + 8.f;
-		if (Lan && !Lan->LastStatusMessage.IsEmpty() && Now() - Lan->LastStatusTime < 8.0)
+		const double StatusDuration = (Lan && Lan->bLastStatusIsError) ? 20.0 : 8.0;
+		const bool bShowStatus = Lan && !Lan->LastStatusMessage.IsEmpty() && (FPlatformTime::Seconds() - Lan->LastStatusTime) < StatusDuration;
+		if (bShowStatus)
 		{
-			D.L = BaseL + 2;
-			D.Text(Lan->LastStatusMessage, BtnX + 4.f, CurY, Font(TEXT("Bold"), 7.6f), Gold);
+			if (Lan->bLastStatusIsError)
+			{
+				D.L = BaseL + 1;
+				D.Chamfer(BtnX, CurY - 2.f, BtnW, 30.f, 5.f, 2.f, 5.f, 2.f, Hex(TEXT("3B0B10"), 0.94f));
+				D.ChamferStroke(BtnX, CurY - 2.f, BtnW, 30.f, 5.f, 2.f, 5.f, 2.f, Hex(TEXT("FF5A5F"), 0.9f), 1.2f);
+				D.L = BaseL + 2;
+				D.TextV(Lan->LastStatusMessage.Left(64), BtnX + 8.f, CurY + 13.f, Font(TEXT("Bold"), 7.0f), Hex(TEXT("FFD0D2")));
+				CurY += 34.f;
+			}
+			else
+			{
+				D.L = BaseL + 2;
+				D.Text(Lan->LastStatusMessage, BtnX + 4.f, CurY, Font(TEXT("Bold"), 7.6f), Gold);
+				CurY += 22.f;
+			}
+		}
+		else
+		{
+			CurY += 22.f;
 		}
 
 		// 5. Compact Utility Row: CONTROLS | QUIT GAME
-		CurY += 22.f;
 		const float UtilW = (BtnW - 8.f) * 0.5f;
 		const float UtilH = 42.f;
 		MenuControlsRect = FBox2f(FVector2f(BtnX, CurY), FVector2f(BtnX + UtilW, CurY + UtilH));
@@ -681,7 +717,7 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 	// =========================================================================
 	// 2. BOTTOM-RIGHT 10-CLASS KACHI QUICK SELECTOR DOCK (with STR / AGI / INT Classification)
 	// =========================================================================
-	const float DW = 776.f, DH = 324.f;
+	const float DW = 776.f, DH = 348.f;
 	const float DX = D.Size.X - DW - 28.f;
 	const float DY = D.Size.Y - DH - 24.f;
 	const FLinearColor SelAttrCol = UKWHeroData::GetAttrColor(Sel.Classification);
@@ -692,7 +728,7 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 	D.Rect(DX + DW - 4.f, DY + 14.f, 4.f, DH - 28.f, Sel.Color);
 
 	// Selected Class Portrait (left of dock top section)
-	const float PortS = 122.f, PortX = DX + 18.f, PortY = DY + 18.f;
+	const float PortS = 122.f, PortX = DX + 18.f, PortY = DY + 22.f;
 	D.ChamferGradV(PortX, PortY, PortS, PortS, 10.f, 10.f, 10.f, 10.f, Lerp(Sel.Color, Navy, 0.40f), Hex(TEXT("061420")));
 	if (const FSlateBrush* PB = GetPortraitBrushForClass(Sel.Id))
 	{
@@ -719,27 +755,28 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 	D.TextV(FString::Printf(TEXT("%s   \u00B7   %s"),
 		*Sel.Role.ToString().ToUpper(), bRanged ? TEXT("RANGED") : TEXT("MELEE")),
 		InfoX + AttrPillW + 10.f, DY + 23.f, Font(TEXT("Bold"), 7.8f), Cyan);
-	D.Text(Sel.DisplayName.ToString().ToUpper(), InfoX, DY + 36.f, Font(TEXT("Black"), 17.5f), White);
+	D.Text(Sel.DisplayName.ToString().ToUpper(), InfoX, DY + 35.f, Font(TEXT("Black"), 17.5f), White);
 
 	// Weapon & Armor readout
 	D.L = BaseL + 1;
-	D.Chamfer(InfoX, DY + 67.f, 340.f, 44.f, 6.f, 2.f, 6.f, 2.f, Hex(TEXT("071A29"), 0.72f));
-	D.Rect(InfoX, DY + 67.f, 2.5f, 44.f, Sel.Color);
+	D.Chamfer(InfoX, DY + 63.f, 340.f, 40.f, 6.f, 2.f, 6.f, 2.f, Hex(TEXT("071A29"), 0.72f));
+	D.Rect(InfoX, DY + 63.f, 2.5f, 40.f, Sel.Color);
 	D.L = BaseL + 2;
-	D.Text(TEXT("WEAPON"), InfoX + 10.f, DY + 72.f, Font(TEXT("Black"), 6.8f), Gold);
-	D.Text(WeaponName, InfoX + 66.f, DY + 71.f, Font(TEXT("Bold"), 7.9f), White);
-	D.Text(TEXT("ARMOR"), InfoX + 10.f, DY + 91.f, Font(TEXT("Black"), 6.8f), Cyan);
-	D.Text(ArmorName, InfoX + 66.f, DY + 90.f, Font(TEXT("Medium"), 7.7f), Hex(TEXT("B7D9F0")));
+	D.Text(TEXT("WEAPON"), InfoX + 10.f, DY + 67.f, Font(TEXT("Black"), 6.8f), Gold);
+	D.Text(WeaponName, InfoX + 66.f, DY + 66.f, Font(TEXT("Bold"), 7.9f), White);
+	D.Text(TEXT("ARMOR"), InfoX + 10.f, DY + 85.f, Font(TEXT("Black"), 6.8f), Cyan);
+	D.Text(ArmorName, InfoX + 66.f, DY + 84.f, Font(TEXT("Medium"), 7.7f), Hex(TEXT("B7D9F0")));
 
-	// 6 Active Skills preview strip (Q W E D R F)
+	// 6 Active Skills preview strip (Q W E D R F) with per-hero skill icons & corner keybind badges
 	static const TCHAR* KeyLabels[6] = { TEXT("Q"), TEXT("W"), TEXT("E"), TEXT("D"), TEXT("R"), TEXT("F") };
 	FString HoveredSkillLine;
-	const float SkChipW = 52.f, SkChipH = 24.f, SkGap = 5.5f;
+	const float SkChipS = 48.f, SkGap = 10.f;
 	for (int32 I = 0; I < 6; ++I)
 	{
-		const float SX = InfoX + I * (SkChipW + SkGap);
-		const float SY = DY + 117.f;
-		const FBox2f SR(FVector2f(SX, SY), FVector2f(SX + SkChipW, SY + SkChipH));
+		const EKWSkillSlot Slot = KWSlotFromIndex(I);
+		const float SX = InfoX + I * (SkChipS + SkGap);
+		const float SY = DY + 109.f;
+		const FBox2f SR(FVector2f(SX, SY), FVector2f(SX + SkChipS, SY + SkChipS));
 		const bool bSkHov = SR.IsInside(MouseRef);
 		const FLinearColor SC = SelSkills.IsValidIndex(I) ? SelSkills[I].VfxColor : Cyan;
 		if (bSkHov && SelSkills.IsValidIndex(I))
@@ -747,15 +784,29 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 			HoveredSkillLine = FString::Printf(TEXT("[%s] %s"), KeyLabels[I], *SelSkills[I].DisplayName.ToString());
 		}
 		D.L = BaseL + 1;
-		D.Chamfer(SX, SY, SkChipW, SkChipH, 5.f, 2.f, 5.f, 2.f, bSkHov ? WithA(SC, 0.32f) : Hex(TEXT("0A2438"), 0.88f));
-		D.ChamferStroke(SX, SY, SkChipW, SkChipH, 5.f, 2.f, 5.f, 2.f, bSkHov ? White : WithA(SC, 0.75f), 1.1f);
-		D.L = BaseL + 2;
-		D.TextV(KeyLabels[I], SX + SkChipW * 0.5f, SY + SkChipH * 0.5f, Font(TEXT("Black"), 8.2f), White, EAlign::Center);
+		D.Chamfer(SX, SY, SkChipS, SkChipS, 6.f, 2.f, 6.f, 2.f, Hex(TEXT("061420"), 0.94f));
+		if (const FSlateBrush* Icon = GetHeroSkillIcon(Sel.Id, Slot))
+		{
+			D.L = BaseL + 2;
+			D.TexChamfer(*Icon, SX + 1.5f, SY + 1.5f, SkChipS - 3.f, SkChipS - 3.f, 5.f, FBox2f(FVector2f(0.f, 0.f), FVector2f(1.f, 1.f)), FLinearColor::White);
+		}
+		else
+		{
+			D.L = BaseL + 2;
+			D.ChamferGradV(SX + 1.5f, SY + 1.5f, SkChipS - 3.f, SkChipS - 3.f, 5.f, 2.f, 5.f, 2.f, Lerp(SC, Navy, 0.48f), Hex(TEXT("061420")));
+			DrawSkillGlyph(D, Slot, FVector2f(SX + SkChipS * 0.5f, SY + SkChipS * 0.5f + 2.f), SkChipS * 0.56f, Light);
+		}
+		D.L = BaseL + 3;
+		D.ChamferStroke(SX, SY, SkChipS, SkChipS, 6.f, 2.f, 6.f, 2.f, bSkHov ? White : WithA(SC, 0.88f), bSkHov ? 2.0f : 1.3f);
+		const float BadgeW = 16.f, BadgeH = 14.f;
+		D.Chamfer(SX + 1.5f, SY + 1.5f, BadgeW, BadgeH, 4.f, 0.f, 4.f, 0.f, bSkHov ? SC : Hex(TEXT("05121D"), 0.88f));
+		D.ChamferStroke(SX + 1.5f, SY + 1.5f, BadgeW, BadgeH, 4.f, 0.f, 4.f, 0.f, bSkHov ? White : WithA(SC, 0.78f), 0.9f);
+		D.TextV(KeyLabels[I], SX + 1.5f + BadgeW * 0.5f, SY + 1.5f + BadgeH * 0.5f, Font(TEXT("Black"), 7.0f), bSkHov ? Ink : White, EAlign::Center);
 	}
 
 	// STR / AGI / INT Base + Per-Level Attribute Readout (primary starred + highlighted)
 	{
-		const float AY = DY + 148.f;
+		const float AY = DY + 164.f;
 		const struct { EKWHeroAttr Attr; const TCHAR* Tag; float Base; float Gain; } AttrRows[3] = {
 			{ EKWHeroAttr::Strength, TEXT("STR"), Sel.Str, Sel.StrGain },
 			{ EKWHeroAttr::Agility, TEXT("AGI"), Sel.Agi, Sel.AgiGain },
@@ -777,11 +828,11 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 	D.L = BaseL + 2;
 	if (!HoveredSkillLine.IsEmpty())
 	{
-		D.Text(HoveredSkillLine, InfoX, DY + 167.f, Font(TEXT("Bold"), 7.6f), Gold);
+		D.Text(HoveredSkillLine, InfoX, DY + 183.f, Font(TEXT("Bold"), 7.6f), Gold);
 	}
 	else
 	{
-		D.Text(UKWHeroData::GetAttrBonusSummary(Sel.Classification), InfoX, DY + 167.f, Font(TEXT("Medium"), 7.0f), WithA(SelAttrCol, 0.92f));
+		D.Text(UKWHeroData::GetAttrBonusSummary(Sel.Classification), InfoX, DY + 183.f, Font(TEXT("Medium"), 7.0f), WithA(SelAttrCol, 0.92f));
 	}
 
 	// Base Combat Stat Bars (right column of dock top section)
@@ -797,7 +848,7 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 	};
 	for (int32 I = 0; I < 4; ++I)
 	{
-		const float SY = DY + 36.f + I * 31.f;
+		const float SY = DY + 38.f + I * 36.f;
 		D.L = BaseL + 2;
 		D.Text(Stats[I].Label, StatX, SY, Font(TEXT("Bold"), 7.5f), Silver);
 		D.Text(Stats[I].Text, StatX + StatW, SY, Font(TEXT("Black"), 8.f), White, EAlign::Right);
@@ -808,7 +859,7 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 
 	// ---- Classification Filter Bar (ALL | STRENGTH | AGILITY | INTELLIGENCE) ----
 	D.L = BaseL + 1;
-	D.Rect(DX + 18.f, DY + 186.f, DW - 36.f, 1.f, Hex(TEXT("22618A"), 0.45f));
+	D.Rect(DX + 18.f, DY + 206.f, DW - 36.f, 1.f, Hex(TEXT("22618A"), 0.45f));
 	{
 		int32 CountStr = 0, CountAgi = 0, CountInt = 0;
 		for (const FKWHeroClassDef& C : Classes)
@@ -829,7 +880,7 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 			UKWHeroData::GetAttrColor(EKWHeroAttr::Agility),
 			UKWHeroData::GetAttrColor(EKWHeroAttr::Intelligence)
 		};
-		const float FY = DY + 193.f, FH = 24.f;
+		const float FY = DY + 214.f, FH = 24.f;
 		D.L = BaseL + 2;
 		D.TextV(TEXT("CLASSIFICATION"), DX + 18.f, FY + FH * 0.5f, Font(TEXT("Black"), 7.4f), Hex(TEXT("8FB3CC")));
 		float Fx = DX + 126.f;
@@ -860,7 +911,7 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 	const float StripW = DW - 36.f;
 	const float TileW = (StripW - TileGap * FMath::Max(0, Count - 1)) / FMath::Max(1, Count);
 	const float TileH = 84.f;
-	const float TileBaseY = DY + 228.f;
+	const float TileBaseY = DY + 250.f;
 	for (int32 I = 0; I < Count; ++I)
 	{
 		const FKWHeroClassDef& C = Classes[I];

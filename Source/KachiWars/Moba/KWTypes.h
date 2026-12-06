@@ -116,10 +116,22 @@ UENUM(BlueprintType)
 enum class EKWMatchPhase : uint8
 {
 	Lobby,      // Local Title / Main Menu
-	RoomLobby,  // Multiplayer Pre-Match Lobby (Red vs Blue seats, Broadcast/Spectator Channels, Shuffle, Chat)
+	RoomLobby,  // Multiplayer Pre-Match Lobby (Red vs Blue seats, AI toggles, Chat)
 	HeroSelect, // Multiplayer Character Selection (Team rosters, 10-Kachi Grid, Countdown, Lock-In)
+	PreMatch,   // Pre-Match Loading Animation -> Waiting for Other Players (X/Y READY) -> 3-2-1-FIGHT! Countdown
 	Active,     // Live Arena Match
 	Ended,      // Post-Match Victory / MVP
+};
+
+/** Replicated sub-stage for PreMatch loading animation, multiplayer ready sync, and 3-2-1-FIGHT! countdown. */
+UENUM(BlueprintType)
+enum class EKWPreMatchStage : uint8
+{
+	None = 0,
+	Loading,    // Local/Match arena loading progress & spinning rings
+	Waiting,    // Multiplayer "WAITING FOR OTHER PLAYERS... (X/Y READY)" sync screen
+	Countdown,  // Synchronized 3 -> 2 -> 1 countdown before gates open
+	Fight,      // Brief "FIGHT!" flash as combat unlocks
 };
 
 /** Transport backing a lobby / match session (LAN active now; Online reserved for future server backend). */
@@ -146,6 +158,7 @@ struct KACHIWARS_API FKWLobbyPlayer
 	UPROPERTY(BlueprintReadOnly) FName SelectedClass = TEXT("kachi");
 	UPROPERTY(BlueprintReadOnly) bool bReady = false;
 	UPROPERTY(BlueprintReadOnly) bool bLockedIn = false;
+	UPROPERTY(BlueprintReadOnly) bool bArenaLoaded = false;
 	UPROPERTY(BlueprintReadOnly) bool bIsHost = false;
 };
 
@@ -315,13 +328,13 @@ struct KACHIWARS_API FKWKillEvent
 	UPROPERTY(BlueprintReadOnly) float VictimRespawnTime = 0.f;
 };
 
-/** Banner / announcer payload (UKWEventsSubsystem::OnAnnouncement). Text only — no voice clips (Contracts §7). */
+/** Banner / announcer payload (UKWEventsSubsystem::OnAnnouncement). Matches voice announcer & web broadcast card. */
 USTRUCT(BlueprintType)
 struct KACHIWARS_API FKWAnnouncement
 {
 	GENERATED_BODY()
 
-	/** first_blood, streak_3..streak_12, multi_2..multi_6, shutdown, ownage, match_start, victory, defeat */
+	/** first_blood, streak_3..streak_12, multi_2..multi_6, shutdown, ownage, boss_spawn, boss_slain, runes, match_start, victory, defeat */
 	UPROPERTY(BlueprintReadOnly) FName Id;
 	UPROPERTY(BlueprintReadOnly) FText Title;
 	UPROPERTY(BlueprintReadOnly) FText Subtitle;
@@ -329,6 +342,8 @@ struct KACHIWARS_API FKWAnnouncement
 	UPROPERTY(BlueprintReadOnly) uint8 Team = 0;
 	UPROPERTY(BlueprintReadOnly) int32 Priority = 6;
 	UPROPERTY(BlueprintReadOnly) float Duration = 3.6f;
+	UPROPERTY(BlueprintReadOnly) int32 StreakCount = 0;
+	UPROPERTY(BlueprintReadOnly) int32 MultiKillCount = 0;
 	UPROPERTY(BlueprintReadOnly) TObjectPtr<AKWUnitBase> Killer = nullptr;
 	UPROPERTY(BlueprintReadOnly) TObjectPtr<AKWUnitBase> Victim = nullptr;
 };

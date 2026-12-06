@@ -65,6 +65,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|HUD") bool IsInMainMenu() const;
 	UFUNCTION(BlueprintCallable, Category = "KW|HUD") bool IsInRoomLobby() const;
 	UFUNCTION(BlueprintCallable, Category = "KW|HUD") bool IsInHeroSelect() const;
+	UFUNCTION(BlueprintCallable, Category = "KW|HUD") bool IsInPreMatch() const;
 	UFUNCTION(BlueprintCallable, Category = "KW|HUD") bool IsPauseMenuOpen() const { return bPauseOpen || bPauseForced; }
 	UFUNCTION(BlueprintCallable, Category = "KW|HUD") bool IsOptionsOpen() const { return bOptionsOpen || bOptionsForced; }
 	UFUNCTION(BlueprintCallable, Category = "KW|HUD") bool IsShopOpen() const { return bShopOpen; }
@@ -103,6 +104,7 @@ protected:
 	void PaintMainMenu(FKWDraw& D);
 	void PaintRoomLobby(FKWDraw& D);
 	void PaintHeroSelect(FKWDraw& D);
+	void PaintPreMatchOverlay(FKWDraw& D);
 	void PaintPauseMenu(FKWDraw& D);
 	void PaintControlsOverlay(FKWDraw& D);
 	void PaintOptions(FKWDraw& D);
@@ -110,6 +112,7 @@ protected:
 	void PaintDeathOverlay(FKWDraw& D);
 	bool HandleRoomLobbyMouseDown(FVector2f P, const FKey& Button);
 	bool HandleHeroSelectMouseDown(FVector2f P, const FKey& Button);
+	bool HandlePreMatchMouseDown(FVector2f P, const FKey& Button);
 	bool HandleOptionsMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture);
 	void HandleOptionsMouseMove(FVector2f P);
 	void HandleOptionsMouseUp();
@@ -155,6 +158,10 @@ protected:
 	UPROPERTY() TArray<TObjectPtr<UTexture2D>> SkillIconTextures;
 	TMap<uint8, FSlateBrush> SkillIconBrushes; // keyed by EKWSkillSlot
 	const FSlateBrush* GetSkillIcon(EKWSkillSlot Slot) const { return SkillIconBrushes.Find((uint8)Slot); }
+	/** Per-hero active skill icons (/Game/KachiWars/UI/SkillIcons/HeroSkills/T_Skill_<classId>_<slot>). */
+	UPROPERTY() TArray<TObjectPtr<UTexture2D>> HeroSkillIconTextures;
+	TMap<FName, FSlateBrush> HeroSkillIconBrushes; // keyed by "<classId>_<slot>" (e.g. kachi_q, ryuji_r, volt_f)
+	const FSlateBrush* GetHeroSkillIcon(FName ClassId, EKWSkillSlot Slot) const;
 	/** Generated artistic item icons (/Game/KachiWars/UI/ItemIcons/T_Item_<id>). */
 	UPROPERTY() TArray<TObjectPtr<UTexture2D>> ItemIconTextures;
 	TMap<FName, FSlateBrush> ItemIconBrushes; // keyed by FKWItemDef::Id
@@ -257,14 +264,20 @@ protected:
 	int32 MenuTeamSize = 4;
 	int32 MenuMapIndex = 0; // 0 = Classic Coliseum (L_Arena), 1 = 3-Lane Cyber Rift (L_Arena_3Lane)
 	EKWAiDifficulty MenuAiDifficulty = EKWAiDifficulty::Normal;
+	bool MenuFillBots = true;
 	int32 MenuModeTab = 0; // 0 = Local Solo, 1 = LAN Multiplayer, 2 = Online (Future)
 	int32 MenuLanPreferredTeam = -1; // -1 = Auto, 0 = Red, 1 = Blue, 2 = Spectator
 	FString LanIpInput = TEXT("127.0.0.1");
 	bool bLanIpFocused = false;
 	bool bLanDiscoveryActive = false;
-	// ---- Room Lobby & Hero Selection state ----
+	// ---- Room Lobby, Hero Selection & Pre-Match Loading/Waiting state ----
 	bool bRoomLobbyForced = false;
 	bool bHeroSelectForced = false;
+	bool bLobbyAdvancedOpen = false;
+	float PreMatchLocalLoadPct = 0.f;
+	bool bSentPreMatchLoaded = false;
+	int32 PreMatchLastCountInt = 0;
+	double PreMatchCountPopStart = 0.0;
 	FString LobbyChatInput;
 	bool bLobbyChatFocused = false;
 	int32 HeroSelectFilter = 0; // 0 = All, 1 = STR, 2 = AGI, 3 = INT
@@ -367,7 +380,8 @@ protected:
 	TArray<FString> MenuLanRoomEndpoints;
 	FBox2f MenuControlsRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f MenuQuitRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
-	FBox2f MenuTeamRects[4];
+	FBox2f MenuFillBotsRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f MenuTeamRects[5];
 	FBox2f MenuKillRects[4];
 	FBox2f MenuDiffRects[4];
 	FBox2f MenuMapRects[2];
@@ -387,6 +401,8 @@ protected:
 	// ---- Room Lobby & Hero Select hit rects ----
 	FBox2f LobbyRedSlotRects[5];
 	FBox2f LobbyBlueSlotRects[5];
+	FBox2f LobbyRedBotBtnRects[5];
+	FBox2f LobbyBlueBotBtnRects[5];
 	FBox2f LobbyRedKickRects[5];
 	FBox2f LobbyBlueKickRects[5];
 	int32 LobbyRedKickIds[5] = { 0, 0, 0, 0, 0 };
@@ -394,9 +410,12 @@ protected:
 	FBox2f LobbySpecSlotRects[4];
 	FBox2f LobbySpecKickRects[4];
 	int32 LobbySpecKickIds[4] = { 0, 0, 0, 0 };
-	FBox2f LobbyTeamSizeRects[4];
+	FBox2f LobbyTeamSizeRects[5];
 	FBox2f LobbyKillLimitRects[4];
 	FBox2f LobbyFillBotsRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f LobbyAdvancedToggleRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f LobbySpectateBtnRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f LobbyQuickStartRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f LobbyShuffleRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f LobbySwapRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f LobbyReadyRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
@@ -404,6 +423,7 @@ protected:
 	FBox2f LobbyLeaveRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f LobbyChatInputRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f LobbyChatSendRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f PreMatchForceStartRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f HeroFilterRects[4];
 	FBox2f HeroSearchRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f HeroSearchClearRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);

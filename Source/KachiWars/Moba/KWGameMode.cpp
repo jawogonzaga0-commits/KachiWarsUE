@@ -2,6 +2,7 @@
 #include "Algo/Reverse.h"
 #include "KachiWars.h"
 #include "KWArenaDirector.h"
+#include "KWAudioSubsystem.h"
 #include "KWCameraPawn.h"
 #include "KWCombat.h"
 #include "KWDefenseTower.h"
@@ -156,6 +157,12 @@ void AKWGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 	bLanOption = (ReadOption(Options, TEXT("KWLan"), V) && V != TEXT("0")) || UGameplayStatics::HasOption(Options, TEXT("listen"));
 	bLobbyOption = ReadOption(Options, TEXT("KWLobby"), V) && V != TEXT("0");
 	bHeroSelectOption = ReadOption(Options, TEXT("KWHeroSelect"), V) && V != TEXT("0");
+	if (ReadOption(Options, TEXT("KWFillBots"), V) && !V.IsEmpty())
+	{
+		const FString Low = V.TrimStartAndEnd().ToLower();
+		bFillWithBots = (Low != TEXT("0") && Low != TEXT("false") && Low != TEXT("off"));
+		SlotBotMask = bFillWithBots ? 0x03FF : 0x0000;
+	}
 	bSpectateOption = ReadOption(Options, TEXT("KWSpectator"), V) && V != TEXT("0");
 	if (!bSpectateOption && ReadOption(Options, TEXT("KWTeam"), V))
 	{
@@ -245,6 +252,17 @@ void AKWGameMode::PostLogin(APlayerController* NewPlayer)
 	}
 	if (IsInMainMenu())
 	{
+		if (!PC->IsLocalController())
+		{
+			// If a remote LAN client connects while Host is still on Main Menu, promote seamlessly into Room Lobby!
+			EnterRoomLobby();
+			if (AKWGameState* GS = GetGameState<AKWGameState>())
+			{
+				GS->ForceNetUpdate();
+			}
+			PC->ForceNetUpdate();
+			return;
+		}
 		if (AKWCameraPawn* Cam = PC->GetCameraPawn())
 		{
 			Cam->SetMenuShowcaseView(MenuDaisOrigin);
@@ -258,11 +276,28 @@ void AKWGameMode::PostLogin(APlayerController* NewPlayer)
 			Cam->SetMenuShowcaseView(MenuDaisOrigin);
 		}
 		SyncLobbyBeacon();
+		if (AKWGameState* GS = GetGameState<AKWGameState>())
+		{
+			GS->ForceNetUpdate();
+		}
+		PC->ForceNetUpdate();
 		return;
 	}
-	else if (IsMatchRunning() && Heroes.Num() > 0)
+	else if ((IsMatchRunning() || IsInPreMatch()) && Heroes.Num() > 0)
 	{
 		AssignHumanPlayerToMatch(PC);
+		if (IsInPreMatch())
+		{
+			if (AKWHeroCharacter* AssignedH = PC->GetHero())
+			{
+				if (AKWHeroAIController* Brain = AssignedH->GetHeroController())
+				{
+					Brain->SetFrozen(true);
+				}
+			}
+			RegisterLobbyPlayer(PC);
+			RecomputePreMatchReadyCounts();
+		}
 	}
 	if (AKWGameState* GS = GetGameState<AKWGameState>())
 	{
@@ -285,6 +320,11 @@ void AKWGameMode::Logout(AController* Exiting)
 		if (IsInRoomLobby() || IsInHeroSelect())
 		{
 			RemoveLobbyPlayer(PC);
+		}
+		else if (IsInPreMatch())
+		{
+			RemoveLobbyPlayer(PC);
+			RecomputePreMatchReadyCounts();
 		}
 		else if (PC->IsSpectator())
 		{
@@ -561,6 +601,12 @@ bool AKWGameMode::IsInHeroSelect() const
 	return !bPassive && GS && GS->Phase == EKWMatchPhase::HeroSelect;
 }
 
+bool AKWGameMode::IsInPreMatch() const
+{
+	const AKWGameState* GS = GetGameState<AKWGameState>();
+	return !bPassive && GS && GS->Phase == EKWMatchPhase::PreMatch;
+}
+
 void AKWGameMode::StartPlay()
 {
 	Super::StartPlay();
@@ -679,6 +725,8 @@ void AKWGameMode::EnterRoomLobby()
 	GS->KillLimit = KillLimit;
 	GS->TeamSize = TeamSize;
 	GS->bFillWithBots = bFillWithBots;
+	GS->SlotBotMask = SlotBotMask;
+	GS->PreMatchStage = EKWPreMatchStage::None;
 	GS->RedScore = 0;
 	GS->BlueScore = 0;
 	GS->WinningTeam = -1;
@@ -980,12 +1028,18 @@ void AKWGameMode::LobbySetSettings(AKWPlayerController* PC, int32 NewTeamSize, i
 	{
 		return;
 	}
-	TeamSize = FMath::Clamp(NewTeamSize, 2, 5);
+	const bool bFillChanged = (bNewFillBots != bFillWithBots);
+	TeamSize = FMath::Clamp(NewTeamSize, 1, 5);
 	KillLimit = FMath::Clamp(NewKillLimit, 5, 200);
 	bFillWithBots = bNewFillBots;
+	if (bFillChanged)
+	{
+		SlotBotMask = bFillWithBots ? 0x03FF : 0x0000;
+	}
 	GS->TeamSize = TeamSize;
 	GS->KillLimit = KillLimit;
 	GS->bFillWithBots = bFillWithBots;
+	GS->SlotBotMask = SlotBotMask;
 
 	// Reseat any player whose seat index fell outside the reduced TeamSize.
 	for (FKWLobbyPlayer& LP : GS->LobbyPlayers)
@@ -1112,6 +1166,109 @@ void AKWGameMode::LobbyStartHeroSelect(AKWPlayerController* PC)
 		return;
 	}
 	EnterHeroSelect();
+}
+
+void AKWGameMode::LobbyToggleSlotBot(AKWPlayerController* PC, uint8 Team, int32 SlotIndex)
+{
+	AKWGameState* GS = GetGameState<AKWGameState>();
+	if (!PC || !PC->IsLocalController() || !GS || GS->Phase != EKWMatchPhase::RoomLobby || Team > KWTeam::Blue || SlotIndex < 0 || SlotIndex >= TeamSize)
+	{
+		return;
+	}
+	if (GS->FindSlotOccupant(Team, SlotIndex) != nullptr)
+	{
+		return;
+	}
+	const uint16 Bit = (uint16)(1u << (Team * 5 + SlotIndex));
+	SlotBotMask ^= Bit;
+	GS->SlotBotMask = SlotBotMask;
+	// Reflect whether ANY open team slot currently has an AI bot enabled
+	bool bAnyBot = false;
+	for (uint8 T = 0; T < 2; ++T)
+	{
+		for (int32 S = 0; S < TeamSize; ++S)
+		{
+			if (!GS->FindSlotOccupant(T, S) && GS->IsSlotBotEnabled(T, S))
+			{
+				bAnyBot = true;
+			}
+		}
+	}
+	bFillWithBots = bAnyBot;
+	GS->bFillWithBots = bFillWithBots;
+}
+
+void AKWGameMode::LobbyCycleHero(AKWPlayerController* PC)
+{
+	AKWGameState* GS = GetGameState<AKWGameState>();
+	if (!PC || !GS || GS->Phase != EKWMatchPhase::RoomLobby)
+	{
+		return;
+	}
+	const TArray<FKWHeroClassDef>& AllClasses = UKWHeroData::GetClasses();
+	if (AllClasses.Num() == 0)
+	{
+		return;
+	}
+	for (FKWLobbyPlayer& LP : GS->LobbyPlayers)
+	{
+		if (LP.PlayerId == PC->LobbyPlayerId)
+		{
+			if (LP.Team > KWTeam::Blue)
+			{
+				return;
+			}
+			int32 CurIdx = 0;
+			for (int32 I = 0; I < AllClasses.Num(); ++I)
+			{
+				if (AllClasses[I].Id == LP.SelectedClass) { CurIdx = I; break; }
+			}
+			LP.SelectedClass = AllClasses[(CurIdx + 1) % AllClasses.Num()].Id;
+			if (LP.bIsHost)
+			{
+				SelectedPlayerClass = LP.SelectedClass;
+			}
+			return;
+		}
+	}
+}
+
+void AKWGameMode::LobbyStartMatchDirect(AKWPlayerController* PC)
+{
+	AKWGameState* GS = GetGameState<AKWGameState>();
+	if (!PC || !PC->IsLocalController() || !GS || GS->Phase != EKWMatchPhase::RoomLobby)
+	{
+		return;
+	}
+	const TArray<FKWHeroClassDef>& AllClasses = UKWHeroData::GetClasses();
+	for (FKWLobbyPlayer& LP : GS->LobbyPlayers)
+	{
+		if (LP.Team <= KWTeam::Blue)
+		{
+			FName Pick = UKWHeroData::GetClassDef(LP.SelectedClass).Id;
+			if (GS->IsClassLockedOnTeam(LP.Team, Pick, LP.PlayerId))
+			{
+				for (const FKWHeroClassDef& C : AllClasses)
+				{
+					if (!GS->IsClassLockedOnTeam(LP.Team, C.Id, LP.PlayerId)) { Pick = C.Id; break; }
+				}
+			}
+			LP.SelectedClass = Pick;
+			LP.bLockedIn = true;
+			if (LP.bIsHost)
+			{
+				SelectedPlayerClass = LP.SelectedClass;
+			}
+		}
+	}
+	if (MenuPreviewHero)
+	{
+		MenuPreviewHero->Destroy();
+		MenuPreviewHero = nullptr;
+	}
+	GS->PlayerHero = nullptr;
+	bLaunchedFromLobby = true;
+	SetupMatch();
 }
 
 void AKWGameMode::EnterHeroSelect()
@@ -1336,13 +1493,16 @@ void AKWGameMode::SetAiDifficulty(EKWAiDifficulty InDifficulty)
 	}
 }
 
-void AKWGameMode::StartMatchFromMenu(FName ClassId, int32 InKillLimit, int32 InTeamSize)
+void AKWGameMode::StartMatchFromMenu(FName ClassId, int32 InKillLimit, int32 InTeamSize, bool bInFillBots)
 {
 	if (!IsInMainMenu())
 	{
 		return;
 	}
 	bSpectateOption = false;
+	bLaunchedFromLobby = false;
+	bFillWithBots = bInFillBots;
+	SlotBotMask = bFillWithBots ? 0x03FF : 0x0000;
 	SelectedPlayerClass = UKWHeroData::GetClassDef(ClassId).Id;
 	KillLimit = FMath::Max(1, InKillLimit);
 	TeamSize = FMath::Clamp(InTeamSize, 1, 5);
@@ -1355,6 +1515,8 @@ void AKWGameMode::StartMatchFromMenu(FName ClassId, int32 InKillLimit, int32 InT
 	if (AKWGameState* GS = GetGameState<AKWGameState>())
 	{
 		GS->PlayerHero = nullptr;
+		GS->bFillWithBots = bFillWithBots;
+		GS->SlotBotMask = SlotBotMask;
 	}
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
@@ -1410,13 +1572,13 @@ void AKWGameMode::RestartMatch()
 	const FString SpecOpt = bSpectateOption ? TEXT("?KWSpectator=1") : TEXT("");
 	if (bIsLan && GetWorld())
 	{
-		const FString Url = FString::Printf(TEXT("%s?listen?KWNoMenu=1?KWLan=1?KWPlayerClass=%s?KWKillLimit=%d?KWTeamSize=%d%s"),
-			*Level, *SelectedPlayerClass.ToString(), KillLimit, TeamSize, *SpecOpt);
+		const FString Url = FString::Printf(TEXT("%s?listen?KWNoMenu=1?KWLan=1?KWPlayerClass=%s?KWKillLimit=%d?KWTeamSize=%d?KWFillBots=%d%s"),
+			*Level, *SelectedPlayerClass.ToString(), KillLimit, TeamSize, bFillWithBots ? 1 : 0, *SpecOpt);
 		GetWorld()->ServerTravel(Url, true);
 		return;
 	}
-	const FString Opts = FString::Printf(TEXT("KWNoMenu=1?KWPlayerClass=%s?KWKillLimit=%d?KWTeamSize=%d%s"),
-		*SelectedPlayerClass.ToString(), KillLimit, TeamSize, *SpecOpt);
+	const FString Opts = FString::Printf(TEXT("KWNoMenu=1?KWPlayerClass=%s?KWKillLimit=%d?KWTeamSize=%d?KWFillBots=%d%s"),
+		*SelectedPlayerClass.ToString(), KillLimit, TeamSize, bFillWithBots ? 1 : 0, *SpecOpt);
 	UGameplayStatics::OpenLevel(this, FName(*Level), true, Opts);
 }
 
@@ -1482,13 +1644,20 @@ void AKWGameMode::SetupMatch()
 		WaveManager->Configure(AvgX(TEXT("KW.MinionSpawn.Red."), -3220.f), AvgX(TEXT("KW.MinionSpawn.Blue."), 3220.f),
 			Markers.GetOr(TEXT("KW.MinionGoal.Red"), FVector(3700.f, 0, 0)).X, Markers.GetOr(TEXT("KW.MinionGoal.Blue"), FVector(-3700.f, 0, 0)).X, GroundZ);
 	}
-	WaveManager->StartWaves();
+	const bool bUsePreMatch = !bAutoPlay && !bForceMatch
+		&& !FString(FCommandLine::Get()).Contains(TEXT("KWAutoShot"), ESearchCase::IgnoreCase);
+	PreMatchGroundZ = GroundZ;
+
+	if (!bUsePreMatch)
+	{
+		WaveManager->StartWaves();
+	}
 
 	// Neutral camps, world bosses, power runes, teleport pads (spec §6).
 	SecretShops.Reset();
 	Markers.GetPrefixed(TEXT("KW.SecretShop."), SecretShops);
 	ArenaDirector = World->SpawnActor<AKWArenaDirector>(AKWArenaDirector::StaticClass(), FTransform::Identity, SP);
-	if (ArenaDirector)
+	if (ArenaDirector && !bUsePreMatch)
 	{
 		ArenaDirector->StartDirector(Markers, GroundZ);
 	}
@@ -1552,8 +1721,8 @@ void AKWGameMode::SetupMatch()
 		GS->KillLimit = KillLimit;
 		GS->TeamSize = TeamSize;
 		GS->AiDifficulty = AiDifficulty;
-		GS->Phase = EKWMatchPhase::Active;
-		GS->MatchStartTime = GS->GetServerWorldTimeSeconds();
+		GS->bFillWithBots = bFillWithBots;
+		GS->SlotBotMask = SlotBotMask;
 		GS->PlayerHero = PlayerHero;
 		GS->WaveManager = WaveManager;
 		GS->ArenaDirector = ArenaDirector;
@@ -1574,7 +1743,7 @@ void AKWGameMode::SetupMatch()
 			{
 				GS->LanHostAddress = FString::Printf(TEXT("%s:%d"), *Lan->GetLocalIPv4(), UKWLanSubsystem::GamePort);
 				Lan->StartHostBeacon(TeamSize, KillLimit, SelectedPlayerClass);
-				Lan->UpdateHostBeaconStats(GS->ActivePlayerCount, TeamSize * 2, TEXT("ACTIVE"));
+				Lan->UpdateHostBeaconStats(GS->ActivePlayerCount, TeamSize * 2, bUsePreMatch ? TEXT("LOADING") : TEXT("ACTIVE"));
 			}
 			else
 			{
@@ -1582,12 +1751,261 @@ void AKWGameMode::SetupMatch()
 				Lan->StopHostBeacon();
 			}
 		}
+
+		if (bUsePreMatch)
+		{
+			// Freeze every hero cleanly at fountain during Loading -> Waiting for Other Players -> 3-2-1-FIGHT!
+			for (AKWHeroCharacter* H : Heroes)
+			{
+				if (AKWHeroAIController* C = H ? H->GetHeroController() : nullptr)
+				{
+					C->SetFrozen(true);
+				}
+			}
+			// Ensure LobbyPlayers has every connected human so Waiting screen shows live READY badges
+			if (GS->LobbyPlayers.Num() == 0)
+			{
+				for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+				{
+					if (AKWPlayerController* PC = Cast<AKWPlayerController>(It->Get()))
+					{
+						if (PC->LobbyPlayerId == 0) { PC->LobbyPlayerId = NextLobbyPlayerId++; }
+						FKWLobbyPlayer Entry;
+						Entry.PlayerId = PC->LobbyPlayerId;
+						Entry.PlayerName = !PC->PreferredPlayerName.IsEmpty() ? PC->PreferredPlayerName
+							: (PC->IsLocalController() ? TEXT("YOU") : FString::Printf(TEXT("Player %d"), PC->LobbyPlayerId));
+						if (AKWHeroCharacter* PH = PC->GetHero())
+						{
+							Entry.Team = PH->GetTeam();
+							Entry.SelectedClass = PH->GetClassDef().Id;
+						}
+						else
+						{
+							Entry.Team = PC->IsSpectator() ? 2 : KWTeam::Red;
+							Entry.SelectedClass = SelectedPlayerClass;
+						}
+						Entry.SlotIndex = 0;
+						Entry.bIsHost = PC->IsLocalController();
+						Entry.bReady = true;
+						Entry.bLockedIn = true;
+						Entry.bArenaLoaded = false;
+						GS->LobbyPlayers.Add(Entry);
+					}
+				}
+			}
+			else
+			{
+				for (FKWLobbyPlayer& LP : GS->LobbyPlayers)
+				{
+					LP.bArenaLoaded = false;
+				}
+			}
+
+			GS->Phase = EKWMatchPhase::PreMatch;
+			GS->PreMatchStage = EKWPreMatchStage::Loading;
+			GS->PreMatchStageStartTime = GS->GetServerWorldTimeSeconds();
+			GS->PreMatchCountdownEndTime = 0.0;
+			GS->PreMatchCountdownDuration = 3.0f;
+			GS->PreMatchReadyHumans = 0;
+			GS->PreMatchTotalHumans = FMath::Max(1, GS->LobbyPlayers.Num());
+			LastPreMatchCountBeep = 0;
+			World->GetTimerManager().SetTimer(PreMatchTimer, this, &AKWGameMode::TickPreMatch, 0.10f, true);
+			UE_LOG(LogKachiWars, Display, TEXT("KWMatch: PreMatch Loading started — %d heroes, %d humans, fillBots=%d"),
+				Heroes.Num(), GS->PreMatchTotalHumans, bFillWithBots ? 1 : 0);
+			return;
+		}
+
+		GS->Phase = EKWMatchPhase::Active;
+		GS->PreMatchStage = EKWPreMatchStage::None;
+		GS->MatchStartTime = GS->GetServerWorldTimeSeconds();
 	}
 	World->GetTimerManager().SetTimer(EconomyTimer, this, &AKWGameMode::EconomyTick, 0.25f, true);
 	World->GetTimerManager().SetTimer(PerfTimer, this, &AKWGameMode::PerfLog, 10.f, true);
 	Announce(TEXT("match_start"), FText::Format(NSLOCTEXT("KW", "MatchStart", "{0} — FIGHT!"), GS ? GS->ModeName : FText::GetEmpty()),
 		FText::Format(NSLOCTEXT("KW", "MatchStartSub", "First team to {0} kills wins"), FText::AsNumber(KillLimit)), KWColors::Hex(TEXT("00E5FF")), KWTeam::Red, 8);
 	UE_LOG(LogKachiWars, Display, TEXT("KWMatch: started — %d heroes, kill limit %d, autoPlay=%d, spectate=%d, lan=%d"), Heroes.Num(), KillLimit, bAutoPlay ? 1 : 0, bSpectateOption ? 1 : 0, (GS && GS->bIsLanMatch) ? 1 : 0);
+}
+
+void AKWGameMode::RecomputePreMatchReadyCounts()
+{
+	AKWGameState* GS = GetGameState<AKWGameState>();
+	if (!GS || GS->Phase != EKWMatchPhase::PreMatch)
+	{
+		return;
+	}
+	int32 Ready = 0, Total = 0;
+	for (const FKWLobbyPlayer& LP : GS->LobbyPlayers)
+	{
+		++Total;
+		if (LP.bArenaLoaded)
+		{
+			++Ready;
+		}
+	}
+	GS->PreMatchTotalHumans = FMath::Max(1, Total);
+	GS->PreMatchReadyHumans = Ready;
+	if (GS->PreMatchStage == EKWPreMatchStage::Loading || GS->PreMatchStage == EKWPreMatchStage::Waiting)
+	{
+		if (Ready >= GS->PreMatchTotalHumans)
+		{
+			BeginPreMatchCountdown(3.0f);
+		}
+		else if (Ready > 0 && GS->PreMatchTotalHumans > 1 && GS->PreMatchStage == EKWPreMatchStage::Loading)
+		{
+			GS->PreMatchStage = EKWPreMatchStage::Waiting;
+			GS->PreMatchStageStartTime = GS->GetServerWorldTimeSeconds();
+		}
+	}
+}
+
+void AKWGameMode::HandlePlayerArenaLoaded(AKWPlayerController* PC)
+{
+	AKWGameState* GS = GetGameState<AKWGameState>();
+	if (!PC || !GS || GS->Phase != EKWMatchPhase::PreMatch)
+	{
+		return;
+	}
+	bool bMatched = false;
+	for (FKWLobbyPlayer& LP : GS->LobbyPlayers)
+	{
+		if (LP.PlayerId == PC->LobbyPlayerId || (PC->IsLocalController() && LP.bIsHost))
+		{
+			LP.bArenaLoaded = true;
+			bMatched = true;
+		}
+	}
+	if (!bMatched && GS->LobbyPlayers.Num() > 0)
+	{
+		GS->LobbyPlayers[0].bArenaLoaded = true;
+	}
+	RecomputePreMatchReadyCounts();
+}
+
+void AKWGameMode::PreMatchForceStart(AKWPlayerController* PC)
+{
+	AKWGameState* GS = GetGameState<AKWGameState>();
+	if (!PC || !PC->IsLocalController() || !GS || GS->Phase != EKWMatchPhase::PreMatch)
+	{
+		return;
+	}
+	if (GS->PreMatchStage == EKWPreMatchStage::Loading || GS->PreMatchStage == EKWPreMatchStage::Waiting)
+	{
+		BeginPreMatchCountdown(3.0f);
+	}
+}
+
+void AKWGameMode::BeginPreMatchCountdown(float Seconds)
+{
+	AKWGameState* GS = GetGameState<AKWGameState>();
+	if (!GS || GS->Phase != EKWMatchPhase::PreMatch || GS->PreMatchStage == EKWPreMatchStage::Countdown)
+	{
+		return;
+	}
+	GS->PreMatchStage = EKWPreMatchStage::Countdown;
+	GS->PreMatchCountdownDuration = FMath::Max(1.0f, Seconds);
+	GS->PreMatchStageStartTime = GS->GetServerWorldTimeSeconds();
+	GS->PreMatchCountdownEndTime = GS->PreMatchStageStartTime + (double)GS->PreMatchCountdownDuration;
+	LastPreMatchCountBeep = FMath::CeilToInt(GS->PreMatchCountdownDuration) + 1;
+}
+
+void AKWGameMode::TickPreMatch()
+{
+	AKWGameState* GS = GetGameState<AKWGameState>();
+	if (!GS || GS->Phase != EKWMatchPhase::PreMatch)
+	{
+		if (UWorld* W = GetWorld())
+		{
+			W->GetTimerManager().ClearTimer(PreMatchTimer);
+		}
+		return;
+	}
+	if (GS->PreMatchStage == EKWPreMatchStage::Countdown)
+	{
+		const float Rem = GS->GetPreMatchCountdownRemaining();
+		const int32 SecInt = FMath::CeilToInt(Rem);
+		if (SecInt > 0 && SecInt < LastPreMatchCountBeep)
+		{
+			LastPreMatchCountBeep = SecInt;
+			if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this))
+			{
+				Audio->PlayUiSfx(TEXT("ui_click"));
+			}
+			for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+			{
+				if (AKWPlayerController* PC = Cast<AKWPlayerController>(It->Get()))
+				{
+					if (!PC->IsLocalController())
+					{
+						PC->ClientPlayUiSfx(TEXT("ui_click"));
+					}
+				}
+			}
+		}
+		if (Rem <= 0.f)
+		{
+			FinishPreMatchAndStartActive();
+		}
+	}
+}
+
+void AKWGameMode::FinishPreMatchAndStartActive()
+{
+	UWorld* World = GetWorld();
+	AKWGameState* GS = GetGameState<AKWGameState>();
+	if (!World || !GS || GS->Phase != EKWMatchPhase::PreMatch)
+	{
+		return;
+	}
+	World->GetTimerManager().ClearTimer(PreMatchTimer);
+
+	for (AKWHeroCharacter* H : Heroes)
+	{
+		if (AKWHeroAIController* C = H ? H->GetHeroController() : nullptr)
+		{
+			C->SetFrozen(false);
+		}
+	}
+	if (WaveManager)
+	{
+		WaveManager->StartWaves();
+	}
+	if (ArenaDirector)
+	{
+		ArenaDirector->StartDirector(Markers, PreMatchGroundZ);
+	}
+
+	GS->Phase = EKWMatchPhase::Active;
+	GS->MatchStartTime = GS->GetServerWorldTimeSeconds();
+	GS->PreMatchStage = EKWPreMatchStage::Fight;
+	GS->PreMatchStageStartTime = GS->MatchStartTime;
+	GS->WorldBoss = ArenaDirector ? ArenaDirector->GetBoss() : nullptr;
+	GS->WorldBossSecondary = ArenaDirector ? ArenaDirector->GetBossSecondary() : nullptr;
+	if (UKWLanSubsystem* Lan = UKWLanSubsystem::Get(this))
+	{
+		if (Lan->IsHostBeaconActive())
+		{
+			Lan->UpdateHostBeaconStats(GS->ActivePlayerCount, TeamSize * 2, TEXT("ACTIVE"));
+		}
+	}
+	World->GetTimerManager().SetTimer(EconomyTimer, this, &AKWGameMode::EconomyTick, 0.25f, true);
+	World->GetTimerManager().SetTimer(PerfTimer, this, &AKWGameMode::PerfLog, 10.f, true);
+	World->GetTimerManager().SetTimer(PreMatchFightClearTimer, this, &AKWGameMode::ClearFightOverlayStage, 0.90f, false);
+
+	Announce(TEXT("match_start"), FText::Format(NSLOCTEXT("KW", "MatchStart", "{0} — FIGHT!"), GS->ModeName),
+		FText::Format(NSLOCTEXT("KW", "MatchStartSub", "First team to {0} kills wins"), FText::AsNumber(KillLimit)), KWColors::Hex(TEXT("00E5FF")), KWTeam::Red, 8);
+	UE_LOG(LogKachiWars, Display, TEXT("KWMatch: ACTIVE after PreMatch — %d heroes, kill limit %d, fillBots=%d"),
+		Heroes.Num(), KillLimit, bFillWithBots ? 1 : 0);
+}
+
+void AKWGameMode::ClearFightOverlayStage()
+{
+	if (AKWGameState* GS = GetGameState<AKWGameState>())
+	{
+		if (GS->PreMatchStage == EKWPreMatchStage::Fight)
+		{
+			GS->PreMatchStage = EKWPreMatchStage::None;
+		}
+	}
 }
 
 void AKWGameMode::SpawnStructures()
@@ -1814,7 +2232,7 @@ void AKWGameMode::SpawnHeroes()
 						}
 					}
 				}
-				else if (bFillWithBots)
+				else if (GS ? GS->IsSlotBotEnabled(Team, Slot) : bFillWithBots)
 				{
 					FName BotClass = Pick(Draft, DraftNum, BotIdx++);
 					if (TeamUsed[Team].Contains(BotClass))
@@ -1862,13 +2280,16 @@ void AKWGameMode::SpawnHeroes()
 	{
 		PlayerHero = SpawnHero(PlayerClass, KWTeam::Red, 0, true);
 	}
-	for (int32 i = 1; i < TeamSize; ++i)
+	if (bFillWithBots || bSpectateOption)
 	{
-		SpawnHero(RosterRed.IsValidIndex(i - 1) ? RosterRed[i - 1] : Pick(AllyDraft, UE_ARRAY_COUNT(AllyDraft), i - 1), KWTeam::Red, i, false);
-	}
-	for (int32 i = 0; i < TeamSize; ++i)
-	{
-		SpawnHero(RosterBlue.IsValidIndex(i) ? RosterBlue[i] : Pick(EnemyDraft, UE_ARRAY_COUNT(EnemyDraft), i), KWTeam::Blue, i, false);
+		for (int32 i = 1; i < TeamSize; ++i)
+		{
+			SpawnHero(RosterRed.IsValidIndex(i - 1) ? RosterRed[i - 1] : Pick(AllyDraft, UE_ARRAY_COUNT(AllyDraft), i - 1), KWTeam::Red, i, false);
+		}
+		for (int32 i = 0; i < TeamSize; ++i)
+		{
+			SpawnHero(RosterBlue.IsValidIndex(i) ? RosterBlue[i] : Pick(EnemyDraft, UE_ARRAY_COUNT(EnemyDraft), i), KWTeam::Blue, i, false);
+		}
 	}
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
@@ -1896,6 +2317,11 @@ void AKWGameMode::Announce(FName Id, const FText& Title, const FText& Subtitle, 
 	A.Priority = Priority;
 	A.Killer = Killer;
 	A.Victim = Victim;
+	if (const AKWHeroCharacter* KH = Cast<AKWHeroCharacter>(Killer))
+	{
+		A.StreakCount = KH->Streak;
+		A.MultiKillCount = KH->MultiKillCount;
+	}
 	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 	{
 		Events->OnAnnouncement.Broadcast(A);
@@ -2048,30 +2474,46 @@ void AKWGameMode::HandleHeroKilled(AKWHeroCharacter* Victim, AKWUnitBase* Killer
 			Ev.bFirstBlood = true;
 			Gold += 1500;
 			Announce(TEXT("first_blood"), NSLOCTEXT("KW", "FirstBlood", "FIRST BLOOD!"),
-				FText::Format(NSLOCTEXT("KW", "FirstBloodSub", "{0} drew first blood on {1}"), KillerHero->GetDisplayName(), Victim->GetDisplayName()),
+				FText::Format(NSLOCTEXT("KW", "FirstBloodSub", "{0} drew FIRST BLOOD on {1}!"), KillerHero->GetDisplayName(), Victim->GetDisplayName()),
 				KWColors::Hex(TEXT("FF243C")), KillerHero->GetTeam(), 10, KillerHero, Victim);
 		}
 		const int32 StreakGold = UKWHeroData::StreakBonusGold(KillerHero->Streak);
 		Gold += StreakGold;
 		if (KillerHero->Streak >= 3)
 		{
-			Announce(*FString::Printf(TEXT("streak_%d"), FMath::Min(12, KillerHero->Streak)), UKWHeroData::StreakName(KillerHero->Streak),
-				FText::Format(NSLOCTEXT("KW", "StreakSub", "{0} is on a {1}-kill streak"), KillerHero->GetDisplayName(), FText::AsNumber(KillerHero->Streak)),
-				KWColors::Hex(TEXT("FFC83D")), KillerHero->GetTeam(), 7, KillerHero, Victim);
+			const FText StreakTitle = UKWHeroData::StreakName(KillerHero->Streak);
+			const FLinearColor StreakCol =
+				KillerHero->Streak >= 10 ? KWColors::Hex(TEXT("FF243C")) :
+				KillerHero->Streak >= 8  ? KWColors::Hex(TEXT("E879F9")) :
+				KillerHero->Streak >= 6  ? KWColors::Hex(TEXT("FF4D88")) :
+				KillerHero->Streak >= 5  ? KWColors::Hex(TEXT("F97316")) :
+				KWColors::Hex(TEXT("FFC83D"));
+			Announce(*FString::Printf(TEXT("streak_%d"), FMath::Min(12, KillerHero->Streak)), StreakTitle,
+				FText::Format(NSLOCTEXT("KW", "StreakSub", "{0} is on a {1}-kill streak — {2}"), KillerHero->GetDisplayName(), FText::AsNumber(KillerHero->Streak), StreakTitle),
+				StreakCol, KillerHero->GetTeam(), 7, KillerHero, Victim);
 		}
 		if (EndedStreak >= 3)
 		{
 			Ev.ShutdownGold = 500 * FMath::Min(7, EndedStreak - 2);
 			Gold += Ev.ShutdownGold;
 			Announce(TEXT("shutdown"), NSLOCTEXT("KW", "Shutdown", "SHUTDOWN!"),
-				FText::Format(NSLOCTEXT("KW", "ShutdownSub", "{0} ended {1}'s streak (+{2} g)"), KillerHero->GetDisplayName(), Victim->GetDisplayName(), FText::AsNumber(Ev.ShutdownGold)),
+				FText::Format(NSLOCTEXT("KW", "ShutdownSub", "{0} shut down {1}'s streak (+{2}g)!"), KillerHero->GetDisplayName(), Victim->GetDisplayName(), FText::AsNumber(Ev.ShutdownGold)),
 				KWColors::Hex(TEXT("FACC15")), KillerHero->GetTeam(), 8, KillerHero, Victim);
 		}
 		if (KillerHero->MultiKillCount >= 2)
 		{
 			Ev.MultiKill = KillerHero->MultiKillCount;
-			Announce(*FString::Printf(TEXT("multi_%d"), FMath::Min(6, Ev.MultiKill)), UKWHeroData::MultiKillName(Ev.MultiKill),
-				KillerHero->GetDisplayName(), KWColors::Hex(TEXT("FF5A5F")), KillerHero->GetTeam(), 9, KillerHero, Victim);
+			const FText MultiTitle = UKWHeroData::MultiKillName(Ev.MultiKill);
+			const FLinearColor MultiCol =
+				Ev.MultiKill >= 6 ? KWColors::Hex(TEXT("FF243C")) :
+				Ev.MultiKill == 5 ? KWColors::Hex(TEXT("E879F9")) :
+				Ev.MultiKill == 4 ? KWColors::Hex(TEXT("FF4D88")) :
+				Ev.MultiKill == 3 ? KWColors::Hex(TEXT("F97316")) :
+				KWColors::Hex(TEXT("38BDF8"));
+			const int32 MultiPrio = Ev.MultiKill >= 5 ? 10 : 9;
+			Announce(*FString::Printf(TEXT("multi_%d"), FMath::Min(6, Ev.MultiKill)), MultiTitle,
+				FText::Format(NSLOCTEXT("KW", "MultiKillSub", "{0} unleashed a {1}"), KillerHero->GetDisplayName(), MultiTitle),
+				MultiCol, KillerHero->GetTeam(), MultiPrio, KillerHero, Victim);
 		}
 		Ev.KillerGold = Gold;
 		Ev.KillerXp = Xp;
@@ -2116,8 +2558,8 @@ void AKWGameMode::HandleHeroKilled(AKWHeroCharacter* Victim, AKWUnitBase* Killer
 		const int32 U = GS->Unanswered[ScoringTeam];
 		if (U == 5 || (U > 5 && (U % 2) == 1))
 		{
-			Announce(TEXT("ownage"), NSLOCTEXT("KW", "Ownage", "ARENA DOMINATION!"),
-				FText::Format(NSLOCTEXT("KW", "OwnageSub", "{0} team: {1} unanswered kills"), FText::FromString(KWTeam::Name(ScoringTeam)), FText::AsNumber(U)),
+			Announce(TEXT("ownage"), NSLOCTEXT("KW", "Ownage", "OWNAGE!"),
+				FText::Format(NSLOCTEXT("KW", "OwnageSub", "{0} Team is OWNING! ({1} unanswered kills)"), FText::FromString(KWTeam::Name(ScoringTeam)), FText::AsNumber(U)),
 				KWTeam::Color(ScoringTeam), ScoringTeam, 8);
 		}
 		if (Events)

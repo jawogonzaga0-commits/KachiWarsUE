@@ -334,8 +334,8 @@ void AKWHUD::PaintConsole(FKWDraw& D)
 		const FLinearColor SkC = Sk.VfxColor;
 
 		D.L = BaseL;
-		// tile: owner-supplied skill icon drawn full-bleed (Contracts §5), cooldown sweep on top, key label below
-		const FSlateBrush* Icon = GetSkillIcon(Slot);
+		// tile: per-hero skill icon drawn full-bleed (fallback to shared Kachi icon / vector glyph), cooldown sweep on top, key label below
+		const FSlateBrush* Icon = GetHeroSkillIcon(Def.Id, Slot);
 		const float IconCh = 6.f;
 		D.Chamfer(X - 2.f, SY - 2.f, SlotS + 4.f, SlotS + 4.f, IconCh + 1.f, IconCh + 1.f, IconCh + 1.f, IconCh + 1.f, bReady ? WithA(SkC, 0.75f) : Hex(TEXT("3B5163"), 0.85f));
 		D.Chamfer(X, SY, SlotS, SlotS, IconCh, IconCh, IconCh, IconCh, Hex(TEXT("061420")));
@@ -618,7 +618,7 @@ void AKWHUD::PaintConsole(FKWDraw& D)
 		const float TX0 = FMath::Clamp(HoverRect.Min.X - 20.f, 8.f, D.Size.X - TW - 8.f), TY = Y0 - TH - 36.f;
 		D.L = BaseL + 3;
 		DrawPanel(D, TX0, TY, TW, TH, 10.f, Sk.VfxColor, false);
-		if (const FSlateBrush* TipIcon = GetSkillIcon(Slot))
+		if (const FSlateBrush* TipIcon = GetHeroSkillIcon(Def.Id, Slot))
 		{
 			D.TexChamfer(*TipIcon, TX0 + 10.f, TY + 12.f, 64.f, 64.f, 6.f, FBox2f(FVector2f(0.f, 0.f), FVector2f(1.f, 1.f)), FLinearColor::White);
 		}

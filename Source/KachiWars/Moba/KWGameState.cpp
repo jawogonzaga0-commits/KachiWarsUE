@@ -38,6 +38,13 @@ void AKWGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(AKWGameState, LanHostAddress);
 	DOREPLIFETIME(AKWGameState, LobbyName);
 	DOREPLIFETIME(AKWGameState, bFillWithBots);
+	DOREPLIFETIME(AKWGameState, SlotBotMask);
+	DOREPLIFETIME(AKWGameState, PreMatchStage);
+	DOREPLIFETIME(AKWGameState, PreMatchStageStartTime);
+	DOREPLIFETIME(AKWGameState, PreMatchCountdownEndTime);
+	DOREPLIFETIME(AKWGameState, PreMatchCountdownDuration);
+	DOREPLIFETIME(AKWGameState, PreMatchReadyHumans);
+	DOREPLIFETIME(AKWGameState, PreMatchTotalHumans);
 	DOREPLIFETIME(AKWGameState, HeroSelectEndTime);
 	DOREPLIFETIME(AKWGameState, HeroSelectDuration);
 	DOREPLIFETIME(AKWGameState, LobbyPlayers);
@@ -69,6 +76,34 @@ float AKWGameState::GetHeroSelectRemaining() const
 		return 0.f;
 	}
 	return (float)FMath::Max(0.0, HeroSelectEndTime - GetServerWorldTimeSeconds());
+}
+
+float AKWGameState::GetPreMatchCountdownRemaining() const
+{
+	if (PreMatchStage != EKWPreMatchStage::Countdown || PreMatchCountdownEndTime <= 0.0)
+	{
+		return 0.f;
+	}
+	return (float)FMath::Max(0.0, PreMatchCountdownEndTime - GetServerWorldTimeSeconds());
+}
+
+float AKWGameState::GetPreMatchStageElapsed() const
+{
+	if (PreMatchStage == EKWPreMatchStage::None || PreMatchStageStartTime <= 0.0)
+	{
+		return 0.f;
+	}
+	return (float)FMath::Max(0.0, GetServerWorldTimeSeconds() - PreMatchStageStartTime);
+}
+
+bool AKWGameState::IsSlotBotEnabled(uint8 Team, int32 SlotIndex) const
+{
+	if (Team > KWTeam::Blue || SlotIndex < 0 || SlotIndex >= 5)
+	{
+		return false;
+	}
+	const uint16 Bit = (uint16)(1u << (Team * 5 + SlotIndex));
+	return (SlotBotMask & Bit) != 0;
 }
 
 const FKWLobbyPlayer* AKWGameState::FindLobbyPlayer(int32 PlayerId) const

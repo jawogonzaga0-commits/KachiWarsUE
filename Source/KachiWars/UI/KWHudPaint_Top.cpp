@@ -927,6 +927,58 @@ void AKWHUD::PaintKillFeed(FKWDraw& D)
 
 // ----------------------------------------------------------------------------------------------------------- banners
 
+namespace
+{
+	FString GetAnnouncerKicker(const FString& IdLower)
+	{
+		if (IdLower == TEXT("first_blood")) return TEXT("* FIRST BLOOD *");
+		if (IdLower == TEXT("multi_2"))     return TEXT("* MULTI-KILL 2X *");
+		if (IdLower == TEXT("multi_3"))     return TEXT("* TRIPLE CARNAGE 3X *");
+		if (IdLower == TEXT("multi_4"))     return TEXT("* QUADRA CARNAGE 4X *");
+		if (IdLower == TEXT("multi_5"))     return TEXT("* ULTRA KILL 5X *");
+		if (IdLower == TEXT("multi_6"))     return TEXT("* RAMPAGE!! 6X ANNIHILATION *");
+		if (IdLower == TEXT("streak_3"))    return TEXT("* 3-KILL STREAK *");
+		if (IdLower == TEXT("streak_4"))    return TEXT("* 4-KILL STREAK *");
+		if (IdLower == TEXT("streak_5"))    return TEXT("* 5-KILL STREAK *");
+		if (IdLower == TEXT("streak_6"))    return TEXT("* 6-KILL STREAK *");
+		if (IdLower == TEXT("streak_7"))    return TEXT("* 7-KILL STREAK *");
+		if (IdLower == TEXT("streak_8"))    return TEXT("* 8-KILL STREAK *");
+		if (IdLower == TEXT("streak_9"))    return TEXT("* 9-KILL BLOOD LUST *");
+		if (IdLower == TEXT("streak_10"))   return TEXT("* 10-KILL SOVEREIGN *");
+		if (IdLower == TEXT("streak_11") || IdLower == TEXT("streak_12")) return TEXT("* 11+ BEYOND GODLIKE!! *");
+		if (IdLower == TEXT("shutdown"))    return TEXT("* STREAK BROKEN *");
+		if (IdLower == TEXT("ownage"))      return TEXT("* TEAM OWNAGE *");
+		if (IdLower == TEXT("boss_spawn"))  return TEXT("* WORLD BOSS EVENT *");
+		if (IdLower == TEXT("boss_slain"))  return TEXT("* WORLD BOSS VANQUISHED *");
+		if (IdLower == TEXT("runes"))       return TEXT("* POWER RUNES *");
+		if (IdLower == TEXT("tower_destroyed")) return TEXT("* DEFENSE TOWER SHATTERED *");
+		if (IdLower == TEXT("aegis_claimed"))   return TEXT("* BOSS DROP CLAIMED *");
+		return FString();
+	}
+
+	FString GetCanonicalAnnouncerTitle(const FString& IdLower, const FString& FallbackUpper)
+	{
+		if (IdLower == TEXT("first_blood")) return TEXT("FIRST BLOOD!");
+		if (IdLower == TEXT("multi_2"))     return TEXT("DOUBLE KILL!");
+		if (IdLower == TEXT("multi_3"))     return TEXT("TRIPLE KILL!");
+		if (IdLower == TEXT("multi_4"))     return TEXT("QUADRA KILL!");
+		if (IdLower == TEXT("multi_5"))     return TEXT("ULTRA KILL!");
+		if (IdLower == TEXT("multi_6"))     return TEXT("RAMPAGE!");
+		if (IdLower == TEXT("streak_3"))    return TEXT("KILLING SPREE!");
+		if (IdLower == TEXT("streak_4"))    return TEXT("DOMINATING!");
+		if (IdLower == TEXT("streak_5"))    return TEXT("MEGA KILL!");
+		if (IdLower == TEXT("streak_6"))    return TEXT("UNSTOPPABLE!");
+		if (IdLower == TEXT("streak_7"))    return TEXT("WICKED SICK!");
+		if (IdLower == TEXT("streak_8"))    return TEXT("MONSTER KILL!");
+		if (IdLower == TEXT("streak_9"))    return TEXT("BLOOD LUST!");
+		if (IdLower == TEXT("streak_10"))   return TEXT("GODLIKE!");
+		if (IdLower == TEXT("streak_11") || IdLower == TEXT("streak_12")) return TEXT("BEYOND GODLIKE!");
+		if (IdLower == TEXT("shutdown"))    return TEXT("SHUTDOWN!");
+		if (IdLower == TEXT("ownage"))      return TEXT("OWNAGE!");
+		return FallbackUpper;
+	}
+}
+
 void AKWHUD::PaintBanners(FKWDraw& D)
 {
 	if (!bBannerActive)
@@ -945,47 +997,157 @@ void AKWHUD::PaintBanners(FKWDraw& D)
 	const float OutA = FMath::Clamp((Dur - Age) / 0.45f, 0.f, 1.f);
 	const float A = In * OutA;
 	const float Ease = 1.f - FMath::Pow(1.f - In, 3.f);
-	const float Cx = D.Size.X * 0.5f;
-	const float W = 620.f * (0.82f + 0.18f * Ease), Hh = 84.f;
-	const float X = Cx - W * 0.5f, Y = bContextBar ? 198.f : 150.f;
-	const FLinearColor C = B.A.Color.A > 0.f ? B.A.Color : KWUI::Red;
 
-	D.Chamfer(X + 4.f, Y + 6.f, W, Hh, 22.f, 22.f, 22.f, 22.f, FLinearColor(0, 0, 0, 0.35f * A));
-	D.ChamferGradV(X, Y, W, Hh, 22.f, 22.f, 22.f, 22.f, Hex(TEXT("0F3A58"), 0.94f * A), Hex(TEXT("071A29"), 0.96f * A));
-	D.RectGradH(X + 22.f, Y, W * 0.5f - 22.f, Hh, WithA(C, 0.f), WithA(C, 0.32f * A));
-	D.RectGradH(Cx, Y, W * 0.5f - 22.f, Hh, WithA(C, 0.32f * A), WithA(C, 0.f));
-	D.ChamferStroke(X, Y, W, Hh, 22.f, 22.f, 22.f, 22.f, WithA(C, 0.95f * A), 2.f);
-	D.Rect(X + 40.f, Y + Hh - 3.f, W - 80.f, 3.f, WithA(C, A));
-	// sweeping highlight
-	const float Sweep = FMath::Fmod(Age * 0.9f, 1.4f) - 0.2f;
+	const AKWHeroCharacter* KH = Cast<AKWHeroCharacter>(B.Killer.Get());
+	const AKWHeroCharacter* VH = Cast<AKWHeroCharacter>(B.Victim.Get());
+	const FString IdLower = B.A.Id.ToString().ToLower();
+	const bool bHasHeroHeader = (KH != nullptr);
+	const bool bShowVictimFace = (VH != nullptr) && (IdLower == TEXT("first_blood") || IdLower == TEXT("shutdown"));
+
+	const FString KickerStr = GetAnnouncerKicker(IdLower);
+	const FString TitleStr = GetCanonicalAnnouncerTitle(IdLower, B.A.Title.ToString().ToUpper());
+	const FString SubStr = B.A.Subtitle.ToString();
+
+	const FLinearColor C = B.A.Color.A > 0.f ? B.A.Color : KWUI::Red;
+	const float Cx = D.Size.X * 0.5f;
+	const float BaseW = bHasHeroHeader ? 536.f : 560.f;
+	const float W = BaseW * (0.86f + 0.14f * Ease);
+	const float Hh = bHasHeroHeader ? 148.f : 102.f;
+	const float X = Cx - W * 0.5f;
+	const float Y = bContextBar ? 188.f : 144.f;
+	const float Ch = 14.f;
+
+	// ---- outer glow & dark-glass broadcast card (matches Vercel web announcer card) ----
+	D.L = BaseL;
+	D.Chamfer(X - 4.f, Y - 4.f, W + 8.f, Hh + 8.f, Ch + 3.f, Ch + 3.f, Ch + 3.f, Ch + 3.f, WithA(C, 0.16f * A));
+	D.Chamfer(X + 3.f, Y + 6.f, W, Hh, Ch, Ch, Ch, Ch, FLinearColor(0.f, 0.f, 0.f, 0.45f * A));
+	D.ChamferGradV(X, Y, W, Hh, Ch, Ch, Ch, Ch, Hex(TEXT("0D243A"), 0.92f * A), Hex(TEXT("071320"), 0.96f * A));
+	// Soft inner color wash radiating from center
+	D.RectGradH(X + Ch, Y + 2.f, W * 0.5f - Ch, Hh - 4.f, WithA(C, 0.04f * A), WithA(C, 0.22f * A));
+	D.RectGradH(Cx, Y + 2.f, W * 0.5f - Ch, Hh - 4.f, WithA(C, 0.22f * A), WithA(C, 0.04f * A));
+	// Glowing border + bottom accent bar
+	D.ChamferStroke(X, Y, W, Hh, Ch, Ch, Ch, Ch, WithA(C, 0.96f * A), 2.2f);
+	D.Rect(X + 34.f, Y + Hh - 3.f, W - 68.f, 3.f, WithA(C, 0.95f * A));
+	// Sweeping highlight
+	const float Sweep = FMath::Fmod(Age * 0.85f, 1.45f) - 0.2f;
 	if (Sweep > 0.f && Sweep < 1.f)
 	{
 		const float Sx = X + W * Sweep;
-		D.RectGradH(Sx - 60.f, Y + 2.f, 60.f, Hh - 4.f, FLinearColor(1, 1, 1, 0.f), FLinearColor(1, 1, 1, 0.08f * A));
+		D.RectGradH(Sx - 54.f, Y + 2.f, 54.f, Hh - 4.f, FLinearColor(1, 1, 1, 0.f), FLinearColor(1, 1, 1, 0.09f * A));
 	}
-	const AKWHeroCharacter* KH = Cast<AKWHeroCharacter>(B.Killer.Get());
-	const AKWHeroCharacter* VH = Cast<AKWHeroCharacter>(B.Victim.Get());
-	if (KH)
+
+	if (bHasHeroHeader)
 	{
-		D.Disc(FVector2f(X + 52.f, Y + Hh * 0.5f), 31.f, WithA(KH->GetTeam() == KWTeam::Red ? KWUI::Red : Blue, A));
-		DrawPortraitCircle(D, KH, FVector2f(X + 52.f, Y + Hh * 0.5f), 28.f);
+		const bool bIsRed = (KH->GetTeam() == KWTeam::Red);
+		const bool bIsMe = KH->IsPlayerHero();
+		const FLinearColor TeamCol = bIsRed ? Hex(TEXT("DC2626")) : Hex(TEXT("2563EB"));
+		const FLinearColor RingCol = bIsMe ? Gold : (bIsRed ? Hex(TEXT("FF4757")) : Hex(TEXT("38BDF8")));
+
+		const FString TeamTag = bIsMe ? (bIsRed ? TEXT("YOU • RED") : TEXT("YOU • BLUE")) : (bIsRed ? TEXT("RED TEAM") : TEXT("BLUE TEAM"));
+		const FString KillerName = KH->GetDisplayName().ToString().ToUpper();
+		const FKWHeroClassDef CDef = KH->GetClassDef();
+		const FString HeroRoleLine = FString::Printf(TEXT("%s • %s"), *CDef.DisplayName.ToString().ToUpper(), *CDef.Role.ToString().ToUpper());
+
+		const FSlateFontInfo TagF = Font(TEXT("Black"), 8.5f);
+		const FSlateFontInfo NameF = Font(TEXT("Black"), 14.f, 1.2f, FLinearColor(0, 0, 0, 0.85f * A));
+		const FSlateFontInfo RoleF = Font(TEXT("Bold"), 9.5f, 1.f, FLinearColor(0, 0, 0, 0.75f * A));
+
+		const FVector2f TagSz = D.Measure(TeamTag, TagF);
+		const float PillW = TagSz.X + 14.f;
+		const float PillH = 17.f;
+		const FVector2f NameSz = D.Measure(KillerName, NameF);
+		const FVector2f RoleSz = D.Measure(HeroRoleLine, RoleF);
+		const float TextBlockW = FMath::Max(PillW + 8.f + NameSz.X, RoleSz.X);
+		const float PortraitR = 22.f;
+		const float VictimExtra = bShowVictimFace ? 60.f : 0.f;
+		const float GroupW = (PortraitR * 2.f) + 14.f + TextBlockW + VictimExtra;
+		const float StartX = FMath::Max(X + 18.f, Cx - GroupW * 0.5f);
+
+		const FVector2f PPos(StartX + PortraitR, Y + 34.f);
+		// Killer portrait disc + 3D bust face icon
+		D.Disc(PPos, PortraitR + 3.f, WithA(RingCol, A));
+		DrawPortraitCircle(D, KH, PPos, PortraitR);
+
+		// Streak / Multi-Kill pill overlapping bottom-right of portrait (matches flame badge in web card)
+		const int32 StreakNum = FMath::Max(B.A.StreakCount, KH->Streak);
+		const int32 MultiNum = FMath::Max(B.A.MultiKillCount, KH->MultiKillCount);
+		FString BadgeStr;
+		if (StreakNum >= 3)
+		{
+			BadgeStr = FString::Printf(TEXT("%d"), StreakNum);
+		}
+		else if (MultiNum >= 2)
+		{
+			BadgeStr = FString::Printf(TEXT("%dX"), MultiNum);
+		}
+
+		if (bShowVictimFace)
+		{
+			const FVector2f VPos(StartX + GroupW - 20.f, Y + 34.f);
+			D.Disc(VPos, 21.f, WithA(VH->GetTeam() == KWTeam::Red ? KWUI::Red : Blue, A));
+			DrawPortraitCircle(D, VH, VPos, 18.5f);
+		}
+
+		// Layer BaseL + 1: header pills, streak badge, victim slash, kicker, big headline & subtitle
+		D.L = BaseL + 1;
+		if (!BadgeStr.IsEmpty())
+		{
+			const FSlateFontInfo BF = Font(TEXT("Black"), 8.5f);
+			const FVector2f BSz = D.Measure(BadgeStr, BF);
+			const float BW = FMath::Max(22.f, BSz.X + 10.f);
+			const float BH = 16.f;
+			const float BX = PPos.X + PortraitR - BW * 0.62f;
+			const float BY = PPos.Y + PortraitR - BH * 0.78f;
+			D.Chamfer(BX, BY, BW, BH, 5.f, 5.f, 5.f, 5.f, WithA(Hex(TEXT("EA381F")), 0.98f * A));
+			D.ChamferStroke(BX, BY, BW, BH, 5.f, 5.f, 5.f, 5.f, WithA(Gold, 0.95f * A), 1.3f);
+			D.TextV(BadgeStr, BX + BW * 0.5f, BY + BH * 0.5f, BF, WithA(White, A), EAlign::Center);
+		}
+
+		if (bShowVictimFace)
+		{
+			const FVector2f VPos(StartX + GroupW - 20.f, Y + 34.f);
+			D.Line(VPos + FVector2f(-14.f, 14.f), VPos + FVector2f(14.f, -14.f), WithA(KWUI::Red, A), 2.8f);
+		}
+
+		// Team badge pill + Killer display name + Hero Class/Role subtitle
+		const float TextX = StartX + PortraitR * 2.f + 14.f;
+		const float Row1Y = Y + 16.f;
+		D.Chamfer(TextX, Row1Y, PillW, PillH, 4.f, 4.f, 4.f, 4.f, WithA(TeamCol, 0.95f * A));
+		D.TextV(TeamTag, TextX + PillW * 0.5f, Row1Y + PillH * 0.5f, TagF, WithA(White, A), EAlign::Center);
+		D.TextV(KillerName, TextX + PillW + 8.f, Row1Y + PillH * 0.5f, NameF, WithA(White, A), EAlign::Left);
+		D.Text(HeroRoleLine, TextX, Row1Y + 21.f, RoleF, WithA(Lerp(C, White, 0.58f), 0.95f * A), EAlign::Left);
+
+		// Kicker line (e.g. "* QUADRA CARNAGE 4X *")
+		if (!KickerStr.IsEmpty())
+		{
+			D.Text(KickerStr, Cx, Y + 64.f, Font(TEXT("Black"), 9.5f, 1.f, FLinearColor(0, 0, 0, 0.85f * A)), WithA(Lerp(C, Gold, 0.42f), A), EAlign::Center);
+		}
+
+		// Huge pop-in announcer headline matching exact spoken callout (e.g. "TRIPLE KILL!", "QUADRA KILL!", "GODLIKE!")
+		const float TitleScale = 1.f + 0.30f * (1.f - Ease);
+		D.TextScaled(TitleStr, Cx, Y + 98.f, TitleScale, Font(TEXT("Black"), 27.f, 2.2f, FLinearColor(0, 0, 0, 0.82f * A)), WithA(White, A));
+
+		// Bottom play-by-play subtitle (e.g. "[AI] Kachi Seraphina unleashed a QUADRA KILL!")
+		if (!SubStr.IsEmpty())
+		{
+			D.Text(SubStr, Cx, Y + 123.f, Font(TEXT("Bold"), 10.5f, 1.f, FLinearColor(0, 0, 0, 0.88f * A)), WithA(Hex(TEXT("F1F5F9")), A), EAlign::Center);
+		}
 	}
-	if (VH)
+	else
 	{
-		D.Disc(FVector2f(X + W - 52.f, Y + Hh * 0.5f), 31.f, WithA(VH->GetTeam() == KWTeam::Red ? KWUI::Red : Blue, A));
-		DrawPortraitCircle(D, VH, FVector2f(X + W - 52.f, Y + Hh * 0.5f), 28.f);
+		// Objective / Match / Team Ownage Broadcast Card (no individual hero portrait)
+		D.L = BaseL + 1;
+		if (!KickerStr.IsEmpty())
+		{
+			D.Text(KickerStr, Cx, Y + 13.f, Font(TEXT("Black"), 9.5f, 1.f, FLinearColor(0, 0, 0, 0.85f * A)), WithA(Lerp(C, Gold, 0.42f), A), EAlign::Center);
+		}
+		const float TitleScale = 1.f + 0.30f * (1.f - Ease);
+		D.TextScaled(TitleStr, Cx, Y + 48.f, TitleScale, Font(TEXT("Black"), 26.f, 2.2f, FLinearColor(0, 0, 0, 0.82f * A)), WithA(White, A));
+		if (!SubStr.IsEmpty())
+		{
+			D.Text(SubStr, Cx, Y + 74.f, Font(TEXT("Bold"), 10.5f, 1.f, FLinearColor(0, 0, 0, 0.88f * A)), WithA(Lerp(C, White, 0.65f), A), EAlign::Center);
+		}
 	}
-	D.L = BaseL + 1;
-	if (VH)
-	{
-		// red slash over the victim
-		D.Line(FVector2f(X + W - 74.f, Y + Hh * 0.5f + 20.f), FVector2f(X + W - 30.f, Y + Hh * 0.5f - 20.f), WithA(KWUI::Red, A), 3.f);
-	}
-	const float TitleScale = 1.f + 0.35f * (1.f - Ease);
-	D.TextScaled(B.A.Title.ToString().ToUpper(), Cx, Y + 34.f, TitleScale, Font(TEXT("Black"), 25.f, 2.f, FLinearColor(0, 0, 0, 0.7f * A)), WithA(White, A));
-	if (!B.A.Subtitle.IsEmpty())
-	{
-		D.Text(B.A.Subtitle.ToString(), Cx, Y + 56.f, Font(TEXT("Bold"), 9.5f, 1.f, FLinearColor(0, 0, 0, 0.85f * A)), WithA(Lerp(C, White, 0.55f), A), EAlign::Center);
-	}
+
 	D.L = BaseL;
 }

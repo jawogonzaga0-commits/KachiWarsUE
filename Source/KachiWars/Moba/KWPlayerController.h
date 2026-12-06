@@ -84,6 +84,9 @@ public:
 	void RequestLobbyToggleReady();
 	void RequestLobbySendChat(const FString& Message);
 	void RequestLobbySetSettings(int32 NewTeamSize, int32 NewKillLimit, bool bFillBots);
+	void RequestLobbyToggleSlotBot(uint8 Team, int32 SlotIndex);
+	void RequestLobbyCycleHero();
+	void RequestLobbyStartMatchDirect();
 	void RequestLobbyBalancedShuffle();
 	void RequestLobbySwapTeams();
 	void RequestLobbyKickPlayer(int32 TargetPlayerId);
@@ -92,11 +95,16 @@ public:
 	void RequestHeroSelectLockIn(FName ClassId);
 	void RequestHeroSelectBackToLobby();
 	void RequestHeroSelectForceStart();
+	void RequestPreMatchLoaded();
+	void RequestPreMatchForceStart();
 
 	UFUNCTION(Server, Reliable) void ServerLobbyJoinSlot(uint8 Team, int32 SlotIndex);
 	UFUNCTION(Server, Reliable) void ServerLobbyToggleReady();
 	UFUNCTION(Server, Reliable) void ServerLobbySendChat(const FString& Message);
 	UFUNCTION(Server, Reliable) void ServerLobbySetSettings(int32 NewTeamSize, int32 NewKillLimit, bool bFillBots);
+	UFUNCTION(Server, Reliable) void ServerLobbyToggleSlotBot(uint8 Team, int32 SlotIndex);
+	UFUNCTION(Server, Reliable) void ServerLobbyCycleHero();
+	UFUNCTION(Server, Reliable) void ServerLobbyStartMatchDirect();
 	UFUNCTION(Server, Reliable) void ServerLobbyBalancedShuffle();
 	UFUNCTION(Server, Reliable) void ServerLobbySwapTeams();
 	UFUNCTION(Server, Reliable) void ServerLobbyKickPlayer(int32 TargetPlayerId);
@@ -105,6 +113,8 @@ public:
 	UFUNCTION(Server, Reliable) void ServerHeroSelectLockIn(FName ClassId);
 	UFUNCTION(Server, Reliable) void ServerHeroSelectBackToLobby();
 	UFUNCTION(Server, Reliable) void ServerHeroSelectForceStart();
+	UFUNCTION(Server, Reliable) void ServerPreMatchLoaded();
+	UFUNCTION(Server, Reliable) void ServerPreMatchForceStart();
 
 	/** Unique replicated player ID inside AKWGameState::LobbyPlayers (0 when unassigned). */
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Lobby") int32 LobbyPlayerId = 0;
