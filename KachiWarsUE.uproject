@@ -61,6 +61,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "PixelStreaming2",
+			"Enabled": true
+		},
+		{
 			"Name": "SkeletalMeshModelingTools",
 			"Enabled": true,
 			"TargetAllowList": [

@@ -5,6 +5,10 @@ DerivedDataCache/
 Intermediate/
 Saved/
 
+# Pixel Streaming 2 downloaded third-party web server & node_modules (rebuilt via Tools/PixelStreaming/setup_pixel_streaming.ps1)
+Tools/PixelStreaming/WebServers/
+node_modules/
+
 # Unrelated starter template folder
 MyProject2/
 
