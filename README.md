@@ -34,4 +34,4 @@ Produces `Builds/KachiWars_macOS.dmg` with the bundled `Build/Mac/Application.ic
 Requires **Node.js** + a GPU host running UE 5.8.
 1. Double-click **`Start_PixelStreaming.bat`** (or run `.\Tools\PixelStreaming\start_pixel_streaming.ps1`).
    - On first run it automatically downloads and builds Epic's official `UE5.8` `PixelStreamingInfrastructure` Signaling Server & MOBA-tuned Web Frontend (`HoveringMouse`, right-click menu suppression, `Tab`/`Space` key capture, H.264 ultra-low-latency streaming).
-2. Open **`http://localhost:8080`** (or **`http://<host-lan-ip>:8080`** from another device on the same network) to play Kachi Wars directly in the browser.
+2. Open **`http://localhost:8085`** (or **`http://<host-lan-ip>:8085`** from another device on the same network) to play Kachi Wars directly in the browser.

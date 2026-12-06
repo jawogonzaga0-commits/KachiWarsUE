@@ -7,7 +7,7 @@ Usage:
   .\Tools\PixelStreaming\start_pixel_streaming.ps1 -Map /Game/KachiWars/Maps/L_Arena_3Lane -UseEditor
 #>
 param(
-  [int]$HttpPort = 8080,
+  [int]$HttpPort = 8085,
   [int]$StreamerPort = 8888,
   [string]$Res = '1600x900',
   [string]$Map = '/Game/KachiWars/Maps/L_Arena',
