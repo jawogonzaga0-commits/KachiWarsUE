@@ -24,7 +24,7 @@ document.body.onload = function() {
             AutoConnect: true,
             AutoPlayVideo: true,
             HoveringMouse: true,
-            MatchViewportRes: true,
+            MatchViewportRes: false,
             SuppressBrowserKeys: true,
             StartVideoMuted: false,
             UseMic: false,

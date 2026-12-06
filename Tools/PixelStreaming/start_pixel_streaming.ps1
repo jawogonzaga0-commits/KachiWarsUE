@@ -102,7 +102,7 @@ if ($usePkg) {
 
 if (-not $NoBrowser) {
   Start-Sleep -Seconds 5
-  Start-Process "http://localhost:$HttpPort/?HoveringMouse=true&AutoConnect=true&AutoPlayVideo=true&MatchViewportRes=true"
+  Start-Process "http://localhost:$HttpPort/?HoveringMouse=true&AutoConnect=true&AutoPlayVideo=true&MatchViewportRes=false"
 }
 
 try {
