@@ -1,0 +1,10 @@
+import unreal
+SMES = unreal.get_editor_subsystem(unreal.SkeletalMeshEditorSubsystem)
+print('PROBE SMES', [m for m in dir(SMES) if not m.startswith('_')])
+print('PROBE LODSettings', [m for m in dir(unreal.SkeletalMeshLODSettings) if not m.startswith('_')])
+print('PROBE LODGroup', [m for m in dir(unreal.SkeletalMeshLODGroupSettings) if not m.startswith('_')])
+m = unreal.load_asset('/Game/KachiWars/Characters/MinionRobot/SKM_MinionRobot')
+print('PROBE mesh', [x for x in dir(m) if 'lod' in x.lower() or 'phys' in x.lower()])
+print('PROBE PAF', [x for x in dir(unreal.PhysicsAssetFactory) if not x.startswith('_')])
+print('PROBE has', [x for x in dir(unreal) if 'PhysicsAsset' in x and ('Utils' in x or 'Library' in x or 'Subsystem' in x)])
+print('PROBE skelmeshlib', [x for x in dir(unreal) if 'SkeletalMesh' in x and ('Library' in x or 'Subsystem' in x)])

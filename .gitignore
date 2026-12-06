@@ -1,0 +1,45 @@
+# Unreal Engine 5.8 generated & build artifacts
+Binaries/
+Builds/
+DerivedDataCache/
+Intermediate/
+Saved/
+
+# Unrelated starter template folder
+MyProject2/
+
+# IDE & compiler files
+.vs/
+.vscode/
+.idea/
+*.sln
+*.suo
+*.opensdf
+*.sdf
+*.VC.db
+*.VC.opendb
+*.xcodeproj/
+*.xcworkspace/
+Makefile
+CMakeLists.txt
+compile_commands.json
+
+# Debug symbols & native libraries
+*.pdb
+*.lib
+*.exp
+*.dll
+*.exe
+*.dylib
+*.so
+*.app/
+*.dmg
+
+# Python & OS clutter
+__pycache__/
+*.py[cod]
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+desktop.ini

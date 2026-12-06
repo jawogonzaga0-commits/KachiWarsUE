@@ -1,0 +1,1240 @@
+#include "KWHeroCharacter.h"
+#include "KachiWars.h"
+#include "KWAbilities.h"
+#include "KWAttributeSet.h"
+#include "KWBossDropItem.h"
+#include "KWDefenseTower.h"
+#include "KWEventsSubsystem.h"
+#include "KWGameplayTags.h"
+#include "KWGameMode.h"
+#include "KWGameState.h"
+#include "KWHeroAIController.h"
+#include "KWHeroData.h"
+#include "KWItemComponent.h"
+#include "Moba/Equipment/KWClassEquipmentComponent.h"
+#include "AbilitySystemComponent.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "NiagaraComponent.h"
+#include "NavigationSystem.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "Net/UnrealNetwork.h"
+
+namespace
+{
+	const TCHAR* KachiMontageFolder = TEXT("/Game/KachiWars/Characters/Kachi/Montages");
+}
+
+AKWHeroCharacter::AKWHeroCharacter()
+{
+	Kind = EKWUnitKind::Hero;
+	bRegenEnabled = true;
+	RingRadiusCm = 75.f;
+	Items = CreateDefaultSubobject<UKWItemComponent>(TEXT("Items"));
+	ClassRing = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ClassRing"));
+	ClassRing->SetupAttachment(GetCapsuleComponent());
+	ClassRing->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	ClassRing->SetCastShadow(false);
+	ClassRing->SetCanEverAffectNavigation(false);
+	ClassRing->SetGenerateOverlapEvents(false);
+	if (TeamRing && TeamRing->GetStaticMesh())
+	{
+		ClassRing->SetStaticMesh(TeamRing->GetStaticMesh());
+	}
+	AIControllerClass = AKWHeroAIController::StaticClass();
+	GetCapsuleComponent()->InitCapsuleSize(48.f, 133.f);
+	GetCharacterMovement()->bUseRVOAvoidance = false;
+	CooldownEnd.Init(0.0, (int32)EKWSkillSlot::MAX);
+	CooldownTotal.Init(0.f, (int32)EKWSkillSlot::MAX);
+}
+
+void AKWHeroCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AKWHeroCharacter, RepClassId);
+	DOREPLIFETIME(AKWHeroCharacter, bPlayerHero);
+	DOREPLIFETIME(AKWHeroCharacter, bBot);
+	DOREPLIFETIME(AKWHeroCharacter, Level);
+	DOREPLIFETIME(AKWHeroCharacter, Xp);
+	DOREPLIFETIME(AKWHeroCharacter, SkillPoints);
+	DOREPLIFETIME(AKWHeroCharacter, SkillRanks);
+	DOREPLIFETIME(AKWHeroCharacter, CooldownEnd);
+	DOREPLIFETIME(AKWHeroCharacter, CooldownTotal);
+	DOREPLIFETIME(AKWHeroCharacter, CurStr);
+	DOREPLIFETIME(AKWHeroCharacter, CurAgi);
+	DOREPLIFETIME(AKWHeroCharacter, CurInt);
+	DOREPLIFETIME(AKWHeroCharacter, RepAtk);
+	DOREPLIFETIME(AKWHeroCharacter, RepArmor);
+	DOREPLIFETIME(AKWHeroCharacter, RepMagicResist);
+	DOREPLIFETIME(AKWHeroCharacter, RepMoveSpeed);
+	DOREPLIFETIME(AKWHeroCharacter, RepCritChance);
+	DOREPLIFETIME(AKWHeroCharacter, RepHealthRegen);
+	DOREPLIFETIME(AKWHeroCharacter, RepManaRegen);
+	DOREPLIFETIME(AKWHeroCharacter, RepAttackRange);
+	DOREPLIFETIME(AKWHeroCharacter, LimitBreak);
+	DOREPLIFETIME(AKWHeroCharacter, OverdriveRemaining);
+	DOREPLIFETIME(AKWHeroCharacter, AwakeningRemaining);
+	DOREPLIFETIME(AKWHeroCharacter, LimitBreakRemaining);
+	DOREPLIFETIME(AKWHeroCharacter, RecallRemaining);
+	DOREPLIFETIME(AKWHeroCharacter, RecallTotal);
+	DOREPLIFETIME(AKWHeroCharacter, bInFountain);
+	DOREPLIFETIME(AKWHeroCharacter, HasteRemaining);
+	DOREPLIFETIME(AKWHeroCharacter, DoubleDamageRemaining);
+	DOREPLIFETIME(AKWHeroCharacter, Kills);
+	DOREPLIFETIME(AKWHeroCharacter, Deaths);
+	DOREPLIFETIME(AKWHeroCharacter, Assists);
+	DOREPLIFETIME(AKWHeroCharacter, LastHits);
+	DOREPLIFETIME(AKWHeroCharacter, Streak);
+	DOREPLIFETIME(AKWHeroCharacter, HeroDamageDealt);
+	DOREPLIFETIME(AKWHeroCharacter, DamageTaken);
+	DOREPLIFETIME(AKWHeroCharacter, RespawnAtTime);
+}
+
+double AKWHeroCharacter::GetSyncedTime() const
+{
+	const UWorld* W = GetWorld();
+	if (!W) return 0.0;
+	if (const AKWGameState* GS = W->GetGameState<AKWGameState>())
+	{
+		return GS->GetServerWorldTimeSeconds();
+	}
+	return W->GetTimeSeconds();
+}
+
+void AKWHeroCharacter::SetPlayerControlledState(bool bInPlayerHero)
+{
+	bPlayerHero = bInPlayerHero;
+	bBot = !bInPlayerHero;
+}
+
+void AKWHeroCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+	if (!HasAuthority() && !RepClassId.IsNone())
+	{
+		ApplyClientClassVisuals();
+		OnRep_CombatStats();
+	}
+}
+
+void AKWHeroCharacter::OnRep_ClassId()
+{
+	ApplyClientClassVisuals();
+}
+
+void AKWHeroCharacter::OnRep_TeamId()
+{
+	Super::OnRep_TeamId();
+	if (!HasAuthority() && !RepClassId.IsNone())
+	{
+		ClassEquipment = UKWClassEquipmentComponent::EquipClass(this, RepClassId, KWTeam::Color(TeamId));
+	}
+}
+
+void AKWHeroCharacter::OnRep_CombatStats()
+{
+	if (!AbilitySystem) return;
+	AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetAttackDamageAttribute(), RepAtk);
+	AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetArmorAttribute(), RepArmor);
+	AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetMagicResistAttribute(), RepMagicResist);
+	AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetMoveSpeedAttribute(), RepMoveSpeed);
+	AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetCritChanceAttribute(), RepCritChance);
+	AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetHealthRegenAttribute(), RepHealthRegen);
+	AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetManaRegenAttribute(), RepManaRegen);
+	AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetAttackRangeAttribute(), RepAttackRange);
+	if (UCharacterMovementComponent* M = GetCharacterMovement())
+	{
+		M->MaxWalkSpeed = RepMoveSpeed;
+	}
+}
+
+void AKWHeroCharacter::ApplyClientClassVisuals()
+{
+	if (HasAuthority() || RepClassId.IsNone() || AppliedClientClassId == RepClassId)
+	{
+		return;
+	}
+	AppliedClientClassId = RepClassId;
+	ClassDef = UKWHeroData::GetClassDef(RepClassId);
+	Skills = UKWHeroData::GetClassSkills(ClassDef.Id);
+	DisplayName = ClassDef.DisplayName;
+
+	const float HeightCm = KW_M(ClassDef.Height);
+	const float Half = HeightCm * 0.5f;
+	const float Radius = FMath::Clamp(HeightCm * 0.18f, 34.f, 60.f);
+	GetCapsuleComponent()->SetCapsuleSize(Radius, Half);
+	SetupVisual(TEXT("/Game/KachiWars/Characters/Kachi/SKM_Kachi.SKM_Kachi"), GetHeroAnimClassPath(), HeightCm, KWTeam::Color(TeamId));
+	if (TeamRing)
+	{
+		TeamRing->SetRelativeLocation(FVector(0, 0, -Half + 3.f));
+	}
+	if (ClassRing)
+	{
+		const float R = RingRadiusCm * 0.62f;
+		ClassRing->SetRelativeLocation(FVector(0, 0, -Half + 4.5f));
+		ClassRing->SetRelativeScale3D(FVector(R / 50.f, R / 50.f, 0.012f));
+		if (UMaterialInterface* RingMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/EmissiveMeshMaterial.EmissiveMeshMaterial")))
+		{
+			ClassRingMid = ClassRing->CreateDynamicMaterialInstance(0, RingMat);
+			if (ClassRingMid)
+			{
+				ClassRingMid->SetVectorParameterValue(TEXT("Color"), ClassDef.Color * 1.6f);
+			}
+		}
+	}
+	ApplyTint(KWTeam::Color(TeamId));
+	ClassEquipment = UKWClassEquipmentComponent::EquipClass(this, ClassDef.Id, KWTeam::Color(TeamId));
+}
+
+void AKWHeroCharacter::InitHero(FName ClassId, uint8 InTeam, bool bInPlayerHero)
+{
+	ClassDef = UKWHeroData::GetClassDef(ClassId);
+	RepClassId = ClassDef.Id;
+	Skills = UKWHeroData::GetClassSkills(ClassDef.Id);
+	bPlayerHero = bInPlayerHero;
+	bBot = !bInPlayerHero;
+	DisplayName = ClassDef.DisplayName;
+	TeamId = InTeam;
+
+	const float HeightCm = KW_M(ClassDef.Height);
+	const float Half = HeightCm * 0.5f;
+	const float Radius = FMath::Clamp(HeightCm * 0.18f, 34.f, 60.f);
+	const FVector Loc = GetActorLocation();
+	GetCapsuleComponent()->SetCapsuleSize(Radius, Half);
+	SetActorLocation(Loc + FVector(0, 0, Half - 133.f));
+	SetupVisual(TEXT("/Game/KachiWars/Characters/Kachi/SKM_Kachi.SKM_Kachi"), GetHeroAnimClassPath(), HeightCm, KWTeam::Color(TeamId));
+	if (TeamRing)
+	{
+		TeamRing->SetRelativeLocation(FVector(0, 0, -Half + 3.f));
+	}
+	if (ClassRing)
+	{
+		// Class-form colour disc inside the team ring (slightly higher so it draws on top).
+		const float R = RingRadiusCm * 0.62f;
+		ClassRing->SetRelativeLocation(FVector(0, 0, -Half + 4.5f));
+		ClassRing->SetRelativeScale3D(FVector(R / 50.f, R / 50.f, 0.012f));
+		if (UMaterialInterface* RingMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/EmissiveMeshMaterial.EmissiveMeshMaterial")))
+		{
+			ClassRingMid = ClassRing->CreateDynamicMaterialInstance(0, RingMat);
+			if (ClassRingMid)
+			{
+				ClassRingMid->SetVectorParameterValue(TEXT("Color"), ClassDef.Color * 1.6f);
+			}
+		}
+	}
+
+	GrantAbilities();
+	Level = 1;
+	Xp = 0.f;
+	SkillPoints = 1;
+	for (int32& R : SkillRanks) R = 0;
+	RecomputeStats();
+	SetHealth(GetMaxHealth());
+	SetMana(GetMaxMana());
+	ApplyTint(KWTeam::Color(TeamId));
+	// Equip this class form's Three.js-derived armour, weapons, ornaments & cloth chains (soft-loaded from DT_KachiClassGear).
+	ClassEquipment = UKWClassEquipmentComponent::EquipClass(this, ClassDef.Id, KWTeam::Color(TeamId));
+}
+
+void AKWHeroCharacter::SwapPreviewClass(FName ClassId)
+{
+	const float OldHalf = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const FVector Feet = GetActorLocation() - FVector(0.f, 0.f, OldHalf);
+
+	ClassDef = UKWHeroData::GetClassDef(ClassId);
+	RepClassId = ClassDef.Id;
+	Skills = UKWHeroData::GetClassSkills(ClassDef.Id);
+	DisplayName = ClassDef.DisplayName;
+
+	const float HeightCm = KW_M(ClassDef.Height);
+	const float Half = HeightCm * 0.5f;
+	const float Radius = FMath::Clamp(HeightCm * 0.18f, 34.f, 60.f);
+	GetCapsuleComponent()->SetCapsuleSize(Radius, Half);
+	SetActorLocation(Feet + FVector(0.f, 0.f, Half));
+
+	if (USkeletalMeshComponent* Skel = GetMesh())
+	{
+		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		{
+			if (UClass* AnimClass = Cast<UClass>(Events->LoadSoft(GetHeroAnimClassPath(), UClass::StaticClass())))
+			{
+				if (Skel->GetAnimClass() != AnimClass)
+				{
+					Skel->SetAnimInstanceClass(AnimClass);
+				}
+			}
+		}
+		if (Skel->GetSkeletalMeshAsset())
+		{
+			const float MeshH = FMath::Max(1.f, Skel->GetSkeletalMeshAsset()->GetBounds().BoxExtent.Z * 2.f);
+			const float Scale = HeightCm / MeshH;
+			Skel->SetRelativeScale3D(FVector(Scale));
+			Skel->SetRelativeLocation(FVector(0.f, 0.f, -Half));
+		}
+	}
+	if (TeamRing)
+	{
+		TeamRing->SetRelativeLocation(FVector(0.f, 0.f, -Half + 3.f));
+	}
+	if (ClassRing)
+	{
+		ClassRing->SetRelativeLocation(FVector(0.f, 0.f, -Half + 4.5f));
+		if (ClassRingMid)
+		{
+			ClassRingMid->SetVectorParameterValue(TEXT("Color"), ClassDef.Color * 1.6f);
+		}
+	}
+	ClassEquipment = UKWClassEquipmentComponent::EquipClass(this, ClassDef.Id, KWTeam::Color(TeamId));
+}
+
+bool AKWHeroCharacter::IsGunHero() const
+{
+	return ClassDef.Id == TEXT("volt") || ClassDef.Id == TEXT("nova");
+}
+
+const TCHAR* AKWHeroCharacter::GetHeroAnimClassPath() const
+{
+	return IsGunHero()
+		? TEXT("/Game/KachiWars/Characters/Kachi/ABP_Kachi_Gun.ABP_Kachi_Gun_C")
+		: TEXT("/Game/KachiWars/Characters/Kachi/ABP_Kachi.ABP_Kachi_C");
+}
+
+FVector AKWHeroCharacter::GetWeaponTipLocation() const
+{
+	if (ClassEquipment && !ClassEquipment->GetEquippedClass().IsNone())
+	{
+		return ClassEquipment->GetWeaponTipLocation();
+	}
+	return GetActorLocation() + GetActorForwardVector() * 60.f + FVector(0.f, 0.f, 40.f);
+}
+
+void AKWHeroCharacter::GrantAbilities()
+{
+	if (AbilityHandles.Num() > 0)
+	{
+		return;
+	}
+	AbilityHandles.SetNum((int32)EKWSkillSlot::MAX);
+	auto Give = [this](EKWSkillSlot Slot, TSubclassOf<UGameplayAbility> Cls)
+	{
+		AbilityHandles[(int32)Slot] = AbilitySystem->GiveAbility(FGameplayAbilitySpec(Cls, 1, (int32)Slot, this));
+	};
+	Give(EKWSkillSlot::Basic, UKWAbility_BasicAttack::StaticClass());
+	Give(EKWSkillSlot::Q, UKWAbility_FastestFist::StaticClass());
+	Give(EKWSkillSlot::W, UKWAbility_WindCyclone::StaticClass());
+	Give(EKWSkillSlot::E, UKWAbility_OneHandSmash::StaticClass());
+	Give(EKWSkillSlot::D, UKWAbility_PowerEnhancement::StaticClass());
+	Give(EKWSkillSlot::R, UKWAbility_MeteorStrike::StaticClass());
+	Give(EKWSkillSlot::F, UKWAbility_SupercyanAura::StaticClass());
+	Give(EKWSkillSlot::FlashStep, UKWAbility_FlashStep::StaticClass());
+	Give(EKWSkillSlot::Guard, UKWAbility_Guard::StaticClass());
+	Give(EKWSkillSlot::Recall, UKWAbility_Recall::StaticClass());
+	Give(EKWSkillSlot::LimitBurst, UKWAbility_LimitBurst::StaticClass());
+}
+
+AKWHeroAIController* AKWHeroCharacter::GetHeroController() const
+{
+	return Cast<AKWHeroAIController>(GetController());
+}
+
+FKWSkillDef AKWHeroCharacter::GetSkillDef(EKWSkillSlot Slot) const
+{
+	const int32 Idx = KWSkillIndex(Slot);
+	return Skills.IsValidIndex(Idx) ? Skills[Idx] : FKWSkillDef();
+}
+
+float AKWHeroCharacter::GetXpForNextLevel() const
+{
+	return Level >= UKWHeroData::MaxLevel ? 0.f : (float)UKWHeroData::XpToNextLevel(Level);
+}
+
+int32 AKWHeroCharacter::GetSkillRank(EKWSkillSlot Slot) const
+{
+	const int32 Idx = KWSkillIndex(Slot);
+	return Idx != INDEX_NONE ? SkillRanks[Idx] : 1;
+}
+
+int32 AKWHeroCharacter::GetSkillMaxRank(EKWSkillSlot Slot) const
+{
+	const int32 Idx = KWSkillIndex(Slot);
+	return Skills.IsValidIndex(Idx) ? Skills[Idx].MaxRank : 1;
+}
+
+bool AKWHeroCharacter::IsSkillUnlocked(EKWSkillSlot Slot) const
+{
+	const int32 Idx = KWSkillIndex(Slot);
+	return Idx == INDEX_NONE || SkillRanks[Idx] > 0;
+}
+
+bool AKWHeroCharacter::CanLevelSkill(EKWSkillSlot Slot) const
+{
+	const int32 Idx = KWSkillIndex(Slot);
+	if (Idx == INDEX_NONE || SkillPoints <= 0 || !Skills.IsValidIndex(Idx))
+	{
+		return false;
+	}
+	const FKWSkillDef& D = Skills[Idx];
+	const int32 Rank = SkillRanks[Idx];
+	if (Rank >= D.MaxRank)
+	{
+		return false;
+	}
+	// Every level from 1..MaxLevel allows adding skill points to any unlocked, non-maxed skill (6+6+6+5+4+3 = 30 total ranks).
+	return Level >= D.UnlockLevel;
+}
+
+bool AKWHeroCharacter::LevelUpSkill(EKWSkillSlot Slot)
+{
+	if (!CanLevelSkill(Slot))
+	{
+		return false;
+	}
+	SkillRanks[KWSkillIndex(Slot)]++;
+	SkillPoints--;
+	return true;
+}
+
+void AKWHeroCharacter::AutoLevelSkills()
+{
+	static const EKWSkillSlot Ultis[] = { EKWSkillSlot::R, EKWSkillSlot::F, EKWSkillSlot::D };
+	static const EKWSkillSlot Basics[] = { EKWSkillSlot::Q, EKWSkillSlot::W, EKWSkillSlot::E };
+	int32 Guard = 0;
+	while (SkillPoints > 0 && Guard++ < 32)
+	{
+		bool bSpent = false;
+		for (EKWSkillSlot S : Ultis)
+		{
+			if (LevelUpSkill(S)) { bSpent = true; break; }
+		}
+		if (!bSpent)
+		{
+			EKWSkillSlot Best = EKWSkillSlot::MAX;
+			int32 BestRank = 99;
+			for (EKWSkillSlot S : Basics)
+			{
+				if (CanLevelSkill(S) && GetSkillRank(S) < BestRank)
+				{
+					BestRank = GetSkillRank(S);
+					Best = S;
+				}
+			}
+			bSpent = Best != EKWSkillSlot::MAX && LevelUpSkill(Best);
+		}
+		if (!bSpent)
+		{
+			break;
+		}
+	}
+}
+
+float AKWHeroCharacter::GetCooldownRemaining(EKWSkillSlot Slot) const
+{
+	const int32 I = (int32)Slot;
+	if (!CooldownEnd.IsValidIndex(I) || !GetWorld())
+	{
+		return 0.f;
+	}
+	return FMath::Max(0.f, (float)(CooldownEnd[I] - GetSyncedTime()));
+}
+
+float AKWHeroCharacter::GetCooldownDuration(EKWSkillSlot Slot) const
+{
+	const int32 I = (int32)Slot;
+	return CooldownTotal.IsValidIndex(I) ? CooldownTotal[I] : 0.f;
+}
+
+float AKWHeroCharacter::GetManaCost(EKWSkillSlot Slot) const
+{
+	const int32 Idx = KWSkillIndex(Slot);
+	return Skills.IsValidIndex(Idx) ? Skills[Idx].Mana : 0.f;
+}
+
+float AKWHeroCharacter::ComputeCooldown(EKWSkillSlot Slot) const
+{
+	switch (Slot)
+	{
+	case EKWSkillSlot::Basic: return Attributes->GetAttackInterval();
+	case EKWSkillSlot::FlashStep: return 10.f;
+	case EKWSkillSlot::Guard: return 12.f;
+	case EKWSkillSlot::Recall: return 1.f;
+	case EKWSkillSlot::LimitBurst: return 0.f;
+	default:
+	{
+		const int32 Idx = KWSkillIndex(Slot);
+		const float Base = Skills.IsValidIndex(Idx) ? Skills[Idx].Cooldown : 0.f;
+		return Base * FMath::Max(0.25f, 1.f - FMath::Clamp(Attributes->GetCooldownReduction(), 0.f, 0.45f));
+	}
+	}
+}
+
+bool AKWHeroCharacter::IsSlotReady(EKWSkillSlot Slot) const
+{
+	if (bDead || IsStunned() || !IsSkillUnlocked(Slot) || GetCooldownRemaining(Slot) > 0.f)
+	{
+		return false;
+	}
+	if (Slot == EKWSkillSlot::LimitBurst && LimitBreak < 100.f)
+	{
+		return false;
+	}
+	return GetMana() + 0.01f >= GetManaCost(Slot);
+}
+
+void AKWHeroCharacter::StartCooldown(EKWSkillSlot Slot, float Seconds)
+{
+	const int32 I = (int32)Slot;
+	if (CooldownEnd.IsValidIndex(I) && CooldownTotal.IsValidIndex(I) && GetWorld())
+	{
+		CooldownEnd[I] = GetSyncedTime() + Seconds;
+		CooldownTotal[I] = Seconds;
+	}
+}
+
+void AKWHeroCharacter::ReduceCooldown(EKWSkillSlot Slot, float Fraction)
+{
+	const int32 I = (int32)Slot;
+	const float Rem = GetCooldownRemaining(Slot);
+	if (Rem > 0.f && CooldownEnd.IsValidIndex(I))
+	{
+		CooldownEnd[I] -= Rem * Fraction;
+	}
+}
+
+float AKWHeroCharacter::GetRecallProgress() const
+{
+	return RecallRemaining > 0.f ? 1.f - RecallRemaining / FMath::Max(0.01f, RecallTotal) : 0.f;
+}
+
+float AKWHeroCharacter::GetRespawnRemaining() const
+{
+	return bDead && GetWorld() ? FMath::Max(0.f, (float)(RespawnAtTime - GetSyncedTime())) : 0.f;
+}
+
+float AKWHeroCharacter::GetAttackRangeCm() const
+{
+	return Attributes->GetAttackRange();
+}
+
+bool AKWHeroCharacter::IsBusy() const
+{
+	return AbilitySystem->HasMatchingGameplayTag(KWTags::State_Casting) || IsStunned() || IsInForcedMove();
+}
+
+bool AKWHeroCharacter::CastSlot(EKWSkillSlot Slot, FVector TargetLocation, AKWUnitBase* TargetUnit)
+{
+	if (bDead || AbilityHandles.Num() == 0)
+	{
+		return false;
+	}
+	const int32 Idx = KWSkillIndex(Slot);
+	if (Idx != INDEX_NONE && SkillRanks[Idx] <= 0 && !LevelUpSkill(Slot))
+	{
+		return false;
+	}
+	PendingTargetLocation = TargetLocation;
+	PendingTargetUnit = TargetUnit;
+	const bool bOk = AbilitySystem->TryActivateAbility(AbilityHandles[(int32)Slot]);
+	if (bOk && Slot != EKWSkillSlot::Recall)
+	{
+		CancelRecall();
+	}
+	return bOk;
+}
+
+bool AKWHeroCharacter::TryBasicAttack(AKWUnitBase* Target)
+{
+	if (!Target || !Target->IsTargetable() || bDead || AbilityHandles.Num() == 0 || !IsBasicAttackReady() || IsBusy())
+	{
+		return false;
+	}
+	if (EdgeDistanceTo(Target) > GetAttackRangeCm() + 40.f)
+	{
+		return false;
+	}
+	PendingTargetUnit = Target;
+	PendingTargetLocation = Target->GetActorLocation();
+	const bool bOk = AbilitySystem->TryActivateAbility(AbilityHandles[(int32)EKWSkillSlot::Basic]);
+	if (bOk)
+	{
+		CancelRecall();
+	}
+	return bOk;
+}
+
+void AKWHeroCharacter::AddGold(float Amount)
+{
+	Items->AddGold(Amount);
+}
+
+float AKWHeroCharacter::GetGold() const
+{
+	return Items->GetGold();
+}
+
+float AKWHeroCharacter::GetGoldBounty() const
+{
+	return 600.f + 120.f * Level;
+}
+
+float AKWHeroCharacter::GetXpBounty() const
+{
+	return 320.f + 85.f * Level;
+}
+
+void AKWHeroCharacter::RecomputeStats()
+{
+	const FKWHeroClassDef& C = ClassDef;
+	const FKWItemStats It = Items ? Items->GetItemStats() : FKWItemStats();
+	const float L = (float)(Level - 1);
+	const float AllStats = 1.f + (AwakeningRemaining > 0.f ? AwakeningStatPct : 0.f);
+	CurStr = (C.Str + L * C.StrGain + It.Str) * AllStats;
+	CurAgi = (C.Agi + L * C.AgiGain + It.Agi) * AllStats;
+	CurInt = (C.Int + L * C.IntGain + It.Int) * AllStats;
+	const float Primary = C.Classification == EKWHeroAttr::Strength ? CurStr : C.Classification == EKWHeroAttr::Intelligence ? CurInt : CurAgi;
+
+	// Balanced STR / AGI / INT scaling:
+	//   Primary Attr -> +1.5 ATK per point
+	//   STR -> +22 Max HP, +0.18 HP/s regen, +0.12% Tenacity (CC reduction, cap 25% from STR)
+	//   AGI -> +0.25 Armor, +1.2% Attack Speed, +0.08% Crit Chance
+	//   INT -> +15 Max MP, +0.14 MP/s regen, +0.20% Spell Amp, +0.06% bonus Magic Resist
+	const float BaseAtkMult = DoubleDamageRemaining > 0.f ? 0.80f : 0.f;
+	const float Atk = (C.BaseATK + Primary * 1.5f) * (1.f + BaseAtkMult) + It.Atk;
+	const float MaxHP = C.BaseHP + CurStr * 22.f + It.Hp;
+	const float MaxMP = C.BaseMP + CurInt * 15.f + It.Mp;
+	const float Armor = C.BaseArmor + CurAgi * 0.25f + It.Armor;
+	float AsBonus = CurAgi * 0.012f + It.AttackSpeed;
+	if (OverdriveRemaining > 0.f) AsBonus += 0.35f;
+	if (LimitBreakRemaining > 0.f) AsBonus += 0.20f;
+	if (bLowHpPassive) AsBonus += 0.25f;
+	AsBonus = FMath::Min(AsBonus, 5.f);
+	const float Interval = FMath::Max(0.20f, C.AttackCD / (1.f + AsBonus));
+	// MS (GDD) = (base + flat) x (1 + %), clamped 180..650 (900 awakened). Haste rune: +240 flat, +45 % (reaches the cap).
+	float MsGdd = C.MoveSpeed * 50.f + (OverdriveRemaining > 0.f ? 60.f : 0.f) + It.MoveSpeed;
+	if (HasteRemaining > 0.f)
+	{
+		MsGdd = (MsGdd + 240.f) * 1.45f;
+	}
+	MsGdd = FMath::Clamp(MsGdd, 180.f, AwakeningRemaining > 0.f ? 900.f : 650.f);
+	const float MoveCm = MsGdd * 2.f; // 1 GDD unit = 1/50 m
+
+	const float OldMax = Attributes->GetMaxHealth();
+	const float OldHealth = Attributes->GetHealth();
+	const float OldMaxMana = Attributes->GetMaxMana();
+	const float OldMana = Attributes->GetMana();
+	UAbilitySystemComponent* A = AbilitySystem;
+	A->SetNumericAttributeBase(UKWAttributeSet::GetMaxHealthAttribute(), MaxHP);
+	A->SetNumericAttributeBase(UKWAttributeSet::GetMaxManaAttribute(), MaxMP);
+	if (MaxHP > OldMax && OldMax > 0.f) SetHealth(OldHealth + (MaxHP - OldMax)); else SetHealth(OldHealth);
+	if (MaxMP > OldMaxMana && OldMaxMana > 0.f) SetMana(OldMana + (MaxMP - OldMaxMana)); else SetMana(OldMana);
+	A->SetNumericAttributeBase(UKWAttributeSet::GetHealthRegenAttribute(), C.HpRegen + CurStr * 0.18f + It.HpRegen);
+	A->SetNumericAttributeBase(UKWAttributeSet::GetManaRegenAttribute(), C.MpRegen + CurInt * 0.14f + It.MpRegen);
+	A->SetNumericAttributeBase(UKWAttributeSet::GetAttackDamageAttribute(), Atk);
+	A->SetNumericAttributeBase(UKWAttributeSet::GetArmorAttribute(), Armor);
+	A->SetNumericAttributeBase(UKWAttributeSet::GetAttackIntervalAttribute(), Interval);
+	A->SetNumericAttributeBase(UKWAttributeSet::GetAttackRangeAttribute(), KW_M(C.AttackRange));
+	A->SetNumericAttributeBase(UKWAttributeSet::GetCritChanceAttribute(), FMath::Min(0.85f, C.Crit + CurAgi * 0.0008f + It.Crit));
+	A->SetNumericAttributeBase(UKWAttributeSet::GetCritMultiplierAttribute(), FMath::Max(1.75f, It.CritMult));
+	A->SetNumericAttributeBase(UKWAttributeSet::GetCooldownReductionAttribute(), FMath::Min(0.45f, It.Cdr));
+	A->SetNumericAttributeBase(UKWAttributeSet::GetSpellAmpAttribute(), CurInt * 0.0020f + It.SpellAmp);
+	const float IntMr = FMath::Min(0.20f, CurInt * 0.0006f);
+	A->SetNumericAttributeBase(UKWAttributeSet::GetMagicResistAttribute(), FMath::Min(0.80f, 1.f - (1.f - 0.25f) * (1.f - IntMr) * (1.f - It.MagicResist)));
+	const float StrTenacity = FMath::Min(0.25f, CurStr * 0.0012f);
+	A->SetNumericAttributeBase(UKWAttributeSet::GetTenacityAttribute(), StrTenacity);
+	A->SetNumericAttributeBase(UKWAttributeSet::GetMoveSpeedAttribute(), MoveCm);
+	GetCharacterMovement()->MaxWalkSpeed = MoveCm;
+	if (HasAuthority())
+	{
+		RepAtk = Atk;
+		RepArmor = Armor;
+		RepMagicResist = Attributes->GetMagicResist();
+		RepMoveSpeed = MoveCm;
+		RepCritChance = Attributes->GetCritChance();
+		RepHealthRegen = Attributes->GetHealthRegen();
+		RepManaRegen = Attributes->GetManaRegen();
+		RepAttackRange = Attributes->GetAttackRange();
+		SyncReplicatedVitals();
+	}
+}
+
+void AKWHeroCharacter::AddXp(float Amount)
+{
+	if (bDead && Amount <= 0.f)
+	{
+		return;
+	}
+	if (Level >= UKWHeroData::MaxLevel || Amount <= 0.f)
+	{
+		return;
+	}
+	Xp += Amount;
+	while (Level < UKWHeroData::MaxLevel && Xp >= UKWHeroData::XpToNextLevel(Level))
+	{
+		Xp -= UKWHeroData::XpToNextLevel(Level);
+		LevelUp();
+	}
+	if (Level >= UKWHeroData::MaxLevel)
+	{
+		Xp = 0.f;
+	}
+}
+
+void AKWHeroCharacter::LevelUp()
+{
+	Level++;
+	SkillPoints++;
+	RecomputeStats();
+	if (!bDead)
+	{
+		Heal(GetMaxHealth() * 0.25f, this, false);
+		RestoreMana(GetMaxMana() * 0.30f);
+	}
+	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+	{
+		if (!bDead)
+		{
+			Events->SpawnVfx(TEXT("NS_LevelUp"), GetActorLocation() - FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight()), FRotator::ZeroRotator, KWColors::Hex(TEXT("FFC83D")), 1.f, KW_M(1.5f));
+		}
+		Events->OnHeroLevelUp.Broadcast(this, Level);
+	}
+	if (HasAuthority() && GetNetMode() != NM_Standalone)
+	{
+		if (AKWGameState* GS = GetWorld() ? GetWorld()->GetGameState<AKWGameState>() : nullptr)
+		{
+			GS->MulticastHeroLevelUp(this, Level);
+		}
+	}
+	const AKWHeroAIController* C = GetHeroController();
+	if (bBot || (C && C->IsBrainEnabled()))
+	{
+		AutoLevelSkills();
+	}
+}
+
+void AKWHeroCharacter::GrantOverdrive(float Seconds)
+{
+	const bool bWas = OverdriveRemaining > 0.f;
+	OverdriveRemaining = FMath::Max(OverdriveRemaining, Seconds);
+	AbilitySystem->SetLooseGameplayTagCount(KWTags::Buff_Overdrive, 1);
+	if (!bWas) RecomputeStats();
+}
+
+void AKWHeroCharacter::Awaken(float Seconds, float StatPct)
+{
+	const bool bWas = AwakeningRemaining > 0.f;
+	AwakeningRemaining = FMath::Max(AwakeningRemaining, Seconds);
+	AwakeningStatPct = FMath::Max(bWas ? AwakeningStatPct : 0.f, StatPct);
+	AbilitySystem->SetLooseGameplayTagCount(KWTags::Buff_Awakened, 1);
+	RecomputeStats();
+	if (!AuraVfx)
+	{
+		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		{
+			AuraVfx = Events->SpawnVfxAttached(TEXT("NS_SupercyanAura_Loop"), GetRootComponent(), KWColors::Hex(TEXT("00E5FF")), 1.f, GetUnitRadius() * 2.5f);
+		}
+	}
+}
+
+void AKWHeroCharacter::StartLimitBreak(float Seconds)
+{
+	LimitBreakRemaining = FMath::Max(LimitBreakRemaining, Seconds);
+	AbilitySystem->SetLooseGameplayTagCount(KWTags::Buff_LimitBreak, 1);
+	UnstoppableRemaining = FMath::Max(UnstoppableRemaining, 0.5f);
+	AbilitySystem->SetLooseGameplayTagCount(KWTags::Buff_Unstoppable, 1);
+	ClearStun();
+	RecomputeStats();
+}
+
+void AKWHeroCharacter::AddLimitBreak(float Amount)
+{
+	LimitBreak = FMath::Clamp(LimitBreak + Amount, 0.f, 100.f);
+}
+
+void AKWHeroCharacter::AddLimitBreakFromDamage(float FinalDamage, bool bDealt)
+{
+	if (FinalDamage <= 0.f)
+	{
+		return;
+	}
+	LastCombatTime = GetWorld()->GetTimeSeconds();
+	const float Rate = 1.f + (bLowHpPassive ? 0.20f : 0.f);
+	AddLimitBreak((bDealt ? FinalDamage / 120.f : FinalDamage / 160.f) * Rate);
+}
+
+void AKWHeroCharacter::BeginGuard()
+{
+	GuardRemaining = 0.60f;
+	PerfectParryRemaining = 0.22f;
+	AbilitySystem->SetLooseGameplayTagCount(KWTags::State_Guarding, 1);
+	AbilitySystem->SetLooseGameplayTagCount(KWTags::State_PerfectParry, 1);
+	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+	{
+		if (GuardVfx) { GuardVfx->DeactivateImmediate(); GuardVfx->ReleaseToPool(); }
+		GuardVfx = Events->SpawnVfxAttached(TEXT("NS_Parry"), GetRootComponent(), KWColors::Hex(TEXT("FACC15")), 1.f, GetUnitRadius() * 2.f);
+	}
+}
+
+void AKWHeroCharacter::OnPerfectParry(AKWUnitBase* Attacker)
+{
+	ReduceCooldown(EKWSkillSlot::Guard, 0.5f);
+	AddLimitBreak(25.f);
+	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+	{
+		Events->SpawnVfx(TEXT("NS_Parry"), GetActorLocation(), GetActorRotation(), KWColors::Hex(TEXT("FACC15")), 1.4f, GetUnitRadius() * 2.f);
+	}
+}
+
+void AKWHeroCharacter::SetIFrames(float Seconds)
+{
+	IFramesRemaining = FMath::Max(IFramesRemaining, Seconds);
+	AbilitySystem->SetLooseGameplayTagCount(KWTags::State_IFrames, 1);
+}
+
+void AKWHeroCharacter::SetInvulnerable(float Seconds)
+{
+	InvulnRemaining = FMath::Max(InvulnRemaining, Seconds);
+	AbilitySystem->SetLooseGameplayTagCount(KWTags::State_Invulnerable, 1);
+}
+
+void AKWHeroCharacter::BeginRecall(float Seconds)
+{
+	if (bDead)
+	{
+		return;
+	}
+	if (RecallVfx) { RecallVfx->DeactivateImmediate(); RecallVfx->ReleaseToPool(); RecallVfx = nullptr; }
+	RecallRemaining = RecallTotal = Seconds;
+	AbilitySystem->SetLooseGameplayTagCount(KWTags::State_Channeling, 1);
+	// Channel: drop the current order so the order loop does not walk us out of it (moving cancels via IssueMove).
+	if (AKWHeroAIController* HC = GetHeroController()) { HC->IssueStop(); }
+	else if (AController* C = GetController()) { C->StopMovement(); }
+	ClearDirectMove();
+	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+	{
+		if (UAnimMontage* M = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Recall")))
+		{
+			PlayUnitMontage(M);
+		}
+		RecallVfx = Events->SpawnVfxAttached(TEXT("NS_Recall_Loop"), GetRootComponent(), KWTeam::Color(TeamId), 1.f, GetUnitRadius() * 2.f);
+	}
+}
+
+void AKWHeroCharacter::CancelRecall()
+{
+	if (RecallRemaining <= 0.f && !RecallVfx)
+	{
+		return;
+	}
+	RecallRemaining = 0.f;
+	AbilitySystem->SetLooseGameplayTagCount(KWTags::State_Channeling, 0);
+	if (RecallVfx) { RecallVfx->DeactivateImmediate(); RecallVfx->ReleaseToPool(); RecallVfx = nullptr; }
+	if (UAnimInstance* Anim = GetMesh()->GetAnimInstance())
+	{
+		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		{
+			if (UAnimMontage* M = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Recall")))
+			{
+				Anim->Montage_Stop(0.2f, M);
+			}
+		}
+	}
+}
+
+FVector AKWHeroCharacter::GetFountainLocation() const
+{
+	if (const AKWGameMode* GM = GetWorld()->GetAuthGameMode<AKWGameMode>())
+	{
+		return GM->GetFountainLocation(TeamId);
+	}
+	return FVector(TeamId == KWTeam::Red ? -3900.f : 3900.f, 0.f, 0.f);
+}
+
+void AKWHeroCharacter::SetInFountain(bool bIn)
+{
+	if (bIn == bInFountain)
+	{
+		return;
+	}
+	bInFountain = bIn;
+	if (bIn && !bDead)
+	{
+		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		{
+			FountainVfx = Events->SpawnVfxAttached(TEXT("NS_Heal_Loop"), GetRootComponent(), KWColors::Hex(TEXT("34D399")), 1.f, GetUnitRadius() * 2.f);
+		}
+	}
+	else if (FountainVfx)
+	{
+		FountainVfx->Deactivate();
+		FountainVfx->ReleaseToPool();
+		FountainVfx = nullptr;
+	}
+}
+
+void AKWHeroCharacter::OnDamaged(const FKWDamageEvent& Event)
+{
+	Super::OnDamaged(Event);
+	LastCombatTime = GetWorld()->GetTimeSeconds();
+	if (Event.Instigator && Event.Instigator->IsHero() && Event.Instigator->GetTeam() != TeamId)
+	{
+		LastHeroDamageTime = LastCombatTime;
+		if (AKWHeroCharacter* AttackerHero = Cast<AKWHeroCharacter>(Event.Instigator))
+		{
+			AKWDefenseTower::NotifyHeroDamagedByHero(GetWorld(), AttackerHero, this);
+		}
+	}
+	if (Event.Amount > 0.f)
+	{
+		CancelRecall();
+	}
+}
+
+float AKWHeroCharacter::GetTeleportCooldownRemaining() const
+{
+	return GetWorld() ? FMath::Max(0.f, (float)(TeleportReadyTime - GetWorld()->GetTimeSeconds())) : 0.f;
+}
+
+float AKWHeroCharacter::GetSecondsSinceHeroDamage() const
+{
+	return GetWorld() ? (float)(GetWorld()->GetTimeSeconds() - LastHeroDamageTime) : 999.f;
+}
+
+float AKWHeroCharacter::GetNetWorth() const
+{
+	return Items ? Items->GetGold() + Items->GetItemValue() : 0.f;
+}
+
+void AKWHeroCharacter::ApplyRune(FName RuneId)
+{
+	if (bDead)
+	{
+		return;
+	}
+	UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
+	if (RuneId == TEXT("haste"))
+	{
+		HasteRemaining = 20.f;
+		if (!HasteVfx && Events)
+		{
+			HasteVfx = Events->SpawnVfxAttached(TEXT("NS_RuneHaste_Loop"), GetRootComponent(), KWColors::Hex(TEXT("EF4444")), GetVfxBodyScale(), GetUnitRadius() * 2.f);
+		}
+	}
+	else if (RuneId == TEXT("double_damage"))
+	{
+		DoubleDamageRemaining = 25.f;
+		if (!DoubleDamageVfx && Events)
+		{
+			DoubleDamageVfx = Events->SpawnVfxAttached(TEXT("NS_RuneDoubleDamage_Loop"), GetRootComponent(), KWColors::Hex(TEXT("3B82F6")), GetVfxBodyScale(), GetUnitRadius() * 2.f);
+		}
+	}
+	RecomputeStats();
+}
+
+bool AKWHeroCharacter::BlinkTo(const FVector& Target, float MaxDistCm)
+{
+	if (bDead || IsStunned())
+	{
+		return false;
+	}
+	const FVector From = GetActorLocation();
+	FVector Dir = (Target - From) * FVector(1, 1, 0);
+	float Dist = Dir.Size();
+	Dir = Dist > 10.f ? Dir / Dist : GetActorForwardVector().GetSafeNormal2D();
+	Dist = FMath::Clamp(Dist, 100.f, MaxDistCm);
+	FVector Dest = From + Dir * Dist;
+	const float Half = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	if (UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()))
+	{
+		FNavLocation Out;
+		if (Nav->ProjectPointToNavigation(Dest, Out, FVector(300.f, 300.f, 500.f)))
+		{
+			Dest = Out.Location + FVector(0, 0, Half);
+		}
+		else
+		{
+			return false;
+		}
+	}
+	CancelRecall();
+	if (AController* C = GetController()) { C->StopMovement(); }
+	FaceLocation(Dest);
+	TeleportTo(Dest, GetActorRotation(), false, false);
+	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+	{
+		const FVector Feet(0, 0, Half);
+		const FVector End = GetActorLocation() - Feet;
+		Events->SpawnVfx(TEXT("NS_FlashStep"), From - Feet, Dir.Rotation(), KWColors::Hex(TEXT("7EF4FF")), 1.1f, GetUnitRadius() * 2.f, &End);
+	}
+	return true;
+}
+
+void AKWHeroCharacter::AddHealOverTime(float Total, float Seconds)
+{
+	if (Seconds <= 0.f || Total <= 0.f)
+	{
+		return;
+	}
+	const float Remaining = HotRemaining > 0.f ? HotRate * HotRemaining : 0.f;
+	HotRemaining = FMath::Max(HotRemaining, Seconds);
+	HotRate = (Remaining + Total) / HotRemaining;
+}
+
+void AKWHeroCharacter::TeleportViaPad(const FVector& Destination, float CooldownSeconds)
+{
+	if (bDead)
+	{
+		return;
+	}
+	CancelRecall();
+	const FVector From = GetFeetLocation();
+	if (AKWHeroAIController* HC = GetHeroController()) { HC->IssueStop(); }
+	ClearDirectMove();
+	TeleportTo(Destination + FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 5.f), GetActorRotation(), false, false);
+	TeleportReadyTime = GetWorld()->GetTimeSeconds() + CooldownSeconds;
+	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+	{
+		Events->SpawnVfx(TEXT("NS_FlashStep"), From, FRotator::ZeroRotator, KWTeam::Color(TeamId), 1.2f, GetUnitRadius() * 2.f, &Destination);
+		Events->SpawnVfx(TEXT("NS_Respawn"), Destination, FRotator::ZeroRotator, KWTeam::Color(TeamId), 0.8f, KW_M(1.5f));
+	}
+}
+
+void AKWHeroCharacter::OnStunChanged(bool bStunned)
+{
+	if (bStunned)
+	{
+		CancelRecall();
+		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		{
+			if (UAnimMontage* M = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Stun")))
+			{
+				PlayUnitMontage(M);
+			}
+		}
+	}
+	else if (UAnimInstance* Anim = GetMesh()->GetAnimInstance())
+	{
+		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		{
+			if (UAnimMontage* M = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Stun")))
+			{
+				Anim->Montage_Stop(0.15f, M);
+			}
+		}
+	}
+}
+
+void AKWHeroCharacter::ApplyTint(const FLinearColor& Tint)
+{
+	Super::ApplyTint(Tint);
+	if (ClassEquipment)
+	{
+		ClassEquipment->SetTeamColor(Tint);
+	}
+}
+
+void AKWHeroCharacter::Die(AKWUnitBase* Killer)
+{
+	if (bDead)
+	{
+		return;
+	}
+	// Aegis Backup Core revive token (dropped by World Boss): triggers 3s stasis + 100% HP/MP in-place resurrection!
+	if (AKWBossDropItem::TryTriggerAegisRevive(this))
+	{
+		return;
+	}
+	CancelRecall();
+	SetInFountain(false);
+	Super::Die(Killer);
+	OverdriveRemaining = AwakeningRemaining = LimitBreakRemaining = 0.f;
+	GuardRemaining = PerfectParryRemaining = IFramesRemaining = InvulnRemaining = UnstoppableRemaining = 0.f;
+	HasteRemaining = DoubleDamageRemaining = HotRemaining = 0.f;
+	if (ClassRing) ClassRing->SetVisibility(false);
+	if (HasteVfx) { HasteVfx->DeactivateImmediate(); HasteVfx->ReleaseToPool(); HasteVfx = nullptr; }
+	if (DoubleDamageVfx) { DoubleDamageVfx->DeactivateImmediate(); DoubleDamageVfx->ReleaseToPool(); DoubleDamageVfx = nullptr; }
+	const FGameplayTag ClearTags[] = { KWTags::Buff_Overdrive, KWTags::Buff_Awakened, KWTags::Buff_LimitBreak, KWTags::Buff_Unstoppable,
+		KWTags::State_Guarding, KWTags::State_PerfectParry, KWTags::State_IFrames, KWTags::State_Invulnerable };
+	for (const FGameplayTag& T : ClearTags)
+	{
+		AbilitySystem->SetLooseGameplayTagCount(T, 0);
+	}
+	if (AuraVfx) { AuraVfx->DeactivateImmediate(); AuraVfx->ReleaseToPool(); AuraVfx = nullptr; }
+	if (GuardVfx) { GuardVfx->DeactivateImmediate(); GuardVfx->ReleaseToPool(); GuardVfx = nullptr; }
+	UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
+	UAnimMontage* DeathMontage = Events ? Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Death")) : nullptr;
+	if (!DeathMontage || !PlayUnitMontage(DeathMontage))
+	{
+		EnableRagdoll();
+	}
+	if (Events)
+	{
+		Events->SpawnVfx(TEXT("NS_Death"), GetFeetLocation(), FRotator::ZeroRotator, KWTeam::Color(TeamId), 1.f, KW_M(1.5f));
+	}
+	HideCorpseTimer = 3.0f;
+}
+
+void AKWHeroCharacter::Respawn(const FVector& Location, const FRotator& Rotation)
+{
+	SetActorHiddenInGame(false);
+	ResetMeshAfterRagdoll();
+	if (ClassEquipment)
+	{
+		if (USkeletalMeshComponent* Armor = ClassEquipment->GetArmorComponent())
+		{
+			Armor->SetLeaderPoseComponent(GetMesh(), true);
+		}
+	}
+	if (UAnimInstance* Anim = GetMesh()->GetAnimInstance())
+	{
+		Anim->StopAllMontages(0.f);
+	}
+	SetDeadState(false);
+	if (ClassRing) ClassRing->SetVisibility(true);
+	TeleportTo(Location, Rotation, false, true);
+	RecomputeStats();
+	SetHealth(GetMaxHealth());
+	SetMana(GetMaxMana());
+	SetInvulnerable(1.0f);
+	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+	{
+		Events->SpawnVfx(TEXT("NS_Respawn"), Location - FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight()), FRotator::ZeroRotator, KWTeam::Color(TeamId), 1.f, KW_M(2.f));
+		Events->OnHeroRespawn.Broadcast(this);
+	}
+	if (AKWHeroAIController* C = GetHeroController())
+	{
+		C->OnHeroRespawned();
+	}
+}
+
+void AKWHeroCharacter::UpdateBuffs(float Dt)
+{
+	bool bRecompute = false;
+	auto TickTimer = [&](float& T, const FGameplayTag& Tag, bool bStat)
+	{
+		if (T > 0.f)
+		{
+			T -= Dt;
+			if (T <= 0.f)
+			{
+				T = 0.f;
+				AbilitySystem->SetLooseGameplayTagCount(Tag, 0);
+				bRecompute |= bStat;
+				return true;
+			}
+		}
+		return false;
+	};
+	TickTimer(OverdriveRemaining, KWTags::Buff_Overdrive, true);
+	if (TickTimer(AwakeningRemaining, KWTags::Buff_Awakened, true))
+	{
+		if (AuraVfx) { AuraVfx->Deactivate(); AuraVfx->ReleaseToPool(); AuraVfx = nullptr; }
+	}
+	TickTimer(LimitBreakRemaining, KWTags::Buff_LimitBreak, true);
+	if (TickTimer(GuardRemaining, KWTags::State_Guarding, false))
+	{
+		if (GuardVfx) { GuardVfx->Deactivate(); GuardVfx->ReleaseToPool(); GuardVfx = nullptr; }
+	}
+	TickTimer(PerfectParryRemaining, KWTags::State_PerfectParry, false);
+	TickTimer(IFramesRemaining, KWTags::State_IFrames, false);
+	TickTimer(InvulnRemaining, KWTags::State_Invulnerable, false);
+	TickTimer(UnstoppableRemaining, KWTags::Buff_Unstoppable, false);
+
+	// Power runes
+	if (HasteRemaining > 0.f)
+	{
+		HasteRemaining -= Dt;
+		if (HasteRemaining <= 0.f)
+		{
+			HasteRemaining = 0.f;
+			bRecompute = true;
+			if (HasteVfx) { HasteVfx->Deactivate(); HasteVfx->ReleaseToPool(); HasteVfx = nullptr; }
+		}
+	}
+	if (DoubleDamageRemaining > 0.f)
+	{
+		DoubleDamageRemaining -= Dt;
+		if (DoubleDamageRemaining <= 0.f)
+		{
+			DoubleDamageRemaining = 0.f;
+			bRecompute = true;
+			if (DoubleDamageVfx) { DoubleDamageVfx->Deactivate(); DoubleDamageVfx->ReleaseToPool(); DoubleDamageVfx = nullptr; }
+		}
+	}
+	// Heal over time (healing potion)
+	if (HotRemaining > 0.f)
+	{
+		const float Step = FMath::Min(Dt, HotRemaining);
+		HotRemaining -= Step;
+		Heal(HotRate * Step, this, false);
+	}
+
+	if (RecallRemaining > 0.f)
+	{
+		RecallRemaining -= Dt;
+		if (RecallRemaining <= 0.f)
+		{
+			CancelRecall();
+			const FVector Dest = GetFountainLocation() + FVector(FMath::FRandRange(-150.f, 150.f), FMath::FRandRange(-150.f, 150.f), GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 10.f);
+			TeleportTo(Dest, GetActorRotation(), false, false);
+			if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+			{
+				Events->SpawnVfx(TEXT("NS_Respawn"), Dest, FRotator::ZeroRotator, KWTeam::Color(TeamId), 1.f, KW_M(2.f));
+			}
+		}
+	}
+
+	// Limit Break decay: 2 %/s after 12 s out of combat.
+	if (LimitBreak > 0.f && GetWorld()->GetTimeSeconds() - LastCombatTime > 12.0)
+	{
+		LimitBreak = FMath::Max(0.f, LimitBreak - 2.f * Dt);
+	}
+
+	// Kachi Blaze innate "Overdrive Chakra": +1.5/2.0/2.5 % missing HP/s; below 35 % HP +25 % AS and +20 % LB charge.
+	if (ClassDef.Id == TEXT("kachi"))
+	{
+		const float Pct = Level >= 20 ? 0.025f : Level >= 10 ? 0.02f : 0.015f;
+		const float Missing = GetMaxHealth() - GetHealth();
+		if (Missing > 0.f)
+		{
+			SetHealth(GetHealth() + Missing * Pct * Dt);
+		}
+		const bool bLow = GetHealthPct() < 0.35f;
+		if (bLow != bLowHpPassive)
+		{
+			bLowHpPassive = bLow;
+			bRecompute = true;
+		}
+	}
+	if (bRecompute)
+	{
+		RecomputeStats();
+	}
+}
+
+void AKWHeroCharacter::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (!HasAuthority())
+	{
+		return;
+	}
+	if (bDead)
+	{
+		if (HideCorpseTimer > 0.f)
+		{
+			HideCorpseTimer -= DeltaSeconds;
+			if (HideCorpseTimer <= 0.f)
+			{
+				SetActorHiddenInGame(true);
+			}
+		}
+		return;
+	}
+	UpdateBuffs(DeltaSeconds);
+}

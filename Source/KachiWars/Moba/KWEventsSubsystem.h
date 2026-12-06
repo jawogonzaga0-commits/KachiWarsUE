@@ -1,0 +1,95 @@
+// Kachi Wars — gameplay event bus + live unit registry (one per game world).
+// UI binds to the delegates below; gameplay code broadcasts. Spatial queries iterate the registry (no physics overlaps).
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "KWTypes.h"
+#include "KWEventsSubsystem.generated.h"
+
+class AKWUnitBase;
+class AKWHeroCharacter;
+class UNiagaraSystem;
+class UNiagaraComponent;
+class UAnimMontage;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FKWOnDamage, const FKWDamageEvent&, Event);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FKWOnKill, const FKWKillEvent&, Event);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FKWOnAnnouncement, const FKWAnnouncement&, Announcement);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FKWOnHeroLevelUp, AKWHeroCharacter*, Hero, int32, NewLevel);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FKWOnHeroRespawn, AKWHeroCharacter*, Hero);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FKWOnHeroDied, AKWHeroCharacter*, Hero, float, RespawnSeconds);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FKWOnScoreChanged, int32, RedScore, int32, BlueScore);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FKWOnMatchEnd, int32, WinningTeam, const FString&, Reason);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FKWOnSkillCast, AKWHeroCharacter*, Hero, EKWSkillSlot, Slot);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FKWOnToast, const FText&, Message);
+
+UCLASS()
+class KACHIWARS_API UKWEventsSubsystem : public UWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	static UKWEventsSubsystem* Get(const UObject* WorldContext);
+
+	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+	virtual void Deinitialize() override;
+
+	// ---------------- events (UI binds here) ----------------
+	/** Every damage / heal / dodge / parry result. Use Event.Location + Event.PopupColor for floating numbers. */
+	UPROPERTY(BlueprintAssignable) FKWOnDamage OnDamage;
+	/** Any unit death (minions, heroes, pillars). */
+	UPROPERTY(BlueprintAssignable) FKWOnKill OnUnitKilled;
+	/** Hero deaths only (kill feed). */
+	UPROPERTY(BlueprintAssignable) FKWOnKill OnHeroKilled;
+	/** First blood, streaks, multi-kills, shutdowns, match start/end banners. */
+	UPROPERTY(BlueprintAssignable) FKWOnAnnouncement OnAnnouncement;
+	UPROPERTY(BlueprintAssignable) FKWOnHeroLevelUp OnHeroLevelUp;
+	UPROPERTY(BlueprintAssignable) FKWOnHeroDied OnHeroDied;
+	UPROPERTY(BlueprintAssignable) FKWOnHeroRespawn OnHeroRespawn;
+	UPROPERTY(BlueprintAssignable) FKWOnScoreChanged OnScoreChanged;
+	UPROPERTY(BlueprintAssignable) FKWOnMatchEnd OnMatchEnd;
+	UPROPERTY(BlueprintAssignable) FKWOnSkillCast OnSkillCast;
+	UPROPERTY(BlueprintAssignable) FKWOnToast OnToast;
+
+	void Toast(const FText& Message) { OnToast.Broadcast(Message); }
+	/** Broadcast damage/heal popup locally and relay to LAN clients when running on a listen/dedicated server. */
+	void BroadcastDamage(const FKWDamageEvent& Event);
+
+	// ---------------- unit registry ----------------
+	void RegisterUnit(AKWUnitBase* Unit);
+	void UnregisterUnit(AKWUnitBase* Unit);
+	/** All registered units (alive or dead, pooled minions only while active). Do not modify. */
+	const TArray<TObjectPtr<AKWUnitBase>>& GetUnits() const { return Units; }
+	UFUNCTION(BlueprintCallable, Category = "KW") TArray<AKWUnitBase*> GetAllUnits() const;
+	UFUNCTION(BlueprintCallable, Category = "KW") TArray<AKWHeroCharacter*> GetHeroes() const;
+
+	/** Alive, targetable units hostile to Team within Radius (cm, 2D) of Center. Appends to Out (no allocation if reserved). */
+	void QueryEnemies(uint8 Team, const FVector& Center, float Radius, TArray<AKWUnitBase*>& Out, bool bIncludeStructures = false) const;
+	/** Alive allies of Team (including heroes) within Radius. */
+	void QueryAllies(uint8 Team, const FVector& Center, float Radius, TArray<AKWUnitBase*>& Out) const;
+	AKWUnitBase* FindNearestEnemy(uint8 Team, const FVector& Center, float Radius, EKWUnitKind KindFilter, bool bAnyKind = false) const;
+
+	// ---------------- soft-loaded assets (cached, missing => warning once) ----------------
+	UNiagaraSystem* GetVfx(FName Name);
+	UAnimMontage* GetMontage(const FString& Folder, FName Name);
+	UObject* LoadSoft(const FString& ObjectPath, UClass* Class);
+
+	/** Spawn a Contracts §5 Niagara system (pooled) at ground level. Sets User.Color / User.Scale / User.Radius (cm) / User.Target
+	 *  and, when > 0, User.Duration (s; NS_Shield, NS_BossTelegraph_Circle, projectiles). Automatically multicasts to LAN clients on server. */
+	UNiagaraComponent* SpawnVfx(FName Name, const FVector& Location, const FRotator& Rotation = FRotator::ZeroRotator,
+		const FLinearColor& Color = FLinearColor(0.f, 0.9f, 1.f), float Scale = 1.f, float RadiusCm = 0.f,
+		const FVector* Target = nullptr, float Duration = 0.f);
+	/** Local-only Niagara spawn (used directly for client click feedback and NetMulticast receivers). */
+	UNiagaraComponent* SpawnVfxLocal(FName Name, const FVector& Location, const FRotator& Rotation = FRotator::ZeroRotator,
+		const FLinearColor& Color = FLinearColor(0.f, 0.9f, 1.f), float Scale = 1.f, float RadiusCm = 0.f,
+		const FVector* Target = nullptr, float Duration = 0.f);
+	/** Attach (manual-release pool). Attaching to a capsule root places the system at the capsule bottom (feet). */
+	UNiagaraComponent* SpawnVfxAttached(FName Name, USceneComponent* AttachTo, const FLinearColor& Color, float Scale = 1.f, float RadiusCm = 0.f, float Duration = 0.f);
+
+private:
+	UPROPERTY() TArray<TObjectPtr<AKWUnitBase>> Units;
+	UPROPERTY() TMap<FName, TObjectPtr<UNiagaraSystem>> VfxCache;
+	UPROPERTY() TMap<FString, TObjectPtr<UObject>> SoftCache;
+	TSet<FString> MissingAssets;
+};

@@ -1,0 +1,117 @@
+// Kachi Wars — robot minions (spec §5) and the pooled wave manager.
+// 340 HP, 24 ATK (flat), 4.15 m/s, range 2.55 m, aggro 10.5 m, attack CD 1.18-1.40 s (lock 0.72 s), 220 g / 120 XP.
+// Waves every 18 s, robots per team = min(7, 4 + floor(t/35)), cap 18 active per team. Straight march to KW.MinionGoal.
+// Minions target enemy minions and the enemy team's *player* hero (blue minions vs Kachi), never AI bots (spec §5).
+#pragma once
+
+#include "CoreMinimal.h"
+#include "KWUnitBase.h"
+#include "GameFramework/Actor.h"
+#include "KWMinion.generated.h"
+
+struct FBranchingPointNotifyPayload;
+class UAnimInstance;
+
+UCLASS()
+class KACHIWARS_API AKWMinion : public AKWUnitBase
+{
+	GENERATED_BODY()
+
+public:
+	AKWMinion();
+
+	virtual void BeginPlay() override;
+	virtual void Die(AKWUnitBase* Killer) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	virtual float GetGoldBounty() const override { return bGpuMonster ? 420.f : 220.f; }
+	virtual float GetXpBounty() const override { return bGpuMonster ? 240.f : 120.f; }
+	virtual float GetKnockbackScale() const override { return bGpuMonster ? 0.65f : 1.f; }
+
+	/** Configure this minion as an elite GPU Monster (quadruped + mouth laser attack, spec §5). Call before Activate. */
+	void InitAsGpuMonster();
+	bool IsGpuMonster() const { return bGpuMonster; }
+	FVector GetMouthLocation() const;
+
+	/** Pool hooks. */
+	void Activate(uint8 InTeam, const FVector& Location, float InLaneY, float InGoalX, int32 WaveIndex = 0);
+	/** Optional 3-lane waypoint path (Top / Mid / Bot lanes on L_Arena_3Lane). */
+	void SetLaneWaypoints(const TArray<FVector>& InWaypoints);
+	void ReturnToPool();
+	bool IsPooled() const { return bPooled; }
+
+	/** Called by AKWWaveManager every 0.2 s. */
+	void Think(double Now);
+
+protected:
+	void PerformHit();
+	void StartLaserAttack(AKWUnitBase* InTarget, double Now);
+	void PerformLaserFire();
+	/** AM_MinionRobot_Attack / AM_GpuMonster_Attack "Hit" and AM_GpuMonster_Laser "Fire" notifies. */
+	UFUNCTION() void HandleMontageNotify(FName NotifyName, const FBranchingPointNotifyPayload& Payload);
+	TWeakObjectPtr<UAnimInstance> NotifyBoundAnim;
+	void MoveTowards(const FVector& Dest, float Acceptance);
+
+	UPROPERTY(ReplicatedUsing = OnRep_GpuMonster) bool bGpuMonster = false;
+	UFUNCTION() void OnRep_GpuMonster();
+	void ApplyGpuMonsterVisuals();
+	TWeakObjectPtr<AKWUnitBase> Target;
+	float LaneY = 0.f;
+	float GoalX = 0.f;
+	TArray<FVector> Waypoints;
+	int32 WaypointIndex = 0;
+	double NextAttackTime = 0.0;
+	double NextLaserTime = 0.0;
+	double AttackLockUntil = 0.0;
+	FVector LastMoveDest = FVector(BIG_NUMBER);
+	FVector PendingLaserEnd = FVector::ZeroVector;
+	FTimerHandle HitTimer;
+	FTimerHandle LaserTimer;
+	FTimerHandle PoolTimer;
+	TWeakObjectPtr<AKWUnitBase> PendingHitTarget;
+	TWeakObjectPtr<AKWUnitBase> PendingLaserTarget;
+};
+
+UCLASS()
+class KACHIWARS_API AKWWaveManager : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AKWWaveManager();
+
+	/** Spawn positions / goals come from Contracts §4 markers (defaults from spec §5). */
+	void Configure(float InRedSpawnX, float InBlueSpawnX, float InRedGoalX, float InBlueGoalX, float InGroundZ);
+	/** 3-Lane Cyber Rift mode: spawns waves down Top, Mid, and Bot waypoint paths simultaneously. */
+	void ConfigureThreeLanes(const TArray<FVector>& TopPts, const TArray<FVector>& MidPts, const TArray<FVector>& BotPts, float InGroundZ);
+	void StartWaves();
+	void StopWaves();
+
+	UFUNCTION(BlueprintCallable, Category = "KW|Waves") int32 GetActiveCount(uint8 Team) const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Waves") int32 GetActiveGpuCount(uint8 Team) const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Waves") int32 GetActiveTotal() const { return GetActiveCount(0) + GetActiveCount(1); }
+	UFUNCTION(BlueprintCallable, Category = "KW|Waves") int32 GetWaveCount() const { return WaveCount; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Waves") float GetNextWaveIn() const;
+	void NotifyMinionPooled(AKWMinion* Minion);
+
+	static constexpr float WaveInterval = 18.f;
+	static constexpr float EscalationInterval = 35.f;
+	static constexpr int32 MaxActivePerTeam = 18;
+	static constexpr int32 MaxGpuPerTeam = 6;
+
+protected:
+	void SpawnWave();
+	void ThinkAll();
+	AKWMinion* Acquire(bool bGpu = false);
+
+	UPROPERTY() TArray<TObjectPtr<AKWMinion>> Pool;
+	UPROPERTY() TArray<TObjectPtr<AKWMinion>> GpuPool;
+	UPROPERTY() TArray<TObjectPtr<AKWMinion>> Active;
+	FTimerHandle WaveTimer;
+	FTimerHandle ThinkTimer;
+	int32 WaveCount = 0;
+	double StartTime = 0.0;
+	double NextWaveTime = 0.0;
+	float RedSpawnX = -3220.f, BlueSpawnX = 3220.f, RedGoalX = 3700.f, BlueGoalX = -3700.f, GroundZ = 0.f;
+	bool bThreeLaneMode = false;
+	TArray<FVector> ThreeLanes[3];
+};

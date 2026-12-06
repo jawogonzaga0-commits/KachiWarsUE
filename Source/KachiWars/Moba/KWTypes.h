@@ -1,0 +1,334 @@
+// Kachi Wars — shared gameplay types (enums, data rows, event payloads).
+// Units: the spec is in metres; everything here that says "(m)" is metres and is converted with KW_M (×100) at use.
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/DataTable.h"
+#include "KWTypes.generated.h"
+
+class AKWUnitBase;
+class AKWHeroCharacter;
+
+/** 1 m = 100 cm (Contracts §3). */
+#define KW_M(x) ((x) * 100.f)
+
+namespace KWTeam
+{
+	constexpr uint8 Red = 0;      // player team, WEST base (x = -42 m)
+	constexpr uint8 Blue = 1;     // enemy, EAST base (x = +42 m)
+	constexpr uint8 Neutral = 2;
+
+	KACHIWARS_API FLinearColor Color(uint8 Team);
+	KACHIWARS_API FString Name(uint8 Team);
+	/** +1 for red (marches toward +X), -1 for blue. */
+	inline float MarchSign(uint8 Team) { return Team == Red ? 1.f : -1.f; }
+}
+
+namespace KWColors
+{
+	KACHIWARS_API FLinearColor Hex(const TCHAR* InHex);
+}
+
+UENUM(BlueprintType)
+enum class EKWDamageType : uint8
+{
+	Physical,
+	Magical,
+	Pure,
+	Siege,
+	Heal	UMETA(ToolTip = "Only used in damage events for heal popups"),
+};
+
+UENUM(BlueprintType)
+enum class EKWSkillSlot : uint8
+{
+	Basic,
+	Q,
+	W,
+	E,
+	D,
+	R,
+	F,
+	FlashStep,
+	Guard,
+	Recall,
+	LimitBurst,
+	MAX	UMETA(Hidden)
+};
+
+/** Index into the 6 learnable skill slots (Q..F) or INDEX_NONE. */
+inline int32 KWSkillIndex(EKWSkillSlot Slot)
+{
+	const int32 V = (int32)Slot - (int32)EKWSkillSlot::Q;
+	return (V >= 0 && V < 6) ? V : INDEX_NONE;
+}
+inline EKWSkillSlot KWSlotFromIndex(int32 Index) { return (EKWSkillSlot)((int32)EKWSkillSlot::Q + Index); }
+
+UENUM(BlueprintType)
+enum class EKWSkillShape : uint8
+{
+	GroundCircle	UMETA(ToolTip = "Circle of Radius at the cursor clamped to Range"),
+	SelfCircle		UMETA(ToolTip = "Circle of Radius around the caster"),
+	DashCorridor	UMETA(ToolTip = "Caster dashes DashDist; hits along the corridor (perp radius*0.78, -0.8..len+3.2 m) or within Radius of the end"),
+	SkyStrike		UMETA(ToolTip = "Delayed (0.36 s) impact at the target point"),
+};
+
+UENUM(BlueprintType)
+enum class EKWUnitKind : uint8
+{
+	Hero,
+	Minion,
+	Structure,
+	Pillar,
+	Neutral,
+};
+
+UENUM(BlueprintType)
+enum class EKWAiDifficulty : uint8
+{
+	Easy = 0		UMETA(DisplayName = "Easy"),
+	Normal = 1		UMETA(DisplayName = "Normal"),
+	Hard = 2		UMETA(DisplayName = "Hard"),
+	Extreme = 3		UMETA(DisplayName = "Extreme"),
+};
+
+inline const TCHAR* KWAiDifficultyName(EKWAiDifficulty Diff)
+{
+	switch (Diff)
+	{
+	case EKWAiDifficulty::Easy: return TEXT("EASY");
+	case EKWAiDifficulty::Hard: return TEXT("HARD");
+	case EKWAiDifficulty::Extreme: return TEXT("EXTREME");
+	default: return TEXT("NORMAL");
+	}
+}
+
+UENUM(BlueprintType)
+enum class EKWHeroAttr : uint8
+{
+	Strength		UMETA(DisplayName = "Strength (STR)"),
+	Agility			UMETA(DisplayName = "Agility (AGI)"),
+	Intelligence	UMETA(DisplayName = "Intelligence (INT)"),
+	None			UMETA(Hidden)
+};
+
+UENUM(BlueprintType)
+enum class EKWMatchPhase : uint8
+{
+	Lobby,      // Local Title / Main Menu
+	RoomLobby,  // Multiplayer Pre-Match Lobby (Red vs Blue seats, Broadcast/Spectator Channels, Shuffle, Chat)
+	HeroSelect, // Multiplayer Character Selection (Team rosters, 10-Kachi Grid, Countdown, Lock-In)
+	Active,     // Live Arena Match
+	Ended,      // Post-Match Victory / MVP
+};
+
+/** Transport backing a lobby / match session (LAN active now; Online reserved for future server backend). */
+UENUM(BlueprintType)
+enum class EKWSessionTransport : uint8
+{
+	Local,
+	Lan,
+	Online,
+};
+
+/** One seated player or broadcast spectator in the pre-match Room Lobby and Hero Selection screens. */
+USTRUCT(BlueprintType)
+struct KACHIWARS_API FKWLobbyPlayer
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly) int32 PlayerId = 0;
+	UPROPERTY(BlueprintReadOnly) FString PlayerName;
+	/** 0 = Red Team, 1 = Blue Team, 2 = Broadcast Spectator, 255 = Unassigned */
+	UPROPERTY(BlueprintReadOnly) uint8 Team = 0;
+	/** 0..4 for Red/Blue team seat, 0..3 for Broadcast Channel 1..4 */
+	UPROPERTY(BlueprintReadOnly) int32 SlotIndex = 0;
+	UPROPERTY(BlueprintReadOnly) FName SelectedClass = TEXT("kachi");
+	UPROPERTY(BlueprintReadOnly) bool bReady = false;
+	UPROPERTY(BlueprintReadOnly) bool bLockedIn = false;
+	UPROPERTY(BlueprintReadOnly) bool bIsHost = false;
+};
+
+/** One replicated line in the pre-match Lobby / Hero Select chat & event log. */
+USTRUCT(BlueprintType)
+struct KACHIWARS_API FKWLobbyChatMessage
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly) FString Sender;
+	UPROPERTY(BlueprintReadOnly) FString Text;
+	/** 0 = Red, 1 = Blue, 2 = Spectator, 255 = System */
+	UPROPERTY(BlueprintReadOnly) uint8 Team = 255;
+};
+
+/** One learnable skill (mirrors the spec §3 PACK_SKILLS rows). Usable as a DataTable row. */
+USTRUCT(BlueprintType)
+struct KACHIWARS_API FKWSkillDef : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName Id;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FText DisplayName;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) EKWSkillSlot Slot = EKWSkillSlot::Q;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) EKWSkillShape Shape = EKWSkillShape::GroundCircle;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) EKWDamageType DamageType = EKWDamageType::Physical;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName Element;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Mana = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Cooldown = 0.f;
+	/** metres */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Range = 0.f;
+	/** metres */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Radius = 3.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float BaseDamage = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float DamagePerRank = 0.f;
+	/** metres */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float DashDist = 0.f;
+	/** metres */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Knockback = 0.f;
+	/** metres pulled toward the AoE centre */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float PullStrength = 0.f;
+	/** seconds */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Stun = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float HealAmount = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float ShieldAmount = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float AwakeningDuration = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float LimitBreakBonusPct = 0.f;
+	/** Grants the 5.5 s Overdrive buff (+35 % AS, +1.2 m/s). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bGrantsOverdrive = false;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 UnlockLevel = 1;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 MaxRank = 5;
+	/** Hero level needed for rank N (index N-1). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TArray<int32> RankGates;
+	/** Montage asset name in /Game/KachiWars/Characters/Kachi/Montages/ (Contracts §5). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName Montage;
+	/** Niagara asset name in /Game/KachiWars/VFX/ (Contracts §5). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName Vfx;
+	/** Web-build animation archetype (PunchCombo, SpinKick, Uppercut, PowerSmash, Idle) — used to pick a fallback anim. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName AnimArchetype;
+	/** Original Three.js soundEngine.js VFX audio archetype (fist_flurry, blade_slash, meteor_crash, etc.). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName AudioArchetype;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FLinearColor VfxColor = FLinearColor(0.f, 0.9f, 1.f);
+};
+
+/** One Kachi class form (spec §3 table). */
+USTRUCT(BlueprintType)
+struct KACHIWARS_API FKWHeroClassDef : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName Id;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FText DisplayName;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FText Role;
+	/** STR / AGI / INT */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName PrimaryAttribute = TEXT("AGI");
+	/** Formal hero classification (Strength / Agility / Intelligence). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) EKWHeroAttr Classification = EKWHeroAttr::Agility;
+	/** metres */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float AttackRange = 3.4f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float BaseHP = 1280.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float BaseMP = 540.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float BaseATK = 82.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float BaseArmor = 8.f;
+	/** m/s */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MoveSpeed = 6.6f;
+	/** seconds */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float AttackCD = 0.62f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Crit = 0.14f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Str = 26.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Agi = 34.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Int = 20.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float StrGain = 2.8f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float AgiGain = 3.9f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float IntGain = 2.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float HpRegen = 6.8f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MpRegen = 4.4f;
+	/** metres (web heightMeters) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Height = 2.66f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FLinearColor Color = FLinearColor::Red;
+};
+
+/** Everything the UI needs to show a damage / heal popup. Broadcast by UKWEventsSubsystem::OnDamage. */
+USTRUCT(BlueprintType)
+struct KACHIWARS_API FKWDamageEvent
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly) TObjectPtr<AKWUnitBase> Instigator = nullptr;
+	UPROPERTY(BlueprintReadOnly) TObjectPtr<AKWUnitBase> Target = nullptr;
+	/** Final health damage (after mitigation and shield). For Heal events: amount healed. */
+	UPROPERTY(BlueprintReadOnly) float Amount = 0.f;
+	UPROPERTY(BlueprintReadOnly) float ShieldAbsorbed = 0.f;
+	UPROPERTY(BlueprintReadOnly) EKWDamageType Type = EKWDamageType::Physical;
+	UPROPERTY(BlueprintReadOnly) EKWSkillSlot Slot = EKWSkillSlot::Basic;
+	UPROPERTY(BlueprintReadOnly) bool bCrit = false;
+	UPROPERTY(BlueprintReadOnly) bool bDodged = false;
+	UPROPERTY(BlueprintReadOnly) bool bParried = false;
+	UPROPERTY(BlueprintReadOnly) bool bGuarded = false;
+	UPROPERTY(BlueprintReadOnly) bool bWallSlam = false;
+	UPROPERTY(BlueprintReadOnly) bool bKilled = false;
+	/** World location for the popup (top of the target). */
+	UPROPERTY(BlueprintReadOnly) FVector Location = FVector::ZeroVector;
+	/** Spec §7 popup colour (physical white, crit gold, magical cyan, pure pink, siege amber, heal green, parry yellow, blocked grey). */
+	UPROPERTY(BlueprintReadOnly) FLinearColor PopupColor = FLinearColor::White;
+	/** Optional short text ("WALL SLAM!", "PARRY!", "DODGE") */
+	UPROPERTY(BlueprintReadOnly) FText PopupText;
+};
+
+/** Input to the damage pipeline (UKWCombat::ApplyDamage). */
+USTRUCT(BlueprintType)
+struct KACHIWARS_API FKWDamageSpec
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite) float RawAmount = 0.f;
+	UPROPERTY(BlueprintReadWrite) EKWDamageType Type = EKWDamageType::Physical;
+	UPROPERTY(BlueprintReadWrite) EKWSkillSlot Slot = EKWSkillSlot::Basic;
+	/** Basic attacks roll crit (PRD) and are parryable by the perfect window. */
+	UPROPERTY(BlueprintReadWrite) bool bBasicAttack = false;
+	/** seconds (before tenacity) */
+	UPROPERTY(BlueprintReadWrite) float Stun = 0.f;
+	/** metres, pushed away from KnockOrigin; wall slam if it hits a pillar / wall */
+	UPROPERTY(BlueprintReadWrite) float Knockback = 0.f;
+	UPROPERTY(BlueprintReadWrite) FVector KnockOrigin = FVector::ZeroVector;
+	/** metres pulled toward PullCenter */
+	UPROPERTY(BlueprintReadWrite) float PullStrength = 0.f;
+	UPROPERTY(BlueprintReadWrite) FVector PullCenter = FVector::ZeroVector;
+};
+
+/** Kill payload (UKWEventsSubsystem::OnUnitKilled / OnHeroKilled). */
+USTRUCT(BlueprintType)
+struct KACHIWARS_API FKWKillEvent
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly) TObjectPtr<AKWUnitBase> Victim = nullptr;
+	UPROPERTY(BlueprintReadOnly) TObjectPtr<AKWUnitBase> Killer = nullptr;
+	UPROPERTY(BlueprintReadOnly) TArray<TObjectPtr<AKWHeroCharacter>> Assisters;
+	UPROPERTY(BlueprintReadOnly) int32 KillerGold = 0;
+	UPROPERTY(BlueprintReadOnly) int32 KillerXp = 0;
+	UPROPERTY(BlueprintReadOnly) bool bFirstBlood = false;
+	UPROPERTY(BlueprintReadOnly) int32 ShutdownGold = 0;
+	/** Killer's streak after this kill */
+	UPROPERTY(BlueprintReadOnly) int32 KillerStreak = 0;
+	/** 2 = double ... (0/1 = none) */
+	UPROPERTY(BlueprintReadOnly) int32 MultiKill = 0;
+	UPROPERTY(BlueprintReadOnly) float VictimRespawnTime = 0.f;
+};
+
+/** Banner / announcer payload (UKWEventsSubsystem::OnAnnouncement). Text only — no voice clips (Contracts §7). */
+USTRUCT(BlueprintType)
+struct KACHIWARS_API FKWAnnouncement
+{
+	GENERATED_BODY()
+
+	/** first_blood, streak_3..streak_12, multi_2..multi_6, shutdown, ownage, match_start, victory, defeat */
+	UPROPERTY(BlueprintReadOnly) FName Id;
+	UPROPERTY(BlueprintReadOnly) FText Title;
+	UPROPERTY(BlueprintReadOnly) FText Subtitle;
+	UPROPERTY(BlueprintReadOnly) FLinearColor Color = FLinearColor::White;
+	UPROPERTY(BlueprintReadOnly) uint8 Team = 0;
+	UPROPERTY(BlueprintReadOnly) int32 Priority = 6;
+	UPROPERTY(BlueprintReadOnly) float Duration = 3.6f;
+	UPROPERTY(BlueprintReadOnly) TObjectPtr<AKWUnitBase> Killer = nullptr;
+	UPROPERTY(BlueprintReadOnly) TObjectPtr<AKWUnitBase> Victim = nullptr;
+};

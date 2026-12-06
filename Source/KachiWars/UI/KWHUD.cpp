@@ -1,0 +1,1929 @@
+#include "UI/KWHUD.h"
+
+#include "UI/KWHudDraw.h"
+#include "UI/SKWHudWidget.h"
+#include "KWPublicApi.h"
+#include "KWSecretShopVolume.h"
+#include "Moba/Equipment/KWClassEquipmentTypes.h"
+
+#include "Engine/DataTable.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
+#include "Engine/Texture2D.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "InputCoreTypes.h"
+#include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Misc/CommandLine.h"
+#include "Misc/ScopeExit.h"
+#include "SceneView.h"
+#include "UnrealClient.h"
+#include "Widgets/SWeakWidget.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogKWHud, Log, All);
+
+using namespace KWUI;
+
+static const TCHAR* GPortraitNames[] = { TEXT("Normal"), TEXT("Angry"), TEXT("Happy"), TEXT("Laughing"), TEXT("PlayfulWink"),
+	TEXT("Smiling"), TEXT("SmugGrin"), TEXT("StinkEye"), TEXT("Surprise") };
+
+AKWHUD::AKWHUD()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bTickEvenWhenPaused = true;
+}
+
+void AKWHUD::BeginPlay()
+{
+	Super::BeginPlay();
+
+	Popups.SetNum(96);
+	Feed.Reserve(20);
+	BannerQueue.Reserve(8);
+	ShopRowRects.Reserve(32);
+	ShopRowIds.Reserve(32);
+	ShopTabRects.Reserve(7);
+	BuildGuideRowRects.Reserve(12);
+	BuildGuideRowIds.Reserve(12);
+
+	FString Show;
+	if (FParse::Value(FCommandLine::Get(), TEXT("KWUIShow="), Show))
+	{
+		Show = Show.ToLower();
+		bMenuForced = Show.Contains(TEXT("menu"));
+		if (Show.Contains(TEXT("menu_lan")) || Show.Contains(TEXT("lan")))
+		{
+			bMenuForced = true;
+			MenuModeTab = 1;
+		}
+		else if (Show.Contains(TEXT("menu_online")))
+		{
+			bMenuForced = true;
+			MenuModeTab = 2;
+		}
+		bRoomLobbyForced = Show.Contains(TEXT("room_lobby"));
+		bHeroSelectForced = Show.Contains(TEXT("hero_select"));
+		bPauseForced = Show.Contains(TEXT("pause"));
+		bScoreboardForced = Show.Contains(TEXT("scoreboard"));
+		bShopOpen = Show.Contains(TEXT("shop"));
+		if (Show.Contains(TEXT("shop_str"))) { bShopOpen = true; ShopTab = 0; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_agi"))) { bShopOpen = true; ShopTab = 1; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_int"))) { bShopOpen = true; ShopTab = 2; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_core"))) { bShopOpen = true; ShopTab = 3; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_fusions")) || Show.Contains(TEXT("shop_upgrades")) || Show.Contains(TEXT("shop_builds"))) { bShopOpen = true; ShopTab = 4; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_cons"))) { bShopOpen = true; ShopTab = 5; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_secret"))) { bShopOpen = true; ShopTab = 6; bShopTabAutoPicked = true; }
+		if (Show.Contains(TEXT("nobuildguide"))) { bBuildGuideOpen = false; }
+		else if (Show.Contains(TEXT("buildguide"))) { bBuildGuideOpen = true; }
+		bEndForced = Show.Contains(TEXT("end"));
+		bDeathForced = Show.Contains(TEXT("dead"));
+		bBossBarForced = Show.Contains(TEXT("boss"));
+		if (Show.Contains(TEXT("options_game"))) { bOptionsForced = true; OptionsTab = 4; }
+		else if (Show.Contains(TEXT("options_video"))) { bOptionsForced = true; OptionsTab = 1; }
+		else if (Show.Contains(TEXT("options_sound"))) { bOptionsForced = true; OptionsTab = 2; }
+		else if (Show.Contains(TEXT("options_interface"))) { bOptionsForced = true; OptionsTab = 3; }
+		else if (Show.Contains(TEXT("options"))) { bOptionsForced = true; OptionsTab = 0; }
+		if (Show.Contains(TEXT("aim_flash"))) ForcedAimSlot = EKWSkillSlot::FlashStep;
+		else if (Show.Contains(TEXT("aim_r"))) ForcedAimSlot = EKWSkillSlot::R;
+		else if (Show.Contains(TEXT("aim_w"))) ForcedAimSlot = EKWSkillSlot::W;
+		else if (Show.Contains(TEXT("aim_e"))) ForcedAimSlot = EKWSkillSlot::E;
+		else if (Show.Contains(TEXT("aim_d"))) ForcedAimSlot = EKWSkillSlot::D;
+		else if (Show.Contains(TEXT("aim_f"))) ForcedAimSlot = EKWSkillSlot::F;
+		else if (Show.Contains(TEXT("aim_a"))) ForcedAimSlot = EKWSkillSlot::Basic;
+		else if (Show.Contains(TEXT("aim"))) ForcedAimSlot = EKWSkillSlot::Q;
+	}
+	bHideAll = FParse::Param(FCommandLine::Get(), TEXT("KWUINoHud"));
+
+	LoadTextures();
+	BindEvents();
+	OptionsDraft = GetSettingsData();
+	if (UKWLanSubsystem* Lan = UKWLanSubsystem::Get(this))
+	{
+		if (!Lan->LastJoinAddress.IsEmpty())
+		{
+			LanIpInput = Lan->LastJoinAddress;
+		}
+		MenuLanPreferredTeam = Lan->PendingPreferredTeam;
+	}
+
+	if (GEngine && GEngine->GameViewport && GetWorld() && GetWorld()->IsGameWorld())
+	{
+		HudWidget = SNew(SKWHudWidget, this);
+		HudWidgetContainer = SNew(SWeakWidget).PossiblyNullContent(HudWidget);
+		GEngine->GameViewport->AddViewportWidgetContent(HudWidgetContainer.ToSharedRef(), 5);
+	}
+	UE_LOG(LogKWHud, Display, TEXT("KWHUD: ready (portraits=%d, skillIcons=%d, itemIcons=%d, widget=%s, show='%s')"), PortraitBrushes.Num(), SkillIconBrushes.Num(), ItemIconBrushes.Num(), HudWidget.IsValid() ? TEXT("yes") : TEXT("no"), *Show);
+}
+
+void AKWHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (bLanDiscoveryActive)
+	{
+		if (UKWLanSubsystem* Lan = UKWLanSubsystem::Get(this))
+		{
+			Lan->StopDiscovery();
+		}
+		bLanDiscoveryActive = false;
+	}
+	if (HudWidgetContainer.IsValid() && GEngine && GEngine->GameViewport)
+	{
+		GEngine->GameViewport->RemoveViewportWidgetContent(HudWidgetContainer.ToSharedRef());
+	}
+	HudWidgetContainer.Reset();
+	HudWidget.Reset();
+	if (UKWEventsSubsystem* Ev = UKWEventsSubsystem::Get(this))
+	{
+		Ev->OnDamage.RemoveAll(this);
+		Ev->OnHeroKilled.RemoveAll(this);
+		Ev->OnAnnouncement.RemoveAll(this);
+		Ev->OnToast.RemoveAll(this);
+		Ev->OnMatchEnd.RemoveAll(this);
+		Ev->OnHeroLevelUp.RemoveAll(this);
+		Ev->OnHeroDied.RemoveAll(this);
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+void AKWHUD::LoadTextures()
+{
+	for (const TCHAR* Name : GPortraitNames)
+	{
+		const FString Path = FString::Printf(TEXT("/Game/KachiWars/UI/Portraits/T_Kachi_%s.T_Kachi_%s"), Name, Name);
+		UTexture2D* Tex = LoadObject<UTexture2D>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (!Tex)
+		{
+			UE_LOG(LogKWHud, Warning, TEXT("KWHUD: missing portrait %s"), *Path);
+			continue;
+		}
+		PortraitTextures.Add(Tex);
+		FSlateBrush B;
+		B.SetResourceObject(Tex);
+		B.ImageSize = FVector2D(Tex->GetSizeX(), Tex->GetSizeY());
+		B.DrawAs = ESlateBrushDrawType::Image;
+		PortraitBrushes.Add(FName(Name), B);
+	}
+	// Load 3D-model bust portraits for all 10 Kachi classes (showing real head armor, eye shades/visors, halos, horns, pauldrons)
+	static const TCHAR* GClassPortraitIds[] = {
+		TEXT("kachi"), TEXT("ryuji"), TEXT("aegis"), TEXT("seraphina"), TEXT("vex"),
+		TEXT("nova"), TEXT("kage"), TEXT("freya"), TEXT("ignis"), TEXT("volt")
+	};
+	for (const TCHAR* Cid : GClassPortraitIds)
+	{
+		const FString AssetName = FString::Printf(TEXT("T_Portrait_%s"), Cid);
+		const FString Path = FString::Printf(TEXT("/Game/KachiWars/UI/Portraits/%s.%s"), *AssetName, *AssetName);
+		UTexture2D* Tex = LoadObject<UTexture2D>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (!Tex)
+		{
+			continue;
+		}
+		ClassPortraitTextures.Add(Tex);
+		FSlateBrush B;
+		B.SetResourceObject(Tex);
+		B.ImageSize = FVector2D(Tex->GetSizeX(), Tex->GetSizeY());
+		B.DrawAs = ESlateBrushDrawType::Image;
+		ClassPortraitBrushes.Add(FName(Cid), B);
+	}
+	{
+		const struct { EKWSkillSlot Slot; const TCHAR* Name; } Icons[] = {
+			{ EKWSkillSlot::Basic, TEXT("BasicAttack") }, { EKWSkillSlot::Q, TEXT("Q_FastestFist") }, { EKWSkillSlot::W, TEXT("W_WindCyclone") },
+			{ EKWSkillSlot::E, TEXT("E_OneHandSmash") }, { EKWSkillSlot::D, TEXT("D_PowerEnhancement") }, { EKWSkillSlot::R, TEXT("R_MeteorStrike") },
+			{ EKWSkillSlot::F, TEXT("F_SupercyanAura") }, { EKWSkillSlot::FlashStep, TEXT("FlashStep") }, { EKWSkillSlot::Guard, TEXT("Parry") },
+			{ EKWSkillSlot::Recall, TEXT("Recall") }, { EKWSkillSlot::LimitBurst, TEXT("LimitBurst") } };
+		for (const auto& It : Icons)
+		{
+			const FString Path = FString::Printf(TEXT("/Game/KachiWars/UI/SkillIcons/Kachi/T_Icon_Kachi_%s.T_Icon_Kachi_%s"), It.Name, It.Name);
+			UTexture2D* Tex = LoadObject<UTexture2D>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+			if (!Tex)
+			{
+				UE_LOG(LogKWHud, Warning, TEXT("KWHUD: missing skill icon %s (falling back to vector glyph)"), *Path);
+				continue;
+			}
+			SkillIconTextures.Add(Tex);
+			FSlateBrush B;
+			B.SetResourceObject(Tex);
+			B.ImageSize = FVector2D(Tex->GetSizeX(), Tex->GetSizeY());
+			B.DrawAs = ESlateBrushDrawType::Image;
+			SkillIconBrushes.Add((uint8)It.Slot, B);
+		}
+	}
+	// Load generated artistic item icons (/Game/KachiWars/UI/ItemIcons/T_Item_<id>)
+	for (const FKWItemDef& Def : UKWItemData::GetItems())
+	{
+		const FString AssetName = FString::Printf(TEXT("T_Item_%s"), *Def.Id.ToString());
+		const FString Path = FString::Printf(TEXT("/Game/KachiWars/UI/ItemIcons/%s.%s"), *AssetName, *AssetName);
+		UTexture2D* Tex = LoadObject<UTexture2D>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (!Tex)
+		{
+			continue;
+		}
+		ItemIconTextures.Add(Tex);
+		FSlateBrush B;
+		B.SetResourceObject(Tex);
+		B.ImageSize = FVector2D(Tex->GetSizeX(), Tex->GetSizeY());
+		B.DrawAs = ESlateBrushDrawType::Image;
+		ItemIconBrushes.Add(Def.Id, B);
+	}
+	BrandMark = LoadObject<UTexture2D>(nullptr, TEXT("/Game/KachiWars/UI/Brand/T_UI_PCW_Mark.T_UI_PCW_Mark"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (BrandMark)
+	{
+		BrandBrush.SetResourceObject(BrandMark);
+		BrandBrush.ImageSize = FVector2D(BrandMark->GetSizeX(), BrandMark->GetSizeY());
+		BrandBrush.DrawAs = ESlateBrushDrawType::Image;
+	}
+	BrandLogo = LoadObject<UTexture2D>(nullptr, TEXT("/Game/KachiWars/UI/Brand/T_UI_PCW_Logo.T_UI_PCW_Logo"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (BrandLogo)
+	{
+		BrandLogoBrush.SetResourceObject(BrandLogo);
+		BrandLogoBrush.ImageSize = FVector2D(BrandLogo->GetSizeX(), BrandLogo->GetSizeY());
+		BrandLogoBrush.DrawAs = ESlateBrushDrawType::Image;
+	}
+	GearTable = LoadObject<UDataTable>(nullptr, TEXT("/Game/KachiWars/Characters/Kachi/Gear/DT_KachiClassGear.DT_KachiClassGear"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+}
+
+void AKWHUD::BindEvents()
+{
+	UKWEventsSubsystem* Ev = UKWEventsSubsystem::Get(this);
+	if (!Ev)
+	{
+		UE_LOG(LogKWHud, Warning, TEXT("KWHUD: no UKWEventsSubsystem in this world"));
+		return;
+	}
+	Ev->OnDamage.AddUniqueDynamic(this, &AKWHUD::HandleDamage);
+	Ev->OnHeroKilled.AddUniqueDynamic(this, &AKWHUD::HandleHeroKilled);
+	Ev->OnAnnouncement.AddUniqueDynamic(this, &AKWHUD::HandleAnnouncement);
+	Ev->OnToast.AddUniqueDynamic(this, &AKWHUD::HandleToast);
+	Ev->OnMatchEnd.AddUniqueDynamic(this, &AKWHUD::HandleMatchEnd);
+	Ev->OnHeroLevelUp.AddUniqueDynamic(this, &AKWHUD::HandleLevelUp);
+	Ev->OnHeroDied.AddUniqueDynamic(this, &AKWHUD::HandleHeroDied);
+}
+
+double AKWHUD::Now() const
+{
+	return FPlatformTime::Seconds();
+}
+
+void AKWHUD::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (!bMenuSynced)
+	{
+		if (const AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
+		{
+			MenuSelectedClass = GM->GetSelectedPlayerClass();
+			MenuKillLimit = GM->KillLimit;
+			MenuTeamSize = GM->TeamSize;
+			MenuAiDifficulty = GM->GetAiDifficulty();
+			const FString CurLvl = UGameplayStatics::GetCurrentLevelName(this, true);
+			MenuMapIndex = CurLvl.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase) ? 1 : 0;
+			bMenuSynced = true;
+		}
+	}
+	APlayerController* PC = GetOwningPlayerController();
+	const bool bMainMenu = IsInMainMenu();
+	if (UKWLanSubsystem* Lan = UKWLanSubsystem::Get(this))
+	{
+		const bool bWantDiscovery = bMainMenu && MenuModeTab == 1;
+		if (bWantDiscovery)
+		{
+			if (!bLanDiscoveryActive)
+			{
+				Lan->StartDiscovery();
+				bLanDiscoveryActive = true;
+			}
+			Lan->PollDiscovery();
+		}
+		else if (bLanDiscoveryActive)
+		{
+			Lan->StopDiscovery();
+			bLanDiscoveryActive = false;
+			bLanIpFocused = false;
+		}
+	}
+	const AKWGameState* GS = GetKWGameState();
+	const bool bEnded = IsEndScreenVisible();
+	const FKWUserSettingsData& Settings = GetSettingsData();
+	if (PC)
+	{
+		const FKey ShopKey = Settings.ShopKey.IsValid() ? Settings.ShopKey : EKeys::N;
+		const FKey TabKey = Settings.ScoreboardKey.IsValid() ? Settings.ScoreboardKey : EKeys::Tab;
+		if (!bMainMenu && !IsInRoomLobby() && !IsInHeroSelect() && !bEnded && !IsPauseMenuOpen() && !IsOptionsOpen() && PC->WasInputKeyJustPressed(ShopKey))
+		{
+			ToggleShop();
+		}
+		if (!bMainMenu && !IsInRoomLobby() && !IsInHeroSelect() && !bEnded && !IsPauseMenuOpen() && !IsOptionsOpen() && PC->WasInputKeyJustPressed(TabKey))
+		{
+			ToggleScoreboard();
+		}
+		const bool bEsc = PC->WasInputKeyJustPressed(EKeys::Escape);
+		const bool bF10 = PC->WasInputKeyJustPressed(EKeys::F10);
+		if (bEsc || bF10)
+		{
+			if (IsOptionsOpen())
+			{
+				if (OptionsRebindIndex != INDEX_NONE)
+				{
+					OptionsRebindIndex = INDEX_NONE;
+					OptionsRebindCancelTime = Now();
+				}
+				else if (Now() - OptionsRebindCancelTime > 0.15)
+				{
+					CloseOptions(false);
+				}
+			}
+			else if (bControlsOpen)
+			{
+				bControlsOpen = false;
+			}
+			else if (bMainMenu || IsInRoomLobby() || IsInHeroSelect())
+			{
+				bLobbyChatFocused = false;
+				bHeroSearchFocused = false;
+			}
+			else if ((bScoreboardOpen || bScoreboardForced) && bEsc)
+			{
+				bScoreboardOpen = false;
+				bScoreboardForced = false;
+			}
+			else if (bShopOpen && bEsc)
+			{
+				bShopOpen = false;
+			}
+			else if (bEsc && GetKWController() && GetKWController()->IsTargeting())
+			{
+				GetKWController()->CancelTargeting();
+			}
+			else if (!bEnded)
+			{
+				TogglePause();
+			}
+		}
+	}
+	// banner queue
+	const double T = Now();
+	if (bBannerActive && T - CurrentBanner.Start > CurrentBanner.A.Duration)
+	{
+		bBannerActive = false;
+	}
+	if (!bBannerActive && BannerQueue.Num() > 0)
+	{
+		CurrentBanner = BannerQueue[0];
+		CurrentBanner.Start = T;
+		BannerQueue.RemoveAt(0, EAllowShrinking::No);
+		bBannerActive = true;
+	}
+}
+
+const FKWUserSettingsData& AKWHUD::GetSettingsData() const
+{
+	static const FKWUserSettingsData Fallback;
+	if (const UKWSettingsSubsystem* Sub = UKWSettingsSubsystem::Get(this))
+	{
+		return Sub->GetData();
+	}
+	return Fallback;
+}
+
+bool AKWHUD::IsEndScreenVisible() const
+{
+	const AKWGameState* GS = GetKWGameState();
+	return bEndForced || bMatchEnded || (GS && GS->GetPhase() == EKWMatchPhase::Ended);
+}
+
+bool AKWHUD::IsInMainMenu() const
+{
+	if (IsInRoomLobby() || IsInHeroSelect())
+	{
+		return false;
+	}
+	if (bMenuForced)
+	{
+		return true;
+	}
+	if (const AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
+	{
+		return GM->IsInMainMenu();
+	}
+	if (const AKWGameState* GS = GetKWGameState())
+	{
+		return GS->GetPhase() == EKWMatchPhase::Lobby;
+	}
+	return false;
+}
+
+bool AKWHUD::IsInRoomLobby() const
+{
+	if (bRoomLobbyForced)
+	{
+		return true;
+	}
+	if (const AKWGameState* GS = GetKWGameState())
+	{
+		return GS->GetPhase() == EKWMatchPhase::RoomLobby;
+	}
+	return false;
+}
+
+bool AKWHUD::IsInHeroSelect() const
+{
+	if (bHeroSelectForced)
+	{
+		return true;
+	}
+	if (const AKWGameState* GS = GetKWGameState())
+	{
+		return GS->GetPhase() == EKWMatchPhase::HeroSelect;
+	}
+	return false;
+}
+
+void AKWHUD::TogglePause()
+{
+	if (IsInMainMenu() || IsInRoomLobby() || IsInHeroSelect())
+	{
+		return;
+	}
+	bPauseForced = false;
+	bPauseOpen = !bPauseOpen;
+	bControlsOpen = false;
+	if (bPauseOpen)
+	{
+		bShopOpen = false;
+		bScoreboardOpen = false;
+	}
+	// Multiplayer MOBA rule: opening the in-game menu or Settings/Options NEVER pauses the live match.
+}
+
+void AKWHUD::QuitApplication()
+{
+	UKismetSystemLibrary::QuitGame(this, GetOwningPlayerController(), EQuitPreference::Quit, false);
+}
+
+void AKWHUD::ToggleShop()
+{
+	if (IsInMainMenu() || IsPauseMenuOpen() || IsSpectating())
+	{
+		return;
+	}
+	bShopOpen = !bShopOpen;
+	if (bShopOpen)
+	{
+		bScoreboardOpen = false;
+		const AKWHeroCharacter* H = GetViewHero();
+		if (H && AKWSecretShopVolume::IsHeroInAnySecretShop(H))
+		{
+			ShopTab = 6;
+			bShopTabAutoPicked = true;
+		}
+		else if (!bShopTabAutoPicked)
+		{
+			bShopTabAutoPicked = true;
+			if (H)
+			{
+				switch (H->GetClassDef().Classification)
+				{
+				case EKWHeroAttr::Strength: ShopTab = 0; break;
+				case EKWHeroAttr::Agility: ShopTab = 1; break;
+				case EKWHeroAttr::Intelligence: ShopTab = 2; break;
+				default: ShopTab = 3; break;
+				}
+			}
+		}
+	}
+}
+
+void AKWHUD::ToggleScoreboard()
+{
+	if (IsInMainMenu() || IsInRoomLobby() || IsInHeroSelect() || IsPauseMenuOpen() || IsOptionsOpen() || IsEndScreenVisible())
+	{
+		return;
+	}
+	const double T = Now();
+	if (T - LastTabToggleTime < 0.08)
+	{
+		return;
+	}
+	LastTabToggleTime = T;
+	bScoreboardForced = false;
+	bScoreboardOpen = !bScoreboardOpen;
+	if (bScoreboardOpen)
+	{
+		bShopOpen = false;
+	}
+	if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this))
+	{
+		Audio->PlayUiSfx(TEXT("ui_click"));
+	}
+}
+
+// ------------------------------------------------------------------------------------------------------------- events
+
+void AKWHUD::AddPopup(const FVector& World, FString Text, const FLinearColor& Color, float Scale, float Life)
+{
+	if (Popups.Num() == 0)
+	{
+		return;
+	}
+	// stack numbers that land on the same unit within a short window so they never print on top of each other
+	const double T = Now();
+	int32 Stack = 0;
+	for (const FPopup& O : Popups)
+	{
+		if (O.bActive && T - O.Born < 0.45 && FVector::DistSquared2D(O.World, World) < FMath::Square(90.f))
+		{
+			++Stack;
+		}
+	}
+	FPopup& P = Popups[NextPopup];
+	NextPopup = (NextPopup + 1) % Popups.Num();
+	P.World = World;
+	P.Stack = Stack % 5;
+	P.Text = MoveTemp(Text);
+	P.Color = Color;
+	P.Born = T;
+	P.Life = Life;
+	P.Scale = Scale;
+	P.DriftX = FMath::FRandRange(-18.f, 18.f);
+	P.bActive = true;
+}
+
+void AKWHUD::HandleDamage(const FKWDamageEvent& E)
+{
+	const AKWUnitBase* Tgt = E.Target;
+	const AKWUnitBase* Src = E.Instigator;
+	const bool bHeroInvolved = (Tgt && Tgt->GetKind() != EKWUnitKind::Minion) || (Src && Src->GetKind() == EKWUnitKind::Hero);
+	if (!bHeroInvolved)
+	{
+		return; // minion-vs-minion chip damage would bury the readable numbers
+	}
+	const FVector Loc = E.Location.IsNearlyZero() && Tgt ? Tgt->GetPopupLocation() : E.Location;
+	if (E.bDodged)
+	{
+		AddPopup(Loc, E.PopupText.IsEmpty() ? TEXT("DODGE") : E.PopupText.ToString(), Hex(TEXT("94A3B8")), 0.95f, 0.9f);
+		return;
+	}
+	if (E.bParried)
+	{
+		AddPopup(Loc, E.PopupText.IsEmpty() ? TEXT("PARRY!") : E.PopupText.ToString(), Hex(TEXT("FACC15")), 1.25f, 1.1f);
+		return;
+	}
+	if (E.Type == EKWDamageType::Heal)
+	{
+		if (E.Amount >= 1.f)
+		{
+			AddPopup(Loc, FString::Printf(TEXT("+%d"), FMath::RoundToInt(E.Amount)), E.PopupColor, 0.9f, 1.0f);
+		}
+		return;
+	}
+	if (E.bWallSlam)
+	{
+		AddPopup(Loc + FVector(0, 0, 60.f), E.PopupText.IsEmpty() ? TEXT("WALL SLAM!") : E.PopupText.ToString(), Hex(TEXT("F59E0B")), 1.2f, 1.3f);
+	}
+	if (E.Amount >= 1.f)
+	{
+		const int32 N = FMath::RoundToInt(E.Amount);
+		const bool bBigTarget = Tgt && Tgt->GetKind() == EKWUnitKind::Hero;
+		float Scale = E.bCrit ? 1.35f : (bBigTarget ? 1.f : 0.82f);
+		AddPopup(Loc, E.bCrit ? FString::Printf(TEXT("%d!"), N) : FString::FromInt(N), E.PopupColor, Scale, E.bCrit ? 1.15f : 0.95f);
+	}
+	else if (E.ShieldAbsorbed >= 1.f)
+	{
+		AddPopup(Loc, FString::Printf(TEXT("(%d)"), FMath::RoundToInt(E.ShieldAbsorbed)), Hex(TEXT("94A3B8")), 0.85f, 0.9f);
+	}
+	else if (E.bGuarded)
+	{
+		AddPopup(Loc, TEXT("BLOCKED"), Hex(TEXT("94A3B8")), 0.9f, 0.9f);
+	}
+}
+
+void AKWHUD::HandleHeroKilled(const FKWKillEvent& E)
+{
+	FFeedEntry F;
+	F.Time = Now();
+	F.Gold = E.KillerGold;
+	F.bFirstBlood = E.bFirstBlood;
+	F.Multi = E.MultiKill;
+	if (E.Victim)
+	{
+		F.Victim = E.Victim->GetDisplayName().ToString();
+		F.VictimTeam = E.Victim->GetTeam();
+		F.VictimHero = Cast<AKWHeroCharacter>(E.Victim);
+	}
+	if (E.Killer)
+	{
+		F.Killer = E.Killer->GetDisplayName().ToString();
+		F.KillerTeam = E.Killer->GetTeam();
+		F.KillerHero = Cast<AKWHeroCharacter>(E.Killer);
+	}
+	else
+	{
+		F.Killer = TEXT("The Arena");
+		F.KillerTeam = KWTeam::Neutral;
+	}
+	if (Feed.Num() >= 18)
+	{
+		Feed.RemoveAt(0, EAllowShrinking::No);
+	}
+	Feed.Add(MoveTemp(F));
+}
+
+void AKWHUD::HandleAnnouncement(const FKWAnnouncement& A)
+{
+	if (A.Id == TEXT("victory") || A.Id == TEXT("defeat"))
+	{
+		return; // the end screen shows these
+	}
+	FBanner B;
+	B.A = A;
+	B.A.Duration = FMath::Clamp(A.Duration, 2.2f, 5.f);
+	B.Killer = A.Killer;
+	B.Victim = A.Victim;
+	// max 4 queued, highest priority first, FIFO inside a priority
+	int32 Insert = BannerQueue.Num();
+	for (int32 I = 0; I < BannerQueue.Num(); ++I)
+	{
+		if (BannerQueue[I].A.Priority < A.Priority)
+		{
+			Insert = I;
+			break;
+		}
+	}
+	BannerQueue.Insert(B, Insert);
+	if (BannerQueue.Num() > 4)
+	{
+		BannerQueue.SetNum(4, EAllowShrinking::No);
+	}
+}
+
+void AKWHUD::HandleToast(const FText& Message)
+{
+	ToastText = Message.ToString();
+	ToastTime = Now();
+}
+
+void AKWHUD::HandleMatchEnd(int32 WinningTeam, const FString& Reason)
+{
+	bMatchEnded = true;
+	EndWinner = WinningTeam;
+	EndReason = Reason;
+	EndTime = Now();
+	bShopOpen = false;
+	BannerQueue.Reset();
+	bBannerActive = false;
+}
+
+void AKWHUD::HandleLevelUp(AKWHeroCharacter* Hero, int32 NewLevel)
+{
+	if (Hero && Hero == GetViewHero())
+	{
+		AddPopup(Hero->GetPopupLocation() + FVector(0, 0, 40.f), FString::Printf(TEXT("LEVEL %d!"), NewLevel), Gold, 1.2f, 1.6f);
+	}
+}
+
+void AKWHUD::HandleHeroDied(AKWHeroCharacter* Hero, float RespawnSeconds)
+{
+}
+
+// ------------------------------------------------------------------------------------------------------------ helpers
+
+AKWPlayerController* AKWHUD::GetKWController() const
+{
+	return Cast<AKWPlayerController>(GetOwningPlayerController());
+}
+
+bool AKWHUD::IsSpectating() const
+{
+	const AKWPlayerController* PC = GetKWController();
+	return PC && PC->IsSpectator();
+}
+
+AKWHeroCharacter* AKWHUD::GetViewHero() const
+{
+	if (const AKWPlayerController* PC = GetKWController())
+	{
+		if (PC->IsSpectator())
+		{
+			return PC->GetSpectatedHero();
+		}
+		if (AKWHeroCharacter* H = PC->GetHero())
+		{
+			return H;
+		}
+	}
+	if (const AKWGameState* GS = GetKWGameState())
+	{
+		return GS->GetPlayerHero();
+	}
+	return nullptr;
+}
+
+AKWGameState* AKWHUD::GetKWGameState() const
+{
+	return GetWorld() ? GetWorld()->GetGameState<AKWGameState>() : nullptr;
+}
+
+uint8 AKWHUD::GetViewerTeam() const
+{
+	const AKWHeroCharacter* H = GetViewHero();
+	return H ? H->GetTeam() : KWTeam::Red;
+}
+
+bool AKWHUD::IsFriendly(const AKWUnitBase* Unit) const
+{
+	return Unit && Unit->GetTeam() == GetViewerTeam();
+}
+
+const FSlateBrush* AKWHUD::GetPortraitBrushForClass(FName ClassId, bool bDead) const
+{
+	// Prefer the authentic 3D-rendered class bust portrait (with actual head armor, eye shades/visors, halos, horns, pauldrons)
+	if (const FSlateBrush* ClassB = ClassPortraitBrushes.Find(ClassId))
+	{
+		return ClassB;
+	}
+	FName Expr = TEXT("Normal");
+	static const TMap<FName, FName> Map = {
+		{ TEXT("kachi"), TEXT("Normal") }, { TEXT("ryuji"), TEXT("Angry") }, { TEXT("aegis"), TEXT("StinkEye") },
+		{ TEXT("seraphina"), TEXT("Smiling") }, { TEXT("vex"), TEXT("SmugGrin") }, { TEXT("nova"), TEXT("Happy") },
+		{ TEXT("kage"), TEXT("PlayfulWink") }, { TEXT("freya"), TEXT("Surprise") }, { TEXT("ignis"), TEXT("Laughing") },
+		{ TEXT("volt"), TEXT("Happy") } };
+	if (const FName* E = Map.Find(ClassId))
+	{
+		Expr = *E;
+	}
+	if (bDead)
+	{
+		Expr = TEXT("Surprise");
+	}
+	if (const FSlateBrush* B = PortraitBrushes.Find(Expr))
+	{
+		return B;
+	}
+	return PortraitBrushes.Num() > 0 ? &PortraitBrushes.CreateConstIterator().Value() : nullptr;
+}
+
+FBox2f AKWHUD::GetPortraitUV(FName ClassId) const
+{
+	if (ClassPortraitBrushes.Contains(ClassId))
+	{
+		// Pre-framed 1:1 3D studio bust portrait — use full UV so helmets, halos, horns, and visors never clip
+		return FBox2f(FVector2f(0.f, 0.f), FVector2f(1.f, 1.f));
+	}
+	return FBox2f(FVector2f(0.24f, 0.17f), FVector2f(0.80f, 0.73f));
+}
+
+const FSlateBrush* AKWHUD::GetPortraitBrush(const AKWHeroCharacter* Hero) const
+{
+	return GetPortraitBrushForClass(Hero ? Hero->GetClassDef().Id : FName(TEXT("kachi")), Hero && Hero->IsDead());
+}
+
+void AKWHUD::GetClassGearNames(FName ClassId, FString& OutWeapon, FString& OutArmor) const
+{
+	if (GearTable)
+	{
+		if (const FKWClassGearRow* Row = GearTable->FindRow<FKWClassGearRow>(ClassId, TEXT("KWMenuGear"), false))
+		{
+			if (!Row->WeaponName.IsEmpty()) OutWeapon = Row->WeaponName.ToString();
+			if (!Row->ArmorName.IsEmpty()) OutArmor = Row->ArmorName.ToString();
+			if (!OutWeapon.IsEmpty() && !OutArmor.IsEmpty())
+			{
+				return;
+			}
+		}
+	}
+	static const TMap<FName, TPair<FString, FString>> Fallback = {
+		{ TEXT("kachi"), { TEXT("Cyber-Alloy Strike Gauntlets"), TEXT("PC Worth Striker Vest & Holo-Scarf") } },
+		{ TEXT("ryuji"), { TEXT("Dragonbone Cyber-Katana"), TEXT("Ronin Oni Pauldrons & Haori") } },
+		{ TEXT("aegis"), { TEXT("Gravity Warhammer & Hex Shield"), TEXT("Titan Aegis Heavy Plate") } },
+		{ TEXT("seraphina"), { TEXT("Prism Radiant Staff"), TEXT("Valkyrie Winged Halo Mantle") } },
+		{ TEXT("vex"), { TEXT("Chronos Astrolabe Staff"), TEXT("Astral Archmage Mantle & Rings") } },
+		{ TEXT("nova"), { TEXT("Orbital Rail Sniper"), TEXT("Recon Tactical Visor & Exo-Rig") } },
+		{ TEXT("kage"), { TEXT("Twin Abyssal Void Daggers"), TEXT("Phantom Cyber-Shinobi Shroud") } },
+		{ TEXT("freya"), { TEXT("Cryo-Crystal Frost Lance"), TEXT("Glacier Warden Crown & Cape") } },
+		{ TEXT("ignis"), { TEXT("Inferno Molten Greatsword"), TEXT("Warlord Horned Plate & Flame Cape") } },
+		{ TEXT("volt"), { TEXT("Arc-Pulse Cannon & Orbit Drone"), TEXT("Tactician Circuit Harness") } },
+	};
+	if (const TPair<FString, FString>* F = Fallback.Find(ClassId))
+	{
+		if (OutWeapon.IsEmpty()) OutWeapon = F->Key;
+		if (OutArmor.IsEmpty()) OutArmor = F->Value;
+	}
+}
+
+void AKWHUD::UpdateViewProjection(const FVector2f& InRefSize)
+{
+	RefSize = InRefSize;
+	bViewValid = false;
+	const APlayerController* PC = GetOwningPlayerController();
+	const ULocalPlayer* LP = PC ? PC->GetLocalPlayer() : nullptr;
+	if (!LP || !LP->ViewportClient || !LP->ViewportClient->Viewport)
+	{
+		return;
+	}
+	FSceneViewProjectionData Proj;
+	if (LP->GetProjectionData(LP->ViewportClient->Viewport, Proj))
+	{
+		ViewProj = Proj.ComputeViewProjectionMatrix();
+		bViewValid = true;
+	}
+}
+
+bool AKWHUD::Project(const FVector& World, FVector2f& Out) const
+{
+	if (!bViewValid)
+	{
+		return false;
+	}
+	const FPlane P = ViewProj.TransformFVector4(FVector4(World, 1.0));
+	if (P.W <= 1.0)
+	{
+		return false;
+	}
+	const float Nx = P.X / P.W;
+	const float Ny = P.Y / P.W;
+	Out = FVector2f((Nx * 0.5f + 0.5f) * RefSize.X, (0.5f - Ny * 0.5f) * RefSize.Y);
+	return true;
+}
+
+FString AKWHUD::FormatClock(float Seconds)
+{
+	const int32 S = FMath::Max(0, FMath::FloorToInt(Seconds));
+	return FString::Printf(TEXT("%02d:%02d"), S / 60, S % 60);
+}
+
+FString AKWHUD::FormatNum(float V)
+{
+	const int64 N = FMath::RoundToInt64(V);
+	FString Raw = FString::Printf(TEXT("%lld"), FMath::Abs(N));
+	FString Outp;
+	const int32 Len = Raw.Len();
+	for (int32 I = 0; I < Len; ++I)
+	{
+		Outp.AppendChar(Raw[I]);
+		const int32 Rem = Len - I - 1;
+		if (Rem > 0 && Rem % 3 == 0)
+		{
+			Outp.AppendChar(TEXT(','));
+		}
+	}
+	return N < 0 ? TEXT("-") + Outp : Outp;
+}
+
+float AKWHUD::MvpScore(const AKWHeroCharacter* H, int32 WinningTeam) const
+{
+	if (!H)
+	{
+		return 0.f;
+	}
+	return H->Kills * 3.5f + H->Assists * 1.6f - H->Deaths * 1.4f + H->HeroDamageDealt / 2500.f + (H->GetTeam() == WinningTeam ? 4.f : 0.f);
+}
+
+// -------------------------------------------------------------------------------------------------------------- input
+
+bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
+{
+	MouseRef = P;
+	bOutCapture = false;
+	if (Button != EKeys::LeftMouseButton && Button != EKeys::RightMouseButton)
+	{
+		return false;
+	}
+	AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr;
+	const AKWGameState* GS = GetKWGameState();
+	const bool bEnded = bEndForced || bMatchEnded || (GS && GS->GetPhase() == EKWMatchPhase::Ended);
+
+	// Options / Settings modal takes top priority
+	if (IsOptionsOpen())
+	{
+		return HandleOptionsMouseDown(P, Button, bOutCapture);
+	}
+
+	// Controls reference overlay takes top priority
+	if (bControlsOpen)
+	{
+		if (Button == EKeys::LeftMouseButton && (ControlsCloseRect.IsInside(P) || !ControlsPanelRect.IsInside(P)))
+		{
+			bControlsOpen = false;
+		}
+		return true;
+	}
+
+	// Room Lobby & Hero Selection screens take full viewport input priority
+	if (IsInRoomLobby())
+	{
+		return HandleRoomLobbyMouseDown(P, Button);
+	}
+	if (IsInHeroSelect())
+	{
+		return HandleHeroSelectMouseDown(P, Button);
+	}
+
+	// Main Menu (Three.js-style front end: LOCAL SOLO + LAN MULTIPLAYER + ONLINE SOON)
+	if (IsInMainMenu())
+	{
+		if (Button == EKeys::LeftMouseButton)
+		{
+			UKWLanSubsystem* Lan = UKWLanSubsystem::Get(this);
+			if (MenuModeTab == 1 && MenuLanIpRect.IsInside(P))
+			{
+				bLanIpFocused = true;
+				return true;
+			}
+			bLanIpFocused = false;
+
+			for (int32 I = 0; I < 3; ++I)
+			{
+				if (MenuModeTabRects[I].IsInside(P))
+				{
+					MenuModeTab = I;
+					if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+					return true;
+				}
+			}
+			if (MenuModeTab == 2 && MenuOnlineSwitchLanRect.IsInside(P))
+			{
+				MenuModeTab = 1;
+				if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+				return true;
+			}
+			if (MenuModeTab == 0 && MenuPlayRect.IsInside(P))
+			{
+				bMenuForced = false;
+				if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("hero_lock_in")); }
+				if (GM) { GM->SetAiDifficulty(MenuAiDifficulty); }
+				const FString CurLvl = UGameplayStatics::GetCurrentLevelName(this, true);
+				const bool bCurIs3Lane = CurLvl.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase);
+				const bool bWant3Lane = (MenuMapIndex == 1);
+				if (bWant3Lane != bCurIs3Lane)
+				{
+					const FName TargetMap = bWant3Lane ? FName(TEXT("/Game/KachiWars/Maps/L_Arena_3Lane")) : FName(TEXT("/Game/KachiWars/Maps/L_Arena"));
+					const FString Opts = FString::Printf(TEXT("KWNoMenu=1?KWMap=%s?KWPlayerClass=%s?KWKillLimit=%d?KWTeamSize=%d?KWAiDiff=%d"),
+						bWant3Lane ? TEXT("3Lane") : TEXT("Classic"), *MenuSelectedClass.ToString(), MenuKillLimit, MenuTeamSize, (int32)MenuAiDifficulty);
+					UGameplayStatics::OpenLevel(this, TargetMap, true, Opts);
+				}
+				else if (GM)
+				{
+					GM->StartMatchFromMenu(MenuSelectedClass, MenuKillLimit, MenuTeamSize);
+				}
+				return true;
+			}
+			if (MenuModeTab == 0 && MenuSpectateLocalRect.IsInside(P))
+			{
+				bMenuForced = false;
+				if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("lobby_join")); }
+				if (GM) { GM->SetAiDifficulty(MenuAiDifficulty); }
+				const FString CurLvl = UGameplayStatics::GetCurrentLevelName(this, true);
+				const bool bCurIs3Lane = CurLvl.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase);
+				const bool bWant3Lane = (MenuMapIndex == 1);
+				if (bWant3Lane != bCurIs3Lane)
+				{
+					const FName TargetMap = bWant3Lane ? FName(TEXT("/Game/KachiWars/Maps/L_Arena_3Lane")) : FName(TEXT("/Game/KachiWars/Maps/L_Arena"));
+					const FString Opts = FString::Printf(TEXT("KWNoMenu=1?KWSpectator=1?KWMap=%s?KWKillLimit=%d?KWTeamSize=%d?KWAiDiff=%d"),
+						bWant3Lane ? TEXT("3Lane") : TEXT("Classic"), MenuKillLimit, MenuTeamSize, (int32)MenuAiDifficulty);
+					UGameplayStatics::OpenLevel(this, TargetMap, true, Opts);
+				}
+				else if (GM)
+				{
+					GM->StartSpectateFromMenu(MenuKillLimit, MenuTeamSize);
+				}
+				return true;
+			}
+			if (MenuModeTab == 1)
+			{
+				if (MenuLanHostRect.IsInside(P) && Lan)
+				{
+					bMenuForced = false;
+					const FString CurLvl = UGameplayStatics::GetCurrentLevelName(this, true);
+					const bool bCurIs3Lane = CurLvl.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase);
+					const bool bWant3Lane = (MenuMapIndex == 1);
+					const int32 PrefTeam = MenuLanPreferredTeam == 2 ? -1 : MenuLanPreferredTeam;
+					if (bWant3Lane != bCurIs3Lane)
+					{
+						Lan->StopDiscovery();
+						Lan->PendingClassId = MenuSelectedClass;
+						Lan->PendingPreferredTeam = PrefTeam;
+						Lan->StartHostBeacon(MenuTeamSize, MenuKillLimit, MenuSelectedClass, TEXT("LOBBY"));
+						UGameplayStatics::SetGamePaused(this, false);
+						const FString TeamStr = PrefTeam == 0 ? TEXT("red") : (PrefTeam == 1 ? TEXT("blue") : TEXT("auto"));
+						FString SafeName = Lan->GetLocalPlayerName();
+						SafeName.ReplaceInline(TEXT("?"), TEXT(""));
+						SafeName.ReplaceInline(TEXT(" "), TEXT("_"));
+						const FName TargetMap = bWant3Lane ? FName(TEXT("/Game/KachiWars/Maps/L_Arena_3Lane")) : FName(TEXT("/Game/KachiWars/Maps/L_Arena"));
+						const FString Opts = FString::Printf(TEXT("listen?KWNoMenu=1?KWLan=1?KWLobby=1?KWMap=%s?KWPlayerClass=%s?KWKillLimit=%d?KWTeamSize=%d?KWAiDiff=%d?KWTeam=%s?KWName=%s"),
+							bWant3Lane ? TEXT("3Lane") : TEXT("Classic"), *MenuSelectedClass.ToString(), FMath::Max(1, MenuKillLimit), FMath::Clamp(MenuTeamSize, 1, 5), (int32)MenuAiDifficulty, *TeamStr, *SafeName);
+						Lan->SetStatus(FString::Printf(TEXT("Creating %s LAN Lobby on %s:%d..."), bWant3Lane ? TEXT("3-Lane") : TEXT("Classic"), *Lan->GetLocalIPv4(), UKWLanSubsystem::GamePort));
+						UGameplayStatics::OpenLevel(this, TargetMap, true, Opts);
+					}
+					else
+					{
+						if (GM) { GM->SetAiDifficulty(MenuAiDifficulty); }
+						Lan->HostLanMatch(this, MenuSelectedClass, MenuKillLimit, MenuTeamSize, PrefTeam);
+					}
+					return true;
+				}
+				static const int32 LanTeams[4] = { -1, 0, 1, 2 };
+				for (int32 I = 0; I < 4; ++I)
+				{
+					if (MenuLanTeamRects[I].IsInside(P))
+					{
+						MenuLanPreferredTeam = LanTeams[I];
+						if (Lan) { Lan->PendingPreferredTeam = MenuLanPreferredTeam; }
+						return true;
+					}
+				}
+				if (MenuLanRefreshRect.IsInside(P) && Lan)
+				{
+					Lan->StopDiscovery();
+					Lan->StartDiscovery();
+					Lan->PollDiscovery();
+					Lan->SetStatus(TEXT("Scanning local network for LAN hosts..."));
+					return true;
+				}
+				for (int32 I = 0; I < MenuLanWatchRects.Num(); ++I)
+				{
+					if (MenuLanWatchRects[I].IsInside(P) && MenuLanRoomEndpoints.IsValidIndex(I) && Lan)
+					{
+						bMenuForced = false;
+						Lan->SpectateLanMatch(GetOwningPlayerController(), MenuLanRoomEndpoints[I]);
+						return true;
+					}
+				}
+				for (int32 I = 0; I < MenuLanRoomRects.Num(); ++I)
+				{
+					if (MenuLanRoomRects[I].IsInside(P) && MenuLanRoomEndpoints.IsValidIndex(I) && Lan)
+					{
+						bMenuForced = false;
+						Lan->JoinLanMatch(GetOwningPlayerController(), MenuLanRoomEndpoints[I], MenuSelectedClass, MenuLanPreferredTeam);
+						return true;
+					}
+				}
+				if (MenuLanWatchIpRect.IsInside(P) && Lan)
+				{
+					bLanIpFocused = false;
+					bMenuForced = false;
+					Lan->SpectateLanMatch(GetOwningPlayerController(), LanIpInput);
+					return true;
+				}
+				if (MenuLanJoinIpRect.IsInside(P) && Lan)
+				{
+					bLanIpFocused = false;
+					bMenuForced = false;
+					Lan->JoinLanMatch(GetOwningPlayerController(), LanIpInput, MenuSelectedClass, MenuLanPreferredTeam);
+					return true;
+				}
+			}
+			if (MenuControlsRect.IsInside(P))
+			{
+				if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+				OpenOptions(0);
+				return true;
+			}
+			if (MenuQuitRect.IsInside(P))
+			{
+				if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+				QuitApplication();
+				return true;
+			}
+			static const int32 TeamChoices[4] = { 2, 3, 4, 5 };
+			for (int32 I = 0; I < 4; ++I)
+			{
+				if (MenuTeamRects[I].IsInside(P))
+				{
+					MenuTeamSize = TeamChoices[I];
+					if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+					return true;
+				}
+			}
+			static const int32 KillChoices[4] = { 15, 30, 50, 100 };
+			for (int32 I = 0; I < 4; ++I)
+			{
+				if (MenuKillRects[I].IsInside(P))
+				{
+					MenuKillLimit = KillChoices[I];
+					if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+					return true;
+				}
+			}
+			for (int32 I = 0; I < 4; ++I)
+			{
+				if (MenuDiffRects[I].GetSize().X > 1.f && MenuDiffRects[I].IsInside(P))
+				{
+					MenuAiDifficulty = static_cast<EKWAiDifficulty>(I);
+					if (GM) { GM->SetAiDifficulty(MenuAiDifficulty); }
+					if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+					return true;
+				}
+			}
+			for (int32 I = 0; I < 2; ++I)
+			{
+				if (MenuMapRects[I].GetSize().X > 1.f && MenuMapRects[I].IsInside(P))
+				{
+					MenuMapIndex = I;
+					if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+					return true;
+				}
+			}
+			for (int32 I = 0; I < 4; ++I)
+			{
+				if (MenuAttrFilterRects[I].IsInside(P))
+				{
+					MenuAttrFilter = I;
+					if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+					// If current hero doesn't match the newly picked classification filter, jump to the first hero in that classification
+					if (MenuAttrFilter > 0)
+					{
+						const EKWHeroAttr Want = MenuAttrFilter == 1 ? EKWHeroAttr::Strength
+							: (MenuAttrFilter == 2 ? EKWHeroAttr::Agility : EKWHeroAttr::Intelligence);
+						if (UKWHeroData::GetClassDef(MenuSelectedClass).Classification != Want)
+						{
+							for (const FKWHeroClassDef& Def : UKWHeroData::GetClasses())
+							{
+								if (Def.Classification == Want)
+								{
+									MenuSelectedClass = Def.Id;
+									if (GM) { GM->SetMenuPreviewClass(MenuSelectedClass); }
+									if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayHeroVoice(MenuSelectedClass, TEXT("select"), true, true); }
+									break;
+								}
+							}
+						}
+					}
+					return true;
+				}
+			}
+			for (int32 I = 0; I < MenuClassRects.Num(); ++I)
+			{
+				if (MenuClassRects[I].IsInside(P) && MenuClassIds.IsValidIndex(I))
+				{
+					MenuSelectedClass = MenuClassIds[I];
+					if (GM)
+					{
+						GM->SetMenuPreviewClass(MenuSelectedClass);
+					}
+					if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this))
+					{
+						Audio->PlayUiSfx(TEXT("ui_click"));
+						Audio->PlayHeroVoice(MenuSelectedClass, TEXT("select"), true, true);
+					}
+					return true;
+				}
+			}
+		}
+		return true;
+	}
+
+	// Pause Menu
+	if (IsPauseMenuOpen() && !bEnded)
+	{
+		if (Button == EKeys::LeftMouseButton)
+		{
+			if (PauseResumeRect.IsInside(P) || PauseCloseRect.IsInside(P))
+			{
+				TogglePause();
+				return true;
+			}
+			if (GM && PauseRestartRect.IsInside(P))
+			{
+				bPauseOpen = false;
+				bPauseForced = false;
+				GM->RestartMatch();
+				return true;
+			}
+			if (PauseControlsRect.IsInside(P))
+			{
+				OpenOptions(0);
+				return true;
+			}
+			if (PauseMainMenuRect.IsInside(P))
+			{
+				bPauseOpen = false;
+				bPauseForced = false;
+				if (GM)
+				{
+					GM->ReturnToMainMenu();
+				}
+				else if (UKWLanSubsystem* Lan = UKWLanSubsystem::Get(this))
+				{
+					Lan->ReturnToLocalMainMenu(this, MenuSelectedClass, MenuKillLimit, MenuTeamSize);
+				}
+				return true;
+			}
+			if (PauseQuitRect.IsInside(P))
+			{
+				QuitApplication();
+				return true;
+			}
+		}
+		return true;
+	}
+
+	// Post-match end screen CTAs
+	if (bEnded)
+	{
+		if (Button == EKeys::LeftMouseButton)
+		{
+			if (EndPlayAgainRect.IsInside(P) && GM)
+			{
+				GM->RestartMatch();
+				return true;
+			}
+			if (EndMainMenuRect.IsInside(P))
+			{
+				if (GM)
+				{
+					GM->ReturnToMainMenu();
+				}
+				else if (UKWLanSubsystem* Lan = UKWLanSubsystem::Get(this))
+				{
+					Lan->ReturnToLocalMainMenu(this, MenuSelectedClass, MenuKillLimit, MenuTeamSize);
+				}
+				return true;
+			}
+		}
+		return true;
+	}
+
+	// Live Battle Rock Music ("Medyo #1 na PC Store") ON/OFF toggle pill on Top HUD
+	if (Button == EKeys::LeftMouseButton && BattleRockToggleRect.GetSize().X > 1.f && BattleRockToggleRect.IsInside(P))
+	{
+		if (UKWSettingsSubsystem* Settings = UKWSettingsSubsystem::Get(this))
+		{
+			FKWUserSettingsData Data = Settings->GetData();
+			Data.bBattleRockMusic = !Data.bBattleRockMusic;
+			Settings->ApplySettings(Data, true, false);
+			if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this))
+			{
+				Audio->PlayUiSfx(TEXT("ui_click"));
+			}
+			if (UKWEventsSubsystem* Ev = UKWEventsSubsystem::Get(this))
+			{
+				Ev->Toast(Data.bBattleRockMusic
+					? NSLOCTEXT("KW", "RockOnToast", "PC Worth Rock Music: ON  (Medyo #1 na PC Store!)")
+					: NSLOCTEXT("KW", "RockOffToast", "PC Worth Rock Music: OFF  (Classic Arena Music)"));
+			}
+		}
+		return true;
+	}
+
+	// Clickable TAB: STATUS & BUILDS toggle pill on Top HUD
+	if (Button == EKeys::LeftMouseButton && ScoreboardToggleRect.GetSize().X > 1.f && ScoreboardToggleRect.IsInside(P))
+	{
+		ToggleScoreboard();
+		return true;
+	}
+
+	// Scoreboard / Game Status modal click handling (click X to close; swallow clicks inside board)
+	if ((bScoreboardOpen || bScoreboardForced) && !bEnded && ScoreboardPanelRect.GetSize().X > 1.f)
+	{
+		if (Button == EKeys::LeftMouseButton && ScoreboardCloseRect.GetSize().X > 1.f && ScoreboardCloseRect.IsInside(P))
+		{
+			bScoreboardOpen = false;
+			bScoreboardForced = false;
+			if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+			return true;
+		}
+		if (ScoreboardPanelRect.IsInside(P))
+		{
+			return true;
+		}
+	}
+
+	// Spectator broadcast controls (top bar hero portraits + top-left camera toolbar)
+	const bool bSpec = IsSpectating();
+	if (bSpec && Button == EKeys::LeftMouseButton)
+	{
+		if (AKWPlayerController* KWPC = GetKWController())
+		{
+			for (int32 I = 0; I < TopBarHeroRects.Num(); ++I)
+			{
+				if (TopBarHeroRects[I].IsInside(P) && TopBarHeroPtrs.IsValidIndex(I) && TopBarHeroPtrs[I].IsValid())
+				{
+					KWPC->SpectateHero(TopBarHeroPtrs[I].Get(), true);
+					return true;
+				}
+			}
+			if (SpecPrevRect.IsInside(P))
+			{
+				KWPC->SpectateCycleHero(-1);
+				return true;
+			}
+			if (SpecNextRect.IsInside(P))
+			{
+				KWPC->SpectateCycleHero(1);
+				return true;
+			}
+			if (SpecFollowRect.IsInside(P))
+			{
+				if (AKWHeroCharacter* Target = KWPC->GetSpectatedHero())
+				{
+					KWPC->SpectateHero(Target, true);
+				}
+				return true;
+			}
+			if (SpecFreeRect.IsInside(P))
+			{
+				KWPC->SpectateFreeCam();
+				return true;
+			}
+			if (SpecCenterRect.IsInside(P))
+			{
+				KWPC->SpectateCenterArena();
+				return true;
+			}
+			if (HeroCardRect.IsInside(P))
+			{
+				return true; // swallow clicks on Spectator Camera Card background
+			}
+		}
+	}
+
+	// modal panels first
+	if (!bSpec && bShopOpen && ShopPanelRect.IsInside(P))
+	{
+		// Check owned-inventory sell strip inside Armory Shop (both LMB and RMB sell cleanly)
+		for (int32 I = 0; I < 6; ++I)
+		{
+			if (ShopInvSlotRects[I].IsInside(P))
+			{
+				AKWHeroCharacter* H = GetViewHero();
+				UKWItemComponent* Items = H ? H->GetItems() : nullptr;
+				const FName SlotId = Items ? Items->GetItemInSlot(I) : NAME_None;
+				const FKWItemDef* Def = UKWItemData::Find(SlotId);
+				if (Items && Def)
+				{
+					if (!Items->IsInShopRange())
+					{
+						ShopMessage = TEXT("Not in shop range (return to base or secret shop to sell)");
+					}
+					else
+					{
+						const int32 Refund = Items->GetSellValue(I);
+						if (AKWPlayerController* KWPC = GetKWController())
+						{
+							KWPC->RequestSellItem(I);
+						}
+						else
+						{
+							Items->SellItem(I);
+						}
+						ShopMessage = FString::Printf(TEXT("Sold %s for +%s g"), *Def->DisplayName.ToString(), *FormatNum((float)Refund));
+					}
+					ShopMessageTime = Now();
+				}
+				return true;
+			}
+		}
+		if (Button == EKeys::LeftMouseButton)
+		{
+			if (ShopCloseRect.IsInside(P))
+			{
+				bShopOpen = false;
+				return true;
+			}
+			for (int32 I = 0; I < ShopTabRects.Num(); ++I)
+			{
+				if (ShopTabRects[I].IsInside(P))
+				{
+					ShopTab = I;
+					return true;
+				}
+			}
+			for (int32 I = 0; I < ShopRowRects.Num(); ++I)
+			{
+				if (ShopRowRects[I].IsInside(P) && ShopRowIds.IsValidIndex(I))
+				{
+					AKWHeroCharacter* H = GetViewHero();
+					UKWItemComponent* Items = H ? H->GetItems() : nullptr;
+					const FKWItemDef* Def = UKWItemData::Find(ShopRowIds[I]);
+					if (Items && Def)
+					{
+						const FText Blocker = Items->GetBuyBlocker(Def->Id);
+						if (Blocker.IsEmpty())
+						{
+							if (AKWPlayerController* KWPC = GetKWController())
+							{
+								KWPC->RequestBuyItem(Def->Id);
+							}
+							else
+							{
+								Items->BuyItem(Def->Id);
+							}
+							ShopMessage = FString::Printf(TEXT("Purchased %s"), *Def->DisplayName.ToString());
+						}
+						else
+						{
+							ShopMessage = Blocker.ToString();
+						}
+						ShopMessageTime = Now();
+					}
+					return true;
+				}
+			}
+		}
+		return true; // swallow clicks on the panel
+	}
+	// Start-of-game Recommended PC Build Guide (1-click direct buy, works seamlessly while alive OR dead!)
+	if (!bSpec)
+	{
+		if (bBuildGuideOpen && BuildGuidePanelRect.GetSize().X > 1.f && BuildGuidePanelRect.IsInside(P))
+		{
+			if (Button == EKeys::LeftMouseButton)
+			{
+				if (BuildGuideCloseRect.IsInside(P))
+				{
+					bBuildGuideOpen = false;
+					if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+					return true;
+				}
+				for (int32 I = 0; I < BuildGuideRowRects.Num(); ++I)
+				{
+					if (BuildGuideRowRects[I].IsInside(P) && BuildGuideRowIds.IsValidIndex(I))
+					{
+						AKWHeroCharacter* H = GetViewHero();
+						UKWItemComponent* Items = H ? H->GetItems() : nullptr;
+						const FName ItemId = BuildGuideRowIds[I];
+						const FKWItemDef* Def = UKWItemData::Find(ItemId);
+						if (Items && Def)
+						{
+							if (Items->HasItemOrUpgrade(ItemId))
+							{
+								if (UKWEventsSubsystem* Ev = UKWEventsSubsystem::Get(this))
+								{
+									Ev->Toast(FText::Format(NSLOCTEXT("KW", "GuideAlreadyOwned", "{0} already owned!"), Def->DisplayName));
+								}
+								return true;
+							}
+							const FText Blocker = Items->GetBuyBlocker(ItemId);
+							if (Blocker.IsEmpty())
+							{
+								if (AKWPlayerController* KWPC = GetKWController())
+								{
+									KWPC->RequestBuyItem(ItemId);
+								}
+								else
+								{
+									Items->BuyItem(ItemId);
+								}
+								ShopMessage = FString::Printf(TEXT("Purchased %s"), *Def->DisplayName.ToString());
+							}
+							else
+							{
+								if (UKWEventsSubsystem* Ev = UKWEventsSubsystem::Get(this))
+								{
+									Ev->Toast(Blocker);
+								}
+								ShopMessage = Blocker.ToString();
+							}
+							ShopMessageTime = Now();
+						}
+						return true;
+					}
+				}
+			}
+			return true; // swallow clicks inside build guide panel
+		}
+		if (!bBuildGuideOpen && BuildGuideToggleRect.GetSize().X > 1.f && BuildGuideToggleRect.IsInside(P) && Button == EKeys::LeftMouseButton)
+		{
+			bBuildGuideOpen = true;
+			if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+			return true;
+		}
+	}
+	if (!bSpec && ShopButtonRect.IsInside(P) && Button == EKeys::LeftMouseButton)
+	{
+		ToggleShop();
+		return true;
+	}
+	// Bottom-right HUD inventory slots: RMB sells item (70% refund in shop range); LMB uses active item.
+	if (!bSpec)
+	for (int32 I = 0; I < 6; ++I)
+	{
+		if (InventorySlotRects[I].IsInside(P))
+		{
+			AKWHeroCharacter* H = GetViewHero();
+			UKWItemComponent* Items = H ? H->GetItems() : nullptr;
+			const FName SlotId = Items ? Items->GetItemInSlot(I) : NAME_None;
+			const FKWItemDef* Def = UKWItemData::Find(SlotId);
+			if (Items && Def)
+			{
+				if (Button == EKeys::RightMouseButton)
+				{
+					if (!Items->IsInShopRange())
+					{
+						if (UKWEventsSubsystem* Ev = UKWEventsSubsystem::Get(this))
+						{
+							Ev->Toast(NSLOCTEXT("KW", "HudSellRange", "Not in shop range (return to base to sell)"));
+						}
+						ShopMessage = TEXT("Not in shop range (return to base to sell)");
+						ShopMessageTime = Now();
+					}
+					else
+					{
+						const int32 Refund = Items->GetSellValue(I);
+						if (AKWPlayerController* KWPC = GetKWController())
+						{
+							KWPC->RequestSellItem(I);
+						}
+						else
+						{
+							Items->SellItem(I);
+						}
+						ShopMessage = FString::Printf(TEXT("Sold %s for +%s g"), *Def->DisplayName.ToString(), *FormatNum((float)Refund));
+						ShopMessageTime = Now();
+					}
+					return true;
+				}
+				if (Button == EKeys::LeftMouseButton && !bShopOpen && !Def->ActiveId.IsNone())
+				{
+					if (AKWPlayerController* KWPC = GetKWController())
+					{
+						if (Def->ActiveId == TEXT("blink"))
+						{
+							KWPC->BeginItemTargeting(I);
+						}
+						else if (Def->ActiveId == TEXT("place_ward"))
+						{
+							KWPC->RequestUseItemSlotAt(I, false, FVector::ZeroVector);
+						}
+						else
+						{
+							FVector Ground = FVector::ZeroVector;
+							const bool bHasG = KWPC->GetCursorGround(Ground);
+							KWPC->RequestUseItemSlotAt(I, bHasG, Ground);
+						}
+					}
+					return true;
+				}
+			}
+			if (Button == EKeys::RightMouseButton || bShopOpen)
+			{
+				return true;
+			}
+		}
+	}
+	// Clicking a bottom-console skill [+] badge immediately levels up that skill; clicking the tile casts (or levels up if unlearned/Ctrl-held).
+	if (!bSpec && Button == EKeys::LeftMouseButton && !bShopOpen)
+	{
+		if (AKWPlayerController* KWPC = GetKWController())
+		{
+			AKWHeroCharacter* H = GetViewHero();
+			const bool bCtrl = KWPC->IsInputKeyDown(EKeys::LeftControl) || KWPC->IsInputKeyDown(EKeys::RightControl);
+			for (int32 I = 0; I < 6; ++I)
+			{
+				if (SkillPlusRects[I].IsInside(P))
+				{
+					const EKWSkillSlot Slot = KWSlotFromIndex(I);
+					if (H && H->GetSkillPoints() > 0 && H->CanLevelSkill(Slot))
+					{
+						KWPC->RequestLevelUpSkill(Slot);
+						return true;
+					}
+				}
+			}
+			for (int32 I = 0; I < 6; ++I)
+			{
+				if (SkillSlotRects[I].IsInside(P))
+				{
+					const EKWSkillSlot Slot = KWSlotFromIndex(I);
+					if (H && (bCtrl || (H->GetSkillRank(Slot) <= 0 && H->GetSkillPoints() > 0 && H->CanLevelSkill(Slot))))
+					{
+						KWPC->RequestLevelUpSkill(Slot);
+					}
+					else
+					{
+						KWPC->BeginSkillTargeting(Slot, false);
+					}
+					return true;
+				}
+			}
+			if (FlashChipRect.IsInside(P))
+			{
+				KWPC->BeginSkillTargeting(EKWSkillSlot::FlashStep, false);
+				return true;
+			}
+		}
+	}
+	if (!bSpec && HeroCardRect.IsInside(P) && Button == EKeys::LeftMouseButton)
+	{
+		// spec §10: clicking the F1 hero card selects & centres/follows the hero
+		AKWPlayerController* PC = GetKWController();
+		AKWCameraPawn* Cam = PC ? PC->GetCameraPawn() : nullptr;
+		if (AKWHeroCharacter* H = GetViewHero())
+		{
+			if (PC) { PC->SelectUnit(H); }
+			if (Cam)
+			{
+				Cam->SetFollowTarget(H);
+				Cam->SetSoftFollow(true);
+				Cam->CenterOnActor(H, !GetSettingsData().bEnableSmoothCamera);
+			}
+		}
+		return true;
+	}
+	if (GetSettingsData().bShowMinimap && MinimapRect.IsInside(P))
+	{
+		if (Button == EKeys::LeftMouseButton)
+		{
+			if (AKWPlayerController* PC = GetKWController())
+			{
+				if (AKWCameraPawn* Cam = PC->GetCameraPawn())
+				{
+					Cam->SetLocked(false);
+					Cam->SetSoftFollow(false);
+					Cam->CenterOn(MinimapToWorld(P), false);
+				}
+			}
+			bMinimapDrag = true;
+			bOutCapture = true;
+			return true;
+		}
+		return false;
+	}
+	return false;
+}
+
+void AKWHUD::HandleMouseMove(FVector2f P)
+{
+	MouseRef = P;
+	if (IsOptionsOpen() && OptionsDragSlider != INDEX_NONE)
+	{
+		HandleOptionsMouseMove(P);
+		return;
+	}
+	if (bMinimapDrag)
+	{
+		FVector2f C(FMath::Clamp(P.X, MinimapRect.Min.X, MinimapRect.Max.X), FMath::Clamp(P.Y, MinimapRect.Min.Y, MinimapRect.Max.Y));
+		if (AKWPlayerController* PC = GetKWController())
+		{
+			if (AKWCameraPawn* Cam = PC->GetCameraPawn())
+			{
+				Cam->CenterOn(MinimapToWorld(C), true);
+			}
+		}
+	}
+}
+
+void AKWHUD::HandleMouseUp()
+{
+	bMinimapDrag = false;
+	HandleOptionsMouseUp();
+}
+
+bool AKWHUD::HandleMouseWheel(FVector2f P, float Delta)
+{
+	return IsInMainMenu() || IsInRoomLobby() || IsInHeroSelect() || IsPauseMenuOpen() || IsOptionsOpen() || bControlsOpen
+		|| (IsScoreboardOpen() && ScoreboardPanelRect.IsInside(P))
+		|| (bShopOpen && ShopPanelRect.IsInside(P))
+		|| (!IsSpectating() && bBuildGuideOpen && BuildGuidePanelRect.GetSize().X > 1.f && BuildGuidePanelRect.IsInside(P));
+}
+
+bool AKWHUD::HandleKeyChar(TCHAR Ch)
+{
+	if (!WantsKeyboardFocus())
+	{
+		return false;
+	}
+	if ((IsInRoomLobby() || IsInHeroSelect()) && bLobbyChatFocused)
+	{
+		if (Ch >= 32 && Ch < 127 && LobbyChatInput.Len() < 110)
+		{
+			LobbyChatInput.AppendChar(Ch);
+			return true;
+		}
+		return false;
+	}
+	if (IsInHeroSelect() && bHeroSearchFocused)
+	{
+		const bool bSearchChar = (Ch >= TEXT('a') && Ch <= TEXT('z')) || (Ch >= TEXT('A') && Ch <= TEXT('Z')) || (Ch >= TEXT('0') && Ch <= TEXT('9')) || Ch == TEXT(' ');
+		if (bSearchChar && HeroSearchInput.Len() < 24)
+		{
+			HeroSearchInput.AppendChar(Ch);
+			return true;
+		}
+		return false;
+	}
+	const bool bAllowed = (Ch >= TEXT('0') && Ch <= TEXT('9'))
+		|| (Ch >= TEXT('a') && Ch <= TEXT('z'))
+		|| (Ch >= TEXT('A') && Ch <= TEXT('Z'))
+		|| Ch == TEXT('.') || Ch == TEXT(':') || Ch == TEXT('-');
+	if (bAllowed && LanIpInput.Len() < 48)
+	{
+		LanIpInput.AppendChar(Ch);
+		return true;
+	}
+	return false;
+}
+
+bool AKWHUD::HandleKeyDown(const FKey& Key)
+{
+	if (IsOptionsOpen() && OptionsRebindIndex != INDEX_NONE)
+	{
+		return HandleOptionsKeyDown(Key);
+	}
+	if (!WantsKeyboardFocus())
+	{
+		const FKWUserSettingsData& Settings = GetSettingsData();
+		const FKey TabKey = Settings.ScoreboardKey.IsValid() ? Settings.ScoreboardKey : EKeys::Tab;
+		if (Key == TabKey && !IsInMainMenu() && !IsInRoomLobby() && !IsInHeroSelect() && !IsEndScreenVisible() && !IsPauseMenuOpen() && !IsOptionsOpen())
+		{
+			ToggleScoreboard();
+			return true;
+		}
+		return false;
+	}
+	if ((IsInRoomLobby() || IsInHeroSelect()) && bLobbyChatFocused)
+	{
+		if (Key == EKeys::BackSpace)
+		{
+			if (LobbyChatInput.Len() > 0) { LobbyChatInput.LeftChopInline(1); }
+			return true;
+		}
+		if (Key == EKeys::Enter || Key == EKeys::Virtual_Accept)
+		{
+			if (!LobbyChatInput.TrimStartAndEnd().IsEmpty())
+			{
+				if (AKWPlayerController* KWPC = GetKWController())
+				{
+					KWPC->RequestLobbySendChat(LobbyChatInput);
+				}
+				LobbyChatInput.Reset();
+			}
+			return true;
+		}
+		if (Key == EKeys::Escape)
+		{
+			bLobbyChatFocused = false;
+			return true;
+		}
+		return false;
+	}
+	if (IsInHeroSelect() && bHeroSearchFocused)
+	{
+		if (Key == EKeys::BackSpace)
+		{
+			if (HeroSearchInput.Len() > 0) { HeroSearchInput.LeftChopInline(1); }
+			return true;
+		}
+		if (Key == EKeys::Escape || Key == EKeys::Enter)
+		{
+			bHeroSearchFocused = false;
+			return true;
+		}
+		return false;
+	}
+	if (Key == EKeys::BackSpace)
+	{
+		if (LanIpInput.Len() > 0)
+		{
+			LanIpInput.LeftChopInline(1);
+		}
+		return true;
+	}
+	if (Key == EKeys::Enter || Key == EKeys::Virtual_Accept)
+	{
+		bLanIpFocused = false;
+		if (UKWLanSubsystem* Lan = UKWLanSubsystem::Get(this))
+		{
+			bMenuForced = false;
+			Lan->JoinLanMatch(GetOwningPlayerController(), LanIpInput, MenuSelectedClass, MenuLanPreferredTeam);
+		}
+		return true;
+	}
+	if (Key == EKeys::Escape)
+	{
+		bLanIpFocused = false;
+		return true;
+	}
+	return false;
+}
+
+// -------------------------------------------------------------------------------------------------------------- paint
+
+void AKWHUD::PaintHud(FKWDraw& D)
+{
+	const double PaintStart = FPlatformTime::Seconds();
+	ON_SCOPE_EXIT
+	{
+		const double Ms = (FPlatformTime::Seconds() - PaintStart) * 1000.0;
+		PaintMsAccum += Ms;
+		PaintMsMax = FMath::Max(PaintMsMax, Ms);
+		++PaintCount;
+		if (PaintStart - LastPaintLog > 10.0)
+		{
+			if (LastPaintLog > 0.0 && PaintCount > 0)
+			{
+				UE_LOG(LogKWHud, Display, TEXT("KWHUD: paint avg=%.3fms max=%.3fms frames=%d popups=%d feed=%d"),
+					PaintMsAccum / PaintCount, PaintMsMax, PaintCount, Popups.FilterByPredicate([](const FPopup& P) { return P.bActive; }).Num(), Feed.Num());
+			}
+			LastPaintLog = PaintStart;
+			PaintMsAccum = 0.0;
+			PaintMsMax = 0.0;
+			PaintCount = 0;
+		}
+	};
+	UpdateViewProjection(D.Size);
+	if (!bArenaGathered)
+	{
+		GatherArena();
+	}
+	const AKWGameState* GS = GetKWGameState();
+	if (IsInRoomLobby())
+	{
+		D.L = 4;
+		PaintRoomLobby(D);
+		if (IsOptionsOpen()) { D.L = 14; PaintOptions(D); }
+		return;
+	}
+	if (IsInHeroSelect())
+	{
+		D.L = 4;
+		PaintHeroSelect(D);
+		if (IsOptionsOpen()) { D.L = 14; PaintOptions(D); }
+		return;
+	}
+	if (IsInMainMenu())
+	{
+		D.L = 4;
+		PaintMainMenu(D);
+		if (IsOptionsOpen())
+		{
+			D.L = 12;
+			PaintOptions(D);
+		}
+		else if (bControlsOpen)
+		{
+			D.L = 10;
+			PaintControlsOverlay(D);
+		}
+		return;
+	}
+
+	const bool bEnded = IsEndScreenVisible();
+	const bool bPaused = IsPauseMenuOpen() && !bEnded;
+	const bool bOpt = IsOptionsOpen() && !bEnded;
+	const FKWUserSettingsData& Settings = GetSettingsData();
+
+	D.L = 0; if (!bEnded && !bPaused && !bOpt) { PaintSkillTargeting(D); } // LoL ground-plane range & aiming indicators
+	D.L = 0; if (Settings.bShowOverheadBars) { PaintWorld(D); }           // overhead bars (layers 0-1)
+	D.L = 2; if (Settings.bShowDamagePopups) { PaintPopups(D); }          // combat text (layer 2)
+	D.L = 3;                       // screen panels (3-5)
+	if (Settings.bShowMinimap)
+	{
+		PaintMinimap(D);
+	}
+	else
+	{
+		MinimapRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	}
+	D.L = 3; PaintConsole(D);
+	D.L = 3; PaintInventory(D);
+	D.L = 3; PaintTopBar(D);
+	D.L = 3; PaintKillFeed(D);
+	D.L = 3; PaintHeroCard(D);
+	const bool bTab = !bPaused && !bOpt && (bScoreboardForced || bScoreboardOpen);
+	const bool bModal = bPaused || bOpt || bTab || (bShopOpen && !bEnded);
+	D.L = 6; if (!bEnded && !bModal) { PaintDeathOverlay(D); }
+	D.L = 6; if (!bModal) { PaintBanners(D); }     // banners (6-7); the queue keeps running behind modal panels
+	if (!IsSpectating() && !bEnded && !bPaused && !bOpt && !bTab)
+	{
+		D.L = 7; PaintBuildGuide(D);
+	}
+	else
+	{
+		BuildGuidePanelRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+		BuildGuideToggleRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	}
+	if (bShopOpen && !bEnded && !bPaused && !bOpt)
+	{
+		D.L = 8; PaintShop(D);
+	}
+	else
+	{
+		ShopPanelRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	}
+	if (bTab && !bEnded)
+	{
+		D.L = 11; PaintScoreboard(D);
+	}
+	else
+	{
+		ScoreboardPanelRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+		ScoreboardCloseRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	}
+	if (bPaused)
+	{
+		D.L = 12; PaintPauseMenu(D);
+		if (bControlsOpen && !bOpt)
+		{
+			D.L = 15; PaintControlsOverlay(D);
+		}
+	}
+	if (bOpt)
+	{
+		D.L = 16; PaintOptions(D);
+	}
+	if (bEnded)
+	{
+		D.L = 14; PaintEndScreen(D);
+	}
+}

@@ -1,0 +1,227 @@
+// Kachi Wars — hero unit (player Kachi and AI bots): stats (spec §3 computeHeroStats), level 1-30 XP curve,
+// skill ranks / unlocks / cooldowns / mana, Limit Break gauge, buffs (overdrive, awakening, limit break), guard/parry,
+// recall, respawn. Abilities are GAS abilities granted at spawn (KWAbilities.h); casting goes through CastSlot().
+#pragma once
+
+#include "CoreMinimal.h"
+#include "KWUnitBase.h"
+#include "GameplayAbilitySpecHandle.h"
+#include "KWHeroCharacter.generated.h"
+
+class UKWItemComponent;
+class UKWClassEquipmentComponent;
+class UNiagaraComponent;
+class AKWHeroAIController;
+
+UCLASS()
+class KACHIWARS_API AKWHeroCharacter : public AKWUnitBase
+{
+	GENERATED_BODY()
+
+public:
+	AKWHeroCharacter();
+
+	/** Configure class form + team before / right after spawn (spawns visuals, grants abilities, full stats). */
+	void InitHero(FName ClassId, uint8 InTeam, bool bInPlayerHero);
+	/** Live-swap class appearance, scale, ring colour and Three.js class equipment (used on the Main Menu dais). */
+	void SwapPreviewClass(FName ClassId);
+
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void Die(AKWUnitBase* Killer) override;
+	virtual void OnDamaged(const FKWDamageEvent& Event) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	virtual int32 GetUnitLevel() const override { return Level; }
+	virtual float GetGoldBounty() const override;
+	virtual float GetXpBounty() const override;
+
+	// ---------------- queries (UI) ----------------
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") FKWHeroClassDef GetClassDef() const { return ClassDef; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") FKWSkillDef GetSkillDef(EKWSkillSlot Slot) const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") int32 GetHeroLevel() const { return Level; }
+	/** XP earned inside the current level and XP needed for the next. */
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetXpIntoLevel() const { return Xp; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetXpForNextLevel() const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") int32 GetSkillPoints() const { return SkillPoints; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") int32 GetSkillRank(EKWSkillSlot Slot) const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") int32 GetSkillMaxRank(EKWSkillSlot Slot) const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") bool IsSkillUnlocked(EKWSkillSlot Slot) const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") bool CanLevelSkill(EKWSkillSlot Slot) const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") bool LevelUpSkill(EKWSkillSlot Slot);
+	/** Seconds left (0 = ready) / total of the last cooldown started. Works for Basic, Q..F, FlashStep, Guard, Recall. */
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetCooldownRemaining(EKWSkillSlot Slot) const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetCooldownDuration(EKWSkillSlot Slot) const;
+	/** Mana cost after reductions (0 for universal slots). */
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetManaCost(EKWSkillSlot Slot) const;
+	/** Cooldown the slot would get if cast now (CDR applied). */
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float ComputeCooldown(EKWSkillSlot Slot) const;
+	/** Learned, off cooldown, enough mana, not stunned/dead. */
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") bool IsSlotReady(EKWSkillSlot Slot) const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetLimitBreak() const { return LimitBreak; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") bool IsLimitBreakActive() const { return LimitBreakRemaining > 0.f; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") bool IsAwakened() const { return AwakeningRemaining > 0.f; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetAwakeningRemaining() const { return AwakeningRemaining; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetOverdriveRemaining() const { return OverdriveRemaining; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") bool IsRecalling() const { return RecallRemaining > 0.f; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetRecallProgress() const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetRespawnRemaining() const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") bool IsPlayerHero() const { return bPlayerHero; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") UKWItemComponent* GetItems() const { return Items; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") UKWClassEquipmentComponent* GetClassEquipment() const { return ClassEquipment; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") bool IsGunHero() const;
+	const TCHAR* GetHeroAnimClassPath() const;
+	FVector GetWeaponTipLocation() const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetStrength() const { return CurStr; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetAgility() const { return CurAgi; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetIntelligence() const { return CurInt; }
+	AKWHeroAIController* GetHeroController() const;
+	/** Power-rune buffs (spec §6): Haste (+240 MS, +45 %, 20 s) and Double Damage (+80 % base ATK, 25 s). Seconds left (0 = none). */
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetHasteRemaining() const { return HasteRemaining; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetDoubleDamageRemaining() const { return DoubleDamageRemaining; }
+	/** Teleport pad cooldown (45 s per hero). */
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetTeleportCooldownRemaining() const;
+	/** Seconds since this hero last took damage from an enemy hero (Blink Charm lock-out). */
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetSecondsSinceHeroDamage() const;
+	/** Rough net worth (gold + item value), for bots / scoreboards. */
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetNetWorth() const;
+
+	// ---------------- commands ----------------
+	/** Cast Q..F / FlashStep / Guard / Recall / LimitBurst at a world point (+ optional unit). Auto-learns an unlearned skill if a point is available. */
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") bool CastSlot(EKWSkillSlot Slot, FVector TargetLocation, AKWUnitBase* TargetUnit = nullptr);
+	/** One basic attack on Target if in range and ready. */
+	bool TryBasicAttack(AKWUnitBase* Target);
+	bool IsBasicAttackReady() const { return GetCooldownRemaining(EKWSkillSlot::Basic) <= 0.f; }
+	float GetAttackRangeCm() const;
+	bool IsBusy() const;
+
+	// ---------------- progression / economy ----------------
+	void AddXp(float Amount);
+	void AddGold(float Amount);
+	float GetGold() const;
+	void RecomputeStats();
+	/** Spend skill points automatically: R > F > D > Q > W > E (bots / autoplay). */
+	void AutoLevelSkills();
+
+	// ---------------- ability hooks ----------------
+	void StartCooldown(EKWSkillSlot Slot, float Seconds);
+	void ReduceCooldown(EKWSkillSlot Slot, float Fraction);
+	FVector PendingTargetLocation = FVector::ZeroVector;
+	TWeakObjectPtr<AKWUnitBase> PendingTargetUnit;
+	int32 BasicComboIndex = 0;
+	void GrantOverdrive(float Seconds);
+	void Awaken(float Seconds, float StatPct = 0.25f);
+	void StartLimitBreak(float Seconds);
+	void AddLimitBreak(float Amount);
+	void AddLimitBreakFromDamage(float FinalDamage, bool bDealt);
+	void BeginGuard();
+	void OnPerfectParry(AKWUnitBase* Attacker);
+	void SetIFrames(float Seconds);
+	void BeginRecall(float Seconds);
+	void CancelRecall();
+	void SetInvulnerable(float Seconds);
+	void Respawn(const FVector& Location, const FRotator& Rotation);
+	FVector GetFountainLocation() const;
+	bool IsInFountain() const { return bInFountain; }
+	void SetInFountain(bool bIn);
+	/** Power rune pick-up: "haste" | "double_damage". */
+	void ApplyRune(FName RuneId);
+	/** Instant blink toward Target (max MaxDistCm), projected on the nav mesh; NS_FlashStep. */
+	bool BlinkTo(const FVector& Target, float MaxDistCm);
+	/** Heal Total HP spread over Seconds (healing potion). */
+	void AddHealOverTime(float Total, float Seconds);
+	/** Teleport pads (AKWArenaDirector): instant move + 45 s cooldown. */
+	void TeleportViaPad(const FVector& Destination, float CooldownSeconds);
+	double TeleportReadyTime = 0.0;
+	double LastHeroDamageTime = -100.0;
+
+	// ---------------- match stats (scoreboard) ----------------
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Stats") int32 Kills = 0;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Stats") int32 Deaths = 0;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Stats") int32 Assists = 0;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Stats") int32 LastHits = 0;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Stats") int32 Streak = 0;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Stats") float HeroDamageDealt = 0.f;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Stats") float DamageTaken = 0.f;
+	int32 MultiKillCount = 0;
+	double LastKillTime = -100.0;
+	UPROPERTY(Replicated) double RespawnAtTime = 0.0;
+	UPROPERTY(Replicated) bool bBot = true;
+	/** Player gameplay option (Options -> Game -> Auto attack): controls idle auto-acquisition for human heroes. */
+	bool bAutoAttackEnabled = true;
+
+	/** Server-synced time helper (identical on host and LAN clients). */
+	double GetSyncedTime() const;
+	/** Reassign this hero between human LAN player and AI bot cleanly on the server. */
+	void SetPlayerControlledState(bool bInPlayerHero);
+
+protected:
+	virtual void ApplyTint(const FLinearColor& Tint) override;
+	virtual void OnRep_TeamId() override;
+	virtual void OnStunChanged(bool bStunned) override;
+	void GrantAbilities();
+	void LevelUp();
+	void UpdateBuffs(float DeltaSeconds);
+	void ApplyClientClassVisuals();
+	UFUNCTION() void OnRep_ClassId();
+	UFUNCTION() void OnRep_CombatStats();
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "KW") TObjectPtr<UKWItemComponent> Items;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "KW") TObjectPtr<UKWClassEquipmentComponent> ClassEquipment;
+	/** Inner emissive ring in the class-form colour (tells the Kachi forms apart from the RTS camera). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "KW") TObjectPtr<UStaticMeshComponent> ClassRing;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> ClassRingMid;
+
+	UPROPERTY(ReplicatedUsing = OnRep_ClassId) FName RepClassId;
+	FName AppliedClientClassId;
+	FKWHeroClassDef ClassDef;
+	TArray<FKWSkillDef> Skills;
+	UPROPERTY(Replicated) int32 Level = 1;
+	UPROPERTY(Replicated) float Xp = 0.f;
+	UPROPERTY(Replicated) int32 SkillPoints = 1;
+	UPROPERTY(Replicated) int32 SkillRanks[6] = { 0, 0, 0, 0, 0, 0 };
+	UPROPERTY(Replicated) TArray<double> CooldownEnd;
+	UPROPERTY(Replicated) TArray<float> CooldownTotal;
+	TArray<FGameplayAbilitySpecHandle> AbilityHandles;
+	UPROPERTY(Replicated) bool bPlayerHero = false;
+	UPROPERTY(Replicated) float CurStr = 0.f;
+	UPROPERTY(Replicated) float CurAgi = 0.f;
+	UPROPERTY(Replicated) float CurInt = 0.f;
+
+	// Replicated combat attributes for LAN client HUD stat strips & attack-range indicators
+	UPROPERTY(ReplicatedUsing = OnRep_CombatStats) float RepAtk = 80.f;
+	UPROPERTY(ReplicatedUsing = OnRep_CombatStats) float RepArmor = 8.f;
+	UPROPERTY(ReplicatedUsing = OnRep_CombatStats) float RepMagicResist = 0.25f;
+	UPROPERTY(ReplicatedUsing = OnRep_CombatStats) float RepMoveSpeed = 660.f;
+	UPROPERTY(ReplicatedUsing = OnRep_CombatStats) float RepCritChance = 0.14f;
+	UPROPERTY(ReplicatedUsing = OnRep_CombatStats) float RepHealthRegen = 6.8f;
+	UPROPERTY(ReplicatedUsing = OnRep_CombatStats) float RepManaRegen = 4.4f;
+	UPROPERTY(ReplicatedUsing = OnRep_CombatStats) float RepAttackRange = 340.f;
+
+	UPROPERTY(Replicated) float LimitBreak = 0.f;
+	double LastCombatTime = -100.0;
+	UPROPERTY(Replicated) float OverdriveRemaining = 0.f;
+	UPROPERTY(Replicated) float AwakeningRemaining = 0.f;
+	float AwakeningStatPct = 0.25f;
+	UPROPERTY(Replicated) float LimitBreakRemaining = 0.f;
+	float GuardRemaining = 0.f;
+	float PerfectParryRemaining = 0.f;
+	float IFramesRemaining = 0.f;
+	float InvulnRemaining = 0.f;
+	float UnstoppableRemaining = 0.f;
+	UPROPERTY(Replicated) float RecallRemaining = 0.f;
+	UPROPERTY(Replicated) float RecallTotal = 4.f;
+	bool bLowHpPassive = false;
+	UPROPERTY(Replicated) bool bInFountain = false;
+	float HideCorpseTimer = 0.f;
+	UPROPERTY(Replicated) float HasteRemaining = 0.f;
+	UPROPERTY(Replicated) float DoubleDamageRemaining = 0.f;
+	float HotRemaining = 0.f;
+	float HotRate = 0.f;
+
+	UPROPERTY() TObjectPtr<UNiagaraComponent> HasteVfx;
+	UPROPERTY() TObjectPtr<UNiagaraComponent> DoubleDamageVfx;
+	UPROPERTY() TObjectPtr<UNiagaraComponent> AuraVfx;
+	UPROPERTY() TObjectPtr<UNiagaraComponent> RecallVfx;
+	UPROPERTY() TObjectPtr<UNiagaraComponent> FountainVfx;
+	UPROPERTY() TObjectPtr<UNiagaraComponent> GuardVfx;
+};

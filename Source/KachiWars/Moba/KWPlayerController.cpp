@@ -1,0 +1,1880 @@
+#include "KWPlayerController.h"
+#include "KachiWars.h"
+#include "KWAudioSubsystem.h"
+#include "KWCameraPawn.h"
+#include "KWEventsSubsystem.h"
+#include "KWGameMode.h"
+#include "KWGameState.h"
+#include "KWHeroAIController.h"
+#include "KWHeroCharacter.h"
+#include "KWItemComponent.h"
+#include "KWItems.h"
+#include "KWArenaDirector.h"
+#include "KWNeutralUnit.h"
+#include "KWSettingsSubsystem.h"
+#include "UI/KWHUD.h"
+#include "EnhancedInputComponent.h"
+#include "EnhancedInputSubsystems.h"
+#include "Framework/Application/SlateApplication.h"
+#include "InputAction.h"
+#include "InputMappingContext.h"
+#include "InputModifiers.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
+#include "Engine/World.h"
+#include "Net/UnrealNetwork.h"
+#include "UnrealClient.h"
+#include "Widgets/SViewport.h"
+
+AKWPlayerController::AKWPlayerController()
+{
+	bShowMouseCursor = true;
+	DefaultMouseCursor = EMouseCursor::Default;
+	bEnableClickEvents = false;
+	bAutoManageActiveCameraTarget = true;
+}
+
+void AKWPlayerController::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AKWPlayerController, ReplicatedHero);
+	DOREPLIFETIME(AKWPlayerController, bIsSpectator);
+	DOREPLIFETIME(AKWPlayerController, LobbyPlayerId);
+}
+
+void AKWPlayerController::BeginPlay()
+{
+	Super::BeginPlay();
+	if (IsLocalController())
+	{
+		if (UKWSettingsSubsystem* SettingsSub = UKWSettingsSubsystem::Get(this))
+		{
+			SettingsChangedHandle = SettingsSub->OnSettingsChanged.AddUObject(this, &AKWPlayerController::ApplyUserSettings);
+			ApplyUserSettings(SettingsSub->GetData());
+		}
+		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		{
+			Events->OnHeroRespawn.AddUniqueDynamic(this, &AKWPlayerController::HandleHeroRespawn);
+		}
+		UpdateMouseLockMode(true);
+	}
+	if (AKWCameraPawn* Cam = GetCameraPawn())
+	{
+		if (const AKWGameMode* GM = GetWorld()->GetAuthGameMode<AKWGameMode>())
+		{
+			Cam->SetBounds(GM->GetCameraBounds());
+		}
+		else if (const AKWGameState* GS = GetWorld()->GetGameState<AKWGameState>())
+		{
+			Cam->SetBounds(GS->GetCameraBounds());
+		}
+	}
+	if (!HasAuthority() && bIsSpectator)
+	{
+		OnRep_SpectatorMode();
+	}
+	else if (!HasAuthority() && ReplicatedHero)
+	{
+		OnRep_ControlledHero();
+	}
+}
+
+void AKWPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (SettingsChangedHandle.IsValid())
+	{
+		if (UKWSettingsSubsystem* SettingsSub = UKWSettingsSubsystem::Get(this))
+		{
+			SettingsSub->OnSettingsChanged.Remove(SettingsChangedHandle);
+		}
+		SettingsChangedHandle.Reset();
+	}
+	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+	{
+		Events->OnHeroRespawn.RemoveDynamic(this, &AKWPlayerController::HandleHeroRespawn);
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+const FKWUserSettingsData& AKWPlayerController::GetSettings() const
+{
+	static const FKWUserSettingsData Fallback;
+	if (const UKWSettingsSubsystem* Sub = UKWSettingsSubsystem::Get(this))
+	{
+		return Sub->GetData();
+	}
+	return Fallback;
+}
+
+void AKWPlayerController::ApplyUserSettings(const FKWUserSettingsData& Settings)
+{
+	bEdgePanEnabled = !bAutoPlayView && Settings.bEdgePanEnabled;
+	EdgePanSetting = Settings.MouseCameraSpeed <= 0 ? 0.f : (0.20f + (Settings.MouseCameraSpeed / 100.f) * 1.10f);
+	if (AKWCameraPawn* Cam = GetCameraPawn())
+	{
+		Cam->SetSmoothCamera(Settings.bEnableSmoothCamera);
+		Cam->SetCameraLockMode(bIsSpectator ? EKWCameraLockMode::FixedOffset : Settings.CameraLockMode);
+		Cam->SetMaxZoomLimit(bIsSpectator ? 46.f : AKWCameraPawn::MaxZoom);
+	}
+	if (!Settings.bTargetHeroesOnlyToggle)
+	{
+		bTargetHeroesOnlyToggled = false;
+	}
+	if (!bIsSpectator && GetHero())
+	{
+		RequestSetAutoAttack(Settings.bAutoAttack);
+	}
+	RebuildInputMappings();
+	UpdateMouseLockMode(true);
+}
+
+bool AKWPlayerController::IsTargetHeroesOnlyActive() const
+{
+	return GetSettings().bTargetHeroesOnlyToggle ? bTargetHeroesOnlyToggled : bTargetHeroesOnlyHeld;
+}
+
+void AKWPlayerController::HandleHeroRespawn(AKWHeroCharacter* RespawnedHero)
+{
+	if (!IsLocalController() || bAutoPlayView || !RespawnedHero || RespawnedHero != GetHero())
+	{
+		return;
+	}
+	if (GetSettings().bMoveCameraOnRevive)
+	{
+		SelectUnit(RespawnedHero);
+		if (AKWCameraPawn* Cam = GetCameraPawn())
+		{
+			Cam->SetFollowTarget(RespawnedHero);
+			Cam->CenterOnActor(RespawnedHero, !GetSettings().bEnableSmoothCamera);
+		}
+	}
+}
+
+void AKWPlayerController::OnRep_ControlledHero()
+{
+	if (!HasAuthority() && !bIsSpectator && ReplicatedHero)
+	{
+		SetControlledHero(ReplicatedHero, false);
+	}
+}
+
+void AKWPlayerController::OnRep_SpectatorMode()
+{
+	if (!HasAuthority())
+	{
+		SetSpectatorMode(bIsSpectator);
+	}
+}
+
+void AKWPlayerController::SetSpectatorMode(bool bEnable)
+{
+	if (HasAuthority())
+	{
+		bIsSpectator = bEnable;
+		if (bEnable)
+		{
+			ReplicatedHero = nullptr;
+		}
+	}
+	if (bEnable)
+	{
+		Hero = nullptr;
+		bAutoPlayView = false;
+		bSpectatorCamInitialized = false;
+		CancelTargeting();
+		ApplySpectatorCameraSetup();
+	}
+	else
+	{
+		bSpectatorCamInitialized = false;
+		SpectatedHero = nullptr;
+		if (AKWCameraPawn* Cam = GetCameraPawn())
+		{
+			Cam->SetMaxZoomLimit(AKWCameraPawn::MaxZoom);
+		}
+	}
+}
+
+void AKWPlayerController::ApplySpectatorCameraSetup()
+{
+	AKWCameraPawn* Cam = GetCameraPawn();
+	if (!Cam)
+	{
+		return;
+	}
+	if (const AKWGameMode* GM = GetWorld()->GetAuthGameMode<AKWGameMode>())
+	{
+		Cam->SetBounds(GM->GetCameraBounds());
+	}
+	else if (const AKWGameState* GS = GetWorld()->GetGameState<AKWGameState>())
+	{
+		Cam->SetBounds(GS->GetCameraBounds());
+	}
+	Cam->ClearMenuShowcaseView();
+	Cam->SetMaxZoomLimit(46.f);
+	Cam->SetCameraLockMode(EKWCameraLockMode::FixedOffset);
+	Cam->SetLocked(false);
+	Cam->SetSoftFollow(false);
+	Cam->SetHoldFollow(false);
+	Cam->SetFollowTarget(nullptr);
+	Cam->CenterOn(FVector::ZeroVector, true);
+	Cam->SetZoom(28.f);
+	float ZoomM = 0.f;
+	if (FParse::Value(FCommandLine::Get(), TEXT("KWCamZoom="), ZoomM) && ZoomM > 0.f)
+	{
+		Cam->SetZoom(ZoomM);
+	}
+	if (const UKWSettingsSubsystem* Sub = UKWSettingsSubsystem::Get(this))
+	{
+		Cam->SetSmoothCamera(Sub->GetData().bEnableSmoothCamera);
+		bEdgePanEnabled = Sub->GetData().bEdgePanEnabled;
+	}
+	bSpectatorCamInitialized = true;
+	if (IsLocalController())
+	{
+		UpdateMouseLockMode(true);
+	}
+	if (!SpectatedHero.IsValid())
+	{
+		if (AKWHeroCharacter* Initial = GetSpectatedHero())
+		{
+			SpectatedHero = Initial;
+			SelectUnit(Initial);
+		}
+	}
+}
+
+TArray<AKWHeroCharacter*> AKWPlayerController::GetAllSpectatableHeroes() const
+{
+	TArray<AKWHeroCharacter*> All;
+	if (const AKWGameState* GS = GetWorld() ? GetWorld()->GetGameState<AKWGameState>() : nullptr)
+	{
+		All.Append(GS->GetTeamHeroes(KWTeam::Red));
+		All.Append(GS->GetTeamHeroes(KWTeam::Blue));
+	}
+	return All;
+}
+
+AKWHeroCharacter* AKWPlayerController::GetSpectatedHero() const
+{
+	if (SpectatedHero.IsValid())
+	{
+		return SpectatedHero.Get();
+	}
+	const TArray<AKWHeroCharacter*> All = GetAllSpectatableHeroes();
+	for (AKWHeroCharacter* H : All)
+	{
+		if (H && !H->IsDead())
+		{
+			return H;
+		}
+	}
+	return All.Num() > 0 ? All[0] : nullptr;
+}
+
+void AKWPlayerController::SpectateHero(AKWHeroCharacter* TargetHero, bool bLockCamera)
+{
+	if (!bIsSpectator || !TargetHero)
+	{
+		return;
+	}
+	SpectatedHero = TargetHero;
+	SelectUnit(TargetHero);
+	if (AKWCameraPawn* Cam = GetCameraPawn())
+	{
+		Cam->ClearMenuShowcaseView();
+		Cam->SetFollowTarget(TargetHero);
+		Cam->SetTeamSign(TargetHero->GetTeam() == KWTeam::Red ? 1.f : -1.f);
+		Cam->CenterOnActor(TargetHero, !GetSettings().bEnableSmoothCamera);
+		Cam->SetLocked(bLockCamera);
+		Cam->SetSoftFollow(false);
+		Cam->SetHoldFollow(false);
+	}
+}
+
+void AKWPlayerController::SpectateHeroByIndex(int32 HeroIndex, bool bLockCamera)
+{
+	const TArray<AKWHeroCharacter*> All = GetAllSpectatableHeroes();
+	if (All.IsValidIndex(HeroIndex))
+	{
+		SpectateHero(All[HeroIndex], bLockCamera);
+	}
+}
+
+void AKWPlayerController::SpectateCycleHero(int32 Direction)
+{
+	const TArray<AKWHeroCharacter*> All = GetAllSpectatableHeroes();
+	if (All.Num() == 0)
+	{
+		return;
+	}
+	const int32 Cur = SpectatedHero.IsValid() ? All.IndexOfByKey(SpectatedHero.Get()) : INDEX_NONE;
+	const int32 Step = Direction >= 0 ? 1 : -1;
+	int32 Next = 0;
+	if (Cur == INDEX_NONE)
+	{
+		Next = Step > 0 ? 0 : (All.Num() - 1);
+	}
+	else
+	{
+		Next = (Cur + Step + All.Num()) % All.Num();
+	}
+	SpectateHero(All[Next], true);
+}
+
+void AKWPlayerController::SpectateFreeCam()
+{
+	if (!bIsSpectator)
+	{
+		return;
+	}
+	if (AKWCameraPawn* Cam = GetCameraPawn())
+	{
+		Cam->SetLocked(false);
+		Cam->SetSoftFollow(false);
+		Cam->SetHoldFollow(false);
+	}
+}
+
+void AKWPlayerController::SpectateCenterArena()
+{
+	if (!bIsSpectator)
+	{
+		return;
+	}
+	SpectateFreeCam();
+	if (AKWCameraPawn* Cam = GetCameraPawn())
+	{
+		Cam->CenterOn(FVector::ZeroVector, false);
+		Cam->SetZoom(30.f);
+	}
+}
+
+bool AKWPlayerController::IsSpectatorFollowing() const
+{
+	const AKWCameraPawn* Cam = GetCameraPawn();
+	return bIsSpectator && Cam && (Cam->IsLocked() || Cam->IsSoftFollowing()) && Cam->GetFollowTarget() != nullptr;
+}
+
+AKWCameraPawn* AKWPlayerController::GetCameraPawn() const
+{
+	return Cast<AKWCameraPawn>(GetPawn());
+}
+
+void AKWPlayerController::SetControlledHero(AKWHeroCharacter* InHero, bool bAutoPlay)
+{
+	if (HasAuthority())
+	{
+		bIsSpectator = false;
+		ReplicatedHero = InHero;
+	}
+	bSpectatorCamInitialized = false;
+	SpectatedHero = nullptr;
+	Hero = InHero;
+	bAutoPlayView = bAutoPlay;
+	SelectUnit(InHero);
+	if (AKWCameraPawn* Cam = GetCameraPawn())
+	{
+		if (const AKWGameMode* GM = GetWorld()->GetAuthGameMode<AKWGameMode>())
+		{
+			Cam->SetBounds(GM->GetCameraBounds());
+		}
+		else if (const AKWGameState* GS = GetWorld()->GetGameState<AKWGameState>())
+		{
+			Cam->SetBounds(GS->GetCameraBounds());
+		}
+		Cam->ClearMenuShowcaseView();
+		Cam->SetMaxZoomLimit(AKWCameraPawn::MaxZoom);
+		Cam->SetFollowTarget(InHero);
+		if (InHero)
+		{
+			Cam->SetTeamSign(InHero->GetTeam() == KWTeam::Red ? 1.f : -1.f);
+			Cam->CenterOnActor(InHero, true);
+		}
+		// Free camera by default (spec); unattended autoplay runs follow the hero.
+		Cam->SetLocked(bAutoPlay);
+		Cam->SetSoftFollow(false);
+		Cam->SetHoldFollow(false);
+		if (const UKWSettingsSubsystem* Sub = UKWSettingsSubsystem::Get(this))
+		{
+			Cam->SetSmoothCamera(Sub->GetData().bEnableSmoothCamera);
+			Cam->SetCameraLockMode(Sub->GetData().CameraLockMode);
+		}
+		// Test hook: -KWCamZoom=N (metres, 12..36) for close-up verification shots.
+		float ZoomM = 0.f;
+		if (FParse::Value(FCommandLine::Get(), TEXT("KWCamZoom="), ZoomM) && ZoomM > 0.f)
+		{
+			Cam->SetZoom(ZoomM);
+		}
+		// Test hook: -KWCamFollow=boss|camp|rune — the locked autoplay camera tracks that objective while it is active.
+		FParse::Value(FCommandLine::Get(), TEXT("KWCamFollow="), CamFollowMode);
+	}
+	if (bAutoPlay)
+	{
+		bEdgePanEnabled = false;
+	}
+	else if (IsLocalController())
+	{
+		const FKWUserSettingsData& S = GetSettings();
+		bEdgePanEnabled = S.bEdgePanEnabled;
+		RequestSetAutoAttack(S.bAutoAttack);
+		UpdateMouseLockMode(true);
+	}
+}
+
+// ----------------------------------------------------------------------------------------------- Local / LAN RPCs
+
+void AKWPlayerController::RequestMoveTo(const FVector& Destination)
+{
+	if (bIsSpectator) return;
+	bLastOrderWasMove = true;
+	if (AKWHeroCharacter* H = GetHero())
+	{
+		if (!H->IsDead())
+		{
+			if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this))
+			{
+				Audio->PlayHeroVoice(H->GetClassDef().Id, TEXT("move"));
+			}
+		}
+	}
+	if (HasAuthority()) { ServerMoveTo_Implementation(Destination); }
+	else { ServerMoveTo(Destination); }
+}
+
+void AKWPlayerController::RequestAttackTarget(AKWUnitBase* Target)
+{
+	if (bIsSpectator) return;
+	bLastOrderWasMove = false;
+	if (AKWHeroCharacter* H = GetHero())
+	{
+		if (!H->IsDead() && Target)
+		{
+			if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this))
+			{
+				Audio->PlayHeroVoice(H->GetClassDef().Id, TEXT("attack"));
+			}
+		}
+	}
+	if (HasAuthority()) { ServerAttackTarget_Implementation(Target); }
+	else { ServerAttackTarget(Target); }
+}
+
+void AKWPlayerController::RequestFaceLocation(const FVector& Location)
+{
+	if (bIsSpectator) return;
+	if (HasAuthority()) { ServerFaceLocation_Implementation(Location); }
+	else { ServerFaceLocation(Location); }
+}
+
+void AKWPlayerController::RequestCastSlot(EKWSkillSlot Slot, const FVector& TargetLocation, AKWUnitBase* TargetUnit)
+{
+	if (bIsSpectator) return;
+	if (HasAuthority()) { ServerCastSlot_Implementation(Slot, TargetLocation, TargetUnit); }
+	else { ServerCastSlot(Slot, TargetLocation, TargetUnit); }
+}
+
+void AKWPlayerController::RequestLevelUpSkill(EKWSkillSlot Slot)
+{
+	if (bIsSpectator) return;
+	if (HasAuthority()) { ServerLevelUpSkill_Implementation(Slot); }
+	else { ServerLevelUpSkill(Slot); }
+}
+
+void AKWPlayerController::RequestBuyItem(FName ItemId)
+{
+	if (bIsSpectator) return;
+	if (HasAuthority()) { ServerBuyItem_Implementation(ItemId); }
+	else { ServerBuyItem(ItemId); }
+}
+
+void AKWPlayerController::RequestSellItem(int32 SlotIndex)
+{
+	if (bIsSpectator) return;
+	if (HasAuthority()) { ServerSellItem_Implementation(SlotIndex); }
+	else { ServerSellItem(SlotIndex); }
+}
+
+void AKWPlayerController::RequestUseItemSlotAt(int32 SlotIndex, bool bHasTarget, const FVector& TargetLocation)
+{
+	if (bIsSpectator) return;
+	if (HasAuthority()) { ServerUseItemSlotAt_Implementation(SlotIndex, bHasTarget, TargetLocation); }
+	else { ServerUseItemSlotAt(SlotIndex, bHasTarget, TargetLocation); }
+}
+
+void AKWPlayerController::RequestSetAutoAttack(bool bEnabled)
+{
+	if (bIsSpectator) return;
+	if (HasAuthority()) { ServerSetAutoAttack_Implementation(bEnabled); }
+	else { ServerSetAutoAttack(bEnabled); }
+}
+
+void AKWPlayerController::ServerMoveTo_Implementation(FVector Destination)
+{
+	if (bIsSpectator) return;
+	AKWHeroCharacter* H = GetHero();
+	if (AKWHeroAIController* C = H ? H->GetHeroController() : nullptr)
+	{
+		C->IssueMove(Destination);
+	}
+}
+
+void AKWPlayerController::ServerAttackTarget_Implementation(AKWUnitBase* Target)
+{
+	if (bIsSpectator) return;
+	AKWHeroCharacter* H = GetHero();
+	if (AKWHeroAIController* C = H ? H->GetHeroController() : nullptr)
+	{
+		if (Target && Target->IsTargetable() && Target->GetTeam() != H->GetTeam())
+		{
+			C->IssueAttack(Target);
+		}
+	}
+}
+
+void AKWPlayerController::ServerFaceLocation_Implementation(FVector Location)
+{
+	if (bIsSpectator) return;
+	if (AKWHeroCharacter* H = GetHero())
+	{
+		if (!H->IsDead() && !H->IsBusy())
+		{
+			H->FaceLocation(Location);
+		}
+	}
+}
+
+void AKWPlayerController::ServerCastSlot_Implementation(EKWSkillSlot Slot, FVector TargetLocation, AKWUnitBase* TargetUnit)
+{
+	if (bIsSpectator) return;
+	if (AKWHeroCharacter* H = GetHero())
+	{
+		H->CastSlot(Slot, TargetLocation, TargetUnit);
+	}
+}
+
+void AKWPlayerController::ServerLevelUpSkill_Implementation(EKWSkillSlot Slot)
+{
+	if (bIsSpectator) return;
+	if (AKWHeroCharacter* H = GetHero())
+	{
+		H->LevelUpSkill(Slot);
+	}
+}
+
+void AKWPlayerController::ServerBuyItem_Implementation(FName ItemId)
+{
+	if (bIsSpectator) return;
+	if (AKWHeroCharacter* H = GetHero())
+	{
+		if (UKWItemComponent* Items = H->GetItems())
+		{
+			const bool bOk = Items->BuyItem(ItemId);
+			if (!IsLocalController())
+			{
+				const FKWItemDef* Def = UKWItemData::Find(ItemId);
+				if (bOk && Def)
+				{
+					ClientPlayUiSfx(Def->IsFusion() ? TEXT("shop_forge") : TEXT("shop_buy"));
+				}
+				const FText Msg = bOk && Def
+					? FText::Format(NSLOCTEXT("KW", "LanBought", "Purchased {0}"), Def->DisplayName)
+					: Items->GetBuyBlocker(ItemId);
+				if (!Msg.IsEmpty())
+				{
+					ClientToast(Msg);
+				}
+			}
+		}
+	}
+}
+
+void AKWPlayerController::ServerSellItem_Implementation(int32 SlotIndex)
+{
+	if (bIsSpectator) return;
+	if (AKWHeroCharacter* H = GetHero())
+	{
+		if (UKWItemComponent* Items = H->GetItems())
+		{
+			const FName ItemId = Items->GetItemInSlot(SlotIndex);
+			const FKWItemDef* Def = UKWItemData::Find(ItemId);
+			const int32 Refund = Items->GetSellValue(SlotIndex);
+			const bool bOk = Items->SellItem(SlotIndex);
+			if (!IsLocalController())
+			{
+				if (bOk)
+				{
+					ClientPlayUiSfx(TEXT("shop_sell"));
+				}
+				const FText Msg = bOk && Def
+					? FText::Format(NSLOCTEXT("KW", "LanSold", "Sold {0} for +{1} g"), Def->DisplayName, FText::AsNumber(Refund))
+					: NSLOCTEXT("KW", "LanSellRange", "Not in shop range (return to base to sell)");
+				ClientToast(Msg);
+			}
+		}
+	}
+}
+
+void AKWPlayerController::ServerSetAutoAttack_Implementation(bool bEnabled)
+{
+	if (bIsSpectator) return;
+	if (AKWHeroCharacter* H = GetHero())
+	{
+		H->bAutoAttackEnabled = bEnabled;
+	}
+}
+
+void AKWPlayerController::ServerUseItemSlotAt_Implementation(int32 SlotIndex, bool bHasTarget, FVector TargetLocation)
+{
+	if (bIsSpectator) return;
+	if (AKWHeroCharacter* H = GetHero())
+	{
+		if (UKWItemComponent* Items = H->GetItems())
+		{
+			if (bHasTarget)
+			{
+				Items->UseItemSlotAt(SlotIndex, TargetLocation);
+			}
+			else
+			{
+				Items->UseItemSlot(SlotIndex);
+			}
+		}
+	}
+}
+
+void AKWPlayerController::ClientToast_Implementation(const FText& Message)
+{
+	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+	{
+		Events->Toast(Message);
+	}
+}
+
+void AKWPlayerController::ClientPlayUiSfx_Implementation(FName CueId)
+{
+	if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this))
+	{
+		Audio->PlayUiSfx(CueId);
+	}
+}
+
+// ------------------------------------------------------------------------------- Lobby & Hero Select Unified RPCs
+
+void AKWPlayerController::RequestLobbyJoinSlot(uint8 Team, int32 SlotIndex)
+{
+	if (HasAuthority()) { ServerLobbyJoinSlot_Implementation(Team, SlotIndex); }
+	else { ServerLobbyJoinSlot(Team, SlotIndex); }
+}
+
+void AKWPlayerController::RequestLobbyToggleReady()
+{
+	if (HasAuthority()) { ServerLobbyToggleReady_Implementation(); }
+	else { ServerLobbyToggleReady(); }
+}
+
+void AKWPlayerController::RequestLobbySendChat(const FString& Message)
+{
+	if (Message.TrimStartAndEnd().IsEmpty()) return;
+	if (HasAuthority()) { ServerLobbySendChat_Implementation(Message); }
+	else { ServerLobbySendChat(Message); }
+}
+
+void AKWPlayerController::RequestLobbySetSettings(int32 NewTeamSize, int32 NewKillLimit, bool bFillBots)
+{
+	if (HasAuthority()) { ServerLobbySetSettings_Implementation(NewTeamSize, NewKillLimit, bFillBots); }
+	else { ServerLobbySetSettings(NewTeamSize, NewKillLimit, bFillBots); }
+}
+
+void AKWPlayerController::RequestLobbyBalancedShuffle()
+{
+	if (HasAuthority()) { ServerLobbyBalancedShuffle_Implementation(); }
+	else { ServerLobbyBalancedShuffle(); }
+}
+
+void AKWPlayerController::RequestLobbySwapTeams()
+{
+	if (HasAuthority()) { ServerLobbySwapTeams_Implementation(); }
+	else { ServerLobbySwapTeams(); }
+}
+
+void AKWPlayerController::RequestLobbyKickPlayer(int32 TargetPlayerId)
+{
+	if (HasAuthority()) { ServerLobbyKickPlayer_Implementation(TargetPlayerId); }
+	else { ServerLobbyKickPlayer(TargetPlayerId); }
+}
+
+void AKWPlayerController::RequestLobbyStartHeroSelect()
+{
+	if (HasAuthority()) { ServerLobbyStartHeroSelect_Implementation(); }
+	else { ServerLobbyStartHeroSelect(); }
+}
+
+void AKWPlayerController::RequestHeroSelectHover(FName ClassId)
+{
+	if (HasAuthority()) { ServerHeroSelectHover_Implementation(ClassId); }
+	else { ServerHeroSelectHover(ClassId); }
+}
+
+void AKWPlayerController::RequestHeroSelectLockIn(FName ClassId)
+{
+	if (HasAuthority()) { ServerHeroSelectLockIn_Implementation(ClassId); }
+	else { ServerHeroSelectLockIn(ClassId); }
+}
+
+void AKWPlayerController::RequestHeroSelectBackToLobby()
+{
+	if (HasAuthority()) { ServerHeroSelectBackToLobby_Implementation(); }
+	else { ServerHeroSelectBackToLobby(); }
+}
+
+void AKWPlayerController::RequestHeroSelectForceStart()
+{
+	if (HasAuthority()) { ServerHeroSelectForceStart_Implementation(); }
+	else { ServerHeroSelectForceStart(); }
+}
+
+void AKWPlayerController::ServerLobbyJoinSlot_Implementation(uint8 Team, int32 SlotIndex)
+{
+	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
+	{
+		GM->LobbyJoinSlot(this, Team, SlotIndex);
+	}
+}
+
+void AKWPlayerController::ServerLobbyToggleReady_Implementation()
+{
+	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
+	{
+		GM->LobbyToggleReady(this);
+	}
+}
+
+void AKWPlayerController::ServerLobbySendChat_Implementation(const FString& Message)
+{
+	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
+	{
+		GM->LobbySendChat(this, Message);
+	}
+}
+
+void AKWPlayerController::ServerLobbySetSettings_Implementation(int32 NewTeamSize, int32 NewKillLimit, bool bFillBots)
+{
+	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
+	{
+		GM->LobbySetSettings(this, NewTeamSize, NewKillLimit, bFillBots);
+	}
+}
+
+void AKWPlayerController::ServerLobbyBalancedShuffle_Implementation()
+{
+	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
+	{
+		GM->LobbyBalancedShuffle(this);
+	}
+}
+
+void AKWPlayerController::ServerLobbySwapTeams_Implementation()
+{
+	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
+	{
+		GM->LobbySwapTeams(this);
+	}
+}
+
+void AKWPlayerController::ServerLobbyKickPlayer_Implementation(int32 TargetPlayerId)
+{
+	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
+	{
+		GM->LobbyKickPlayer(this, TargetPlayerId);
+	}
+}
+
+void AKWPlayerController::ServerLobbyStartHeroSelect_Implementation()
+{
+	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
+	{
+		GM->LobbyStartHeroSelect(this);
+	}
+}
+
+void AKWPlayerController::ServerHeroSelectHover_Implementation(FName ClassId)
+{
+	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
+	{
+		GM->HeroSelectHover(this, ClassId);
+	}
+}
+
+void AKWPlayerController::ServerHeroSelectLockIn_Implementation(FName ClassId)
+{
+	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
+	{
+		GM->HeroSelectLockIn(this, ClassId);
+	}
+}
+
+void AKWPlayerController::ServerHeroSelectBackToLobby_Implementation()
+{
+	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
+	{
+		GM->HeroSelectBackToLobby(this);
+	}
+}
+
+void AKWPlayerController::ServerHeroSelectForceStart_Implementation()
+{
+	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
+	{
+		GM->HeroSelectForceStart(this);
+	}
+}
+
+void AKWPlayerController::SelectUnit(AKWUnitBase* Unit)
+{
+	if (Selected.Get() != Unit)
+	{
+		Selected = Unit;
+		OnSelectionChanged.Broadcast(Unit);
+	}
+}
+
+UInputAction* AKWPlayerController::MakeAction(FName Name, int32 ValueType)
+{
+	UInputAction* A = NewObject<UInputAction>(this, Name);
+	A->ValueType = (EInputActionValueType)ValueType;
+	Actions.Add(A);
+	return A;
+}
+
+void AKWPlayerController::SetupInputComponent()
+{
+	Super::SetupInputComponent();
+	UEnhancedInputComponent* EIC = Cast<UEnhancedInputComponent>(InputComponent);
+	if (!EIC)
+	{
+		UE_LOG(LogKachiWars, Warning, TEXT("KW: Enhanced Input component missing — check DefaultInput.ini"));
+		return;
+	}
+	MappingContext = NewObject<UInputMappingContext>(this, TEXT("IMC_KachiWars"));
+	const int32 Bool = (int32)EInputActionValueType::Boolean;
+
+	IA_Command = MakeAction(TEXT("IA_Command"), Bool);
+	EIC->BindAction(IA_Command, ETriggerEvent::Started, this, &AKWPlayerController::OnCommand);
+	EIC->BindAction(IA_Command, ETriggerEvent::Triggered, this, &AKWPlayerController::OnCommandHeld);
+
+	IA_Select = MakeAction(TEXT("IA_Select"), Bool);
+	EIC->BindAction(IA_Select, ETriggerEvent::Started, this, &AKWPlayerController::OnSelect);
+
+	IA_Zoom = MakeAction(TEXT("IA_Zoom"), (int32)EInputActionValueType::Axis1D);
+	EIC->BindAction(IA_Zoom, ETriggerEvent::Triggered, this, &AKWPlayerController::OnZoom);
+
+	IA_DragPan = MakeAction(TEXT("IA_DragPan"), Bool);
+	EIC->BindActionValueLambda(IA_DragPan, ETriggerEvent::Started, [this](const FInputActionValue&) { bMmbDown = true; });
+	EIC->BindActionValueLambda(IA_DragPan, ETriggerEvent::Completed, [this](const FInputActionValue&) { bMmbDown = false; });
+
+	IA_PanKeys = MakeAction(TEXT("IA_PanKeys"), (int32)EInputActionValueType::Axis2D);
+	EIC->BindAction(IA_PanKeys, ETriggerEvent::Triggered, this, &AKWPlayerController::OnPanKeys);
+	EIC->BindActionValueLambda(IA_PanKeys, ETriggerEvent::Completed, [this](const FInputActionValue&) { PanKeys = FVector2D::ZeroVector; });
+
+	struct FSkillBind { const TCHAR* Name; void (AKWPlayerController::*OnPress)(); void (AKWPlayerController::*OnRelease)(); };
+	const FSkillBind SkillBinds[6] = {
+		{ TEXT("IA_SkillQ"), &AKWPlayerController::OnSkillQPressed, &AKWPlayerController::OnSkillQReleased },
+		{ TEXT("IA_SkillW"), &AKWPlayerController::OnSkillWPressed, &AKWPlayerController::OnSkillWReleased },
+		{ TEXT("IA_SkillE"), &AKWPlayerController::OnSkillEPressed, &AKWPlayerController::OnSkillEReleased },
+		{ TEXT("IA_SkillD"), &AKWPlayerController::OnSkillDPressed, &AKWPlayerController::OnSkillDReleased },
+		{ TEXT("IA_SkillR"), &AKWPlayerController::OnSkillRPressed, &AKWPlayerController::OnSkillRReleased },
+		{ TEXT("IA_SkillF"), &AKWPlayerController::OnSkillFPressed, &AKWPlayerController::OnSkillFReleased },
+	};
+	for (int32 I = 0; I < 6; ++I)
+	{
+		IA_Skill[I] = MakeAction(SkillBinds[I].Name, Bool);
+		EIC->BindAction(IA_Skill[I], ETriggerEvent::Started, this, SkillBinds[I].OnPress);
+		EIC->BindAction(IA_Skill[I], ETriggerEvent::Completed, this, SkillBinds[I].OnRelease);
+	}
+
+	// Space (Flash Step): tap triggers Flicker/Blink immediately; holding centers & follows hero like F1.
+	IA_FlashStep = MakeAction(TEXT("IA_FlashStep"), Bool);
+	EIC->BindAction(IA_FlashStep, ETriggerEvent::Started, this, &AKWPlayerController::OnFlashPressed);
+	EIC->BindAction(IA_FlashStep, ETriggerEvent::Completed, this, &AKWPlayerController::OnFlashReleased);
+
+	// F1 (Select / Center Hero): press selects hero and tracks while moving; holding keeps camera locked on hero.
+	IA_CenterHero = MakeAction(TEXT("IA_CenterHero"), Bool);
+	EIC->BindAction(IA_CenterHero, ETriggerEvent::Started, this, &AKWPlayerController::OnCenterHeroPressed);
+	EIC->BindAction(IA_CenterHero, ETriggerEvent::Completed, this, &AKWPlayerController::OnCenterHeroReleased);
+
+	IA_TargetHeroesOnly = MakeAction(TEXT("IA_TargetHeroesOnly"), Bool);
+	EIC->BindAction(IA_TargetHeroesOnly, ETriggerEvent::Started, this, &AKWPlayerController::OnTargetHeroesOnlyPressed);
+	EIC->BindAction(IA_TargetHeroesOnly, ETriggerEvent::Completed, this, &AKWPlayerController::OnTargetHeroesOnlyReleased);
+
+	IA_AttackMove = MakeAction(TEXT("IA_AttackMove"), Bool);
+	EIC->BindAction(IA_AttackMove, ETriggerEvent::Started, this, &AKWPlayerController::OnAttackMove);
+
+	IA_Guard = MakeAction(TEXT("IA_Guard"), Bool);
+	EIC->BindAction(IA_Guard, ETriggerEvent::Started, this, &AKWPlayerController::OnGuard);
+
+	IA_Recall = MakeAction(TEXT("IA_Recall"), Bool);
+	EIC->BindAction(IA_Recall, ETriggerEvent::Started, this, &AKWPlayerController::OnRecall);
+
+	IA_CameraLock = MakeAction(TEXT("IA_CameraLock"), Bool);
+	EIC->BindAction(IA_CameraLock, ETriggerEvent::Started, this, &AKWPlayerController::OnToggleLock);
+
+	void (AKWPlayerController::*ItemFns[6])() = {
+		&AKWPlayerController::OnItem1, &AKWPlayerController::OnItem2, &AKWPlayerController::OnItem3,
+		&AKWPlayerController::OnItem4, &AKWPlayerController::OnItem5, &AKWPlayerController::OnItem6
+	};
+	for (int32 I = 0; I < 6; ++I)
+	{
+		IA_Item[I] = MakeAction(*FString::Printf(TEXT("IA_Item%d"), I + 1), Bool);
+		EIC->BindAction(IA_Item[I], ETriggerEvent::Started, this, ItemFns[I]);
+	}
+
+	RebuildInputMappings();
+}
+
+void AKWPlayerController::RebuildInputMappings()
+{
+	if (!MappingContext)
+	{
+		return;
+	}
+	UInputMappingContext* IMC = MappingContext;
+	IMC->UnmapAll();
+
+	const FKWUserSettingsData& S = GetSettings();
+	auto SafeMap = [&](UInputAction* Act, const FKey& Key)
+	{
+		if (Act && Key.IsValid())
+		{
+			IMC->MapKey(Act, Key);
+		}
+	};
+
+	SafeMap(IA_Command, EKeys::RightMouseButton);
+	SafeMap(IA_Select, EKeys::LeftMouseButton);
+	SafeMap(IA_Zoom, EKeys::MouseWheelAxis);
+	SafeMap(IA_DragPan, EKeys::MiddleMouseButton);
+
+	if (IA_PanKeys)
+	{
+		IMC->MapKey(IA_PanKeys, EKeys::Right);
+		IMC->MapKey(IA_PanKeys, EKeys::Left).Modifiers.Add(NewObject<UInputModifierNegate>(this));
+		IMC->MapKey(IA_PanKeys, EKeys::Up).Modifiers.Add(NewObject<UInputModifierSwizzleAxis>(this));
+		FEnhancedActionKeyMapping& Down = IMC->MapKey(IA_PanKeys, EKeys::Down);
+		Down.Modifiers.Add(NewObject<UInputModifierSwizzleAxis>(this));
+		Down.Modifiers.Add(NewObject<UInputModifierNegate>(this));
+	}
+
+	for (int32 I = 0; I < 6; ++I)
+	{
+		SafeMap(IA_Skill[I], S.SkillKeys[I]);
+		SafeMap(IA_Item[I], S.ItemKeys[I]);
+	}
+	SafeMap(IA_FlashStep, S.FlashKey);
+	SafeMap(IA_Guard, S.GuardKey);
+	SafeMap(IA_Recall, S.RecallKey);
+	SafeMap(IA_AttackMove, S.AttackMoveKey);
+	SafeMap(IA_CameraLock, S.CameraLockKey);
+	SafeMap(IA_CenterHero, S.CenterHeroKey);
+	SafeMap(IA_TargetHeroesOnly, S.TargetHeroesOnlyKey);
+
+	if (ULocalPlayer* LP = GetLocalPlayer())
+	{
+		if (UEnhancedInputLocalPlayerSubsystem* Sub = LP->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
+		{
+			if (!Sub->HasMappingContext(IMC))
+			{
+				Sub->AddMappingContext(IMC, 0);
+			}
+			else
+			{
+				Sub->RequestRebuildControlMappings();
+			}
+		}
+	}
+}
+
+bool AKWPlayerController::IsKeyHeld(const FKey& A, const FKey& B) const
+{
+	return IsInputKeyDown(A) || IsInputKeyDown(B);
+}
+
+bool AKWPlayerController::IsHudBlockingGameplay() const
+{
+	if (const AKWHUD* Hud = Cast<AKWHUD>(GetHUD()))
+	{
+		return Hud->IsInMainMenu() || Hud->IsInRoomLobby() || Hud->IsInHeroSelect() || Hud->IsPauseMenuOpen() || Hud->IsOptionsOpen() || Hud->IsEndScreenVisible();
+	}
+	return false;
+}
+
+bool AKWPlayerController::IsGameplayInputBlocked() const
+{
+	if (IsPaused() || IsHudBlockingGameplay())
+	{
+		return true;
+	}
+	const UWorld* W = GetWorld();
+	const AKWGameMode* GM = W ? W->GetAuthGameMode<AKWGameMode>() : nullptr;
+	if (GM && GM->IsPassive())
+	{
+		return false;
+	}
+	const AKWGameState* GS = W ? W->GetGameState<AKWGameState>() : nullptr;
+	return GS && GS->GetPhase() != EKWMatchPhase::Active;
+}
+
+void AKWPlayerController::UpdateMouseLockMode(bool bForce)
+{
+	if (!IsLocalController())
+	{
+		return;
+	}
+	const bool bWantLock = !bAutoPlayView && GetSettings().bLockMouseToViewport && !IsGameplayInputBlocked();
+	if (!bForce && bMouseLockInitialized && bWantLock == bMouseLockedApplied)
+	{
+		return;
+	}
+	bMouseLockInitialized = true;
+	bMouseLockedApplied = bWantLock;
+	FInputModeGameAndUI Mode;
+	Mode.SetHideCursorDuringCapture(false);
+	Mode.SetLockMouseToViewportBehavior(bWantLock ? EMouseLockMode::LockAlways : EMouseLockMode::DoNotLock);
+	SetInputMode(Mode);
+	if (bWantLock && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().SetAllUserFocusToGameViewport();
+	}
+}
+
+bool AKWPlayerController::GetCursorGround(FVector& Out) const
+{
+	FVector Origin, Dir;
+	if (!DeprojectMousePositionToWorld(Origin, Dir))
+	{
+		return false;
+	}
+	FHitResult Hit;
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(KWCursor), false);
+	if (Hero.IsValid()) Q.AddIgnoredActor(Hero.Get());
+	FCollisionObjectQueryParams Obj(ECC_WorldStatic);
+	if (GetWorld()->LineTraceSingleByObjectType(Hit, Origin, Origin + Dir * 20000.f, Obj, Q))
+	{
+		Out = Hit.ImpactPoint;
+		return true;
+	}
+	// Fallback: ground plane z = 0
+	if (FMath::Abs(Dir.Z) > KINDA_SMALL_NUMBER)
+	{
+		const float T = -Origin.Z / Dir.Z;
+		Out = Origin + Dir * T;
+		return T > 0.f;
+	}
+	return false;
+}
+
+AKWUnitBase* AKWPlayerController::PickUnitAtCursor(float PixelRadius, bool bEnemiesOnly) const
+{
+	float MX, MY;
+	const UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
+	if (!Events || !GetMousePosition(MX, MY))
+	{
+		return nullptr;
+	}
+	const uint8 MyTeam = GetHero() ? GetHero()->GetTeam() : KWTeam::Red;
+	const bool bHeroesOnly = bEnemiesOnly && IsTargetHeroesOnlyActive();
+	AKWUnitBase* Best = nullptr;
+	float BestD = PixelRadius * PixelRadius;
+	for (AKWUnitBase* U : Events->GetUnits())
+	{
+		if (!U || !U->IsTargetable() || (bEnemiesOnly && U->GetTeam() == MyTeam) || (bHeroesOnly && !U->IsHero()))
+		{
+			continue;
+		}
+		const FVector Mid = U->GetActorLocation();
+		FVector2D S;
+		if (ProjectWorldLocationToScreen(Mid, S, true))
+		{
+			const float D = FVector2D::DistSquared(S, FVector2D(MX, MY));
+			if (D < BestD)
+			{
+				BestD = D;
+				Best = U;
+			}
+		}
+	}
+	return Best;
+}
+
+AKWUnitBase* AKWPlayerController::FindEnemyNear(const FVector& Point, float RadiusCm) const
+{
+	const UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
+	if (!Events)
+	{
+		return nullptr;
+	}
+	const uint8 MyTeam = GetHero() ? GetHero()->GetTeam() : KWTeam::Red;
+	return Events->FindNearestEnemy(MyTeam, Point, RadiusCm, EKWUnitKind::Hero, !IsTargetHeroesOnlyActive());
+}
+
+void AKWPlayerController::OnCommand(const FInputActionValue& V)
+{
+	if (IsGameplayInputBlocked())
+	{
+		return;
+	}
+	if (bIsSpectator)
+	{
+		SpectateFreeCam();
+		return;
+	}
+	// League of Legends rule: Right-Click cancels an active skill / attack-move targeting indicator cleanly.
+	if (bTargetingActive)
+	{
+		CancelTargeting();
+		return;
+	}
+	AKWHeroCharacter* H = GetHero();
+	if (!H || H->IsDead() || bAutoPlayView)
+	{
+		return;
+	}
+	FVector Ground;
+	const bool bGround = GetCursorGround(Ground);
+	AKWUnitBase* Target = PickUnitAtCursor(48.f, true);
+	if (!Target && bGround)
+	{
+		Target = FindEnemyNear(Ground, KW_M(2.3f));
+	}
+	UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
+	if (Target)
+	{
+		RequestAttackTarget(Target);
+		SelectUnit(Target);
+		if (Events)
+		{
+			Events->SpawnVfxLocal(TEXT("NS_AttackClick"), Target->GetActorLocation() - FVector(0, 0, Target->GetSimpleCollisionHalfHeight() - 5.f), FRotator::ZeroRotator, KWColors::Hex(TEXT("CF151A")), 1.f, Target->GetUnitRadius() * 1.6f);
+		}
+	}
+	else if (bGround)
+	{
+		RequestMoveTo(Ground);
+		if (Events)
+		{
+			Events->SpawnVfxLocal(TEXT("NS_MoveClick"), Ground + FVector(0, 0, 3.f), FRotator::ZeroRotator, KWColors::Hex(TEXT("00E5FF")), 1.f, 80.f);
+		}
+	}
+	LastHeldCommand = GetWorld()->GetRealTimeSeconds();
+}
+
+void AKWPlayerController::OnCommandHeld(const FInputActionValue& V)
+{
+	if (IsGameplayInputBlocked() || bIsSpectator)
+	{
+		return;
+	}
+	// Holding RMB keeps steering toward the cursor (no ripple spam).
+	const double Now = GetWorld()->GetRealTimeSeconds();
+	if (Now - LastHeldCommand < 0.2 || bAutoPlayView)
+	{
+		return;
+	}
+	LastHeldCommand = Now;
+	AKWHeroCharacter* H = GetHero();
+	FVector Ground;
+	if (H && !H->IsDead() && bLastOrderWasMove && GetCursorGround(Ground))
+	{
+		RequestMoveTo(Ground);
+	}
+}
+
+void AKWPlayerController::OnSelect(const FInputActionValue& V)
+{
+	if (IsGameplayInputBlocked())
+	{
+		return;
+	}
+	if (bIsSpectator)
+	{
+		if (AKWUnitBase* U = PickUnitAtCursor(54.f, false))
+		{
+			if (AKWHeroCharacter* ClickedHero = Cast<AKWHeroCharacter>(U))
+			{
+				// Click hero once to inspect (or keep following); click the watched hero again to lock camera follow.
+				const bool bLock = (SpectatedHero.Get() == ClickedHero) || IsSpectatorFollowing();
+				SpectateHero(ClickedHero, bLock);
+			}
+			else
+			{
+				SelectUnit(U);
+			}
+		}
+		return;
+	}
+	if (bTargetingActive)
+	{
+		ConfirmTargetingAtCursor();
+		return;
+	}
+	if (AKWUnitBase* U = PickUnitAtCursor(48.f, false))
+	{
+		SelectUnit(U);
+		return;
+	}
+	// LMB on ground: basic attack toward the point (enemy within 2.8 m of it), otherwise just face it.
+	AKWHeroCharacter* H = GetHero();
+	FVector Ground;
+	if (!H || H->IsDead() || bAutoPlayView || !GetCursorGround(Ground))
+	{
+		return;
+	}
+	if (AKWUnitBase* T = FindEnemyNear(Ground, KW_M(2.8f)))
+	{
+		RequestAttackTarget(T);
+	}
+	else if (!H->IsBusy())
+	{
+		RequestFaceLocation(Ground);
+	}
+}
+
+void AKWPlayerController::OnZoom(const FInputActionValue& V)
+{
+	if (IsGameplayInputBlocked())
+	{
+		return;
+	}
+	if (AKWCameraPawn* Cam = GetCameraPawn())
+	{
+		Cam->AddZoomSteps(-V.Get<float>());
+	}
+}
+
+void AKWPlayerController::OnPanKeys(const FInputActionValue& V)
+{
+	PanKeys = V.Get<FVector2D>();
+}
+
+void AKWPlayerController::CastAtCursor(EKWSkillSlot Slot)
+{
+	if (IsGameplayInputBlocked() || bIsSpectator)
+	{
+		return;
+	}
+	AKWHeroCharacter* H = GetHero();
+	if (!H || bAutoPlayView)
+	{
+		return;
+	}
+	// Ctrl + skill key = spend a skill point on it.
+	if (KWSkillIndex(Slot) != INDEX_NONE && IsKeyHeld(EKeys::LeftControl, EKeys::RightControl))
+	{
+		RequestLevelUpSkill(Slot);
+		return;
+	}
+	FVector Ground = H->GetActorLocation() + H->GetActorForwardVector() * 300.f;
+	GetCursorGround(Ground);
+	AKWUnitBase* Target = PickUnitAtCursor(48.f, true);
+	if (!Target)
+	{
+		Target = FindEnemyNear(Ground, KW_M(2.3f));
+	}
+	RequestCastSlot(Slot, Target ? Target->GetActorLocation() : Ground, Target);
+}
+
+void AKWPlayerController::BeginSkillTargeting(EKWSkillSlot Slot, bool bHoldToRelease)
+{
+	if (IsGameplayInputBlocked() || bAutoPlayView || bIsSpectator)
+	{
+		return;
+	}
+	AKWHeroCharacter* H = GetHero();
+	if (!H || H->IsDead())
+	{
+		return;
+	}
+	// Allow entering indicator for learned skills or skills that can auto-learn on cast, plus FlashStep.
+	if (KWSkillIndex(Slot) != INDEX_NONE)
+	{
+		const bool bHasRank = H->GetSkillRank(Slot) > 0;
+		const bool bCanAutoLearn = !bHasRank && H->GetSkillPoints() > 0 && H->CanLevelSkill(Slot);
+		if (!bHasRank && !bCanAutoLearn)
+		{
+			return;
+		}
+	}
+	bTargetingActive = true;
+	bTargetingAttackMove = false;
+	bTargetingHoldRelease = bHoldToRelease;
+	TargetingSlot = Slot;
+	TargetingItemSlot = INDEX_NONE;
+}
+
+void AKWPlayerController::BeginItemTargeting(int32 SlotIndex)
+{
+	if (IsGameplayInputBlocked() || bAutoPlayView || bIsSpectator)
+	{
+		return;
+	}
+	AKWHeroCharacter* H = GetHero();
+	if (!H || H->IsDead())
+	{
+		return;
+	}
+	bTargetingActive = true;
+	bTargetingAttackMove = false;
+	bTargetingHoldRelease = false;
+	TargetingSlot = EKWSkillSlot::FlashStep;
+	TargetingItemSlot = SlotIndex;
+}
+
+void AKWPlayerController::BeginAttackMoveTargeting()
+{
+	if (IsGameplayInputBlocked() || bAutoPlayView || bIsSpectator)
+	{
+		return;
+	}
+	AKWHeroCharacter* H = GetHero();
+	if (!H || H->IsDead())
+	{
+		return;
+	}
+	if (bTargetingActive && bTargetingAttackMove)
+	{
+		CancelTargeting();
+		return;
+	}
+	bTargetingActive = true;
+	bTargetingAttackMove = true;
+	bTargetingHoldRelease = false;
+	TargetingSlot = EKWSkillSlot::Basic;
+	TargetingItemSlot = INDEX_NONE;
+}
+
+void AKWPlayerController::CancelTargeting()
+{
+	bTargetingActive = false;
+	bTargetingAttackMove = false;
+	bTargetingHoldRelease = false;
+	TargetingSlot = EKWSkillSlot::MAX;
+	TargetingItemSlot = INDEX_NONE;
+}
+
+void AKWPlayerController::ConfirmTargetingAtCursor()
+{
+	if (!bTargetingActive)
+	{
+		return;
+	}
+	const bool bAtkMove = bTargetingAttackMove;
+	const EKWSkillSlot Slot = TargetingSlot;
+	const int32 ItemSlot = TargetingItemSlot;
+	CancelTargeting();
+
+	if (ItemSlot != INDEX_NONE)
+	{
+		FVector Ground = FVector::ZeroVector;
+		const bool bHasGround = !bAutoPlayView && GetCursorGround(Ground);
+		RequestUseItemSlotAt(ItemSlot, bHasGround, Ground);
+		return;
+	}
+
+	if (bAtkMove)
+	{
+		AKWHeroCharacter* H = GetHero();
+		if (!H || H->IsDead() || bAutoPlayView)
+		{
+			return;
+		}
+		FVector Ground;
+		const bool bGround = GetCursorGround(Ground);
+		AKWUnitBase* Target = PickUnitAtCursor(56.f, true);
+		if (!Target && bGround)
+		{
+			const FVector SearchOrigin = GetSettings().bAttackMoveOnCursor ? Ground : H->GetActorLocation();
+			const float SearchRadius = GetSettings().bAttackMoveOnCursor ? KW_M(4.2f) : FMath::Max(H->GetAttackRangeCm() + KW_M(3.f), KW_M(7.f));
+			Target = FindEnemyNear(SearchOrigin, SearchRadius);
+		}
+		UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
+		if (Target)
+		{
+			RequestAttackTarget(Target);
+			SelectUnit(Target);
+			if (Events)
+			{
+				Events->SpawnVfxLocal(TEXT("NS_AttackClick"), Target->GetActorLocation() - FVector(0, 0, Target->GetSimpleCollisionHalfHeight() - 5.f), FRotator::ZeroRotator, KWColors::Hex(TEXT("CF151A")), 1.f, Target->GetUnitRadius() * 1.6f);
+			}
+		}
+		else if (bGround)
+		{
+			RequestMoveTo(Ground);
+			if (Events)
+			{
+				Events->SpawnVfxLocal(TEXT("NS_AttackClick"), Ground + FVector(0, 0, 3.f), FRotator::ZeroRotator, KWColors::Hex(TEXT("CF151A")), 1.f, 80.f);
+			}
+		}
+		return;
+	}
+
+	if (Slot != EKWSkillSlot::MAX)
+	{
+		CastAtCursor(Slot);
+	}
+}
+
+void AKWPlayerController::OnSkillKeyPressed(EKWSkillSlot Slot)
+{
+	if (IsGameplayInputBlocked() || bAutoPlayView || bIsSpectator)
+	{
+		return;
+	}
+	AKWHeroCharacter* H = GetHero();
+	if (!H)
+	{
+		return;
+	}
+	// Ctrl + skill key = spend a skill point immediately without entering aim mode.
+	if (KWSkillIndex(Slot) != INDEX_NONE && IsKeyHeld(EKeys::LeftControl, EKeys::RightControl))
+	{
+		CancelTargeting();
+		RequestLevelUpSkill(Slot);
+		return;
+	}
+	const FKWUserSettingsData& S = GetSettings();
+	if (S.IsQuickCastForSlot(Slot))
+	{
+		if (S.bQuickCastWithIndicator)
+		{
+			BeginSkillTargeting(Slot, true);
+		}
+		else
+		{
+			CancelTargeting();
+			CastAtCursor(Slot);
+		}
+	}
+	else
+	{
+		BeginSkillTargeting(Slot, false);
+	}
+}
+
+void AKWPlayerController::OnSkillKeyReleased(EKWSkillSlot Slot)
+{
+	if (bTargetingActive && bTargetingHoldRelease && !bTargetingAttackMove && TargetingSlot == Slot)
+	{
+		ConfirmTargetingAtCursor();
+	}
+}
+
+void AKWPlayerController::OnFlashPressed()
+{
+	if (IsGameplayInputBlocked() || bAutoPlayView || bIsSpectator)
+	{
+		return;
+	}
+	bSpaceDown = true;
+	bSpaceHoldFollow = false;
+	SpacePressTime = GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.0;
+}
+
+void AKWPlayerController::OnFlashReleased()
+{
+	if (bIsSpectator)
+	{
+		bSpaceDown = false;
+		bSpaceHoldFollow = false;
+		return;
+	}
+	const bool bWasDown = bSpaceDown;
+	const bool bWasHolding = bSpaceHoldFollow;
+	bSpaceDown = false;
+	bSpaceHoldFollow = false;
+	if (bWasHolding)
+	{
+		if (AKWCameraPawn* Cam = GetCameraPawn())
+		{
+			if (!bF1Down)
+			{
+				Cam->SetHoldFollow(false);
+			}
+		}
+		return;
+	}
+	if (bWasDown && !IsGameplayInputBlocked() && !bAutoPlayView)
+	{
+		// Quick click/tap of Space triggers Flicker/Blink (Flash Step) immediately toward the cursor!
+		CancelTargeting();
+		CastAtCursor(EKWSkillSlot::FlashStep);
+	}
+}
+
+void AKWPlayerController::OnSkillFPressed()
+{
+	if (IsGameplayInputBlocked() || bAutoPlayView || bIsSpectator)
+	{
+		return;
+	}
+	if (IsKeyHeld(EKeys::LeftAlt, EKeys::RightAlt))
+	{
+		CancelTargeting();
+		CastAtCursor(EKWSkillSlot::LimitBurst);
+	}
+	else
+	{
+		OnSkillKeyPressed(EKWSkillSlot::F);
+	}
+}
+
+void AKWPlayerController::OnItem(int32 Index)
+{
+	if (IsGameplayInputBlocked() || bIsSpectator)
+	{
+		return;
+	}
+	if (AKWHeroCharacter* H = GetHero())
+	{
+		if (UKWItemComponent* Items = H->GetItems())
+		{
+			const FKWItemDef* Def = UKWItemData::Find(Items->GetItemInSlot(Index));
+			if (Def && Def->ActiveId == TEXT("blink") && Index >= 0 && Index < 6 && !GetSettings().bItemQuickCast[Index])
+			{
+				BeginItemTargeting(Index);
+				return;
+			}
+			FVector Ground = FVector::ZeroVector;
+			const bool bHasGround = !bAutoPlayView && GetCursorGround(Ground);
+			RequestUseItemSlotAt(Index, bHasGround, Ground);
+		}
+	}
+}
+
+void AKWPlayerController::OnToggleLock()
+{
+	if (IsGameplayInputBlocked())
+	{
+		return;
+	}
+	if (bIsSpectator)
+	{
+		if (IsSpectatorFollowing())
+		{
+			SpectateFreeCam();
+		}
+		else if (AKWHeroCharacter* Target = GetSpectatedHero())
+		{
+			SpectateHero(Target, true);
+		}
+		return;
+	}
+	if (AKWCameraPawn* Cam = GetCameraPawn())
+	{
+		Cam->SetLocked(!Cam->IsLocked());
+	}
+}
+
+void AKWPlayerController::OnCenterHeroPressed()
+{
+	if (IsGameplayInputBlocked())
+	{
+		return;
+	}
+	if (bIsSpectator)
+	{
+		SpectateCenterArena();
+		return;
+	}
+	bF1Down = true;
+	if (AKWHeroCharacter* H = GetHero())
+	{
+		SelectUnit(H);
+		if (AKWCameraPawn* Cam = GetCameraPawn())
+		{
+			Cam->SetFollowTarget(H);
+			Cam->SetHoldFollow(true);
+			Cam->SetSoftFollow(true);
+			Cam->CenterOnActor(H, !GetSettings().bEnableSmoothCamera);
+		}
+	}
+}
+
+void AKWPlayerController::OnCenterHeroReleased()
+{
+	bF1Down = false;
+	if (AKWCameraPawn* Cam = GetCameraPawn())
+	{
+		if (!bSpaceHoldFollow)
+		{
+			Cam->SetHoldFollow(false);
+		}
+	}
+}
+
+void AKWPlayerController::OnTargetHeroesOnlyPressed()
+{
+	if (IsGameplayInputBlocked())
+	{
+		return;
+	}
+	if (GetSettings().bTargetHeroesOnlyToggle)
+	{
+		bTargetHeroesOnlyToggled = !bTargetHeroesOnlyToggled;
+		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		{
+			Events->Toast(bTargetHeroesOnlyToggled
+				? NSLOCTEXT("KW", "TargetHeroesOn", "Target Heroes Only: ON")
+				: NSLOCTEXT("KW", "TargetHeroesOff", "Target Heroes Only: OFF"));
+		}
+	}
+	else
+	{
+		bTargetHeroesOnlyHeld = true;
+	}
+}
+
+void AKWPlayerController::OnTargetHeroesOnlyReleased()
+{
+	bTargetHeroesOnlyHeld = false;
+}
+
+void AKWPlayerController::PlayerTick(float DeltaTime)
+{
+	Super::PlayerTick(DeltaTime);
+	UpdateMouseLockMode(false);
+	AKWCameraPawn* Cam = GetCameraPawn();
+	if (bIsSpectator && !bSpectatorCamInitialized && Cam)
+	{
+		ApplySpectatorCameraSetup();
+	}
+	if (!Cam || IsGameplayInputBlocked())
+	{
+		if (bTargetingActive)
+		{
+			CancelTargeting();
+		}
+		if (bF1Down || bSpaceDown || bSpaceHoldFollow)
+		{
+			bF1Down = false;
+			bSpaceDown = false;
+			bSpaceHoldFollow = false;
+			if (Cam)
+			{
+				Cam->SetHoldFollow(false);
+			}
+		}
+		return;
+	}
+	AKWHeroCharacter* H = GetHero();
+	if (bTargetingActive && (!H || H->IsDead()))
+	{
+		CancelTargeting();
+	}
+	const float RealDt = FMath::Min(0.1f, DeltaTime / FMath::Max(0.01f, (float)GetActorTimeDilation()));
+	if (!CamFollowMode.IsEmpty())
+	{
+		UpdateTestCameraFollow(RealDt);
+	}
+
+	const FKWUserSettingsData& S = GetSettings();
+
+	// Spectator broadcast hotkeys: 1-9/0 jump & follow hero, Space toggles Follow/Free Cam, [ / ] cycle heroes, C centers arena.
+	if (bIsSpectator)
+	{
+		static const FKey NumKeys[10] = {
+			EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five,
+			EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine, EKeys::Zero
+		};
+		for (int32 I = 0; I < 10; ++I)
+		{
+			if (WasInputKeyJustPressed(NumKeys[I]))
+			{
+				SpectateHeroByIndex(I, true);
+				break;
+			}
+		}
+		if (WasInputKeyJustPressed(EKeys::SpaceBar))
+		{
+			if (IsSpectatorFollowing())
+			{
+				SpectateFreeCam();
+			}
+			else if (AKWHeroCharacter* Target = GetSpectatedHero())
+			{
+				SpectateHero(Target, true);
+			}
+		}
+		if (WasInputKeyJustPressed(EKeys::LeftBracket))
+		{
+			SpectateCycleHero(-1);
+		}
+		if (WasInputKeyJustPressed(EKeys::RightBracket))
+		{
+			SpectateCycleHero(1);
+		}
+		if (WasInputKeyJustPressed(EKeys::C))
+		{
+			SpectateCenterArena();
+		}
+	}
+
+	// Holding Space (> SpaceHoldThreshold) selects & follows the hero continuously without triggering Flicker/Blink.
+	if (!bIsSpectator && bSpaceDown && !bSpaceHoldFollow && GetWorld())
+	{
+		if (GetWorld()->GetRealTimeSeconds() - SpacePressTime >= SpaceHoldThreshold)
+		{
+			bSpaceHoldFollow = true;
+			CancelTargeting();
+			if (H)
+			{
+				SelectUnit(H);
+				Cam->SetFollowTarget(H);
+				Cam->SetHoldFollow(true);
+				Cam->CenterOnActor(H, !S.bEnableSmoothCamera);
+			}
+		}
+	}
+	if ((bF1Down || bSpaceHoldFollow) && H)
+	{
+		SelectUnit(H);
+		Cam->SetFollowTarget(H);
+		Cam->SetHoldFollow(true);
+	}
+
+	const float Zoom = Cam->GetZoom();
+	const float BaseCm = (24.f + Zoom * 0.96f) * 100.f;
+	const float MouseScale = S.MouseCameraSpeed <= 0 ? 0.f : (0.20f + (S.MouseCameraSpeed / 100.f) * 1.10f);
+	const float KeyScale = S.KeyboardCameraSpeed <= 0 ? 0.f : (0.20f + (S.KeyboardCameraSpeed / 100.f) * 1.10f);
+	const float MouseSpeedCm = BaseCm * MouseScale;
+	const float KeySpeedCm = BaseCm * KeyScale;
+
+	// Arrow keys (plus WASD free-cam pan for Spectators)
+	FVector2D EffectivePan = PanKeys;
+	if (bIsSpectator)
+	{
+		if (IsInputKeyDown(EKeys::D)) EffectivePan.X += 1.f;
+		if (IsInputKeyDown(EKeys::A)) EffectivePan.X -= 1.f;
+		if (IsInputKeyDown(EKeys::W)) EffectivePan.Y += 1.f;
+		if (IsInputKeyDown(EKeys::S)) EffectivePan.Y -= 1.f;
+		if (EffectivePan.SizeSquared() > 1.f) EffectivePan.Normalize();
+	}
+	if (!EffectivePan.IsNearlyZero() && KeySpeedCm > 0.f && !bF1Down && !bSpaceHoldFollow)
+	{
+		Cam->AddPan(FVector2D(EffectivePan.X, -EffectivePan.Y) * KeySpeedCm * RealDt);
+	}
+	// MMB drag (Options -> Game -> Mouse button drag scroll)
+	if (bMmbDown && S.bMouseDragScroll && !bF1Down && !bSpaceHoldFollow)
+	{
+		float DX = 0.f, DY = 0.f;
+		GetInputMouseDelta(DX, DY);
+		const float DragScale = Zoom * 0.0024f * 100.f * 10.f * FMath::Max(0.35f, MouseScale);
+		Cam->AddPan(FVector2D(-DX, DY) * DragScale);
+	}
+	// Dota 2 viewport-border edge pan (works smoothly in both windowed and fullscreen when foreground)
+	const AKWHUD* Hud = Cast<AKWHUD>(GetHUD());
+	const bool bHudBusy = Hud && (Hud->IsMinimapDragging() || Hud->IsOptionsOpen() || Hud->IsPauseMenuOpen() || Hud->IsInMainMenu() || Hud->IsEndScreenVisible());
+	if (bEdgePanEnabled && S.bEdgePanEnabled && MouseSpeedCm > 0.f && !bMmbDown && !bF1Down && !bSpaceHoldFollow && !bHudBusy)
+	{
+		ULocalPlayer* LP = GetLocalPlayer();
+		UGameViewportClient* GVC = LP ? LP->ViewportClient : nullptr;
+		FViewport* VP = GVC ? GVC->Viewport : nullptr;
+		const bool bAppActive = FSlateApplication::IsInitialized() && FSlateApplication::Get().IsActive();
+		if (VP && bAppActive && (VP->HasFocus() || VP->IsForegroundWindow()))
+		{
+			const FIntPoint Size = VP->GetSizeXY();
+			float MX = -1.f, MY = -1.f;
+			bool bHasMouse = GetMousePosition(MX, MY);
+			if (!bHasMouse && GVC)
+			{
+				if (TSharedPtr<SViewport> VWidget = GVC->GetGameViewportWidget())
+				{
+					const FGeometry& Geo = VWidget->GetCachedGeometry();
+					const FVector2D LocalSz = Geo.GetLocalSize();
+					if (LocalSz.X > 1.0 && LocalSz.Y > 1.0)
+					{
+						const FVector2D LocalPos = Geo.AbsoluteToLocal(FSlateApplication::Get().GetCursorPos());
+						MX = (float)(LocalPos.X / LocalSz.X * Size.X);
+						MY = (float)(LocalPos.Y / LocalSz.Y * Size.Y);
+						bHasMouse = true;
+					}
+				}
+			}
+			if (bHasMouse && Size.X > 64 && Size.Y > 64 && MX >= -2.f && MY >= -2.f && MX <= Size.X + 2.f && MY <= Size.Y + 2.f)
+			{
+				const float Edge = FMath::Clamp(FMath::Min((float)Size.X, (float)Size.Y) * 0.028f, 18.f, 36.f);
+				FVector2D Dir = FVector2D::ZeroVector;
+				if (MX <= Edge) Dir.X -= 1.f;
+				if (MX >= Size.X - Edge) Dir.X += 1.f;
+				if (MY <= Edge) Dir.Y -= 1.f;
+				if (MY >= Size.Y - Edge) Dir.Y += 1.f;
+				if (!Dir.IsNearlyZero())
+				{
+					Cam->AddPan(Dir.GetSafeNormal() * MouseSpeedCm * RealDt);
+				}
+			}
+		}
+	}
+}
+
+void AKWPlayerController::UpdateTestCameraFollow(float RealDt)
+{
+	CamFollowTimer -= RealDt;
+	AKWCameraPawn* Cam = GetCameraPawn();
+	const AKWGameMode* GM = GetWorld()->GetAuthGameMode<AKWGameMode>();
+	AKWArenaDirector* Dir = GM ? GM->GetArenaDirector() : nullptr;
+	if (CamFollowTimer > 0.f || !Cam || !Dir)
+	{
+		return;
+	}
+	CamFollowTimer = 0.5f;
+	AActor* Follow = nullptr;
+	if (CamFollowMode.Equals(TEXT("boss"), ESearchCase::IgnoreCase))
+	{
+		Follow = Dir->GetBoss(); // the boss (fighting or idle in its pit)
+	}
+	else if (CamFollowMode.Equals(TEXT("camp"), ESearchCase::IgnoreCase))
+	{
+		// A creep that is fighting a hero right now (keep the current one while it lives).
+		AKWNeutralUnit* Cur = Cast<AKWNeutralUnit>(Cam->GetFollowTarget());
+		if (Cur && !Cur->IsDead() && !Cur->IsBoss() && Cur->GetAggroTarget())
+		{
+			Follow = Cur;
+		}
+		else
+		{
+			for (const FKWCampState& C : Dir->GetCamps())
+			{
+				for (const TWeakObjectPtr<AKWNeutralUnit>& U : C.Units)
+				{
+					if (U.IsValid() && !U->IsDead() && U->GetAggroTarget())
+					{
+						Follow = U.Get();
+						break;
+					}
+				}
+				if (Follow) break;
+			}
+		}
+	}
+	else if (CamFollowMode.Equals(TEXT("rune"), ESearchCase::IgnoreCase))
+	{
+		const TArray<AKWPowerRune*> Runes = Dir->GetActiveRunes();
+		if (Runes.Num() > 0)
+		{
+			Follow = Runes[0];
+		}
+		else if (const UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		{
+			for (AKWUnitBase* U : Events->GetUnits())
+			{
+				const AKWHeroCharacter* H = Cast<AKWHeroCharacter>(U);
+				if (H && !H->IsDead() && (H->GetHasteRemaining() > 0.f || H->GetDoubleDamageRemaining() > 0.f))
+				{
+					Follow = U;
+					break;
+				}
+			}
+		}
+	}
+	Cam->SetFollowTarget(Follow ? Follow : static_cast<AActor*>(Hero.Get()));
+	Cam->SetLocked(true);
+}

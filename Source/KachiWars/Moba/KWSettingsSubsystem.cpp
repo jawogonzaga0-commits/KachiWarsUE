@@ -1,0 +1,413 @@
+#include "KWSettingsSubsystem.h"
+#include "KachiWars.h"
+#include "AudioDevice.h"
+#include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
+#include "GameFramework/GameUserSettings.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/Paths.h"
+
+namespace
+{
+	const TCHAR* SettingsSection = TEXT("/Script/KachiWars.KWUserSettings");
+
+	const FIntPoint GResolutions[4] = {
+		FIntPoint(1280, 720),
+		FIntPoint(1600, 900),
+		FIntPoint(1920, 1080),
+		FIntPoint(2560, 1440)
+	};
+
+	const float GFrameLimits[4] = { 60.f, 120.f, 144.f, 0.f };
+}
+
+void FKWUserSettingsData::ResetToDefaults()
+{
+	SkillKeys[0] = EKeys::Q;
+	SkillKeys[1] = EKeys::W;
+	SkillKeys[2] = EKeys::E;
+	SkillKeys[3] = EKeys::D;
+	SkillKeys[4] = EKeys::R;
+	SkillKeys[5] = EKeys::F;
+	for (int32 I = 0; I < 6; ++I)
+	{
+		bSkillQuickCast[I] = true;
+	}
+
+	FlashKey = EKeys::SpaceBar;
+	bFlashQuickCast = true;
+	GuardKey = EKeys::G;
+	RecallKey = EKeys::B;
+
+	ItemKeys[0] = EKeys::One;
+	ItemKeys[1] = EKeys::Two;
+	ItemKeys[2] = EKeys::Three;
+	ItemKeys[3] = EKeys::Four;
+	ItemKeys[4] = EKeys::Five;
+	ItemKeys[5] = EKeys::Six;
+	for (int32 I = 0; I < 6; ++I)
+	{
+		bItemQuickCast[I] = true;
+	}
+
+	CenterHeroKey = EKeys::F1;
+	CameraLockKey = EKeys::Y;
+	AttackMoveKey = EKeys::A;
+	ShopKey = EKeys::N;
+	ScoreboardKey = EKeys::Tab;
+	TargetHeroesOnlyKey = EKeys::Tilde;
+
+	bQuickCastWithIndicator = true;
+
+	MouseCameraSpeed = 50;
+	KeyboardCameraSpeed = 50;
+	bMoveCameraOnRevive = true;
+	bEnableSmoothCamera = true;
+	bMouseDragScroll = true;
+	bEdgePanEnabled = true;
+	CameraLockMode = EKWCameraLockMode::PerSideOffset;
+
+	bAutoAttack = true;
+	bShowTurretRange = true;
+	bAttackMoveOnCursor = true;
+	bTargetHeroesOnlyToggle = false;
+	bLockMouseToViewport = true;
+
+	WindowMode = 0;
+	ResolutionIndex = 1;
+	QualityLevel = 2;
+	bVSync = false;
+	FrameRateIndex = 1;
+
+	MasterVolume = 80;
+	SfxVolume = 80;
+	MusicVolume = 70;
+	UiVolume = 80;
+	bMuteAll = false;
+	bBattleRockMusic = true;
+
+	bShowDamagePopups = true;
+	bShowOverheadBars = true;
+	bShowTooltips = true;
+	bShowMinimap = true;
+}
+
+void FKWUserSettingsData::SetQuickCastAll(bool bQuickCast)
+{
+	for (int32 I = 0; I < 6; ++I)
+	{
+		bSkillQuickCast[I] = bQuickCast;
+		bItemQuickCast[I] = bQuickCast;
+	}
+	bFlashQuickCast = bQuickCast;
+}
+
+bool FKWUserSettingsData::IsQuickCastForSlot(EKWSkillSlot Slot) const
+{
+	const int32 Idx = KWSkillIndex(Slot);
+	if (Idx != INDEX_NONE && Idx < 6)
+	{
+		return bSkillQuickCast[Idx];
+	}
+	if (Slot == EKWSkillSlot::FlashStep)
+	{
+		return bFlashQuickCast;
+	}
+	return true;
+}
+
+FKey FKWUserSettingsData::GetKeyForSlot(EKWSkillSlot Slot) const
+{
+	switch (Slot)
+	{
+	case EKWSkillSlot::Q: return SkillKeys[0];
+	case EKWSkillSlot::W: return SkillKeys[1];
+	case EKWSkillSlot::E: return SkillKeys[2];
+	case EKWSkillSlot::D: return SkillKeys[3];
+	case EKWSkillSlot::R: return SkillKeys[4];
+	case EKWSkillSlot::F: return SkillKeys[5];
+	case EKWSkillSlot::FlashStep: return FlashKey;
+	case EKWSkillSlot::Guard: return GuardKey;
+	case EKWSkillSlot::Recall: return RecallKey;
+	default: return EKeys::Invalid;
+	}
+}
+
+FString FKWUserSettingsData::KeyShortLabel(const FKey& Key)
+{
+	if (!Key.IsValid())
+	{
+		return TEXT("-");
+	}
+	if (Key == EKeys::SpaceBar) return TEXT("SPACE");
+	if (Key == EKeys::Tab) return TEXT("TAB");
+	if (Key == EKeys::Tilde) return TEXT("~");
+	if (Key == EKeys::One) return TEXT("1");
+	if (Key == EKeys::Two) return TEXT("2");
+	if (Key == EKeys::Three) return TEXT("3");
+	if (Key == EKeys::Four) return TEXT("4");
+	if (Key == EKeys::Five) return TEXT("5");
+	if (Key == EKeys::Six) return TEXT("6");
+	if (Key == EKeys::Seven) return TEXT("7");
+	if (Key == EKeys::Eight) return TEXT("8");
+	if (Key == EKeys::Nine) return TEXT("9");
+	if (Key == EKeys::Zero) return TEXT("0");
+	if (Key == EKeys::LeftShift) return TEXT("LSHFT");
+	if (Key == EKeys::RightShift) return TEXT("RSHFT");
+	if (Key == EKeys::LeftControl) return TEXT("LCTRL");
+	if (Key == EKeys::RightControl) return TEXT("RCTRL");
+	if (Key == EKeys::LeftAlt) return TEXT("LALT");
+	if (Key == EKeys::RightAlt) return TEXT("RALT");
+	if (Key == EKeys::ThumbMouseButton) return TEXT("MB4");
+	if (Key == EKeys::ThumbMouseButton2) return TEXT("MB5");
+	FString S = Key.GetDisplayName(false).ToString().ToUpper();
+	if (S.Len() > 6)
+	{
+		S = S.Left(6);
+	}
+	return S;
+}
+
+UKWSettingsSubsystem* UKWSettingsSubsystem::Get(const UObject* WorldContext)
+{
+	const UWorld* W = WorldContext ? WorldContext->GetWorld() : nullptr;
+	const UGameInstance* GI = W ? W->GetGameInstance() : nullptr;
+	return GI ? GI->GetSubsystem<UKWSettingsSubsystem>() : nullptr;
+}
+
+void UKWSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	Data.ResetToDefaults();
+	LoadFromDisk();
+	ApplyAudioSettings();
+}
+
+FString UKWSettingsSubsystem::GetIniPath() const
+{
+	return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Config"), TEXT("KachiWarsSettings.ini"));
+}
+
+void UKWSettingsSubsystem::LoadFromDisk()
+{
+	const FString IniPath = GetIniPath();
+	FConfigFile Cfg;
+	if (!FPaths::FileExists(IniPath))
+	{
+		return;
+	}
+	Cfg.Read(IniPath);
+
+	auto ReadKey = [&](const TCHAR* Name, FKey& Out)
+	{
+		FString S;
+		if (Cfg.GetString(SettingsSection, Name, S) && !S.IsEmpty())
+		{
+			const FKey K(*S);
+			if (K.IsValid())
+			{
+				Out = K;
+			}
+		}
+	};
+	auto ReadBool = [&](const TCHAR* Name, bool& Out)
+	{
+		bool B = Out;
+		if (Cfg.GetBool(SettingsSection, Name, B))
+		{
+			Out = B;
+		}
+	};
+	auto ReadInt = [&](const TCHAR* Name, int32& Out, int32 MinV, int32 MaxV)
+	{
+		int32 V = Out;
+		if (Cfg.GetInt(SettingsSection, Name, V))
+		{
+			Out = FMath::Clamp(V, MinV, MaxV);
+		}
+	};
+
+	for (int32 I = 0; I < 6; ++I)
+	{
+		ReadKey(*FString::Printf(TEXT("SkillKey%d"), I), Data.SkillKeys[I]);
+		ReadBool(*FString::Printf(TEXT("SkillQuickCast%d"), I), Data.bSkillQuickCast[I]);
+		ReadKey(*FString::Printf(TEXT("ItemKey%d"), I), Data.ItemKeys[I]);
+		ReadBool(*FString::Printf(TEXT("ItemQuickCast%d"), I), Data.bItemQuickCast[I]);
+	}
+	ReadKey(TEXT("FlashKey"), Data.FlashKey);
+	ReadBool(TEXT("FlashQuickCast"), Data.bFlashQuickCast);
+	ReadKey(TEXT("GuardKey"), Data.GuardKey);
+	ReadKey(TEXT("RecallKey"), Data.RecallKey);
+	ReadKey(TEXT("CenterHeroKey"), Data.CenterHeroKey);
+	ReadKey(TEXT("CameraLockKey"), Data.CameraLockKey);
+	ReadKey(TEXT("AttackMoveKey"), Data.AttackMoveKey);
+	ReadKey(TEXT("ShopKey"), Data.ShopKey);
+	ReadKey(TEXT("ScoreboardKey"), Data.ScoreboardKey);
+	ReadKey(TEXT("TargetHeroesOnlyKey"), Data.TargetHeroesOnlyKey);
+	ReadBool(TEXT("QuickCastWithIndicator"), Data.bQuickCastWithIndicator);
+
+	ReadInt(TEXT("MouseCameraSpeed"), Data.MouseCameraSpeed, 0, 100);
+	ReadInt(TEXT("KeyboardCameraSpeed"), Data.KeyboardCameraSpeed, 0, 100);
+	ReadBool(TEXT("MoveCameraOnRevive"), Data.bMoveCameraOnRevive);
+	ReadBool(TEXT("EnableSmoothCamera"), Data.bEnableSmoothCamera);
+	ReadBool(TEXT("MouseDragScroll"), Data.bMouseDragScroll);
+	ReadBool(TEXT("EdgePanEnabled"), Data.bEdgePanEnabled);
+	int32 LockMode = (int32)Data.CameraLockMode;
+	ReadInt(TEXT("CameraLockMode"), LockMode, 0, 2);
+	Data.CameraLockMode = (EKWCameraLockMode)LockMode;
+
+	ReadBool(TEXT("AutoAttack"), Data.bAutoAttack);
+	ReadBool(TEXT("ShowTurretRange"), Data.bShowTurretRange);
+	ReadBool(TEXT("AttackMoveOnCursor"), Data.bAttackMoveOnCursor);
+	ReadBool(TEXT("TargetHeroesOnlyToggle"), Data.bTargetHeroesOnlyToggle);
+	ReadBool(TEXT("LockMouseToViewport"), Data.bLockMouseToViewport);
+
+	ReadInt(TEXT("WindowMode"), Data.WindowMode, 0, 2);
+	ReadInt(TEXT("ResolutionIndex"), Data.ResolutionIndex, 0, 3);
+	ReadInt(TEXT("QualityLevel"), Data.QualityLevel, 0, 3);
+	ReadBool(TEXT("VSync"), Data.bVSync);
+	ReadInt(TEXT("FrameRateIndex"), Data.FrameRateIndex, 0, 3);
+
+	ReadInt(TEXT("MasterVolume"), Data.MasterVolume, 0, 100);
+	ReadInt(TEXT("SfxVolume"), Data.SfxVolume, 0, 100);
+	ReadInt(TEXT("MusicVolume"), Data.MusicVolume, 0, 100);
+	ReadInt(TEXT("UiVolume"), Data.UiVolume, 0, 100);
+	ReadBool(TEXT("MuteAll"), Data.bMuteAll);
+	ReadBool(TEXT("BattleRockMusic"), Data.bBattleRockMusic);
+
+	ReadBool(TEXT("ShowDamagePopups"), Data.bShowDamagePopups);
+	ReadBool(TEXT("ShowOverheadBars"), Data.bShowOverheadBars);
+	ReadBool(TEXT("ShowTooltips"), Data.bShowTooltips);
+	ReadBool(TEXT("ShowMinimap"), Data.bShowMinimap);
+}
+
+void UKWSettingsSubsystem::SaveToDisk() const
+{
+	FConfigFile Cfg;
+	auto WriteKey = [&](const TCHAR* Name, const FKey& K)
+	{
+		Cfg.SetString(SettingsSection, Name, *K.GetFName().ToString());
+	};
+	auto WriteBool = [&](const TCHAR* Name, bool B)
+	{
+		Cfg.SetString(SettingsSection, Name, B ? TEXT("True") : TEXT("False"));
+	};
+	auto WriteInt = [&](const TCHAR* Name, int32 V)
+	{
+		Cfg.SetString(SettingsSection, Name, *FString::FromInt(V));
+	};
+
+	for (int32 I = 0; I < 6; ++I)
+	{
+		WriteKey(*FString::Printf(TEXT("SkillKey%d"), I), Data.SkillKeys[I]);
+		WriteBool(*FString::Printf(TEXT("SkillQuickCast%d"), I), Data.bSkillQuickCast[I]);
+		WriteKey(*FString::Printf(TEXT("ItemKey%d"), I), Data.ItemKeys[I]);
+		WriteBool(*FString::Printf(TEXT("ItemQuickCast%d"), I), Data.bItemQuickCast[I]);
+	}
+	WriteKey(TEXT("FlashKey"), Data.FlashKey);
+	WriteBool(TEXT("FlashQuickCast"), Data.bFlashQuickCast);
+	WriteKey(TEXT("GuardKey"), Data.GuardKey);
+	WriteKey(TEXT("RecallKey"), Data.RecallKey);
+	WriteKey(TEXT("CenterHeroKey"), Data.CenterHeroKey);
+	WriteKey(TEXT("CameraLockKey"), Data.CameraLockKey);
+	WriteKey(TEXT("AttackMoveKey"), Data.AttackMoveKey);
+	WriteKey(TEXT("ShopKey"), Data.ShopKey);
+	WriteKey(TEXT("ScoreboardKey"), Data.ScoreboardKey);
+	WriteKey(TEXT("TargetHeroesOnlyKey"), Data.TargetHeroesOnlyKey);
+	WriteBool(TEXT("QuickCastWithIndicator"), Data.bQuickCastWithIndicator);
+
+	WriteInt(TEXT("MouseCameraSpeed"), Data.MouseCameraSpeed);
+	WriteInt(TEXT("KeyboardCameraSpeed"), Data.KeyboardCameraSpeed);
+	WriteBool(TEXT("MoveCameraOnRevive"), Data.bMoveCameraOnRevive);
+	WriteBool(TEXT("EnableSmoothCamera"), Data.bEnableSmoothCamera);
+	WriteBool(TEXT("MouseDragScroll"), Data.bMouseDragScroll);
+	WriteBool(TEXT("EdgePanEnabled"), Data.bEdgePanEnabled);
+	WriteInt(TEXT("CameraLockMode"), (int32)Data.CameraLockMode);
+
+	WriteBool(TEXT("AutoAttack"), Data.bAutoAttack);
+	WriteBool(TEXT("ShowTurretRange"), Data.bShowTurretRange);
+	WriteBool(TEXT("AttackMoveOnCursor"), Data.bAttackMoveOnCursor);
+	WriteBool(TEXT("TargetHeroesOnlyToggle"), Data.bTargetHeroesOnlyToggle);
+	WriteBool(TEXT("LockMouseToViewport"), Data.bLockMouseToViewport);
+
+	WriteInt(TEXT("WindowMode"), Data.WindowMode);
+	WriteInt(TEXT("ResolutionIndex"), Data.ResolutionIndex);
+	WriteInt(TEXT("QualityLevel"), Data.QualityLevel);
+	WriteBool(TEXT("VSync"), Data.bVSync);
+	WriteInt(TEXT("FrameRateIndex"), Data.FrameRateIndex);
+
+	WriteInt(TEXT("MasterVolume"), Data.MasterVolume);
+	WriteInt(TEXT("SfxVolume"), Data.SfxVolume);
+	WriteInt(TEXT("MusicVolume"), Data.MusicVolume);
+	WriteInt(TEXT("UiVolume"), Data.UiVolume);
+	WriteBool(TEXT("MuteAll"), Data.bMuteAll);
+	WriteBool(TEXT("BattleRockMusic"), Data.bBattleRockMusic);
+
+	WriteBool(TEXT("ShowDamagePopups"), Data.bShowDamagePopups);
+	WriteBool(TEXT("ShowOverheadBars"), Data.bShowOverheadBars);
+	WriteBool(TEXT("ShowTooltips"), Data.bShowTooltips);
+	WriteBool(TEXT("ShowMinimap"), Data.bShowMinimap);
+
+	Cfg.Dirty = true;
+	Cfg.Write(GetIniPath());
+}
+
+void UKWSettingsSubsystem::ApplySettings(const FKWUserSettingsData& NewData, bool bSaveToDisk, bool bApplyVideo)
+{
+	const bool bVideoChanged = bApplyVideo && (
+		Data.WindowMode != NewData.WindowMode ||
+		Data.ResolutionIndex != NewData.ResolutionIndex ||
+		Data.QualityLevel != NewData.QualityLevel ||
+		Data.bVSync != NewData.bVSync ||
+		Data.FrameRateIndex != NewData.FrameRateIndex);
+
+	Data = NewData;
+	ApplyAudioSettings();
+	if (bVideoChanged)
+	{
+		ApplyVideoSettings();
+	}
+	if (bSaveToDisk)
+	{
+		SaveToDisk();
+	}
+	OnSettingsChanged.Broadcast(Data);
+}
+
+void UKWSettingsSubsystem::RestoreDefaults(bool bSaveToDisk)
+{
+	FKWUserSettingsData Def;
+	Def.ResetToDefaults();
+	ApplySettings(Def, bSaveToDisk, false);
+}
+
+void UKWSettingsSubsystem::ApplyAudioSettings() const
+{
+	const UWorld* W = GetWorld();
+	if (FAudioDeviceHandle Audio = W ? W->GetAudioDevice() : FAudioDeviceHandle())
+	{
+		const float Vol = Data.bMuteAll ? 0.f : FMath::Clamp(Data.MasterVolume / 100.f, 0.f, 1.f);
+		Audio->SetTransientPrimaryVolume(Vol);
+	}
+}
+
+void UKWSettingsSubsystem::ApplyVideoSettings() const
+{
+	if (!GEngine)
+	{
+		return;
+	}
+	if (UGameUserSettings* GUS = GEngine->GetGameUserSettings())
+	{
+		const EWindowMode::Type Mode = Data.WindowMode == 2 ? EWindowMode::Fullscreen
+			: (Data.WindowMode == 1 ? EWindowMode::WindowedFullscreen : EWindowMode::Windowed);
+		GUS->SetFullscreenMode(Mode);
+		const FIntPoint Res = GResolutions[FMath::Clamp(Data.ResolutionIndex, 0, 3)];
+		GUS->SetScreenResolution(Res);
+		GUS->SetOverallScalabilityLevel(FMath::Clamp(Data.QualityLevel, 0, 3));
+		GUS->SetVSyncEnabled(Data.bVSync);
+		GUS->SetFrameRateLimit(GFrameLimits[FMath::Clamp(Data.FrameRateIndex, 0, 3)]);
+		GUS->ApplySettings(false);
+	}
+}

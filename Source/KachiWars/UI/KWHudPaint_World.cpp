@@ -1,0 +1,777 @@
+// Kachi Wars HUD — world-space layer: League-style 3D ground skill range & targeting indicators, overhead HP/MP/name bars
+// for every registered unit, and the pooled floating combat text.
+// Everything is projected once per frame with the cached view-projection matrix and drawn into the batched vertex buffer
+// (no widget components, no per-unit widgets).
+#include "UI/KWHUD.h"
+#include "UI/KWHudDraw.h"
+#include "KWPublicApi.h"
+
+using namespace KWUI;
+
+// ----------------------------------------------------------------------------------------------- LoL skill targeting
+
+namespace
+{
+	/** Draw a 3D ground-plane circle projected through the live camera (League of Legends range / AoE ring). */
+	void DrawGroundRing(FKWDraw& D, const TFunctionRef<bool(const FVector&, FVector2f&)>& ProjFn,
+		const FVector& Center, float RadiusCm, float GroundZ,
+		const FLinearColor& FillCol, const FLinearColor& StrokeCol, const FLinearColor& GlowCol,
+		float Thickness, bool bTicks = false, int32 Segs = 56)
+	{
+		if (RadiusCm <= 5.f)
+		{
+			return;
+		}
+		TArray<FVector2f, TInlineAllocator<72>> Pts;
+		Pts.Reserve(Segs);
+		bool bAllOk = true;
+		for (int32 I = 0; I < Segs; ++I)
+		{
+			const float Ang = (2.f * PI * I) / Segs;
+			const FVector W(Center.X + FMath::Cos(Ang) * RadiusCm, Center.Y + FMath::Sin(Ang) * RadiusCm, GroundZ);
+			FVector2f S;
+			if (ProjFn(W, S))
+			{
+				Pts.Add(S);
+			}
+			else
+			{
+				bAllOk = false;
+			}
+		}
+		if (Pts.Num() < 8)
+		{
+			return;
+		}
+		if (bAllOk && FillCol.A > 0.001f)
+		{
+			D.Poly(Pts.GetData(), Pts.Num(), FillCol, false);
+		}
+		if (GlowCol.A > 0.001f)
+		{
+			D.Stroke(Pts.GetData(), Pts.Num(), bAllOk, GlowCol, Thickness * 2.8f);
+		}
+		D.Stroke(Pts.GetData(), Pts.Num(), bAllOk, StrokeCol, Thickness);
+
+		if (bTicks)
+		{
+			for (int32 T = 0; T < 8; ++T)
+			{
+				const float Ang = T * (PI * 0.25f);
+				const float InFrac = (T % 2 == 0) ? 0.90f : 0.945f;
+				const FVector P0(Center.X + FMath::Cos(Ang) * RadiusCm * InFrac, Center.Y + FMath::Sin(Ang) * RadiusCm * InFrac, GroundZ);
+				const FVector P1(Center.X + FMath::Cos(Ang) * RadiusCm, Center.Y + FMath::Sin(Ang) * RadiusCm, GroundZ);
+				FVector2f S0, S1;
+				if (ProjFn(P0, S0) && ProjFn(P1, S1))
+				{
+					D.Line(S0, S1, WithA(StrokeCol, StrokeCol.A * 0.85f), (T % 2 == 0) ? 2.0f : 1.3f);
+				}
+			}
+		}
+	}
+
+	/** Ground-plane dashed guide line between two world points. */
+	void DrawGroundDashedLine(FKWDraw& D, const TFunctionRef<bool(const FVector&, FVector2f&)>& ProjFn,
+		const FVector& A, const FVector& B, float GroundZ, const FLinearColor& Col, float Thick = 1.6f, float DashCm = 65.f)
+	{
+		const FVector Delta(B.X - A.X, B.Y - A.Y, 0.f);
+		const float Dist = Delta.Size();
+		if (Dist < 20.f)
+		{
+			return;
+		}
+		const FVector Dir = Delta / Dist;
+		const float Step = DashCm * 1.9f;
+		for (float T = 0.f; T < Dist; T += Step)
+		{
+			const float T1 = FMath::Min(Dist, T + DashCm);
+			FVector2f S0, S1;
+			if (ProjFn(FVector(A.X + Dir.X * T, A.Y + Dir.Y * T, GroundZ), S0) &&
+				ProjFn(FVector(A.X + Dir.X * T1, A.Y + Dir.Y * T1, GroundZ), S1))
+			{
+				D.Line(S0, S1, Col, Thick);
+			}
+		}
+	}
+
+	/** Ground-plane 4-way LoL crosshair reticle at an aimed impact point. */
+	void DrawGroundCrosshair(FKWDraw& D, const TFunctionRef<bool(const FVector&, FVector2f&)>& ProjFn,
+		const FVector& Center, float SizeCm, float GroundZ, const FLinearColor& Col)
+	{
+		const float Inner = SizeCm * 0.35f;
+		const FVector2D Dirs[4] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+		for (const FVector2D& Dr : Dirs)
+		{
+			FVector2f S0, S1;
+			if (ProjFn(FVector(Center.X + Dr.X * Inner, Center.Y + Dr.Y * Inner, GroundZ), S0) &&
+				ProjFn(FVector(Center.X + Dr.X * SizeCm, Center.Y + Dr.Y * SizeCm, GroundZ), S1))
+			{
+				D.Line(S0, S1, Col, 2.2f);
+			}
+		}
+		FVector2f SC;
+		if (ProjFn(FVector(Center.X, Center.Y, GroundZ), SC))
+		{
+			D.Disc(SC, 3.8f, White, 10);
+			D.Ring(SC, 4.f, 6.2f, Col, 0.f, 2.f * PI, 12);
+		}
+	}
+}
+
+void AKWHUD::PaintSkillTargeting(FKWDraw& D)
+{
+	if (!bViewValid || IsSpectating())
+	{
+		return;
+	}
+	const AKWHeroCharacter* Hero = GetViewHero();
+	if (!Hero || Hero->IsDead())
+	{
+		return;
+	}
+
+	const AKWPlayerController* PC = GetKWController();
+	auto ProjFn = [this](const FVector& W, FVector2f& Out) { return Project(W, Out); };
+	const FVector HeroLoc = Hero->GetActorLocation();
+	const float GroundZ = Hero->GetFeetLocation().Z + 7.f;
+	const float Pulse = 0.65f + 0.35f * FMath::Sin((float)Now() * 6.5f);
+
+	// Optional Turret / Structure range indicators (Options -> Game -> Show Turret range indicators)
+	if (GetSettingsData().bShowTurretRange)
+	{
+		const uint8 MyTeam = Hero->GetTeam();
+		const float TurretRangeCm = KW_M(11.f);
+		for (const FMapMarker& Mk : MapMarkers)
+		{
+			if (Mk.Type != 5)
+			{
+				continue;
+			}
+			const bool bMarkerBlue = Mk.Color.B > Mk.Color.R;
+			const uint8 MarkerTeam = bMarkerBlue ? KWTeam::Blue : KWTeam::Red;
+			if (MarkerTeam == MyTeam)
+			{
+				continue;
+			}
+			const FVector TLoc(Mk.P.X, Mk.P.Y, GroundZ);
+			const float Dist = FVector::Dist2D(HeroLoc, TLoc);
+			if (Dist < TurretRangeCm + KW_M(10.f))
+			{
+				const bool bInDanger = Dist <= TurretRangeCm;
+				DrawGroundRing(D, ProjFn, TLoc, TurretRangeCm, GroundZ,
+					WithA(bInDanger ? KWUI::Red : Gold, bInDanger ? 0.09f * Pulse : 0.035f),
+					WithA(bInDanger ? Hex(TEXT("FF5A5F")) : Gold, bInDanger ? 0.85f : 0.45f),
+					WithA(bInDanger ? KWUI::Red : Gold, bInDanger ? 0.22f * Pulse : 0.08f),
+					bInDanger ? 2.2f : 1.5f, true, 56);
+			}
+		}
+	}
+
+	const bool bForced = ForcedAimSlot != EKWSkillSlot::MAX;
+	const bool bActiveAim = bForced || (PC && PC->IsTargeting());
+	const bool bHoverPreview = !bActiveAim && HoverSkillSlot != EKWSkillSlot::MAX;
+	if (!bActiveAim && !bHoverPreview)
+	{
+		return;
+	}
+
+	const EKWSkillSlot Slot = bForced ? ForcedAimSlot : (bActiveAim ? PC->GetTargetingSlot() : HoverSkillSlot);
+	const bool bAttackMove = (Slot == EKWSkillSlot::Basic);
+
+	// Resolve world aim point (real cursor raycast during play; nearest enemy or forward point during -KWUIShow=aim shots)
+	FVector RawAim = HeroLoc + Hero->GetActorForwardVector().GetSafeNormal2D() * KW_M(6.5f);
+	if (bForced)
+	{
+		if (const UKWEventsSubsystem* Ev = UKWEventsSubsystem::Get(this))
+		{
+			if (AKWUnitBase* E = Ev->FindNearestEnemy(Hero->GetTeam(), HeroLoc, KW_M(18.f), EKWUnitKind::Hero, true))
+			{
+				RawAim = E->GetActorLocation();
+			}
+			else if (AKWUnitBase* AnyE = Ev->FindNearestEnemy(Hero->GetTeam(), HeroLoc, KW_M(18.f), EKWUnitKind::Minion, false))
+			{
+				RawAim = AnyE->GetActorLocation();
+			}
+		}
+	}
+	else if (PC)
+	{
+		PC->GetCursorGround(RawAim);
+	}
+	RawAim.Z = GroundZ;
+
+	// Helper: highlight enemy units caught inside the current hitbox with pulsing crimson/gold ground rings
+	auto HighlightEnemy = [&](const AKWUnitBase* U)
+	{
+		if (!U) return;
+		const float R = FMath::Max(55.f, U->GetUnitRadius() + 26.f);
+		const FVector UL = U->GetActorLocation();
+		DrawGroundRing(D, ProjFn, UL, R, U->GetFeetLocation().Z + 9.f,
+			WithA(KWUI::Red, 0.22f * Pulse), WithA(Hex(TEXT("FF5A5F")), 0.96f), WithA(Gold, 0.35f * Pulse), 2.6f, false, 32);
+	};
+
+	const UKWEventsSubsystem* Ev = UKWEventsSubsystem::Get(this);
+
+	// Helper: crisp compact LoL-style aiming status chip above the bottom HUD console
+	auto DrawAimBanner = [&](const FString& KeyStr, const FString& NameStr, const FString& ActionStr)
+	{
+		if (!bActiveAim)
+		{
+			return;
+		}
+		const FString Label = FString::Printf(TEXT("AIMING [%s] %s   \u00B7   %s   \u00B7   RMB / ESC CANCEL"),
+			*KeyStr, *NameStr, *ActionStr);
+		const FSlateFontInfo F = Font(TEXT("Black"), 8.5f);
+		const FVector2f Sz = D.Measure(Label, F);
+		const float BW = Sz.X + 34.f, BH = 26.f;
+		const float BX = D.Size.X * 0.5f - BW * 0.5f;
+		const float BY = D.Size.Y - 242.f;
+		D.L = 4;
+		D.Chamfer(BX, BY, BW, BH, 8.f, 8.f, 8.f, 8.f, Hex(TEXT("071A29"), 0.88f));
+		D.ChamferStroke(BX, BY, BW, BH, 8.f, 8.f, 8.f, 8.f, WithA(Cyan, 0.85f), 1.3f);
+		D.L = 5;
+		D.TextV(Label, BX + BW * 0.5f, BY + BH * 0.5f, F, White, EAlign::Center);
+		D.L = 0;
+	};
+
+	// -------------------------------------------------------------------------
+	// 1. ATTACK-MOVE / BASIC ATTACK RANGE (A key)
+	// -------------------------------------------------------------------------
+	if (bAttackMove)
+	{
+		const float AtkRange = Hero->GetAttackRangeCm();
+		DrawGroundRing(D, ProjFn, HeroLoc, AtkRange, GroundZ,
+			FLinearColor(0.22f, 0.74f, 0.97f, 0.07f),
+			FLinearColor(0.55f, 0.90f, 1.f, 0.90f),
+			FLinearColor(0.0f, 0.85f, 1.f, 0.20f),
+			2.0f, true, 64);
+
+		if (bActiveAim)
+		{
+			DrawGroundCrosshair(D, ProjFn, RawAim, 70.f, GroundZ, Hex(TEXT("FF5A5F")));
+			if (Ev)
+			{
+				if (const AKWUnitBase* NearE = Ev->FindNearestEnemy(Hero->GetTeam(), RawAim, KW_M(4.2f), EKWUnitKind::Hero, true))
+				{
+					HighlightEnemy(NearE);
+				}
+			}
+			DrawAimBanner(TEXT("A"), TEXT("ATTACK-MOVE"), TEXT("LMB ATTACK / MOVE"));
+		}
+		return;
+	}
+
+	// -------------------------------------------------------------------------
+	// 2. FLASH STEP (Space) / BLINK CHARM — Range Ring + Clamped Blink Reticle
+	// -------------------------------------------------------------------------
+	if (Slot == EKWSkillSlot::FlashStep)
+	{
+		const bool bBlinkItem = PC && PC->GetTargetingItemSlot() != INDEX_NONE;
+		const float MaxBlink = bBlinkItem ? KW_M(14.f) : KW_M(6.2f);
+		const FLinearColor Col = bBlinkItem ? Hex(TEXT("7EF4FF")) : Cyan;
+		DrawGroundRing(D, ProjFn, HeroLoc, MaxBlink, GroundZ,
+			WithA(Col, bHoverPreview ? 0.05f : 0.07f),
+			WithA(Col, bHoverPreview ? 0.65f : 0.90f),
+			WithA(Col, bHoverPreview ? 0.12f : 0.22f),
+			2.0f, true, 60);
+
+		if (bActiveAim)
+		{
+			FVector Delta(RawAim.X - HeroLoc.X, RawAim.Y - HeroLoc.Y, 0.f);
+			const float RawDist = Delta.Size();
+			const FVector Dir = RawDist > 10.f ? Delta / RawDist : Hero->GetActorForwardVector().GetSafeNormal2D();
+			const float ClampedDist = RawDist > 10.f ? FMath::Min(RawDist, MaxBlink) : MaxBlink;
+			const FVector Dest = HeroLoc + Dir * ClampedDist;
+
+			DrawGroundDashedLine(D, ProjFn, HeroLoc, Dest, GroundZ, WithA(Col, 0.72f), 1.8f, 55.f);
+			if (RawDist > MaxBlink + 30.f)
+			{
+				DrawGroundDashedLine(D, ProjFn, Dest, RawAim, GroundZ, FLinearColor(0.85f, 0.92f, 1.f, 0.28f), 1.2f, 45.f);
+			}
+			DrawGroundRing(D, ProjFn, Dest, 78.f, GroundZ,
+				WithA(Col, 0.20f), White, WithA(Col, 0.34f * Pulse), 2.4f, false, 36);
+			DrawGroundCrosshair(D, ProjFn, Dest, 58.f, GroundZ, Col);
+			DrawAimBanner(bBlinkItem ? FString::FromInt(PC->GetTargetingItemSlot() + 1) : FKWUserSettingsData::KeyShortLabel(GetSettingsData().FlashKey),
+				bBlinkItem ? TEXT("SSD BLINK") : TEXT("FLASH STEP"), TEXT("LMB BLINK"));
+		}
+		return;
+	}
+
+	// -------------------------------------------------------------------------
+	// 3. CLASS SKILLS (Q / W / E / D / R / F)
+	// -------------------------------------------------------------------------
+	const FKWSkillDef Def = Hero->GetSkillDef(Slot);
+	if (Def.Id.IsNone())
+	{
+		return;
+	}
+	const FLinearColor Accent = Def.VfxColor;
+	const FLinearColor RangeCyan = Hex(TEXT("38BDF8"));
+	const float RangeCm = KW_M(Def.Range);
+	const float RadiusCm = KW_M(FMath::Max(1.5f, Def.Radius));
+	const float DashCm = KW_M(Def.DashDist);
+
+	// Hover-only preview on bottom HUD console: clean LoL outer range ring around the hero
+	if (bHoverPreview)
+	{
+		const float PreviewR = (Def.Shape == EKWSkillShape::SelfCircle || RangeCm <= 1.f)
+			? RadiusCm
+			: (Def.Shape == EKWSkillShape::DashCorridor && DashCm > 1.f ? DashCm : RangeCm);
+		DrawGroundRing(D, ProjFn, HeroLoc, PreviewR, GroundZ,
+			WithA(RangeCyan, 0.055f), WithA(RangeCyan, 0.72f), WithA(Accent, 0.14f), 1.8f, true, 64);
+		return;
+	}
+
+	switch (Def.Shape)
+	{
+	case EKWSkillShape::DashCorridor:
+	{
+		// League of Legends Linear Skillshot Arrow + End-Impact Circle
+		// (Clean convex 5-point skillshot lane — sleek LoL proportions, no concave flare artifacts)
+		const float LenCm = DashCm > 10.f ? DashCm : FMath::Max(RangeCm, KW_M(5.f));
+		const float HitHalfW = RadiusCm * 0.78f;
+		const float LaneHalfW = FMath::Clamp(HitHalfW * 0.44f, 88.f, LenCm * 0.26f);
+
+		// Subtle outer dash-range reference circle
+		DrawGroundRing(D, ProjFn, HeroLoc, LenCm, GroundZ,
+			FLinearColor(0, 0, 0, 0), WithA(RangeCyan, 0.42f), FLinearColor(0, 0, 0, 0), 1.4f, true, 56);
+
+		FVector Dir(RawAim.X - HeroLoc.X, RawAim.Y - HeroLoc.Y, 0.f);
+		Dir = Dir.SizeSquared() > 25.f ? Dir.GetSafeNormal() : Hero->GetActorForwardVector().GetSafeNormal2D();
+		const FVector Right(-Dir.Y, Dir.X, 0.f);
+		const FVector StartP = HeroLoc + Dir * 32.f;
+		const FVector End = HeroLoc + Dir * LenCm;
+
+		// End-impact AoE circle (drawn first so the crisp arrow sits cleanly on top)
+		DrawGroundRing(D, ProjFn, End, RadiusCm, GroundZ,
+			WithA(Accent, 0.09f), WithA(Accent, 0.72f), WithA(Accent, 0.18f), 1.8f, false, 48);
+
+		// Sleek convex 5-vertex LoL arrow: [BackL, ShoulderL, Tip, ShoulderR, BackR]
+		const float TipLen = FMath::Clamp(LaneHalfW * 1.15f, 90.f, LenCm * 0.34f);
+		const FVector ShoulderC = End - Dir * TipLen;
+		const FVector PolyW[5] = {
+			StartP - Right * LaneHalfW,
+			ShoulderC - Right * LaneHalfW,
+			End,
+			ShoulderC + Right * LaneHalfW,
+			StartP + Right * LaneHalfW
+		};
+		FVector2f PolyS[5];
+		bool bArrowOk = true;
+		for (int32 I = 0; I < 5; ++I)
+		{
+			bArrowOk &= ProjFn(FVector(PolyW[I].X, PolyW[I].Y, GroundZ), PolyS[I]);
+		}
+		if (bArrowOk)
+		{
+			// Soft translucent lane body + brighter tip triangle
+			D.Poly(PolyS, 5, WithA(RangeCyan, 0.22f), false);
+			const FVector2f TipTri[3] = { PolyS[1], PolyS[2], PolyS[3] };
+			D.Poly(TipTri, 3, WithA(Lerp(RangeCyan, White, 0.45f), 0.24f), false);
+
+			// Soft outer glow + crisp LoL bright icy-white outline
+			D.Stroke(PolyS, 5, true, WithA(RangeCyan, 0.38f), 6.5f);
+			D.Stroke(PolyS, 5, true, WithA(Lerp(RangeCyan, White, 0.72f), 0.96f), 2.3f);
+
+			// Highlighted tip V-chevron edges
+			D.Line(PolyS[1], PolyS[2], White, 2.8f);
+			D.Line(PolyS[2], PolyS[3], White, 2.8f);
+		}
+
+		// Centerline dashed guide + 3 animated scrolling LoL directional chevrons (>>>)
+		DrawGroundDashedLine(D, ProjFn, StartP, End - Dir * (TipLen * 0.6f), GroundZ, WithA(White, 0.30f), 1.2f, 44.f);
+		const float Phase = FMath::Fmod((float)Now() * 2.0f, 1.f);
+		const float ShaftTravel = FMath::Max(60.f, LenCm - TipLen - 55.f);
+		for (int32 C = 0; C < 3; ++C)
+		{
+			const float Frac = FMath::Fmod((C / 3.f) + Phase * (1.f / 3.f), 1.f);
+			const float Dist = 70.f + Frac * ShaftTravel;
+			const float ChevW = LaneHalfW * 0.56f;
+			const float ChevBack = LaneHalfW * 0.46f;
+			FVector2f SL, STip, SR;
+			const FVector BaseP = HeroLoc + Dir * Dist;
+			if (ProjFn(FVector(BaseP.X - Dir.X * ChevBack - Right.X * ChevW, BaseP.Y - Dir.Y * ChevBack - Right.Y * ChevW, GroundZ), SL) &&
+				ProjFn(FVector(BaseP.X, BaseP.Y, GroundZ), STip) &&
+				ProjFn(FVector(BaseP.X - Dir.X * ChevBack + Right.X * ChevW, BaseP.Y - Dir.Y * ChevBack + Right.Y * ChevW, GroundZ), SR))
+			{
+				const float Alpha = FMath::Sin(Frac * PI) * 0.88f;
+				const FVector2f ChPts[3] = { SL, STip, SR };
+				D.Stroke(ChPts, 3, false, WithA(White, Alpha), 2.4f);
+			}
+		}
+
+		// Crisp landing reticle dot at dash tip
+		DrawGroundCrosshair(D, ProjFn, End, 52.f, GroundZ, Lerp(Accent, White, 0.4f));
+
+		// Enemy hit preview matching KWAbilities.cpp:468-469
+		if (Ev)
+		{
+			for (const TObjectPtr<AKWUnitBase>& UP : Ev->GetUnits())
+			{
+				const AKWUnitBase* U = UP.Get();
+				if (!U || !U->IsTargetable() || U->GetTeam() == Hero->GetTeam()) continue;
+				const FVector Rel = (U->GetActorLocation() - HeroLoc) * FVector(1, 1, 0);
+				const float T = FVector::DotProduct(Rel, Dir);
+				const float Perp = (Rel - Dir * T).Size();
+				const bool bInCorridor = T >= -KW_M(0.8f) && T <= LenCm + KW_M(3.2f) && Perp <= HitHalfW + U->GetUnitRadius();
+				const bool bAtEnd = FVector::Dist2D(U->GetActorLocation(), End) <= RadiusCm + U->GetUnitRadius();
+				if (bInCorridor || bAtEnd)
+				{
+					HighlightEnemy(U);
+				}
+			}
+		}
+		break;
+	}
+
+	case EKWSkillShape::GroundCircle:
+	case EKWSkillShape::SkyStrike:
+	{
+		// League of Legends Cast-Range Ring + Clamped AoE Target Circle
+		const float CastRange = FMath::Max(RangeCm, KW_M(3.f));
+		DrawGroundRing(D, ProjFn, HeroLoc, CastRange, GroundZ,
+			WithA(RangeCyan, 0.055f),
+			WithA(RangeCyan, 0.86f),
+			WithA(RangeCyan, 0.18f),
+			2.0f, true, 64);
+
+		FVector Delta(RawAim.X - HeroLoc.X, RawAim.Y - HeroLoc.Y, 0.f);
+		const float RawDist = Delta.Size();
+		const bool bClamped = RawDist > CastRange;
+		const FVector TargetPos = bClamped ? (HeroLoc + (Delta / RawDist) * CastRange) : RawAim;
+
+		DrawGroundDashedLine(D, ProjFn, HeroLoc, TargetPos, GroundZ, WithA(RangeCyan, 0.45f), 1.4f, 65.f);
+		if (bClamped)
+		{
+			DrawGroundDashedLine(D, ProjFn, TargetPos, RawAim, GroundZ, FLinearColor(1.f, 0.78f, 0.3f, 0.35f), 1.2f, 45.f);
+		}
+
+		// Inner AoE circle at cursor (clamped to cast range)
+		DrawGroundRing(D, ProjFn, TargetPos, RadiusCm, GroundZ,
+			WithA(Accent, 0.16f),
+			WithA(Lerp(Accent, White, 0.35f), 0.96f),
+			WithA(Accent, 0.30f * Pulse),
+			2.5f, true, 52);
+
+		if (Def.Shape == EKWSkillShape::SkyStrike)
+		{
+			// Secondary pulsing impact ring for SkyStrike (Meteor Strike / Orbital Beam)
+			const float InnerR = RadiusCm * (0.28f + 0.48f * (1.f - FMath::Fmod((float)Now() * 1.4f, 1.f)));
+			DrawGroundRing(D, ProjFn, TargetPos, InnerR, GroundZ,
+				FLinearColor(0, 0, 0, 0), WithA(Gold, 0.80f), FLinearColor(0, 0, 0, 0), 1.8f, false, 36);
+		}
+		DrawGroundCrosshair(D, ProjFn, TargetPos, FMath::Clamp(RadiusCm * 0.22f, 45.f, 110.f), GroundZ, White);
+
+		// Enemy hit preview matching ExecuteCircle radius
+		if (Ev)
+		{
+			for (const TObjectPtr<AKWUnitBase>& UP : Ev->GetUnits())
+			{
+				const AKWUnitBase* U = UP.Get();
+				if (!U || !U->IsTargetable() || U->GetTeam() == Hero->GetTeam()) continue;
+				if (FVector::Dist2D(U->GetActorLocation(), TargetPos) <= RadiusCm + U->GetUnitRadius())
+				{
+					HighlightEnemy(U);
+				}
+			}
+		}
+		break;
+	}
+
+	case EKWSkillShape::SelfCircle:
+	default:
+	{
+		// League of Legends Self-Centered AoE / Nova Ring
+		DrawGroundRing(D, ProjFn, HeroLoc, RadiusCm, GroundZ,
+			WithA(Accent, 0.13f * Pulse),
+			WithA(Lerp(Accent, White, 0.3f), 0.95f),
+			WithA(Accent, 0.28f * Pulse),
+			2.4f, true, 56);
+
+		if (Ev)
+		{
+			for (const TObjectPtr<AKWUnitBase>& UP : Ev->GetUnits())
+			{
+				const AKWUnitBase* U = UP.Get();
+				if (!U || !U->IsTargetable() || U->GetTeam() == Hero->GetTeam()) continue;
+				if (FVector::Dist2D(U->GetActorLocation(), HeroLoc) <= RadiusCm + U->GetUnitRadius())
+				{
+					HighlightEnemy(U);
+				}
+			}
+		}
+		break;
+	}
+	}
+
+	// Crisp compact LoL-style aiming status chip above the bottom HUD console
+	if (bActiveAim)
+	{
+		const FString KeyStr = (Slot == EKWSkillSlot::Q ? TEXT("Q") : Slot == EKWSkillSlot::W ? TEXT("W")
+			: Slot == EKWSkillSlot::E ? TEXT("E") : Slot == EKWSkillSlot::D ? TEXT("D")
+			: Slot == EKWSkillSlot::R ? TEXT("R") : TEXT("F"));
+		DrawAimBanner(KeyStr, Def.DisplayName.ToString().ToUpper(), TEXT("RELEASE / LMB CAST"));
+	}
+}
+
+void AKWHUD::PaintWorld(FKWDraw& D)
+{
+	UKWEventsSubsystem* Ev = UKWEventsSubsystem::Get(this);
+	if (!Ev || !bViewValid)
+	{
+		return;
+	}
+	const AKWHeroCharacter* ViewHero = GetViewHero();
+	const AKWPlayerController* PC = GetKWController();
+	const AKWUnitBase* Selected = PC ? PC->GetSelectedUnit() : nullptr;
+	const float Margin = 80.f;
+	HeroPlates.Reset();
+	const FSlateFontInfo NameFont = Font(TEXT("Bold"), 9.f, 1.f);
+	const FSlateFontInfo LvlFont = Font(TEXT("Black"), 8.f);
+	const FSlateFontInfo ChipFont = Font(TEXT("BoldCondensed"), 7.5f);
+	const FSlateFontInfo CoreFont = Font(TEXT("BoldCondensed"), 9.f, 1.f);
+
+	for (const TObjectPtr<AKWUnitBase>& UnitPtr : Ev->GetUnits())
+	{
+		const AKWUnitBase* U = UnitPtr.Get();
+		if (!U || !U->IsTargetable() || U->IsHidden())
+		{
+			continue;
+		}
+		FVector2f S;
+		if (!Project(U->GetPopupLocation(), S) || S.X < -Margin || S.X > D.Size.X + Margin || S.Y < -Margin || S.Y > D.Size.Y + Margin)
+		{
+			continue;
+		}
+		const bool bSpec = IsSpectating();
+		const bool bFriendly = IsFriendly(U);
+		const float HpPct = FMath::Clamp(U->GetHealthPct(), 0.f, 1.f);
+		const float MaxHp = FMath::Max(1.f, U->GetMaxHealth());
+		const float ShieldPct = FMath::Clamp(U->GetShield() / MaxHp, 0.f, 1.f);
+		const FLinearColor HpA = bSpec ? (U->GetTeam() == KWTeam::Red ? Hex(TEXT("B91C1C")) : Hex(TEXT("1D4ED8"))) : (bFriendly ? Hex(TEXT("16A34A")) : Hex(TEXT("B91C1C")));
+		const FLinearColor HpB = bSpec ? (U->GetTeam() == KWTeam::Red ? Hex(TEXT("EF4444")) : Hex(TEXT("38BDF8"))) : (bFriendly ? HpGreen : Hex(TEXT("EF4444")));
+		const FLinearColor TeamC = U->GetTeam() == KWTeam::Red ? Red : (U->GetTeam() == KWTeam::Blue ? Blue : Gold);
+
+		switch (U->GetKind())
+		{
+		case EKWUnitKind::Hero:
+		{
+			// drawn after every other bar, decluttered (see below)
+			HeroPlates.Add({ static_cast<const AKWHeroCharacter*>(U), S, S });
+			break;
+		}
+		case EKWUnitKind::Minion:
+		{
+			const float W = 46.f, Hh = 5.f;
+			const float X = S.X - W * 0.5f, Y = S.Y - 4.f;
+			D.Rect(X - 1.f, Y - 1.f, W + 2.f, Hh + 2.f, FLinearColor(0.f, 0.f, 0.f, 0.75f));
+			D.RectGradH(X, Y, W * HpPct, Hh, HpA, HpB);
+			D.Rect(X - 1.f, Y - 1.f, 2.f, Hh + 2.f, TeamC);
+			break;
+		}
+		case EKWUnitKind::Structure:
+		{
+			const float W = 190.f, Hh = 12.f;
+			const float X = S.X - W * 0.5f, Y = S.Y - 10.f;
+			D.Chamfer(X - 4.f, Y - 20.f, W + 8.f, Hh + 24.f, 5.f, 5.f, 5.f, 5.f, FLinearColor(0.01f, 0.03f, 0.06f, 0.78f));
+			D.Rect(X, Y, W, Hh, FLinearColor(0.02f, 0.02f, 0.03f, 0.95f));
+			D.RectGradH(X, Y, W * HpPct, Hh, HpA, HpB);
+			D.Rect(X, Y, W * HpPct, 4.f, FLinearColor(1, 1, 1, 0.18f));
+			++D.L;
+			D.Text(FString::Printf(TEXT("%s  %s"), *U->GetDisplayName().ToString().ToUpper(), *FormatNum(U->GetHealth())), S.X, Y - 18.f, CoreFont, bFriendly ? Light : Hex(TEXT("FFC9CB")), EAlign::Center);
+			--D.L;
+			break;
+		}
+		case EKWUnitKind::Pillar:
+		{
+			if (HpPct >= 0.999f)
+			{
+				break;
+			}
+			const float W = 70.f, Hh = 6.f;
+			const float X = S.X - W * 0.5f, Y = S.Y;
+			D.Rect(X - 1.f, Y - 1.f, W + 2.f, Hh + 2.f, FLinearColor(0.f, 0.f, 0.f, 0.75f));
+			D.RectGradH(X, Y, W * HpPct, Hh, Hex(TEXT("0E7490")), Cyan);
+			break;
+		}
+		default:
+		{
+			const AKWNeutralUnit* N = Cast<AKWNeutralUnit>(U);
+			if (N && N->IsBoss())
+			{
+				// world boss: wide named plate
+				const float W = 200.f, Hh = 11.f;
+				const float X = S.X - W * 0.5f, Y = S.Y - 14.f;
+				D.Chamfer(X - 6.f, Y - 20.f, W + 12.f, Hh + 25.f, 6.f, 6.f, 6.f, 6.f, FLinearColor(0.05f, 0.01f, 0.08f, 0.8f));
+				D.ChamferStroke(X - 6.f, Y - 20.f, W + 12.f, Hh + 25.f, 6.f, 6.f, 6.f, 6.f, Hex(TEXT("E879F9"), 0.8f), 1.f);
+				D.Rect(X, Y, W, Hh, FLinearColor(0.02f, 0.02f, 0.03f, 0.95f));
+				D.RectGradH(X, Y, W * HpPct, Hh, Hex(TEXT("7E22CE")), Hex(TEXT("E11D48")));
+				D.Rect(X, Y, W * HpPct, 3.f, FLinearColor(1, 1, 1, 0.18f));
+				const int32 Ticks = FMath::Min(40, FMath::FloorToInt(MaxHp / 2500.f));
+				for (int32 T = 1; T <= Ticks; ++T)
+				{
+					const float Tx = X + W * (T * 2500.f / MaxHp);
+					if (Tx >= X + W - 1.f) break;
+					D.Rect(Tx, Y, 1.f, Hh * 0.6f, FLinearColor(0, 0, 0, 0.6f));
+				}
+				++D.L;
+				D.Text(U->GetDisplayName().ToString().ToUpper(), S.X, Y - 18.f, CoreFont, Hex(TEXT("F5D0FE")), EAlign::Center);
+				--D.L;
+				break;
+			}
+			// neutral creep: compact bar with a tier-coloured edge (spec §6/§10 tier colours)
+			const int32 Tier = N ? N->GetTier() : 1;
+			const FLinearColor TierC = Tier >= 3 ? Hex(TEXT("F97316")) : (Tier == 2 ? Hex(TEXT("FACC15")) : Hex(TEXT("22C55E")));
+			const float W = 54.f, Hh = 6.f;
+			const float X = S.X - W * 0.5f, Y = S.Y - 4.f;
+			D.Rect(X - 1.f, Y - 1.f, W + 2.f, Hh + 2.f, FLinearColor(0.f, 0.f, 0.f, 0.75f));
+			D.RectGradH(X, Y, W * HpPct, Hh, Hex(TEXT("B45309")), Hex(TEXT("FBBF24")));
+			D.Rect(X - 1.f, Y - 1.f, 3.f, Hh + 2.f, TierC);
+			break;
+		}
+		}
+	}
+	// ---- hero plates: declutter so bunched heroes stay readable (spec §10 diagnostic overhead bars) ----
+	HeroPlates.Sort([](const FHeroPlate& A, const FHeroPlate& B) { return A.Anchor.Y > B.Anchor.Y; });
+	const float PlateW = 150.f, PlateH = 40.f;
+	for (int32 I = 0; I < HeroPlates.Num(); ++I)
+	{
+		FVector2f& P = HeroPlates[I].Pos;
+		for (int32 Pass = 0; Pass < 8; ++Pass)
+		{
+			bool bMoved = false;
+			for (int32 J = 0; J < I; ++J)
+			{
+				const FVector2f& Q = HeroPlates[J].Pos;
+				if (FMath::Abs(P.X - Q.X) < PlateW && FMath::Abs(P.Y - Q.Y) < PlateH)
+				{
+					P.Y = Q.Y - PlateH;
+					bMoved = true;
+				}
+			}
+			if (!bMoved)
+			{
+				break;
+			}
+		}
+	}
+	for (const FHeroPlate& Plate : HeroPlates)
+	{
+		const AKWHeroCharacter* H = Plate.Hero;
+		const AKWUnitBase* U = H;
+		const FVector2f S = Plate.Pos;
+		const bool bSpec = IsSpectating();
+		const bool bFriendly = IsFriendly(U);
+		const float HpPct = FMath::Clamp(U->GetHealthPct(), 0.f, 1.f);
+		const float MaxHp = FMath::Max(1.f, U->GetMaxHealth());
+		const float ShieldPct = FMath::Clamp(U->GetShield() / MaxHp, 0.f, 1.f);
+		const FLinearColor HpA = bSpec ? (U->GetTeam() == KWTeam::Red ? Hex(TEXT("B91C1C")) : Hex(TEXT("1D4ED8"))) : (bFriendly ? Hex(TEXT("16A34A")) : Hex(TEXT("B91C1C")));
+		const FLinearColor HpB = bSpec ? (U->GetTeam() == KWTeam::Red ? Hex(TEXT("EF4444")) : Hex(TEXT("38BDF8"))) : (bFriendly ? HpGreen : Hex(TEXT("EF4444")));
+		const FLinearColor TeamC = U->GetTeam() == KWTeam::Red ? Red : Blue;
+		if (Plate.Pos.Y < Plate.Anchor.Y - 4.f)
+		{
+			// leader line back to the unit when the plate was pushed up
+			D.Line(FVector2f(Plate.Anchor.X, Plate.Anchor.Y - 4.f), FVector2f(S.X, S.Y - 5.f), FLinearColor(1.f, 1.f, 1.f, 0.4f), 1.2f);
+		}
+		{
+			const bool bMe = H == ViewHero;
+			const float W = 116.f, Hh = 10.f, Mh = 4.f;
+			const float X = S.X - W * 0.5f + 11.f;
+			const float Y = S.Y - 22.f;
+			// plate
+			D.Chamfer(X - 26.f, Y - 3.f, W + 30.f, Hh + Mh + 9.f, 0.f, 5.f, 0.f, 5.f, FLinearColor(0.01f, 0.03f, 0.06f, 0.72f));
+			if (bMe || H == Selected)
+			{
+				D.ChamferStroke(X - 26.f, Y - 3.f, W + 30.f, Hh + Mh + 9.f, 0.f, 5.f, 0.f, 5.f, bMe ? WithA(Gold, 0.95f) : WithA(Cyan, 0.9f), 1.2f);
+			}
+			// level badge (team colour)
+			D.Chamfer(X - 23.f, Y - 1.f, 19.f, Hh + Mh + 5.f, 4.f, 0.f, 4.f, 0.f, TeamC);
+			// HP track
+			D.Rect(X, Y, W, Hh, FLinearColor(0.02f, 0.02f, 0.03f, 0.95f));
+			D.RectGradH(X, Y, W * HpPct, Hh, HpA, HpB);
+			D.Rect(X, Y, W * HpPct, 3.f, FLinearColor(1, 1, 1, 0.18f));
+			if (ShieldPct > 0.f)
+			{
+				const float Sx = X + FMath::Min(W * HpPct, W * (1.f - ShieldPct));
+				D.Rect(Sx, Y, W * ShieldPct, Hh, FLinearColor(0.92f, 0.96f, 1.f, 0.78f));
+			}
+			// 250-HP segment ticks (spec: segmented HP bar)
+			const float Seg = 250.f;
+			const int32 Ticks = FMath::Min(40, FMath::FloorToInt(MaxHp / Seg));
+			for (int32 T = 1; T <= Ticks; ++T)
+			{
+				const float Tx = X + W * (T * Seg / MaxHp);
+				if (Tx >= X + W - 1.f) break;
+				const bool bMajor = (T % 4) == 0;
+				D.Rect(Tx, Y, bMajor ? 1.2f : 0.7f, bMajor ? Hh : Hh * 0.55f, FLinearColor(0, 0, 0, 0.6f));
+			}
+			// MP
+			const float MpPct = H->GetMaxMana() > 0.f ? FMath::Clamp(H->GetMana() / H->GetMaxMana(), 0.f, 1.f) : 0.f;
+			D.Rect(X, Y + Hh + 1.f, W, Mh, FLinearColor(0.02f, 0.02f, 0.03f, 0.95f));
+			D.RectGradH(X, Y + Hh + 1.f, W * MpPct, Mh, Hex(TEXT("1565C0")), Hex(TEXT("38BDF8")));
+			// text (layer above)
+			++D.L;
+			D.TextV(FString::FromInt(H->GetHeroLevel()), X - 13.5f, Y + (Hh + Mh + 3.f) * 0.5f, LvlFont, White, EAlign::Center);
+			D.Text(H->GetDisplayName().ToString(), X - 24.f, Y - 19.f, NameFont, bMe ? (bSpec ? Cyan : Gold) : (bSpec ? (U->GetTeam() == KWTeam::Red ? Hex(TEXT("FFC9CB")) : Hex(TEXT("BAE6FD"))) : (bFriendly ? Light : Hex(TEXT("FFC9CB")))));
+			// status chip
+			FString Chip;
+			FLinearColor ChipC = Gold;
+			if (H->IsStunned() && H->GetStunRemaining() > 0.1f) { Chip = FString::Printf(TEXT("STUN %.1fs"), H->GetStunRemaining()); ChipC = Hex(TEXT("FACC15")); }
+			else if (H->IsRecalling()) { Chip = TEXT("RECALL"); ChipC = Cyan; }
+			else if (H->IsAwakened()) { Chip = TEXT("AWAKENED"); ChipC = Cyan; }
+			else if (H->IsLimitBreakActive()) { Chip = TEXT("LIMIT BREAK"); ChipC = Red; }
+			if (!Chip.IsEmpty())
+			{
+				const FVector2f Csz = D.Measure(Chip, ChipFont);
+				--D.L;
+				// status chip sits to the right of the plate so it never covers the name
+				const float ChX = X + W + 7.f, ChY = Y - 2.f;
+				D.Chamfer(ChX, ChY, Csz.X + 10.f, Hh + Mh + 5.f, 4.f, 0.f, 4.f, 0.f, WithA(ChipC, 0.92f));
+				++D.L;
+				D.TextV(Chip, ChX + 5.f, ChY + (Hh + Mh + 5.f) * 0.5f, ChipFont, Ink);
+			}
+			--D.L;
+		}
+	}
+	HeroPlates.Reset();
+}
+
+void AKWHUD::PaintPopups(FKWDraw& D)
+{
+	if (!bViewValid)
+	{
+		return;
+	}
+	const double T = Now();
+	static const FSlateFontInfo PopFont = Font(TEXT("Black"), 15.f, 2.f, FLinearColor(0.f, 0.f, 0.f, 0.9f));
+	for (FPopup& P : Popups)
+	{
+		if (!P.bActive)
+		{
+			continue;
+		}
+		const float Age = (float)(T - P.Born);
+		if (Age > P.Life)
+		{
+			P.bActive = false;
+			continue;
+		}
+		FVector2f S;
+		if (!Project(P.World, S))
+		{
+			continue;
+		}
+		const float K = Age / P.Life;                       // 0..1
+		const float Ratio = 1.f - K;
+		// web: scale 0.85 + sin(min(1,(1-ratio)*4) * pi/2) * 0.22, opacity min(1, ratio * 1.8); rise ~1.1 m
+		const float Pop = 0.85f + FMath::Sin(FMath::Min(1.f, K * 4.f) * PI * 0.5f) * 0.22f;
+		const float Alpha = FMath::Min(1.f, Ratio * 1.8f);
+		const float Rise = 46.f * FMath::Sin(K * PI * 0.5f) + 10.f;
+		const float StackY = P.Stack * 21.f;
+		const float StackX = (P.Stack % 2 ? 1.f : -1.f) * (P.Stack > 0 ? 14.f : 0.f);
+		// Slate does not fade the outline with the text colour: fade it explicitly or fading numbers turn black
+		FSlateFontInfo F = PopFont;
+		F.OutlineSettings.OutlineColor.A = 0.9f * Alpha;
+		D.TextScaled(P.Text, S.X + StackX + P.DriftX * K, S.Y - Rise - StackY, Pop * P.Scale, F, WithA(P.Color, Alpha));
+	}
+}

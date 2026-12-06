@@ -1,0 +1,820 @@
+#include "KWUnitBase.h"
+#include "KachiWars.h"
+#include "KWAttributeSet.h"
+#include "KWGameplayTags.h"
+#include "KWEventsSubsystem.h"
+#include "KWGameMode.h"
+#include "KWHeroCharacter.h"
+#include "AbilitySystemComponent.h"
+#include "AIController.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimSequenceBase.h"
+#include "Animation/Skeleton.h"
+#include "Misc/PackageName.h"
+#include "NiagaraComponent.h"
+#include "Net/UnrealNetwork.h"
+#include "PhysicsEngine/PhysicsAsset.h"
+#include "UObject/ConstructorHelpers.h"
+
+AKWUnitBase::AKWUnitBase()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = true;
+	bReplicates = true;
+	SetReplicateMovement(true);
+	bAlwaysRelevant = true;
+	SetNetUpdateFrequency(30.f);
+	SetMinNetUpdateFrequency(8.f);
+
+	AbilitySystem = CreateDefaultSubobject<UAbilitySystemComponent>(TEXT("AbilitySystem"));
+	AbilitySystem->SetIsReplicated(false);
+	Attributes = CreateDefaultSubobject<UKWAttributeSet>(TEXT("Attributes"));
+
+	bUseControllerRotationYaw = false;
+	bUseControllerRotationPitch = false;
+	bUseControllerRotationRoll = false;
+	AIControllerClass = AAIController::StaticClass();
+	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
+
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+	Move->bOrientRotationToMovement = true;
+	Move->bUseControllerDesiredRotation = false;
+	Move->RotationRate = FRotator(0.f, 1080.f, 0.f);
+	Move->MaxAcceleration = 4096.f;
+	Move->BrakingDecelerationWalking = 4096.f;
+	Move->GroundFriction = 8.f;
+	Move->bRunPhysicsWithNoController = true;
+	if (FNavMovementProperties* NavProps = Move->GetNavMovementProperties())
+	{
+		NavProps->bUseAccelerationForPaths = true;
+	}
+
+	USkeletalMeshComponent* SkMesh = GetMesh();
+	SkMesh->SetCollisionProfileName(TEXT("NoCollision"));
+	SkMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
+	SkMesh->bEnableUpdateRateOptimizations = true; // URO for crowds
+	SkMesh->SetGenerateOverlapEvents(false);
+
+	GetCapsuleComponent()->SetGenerateOverlapEvents(false);
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	TeamRing = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("TeamRing"));
+	TeamRing->SetupAttachment(GetCapsuleComponent());
+	TeamRing->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	TeamRing->SetCastShadow(false);
+	TeamRing->SetCanEverAffectNavigation(false);
+	TeamRing->SetGenerateOverlapEvents(false);
+	if (CylinderMesh.Succeeded())
+	{
+		TeamRing->SetStaticMesh(CylinderMesh.Object);
+	}
+}
+
+UAbilitySystemComponent* AKWUnitBase::GetAbilitySystemComponent() const
+{
+	return AbilitySystem;
+}
+
+void AKWUnitBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AKWUnitBase, TeamId);
+	DOREPLIFETIME(AKWUnitBase, Kind);
+	DOREPLIFETIME(AKWUnitBase, DisplayName);
+	DOREPLIFETIME(AKWUnitBase, bDead);
+	DOREPLIFETIME(AKWUnitBase, bPooled);
+	DOREPLIFETIME(AKWUnitBase, RepHealth);
+	DOREPLIFETIME(AKWUnitBase, RepMaxHealth);
+	DOREPLIFETIME(AKWUnitBase, RepMana);
+	DOREPLIFETIME(AKWUnitBase, RepMaxMana);
+	DOREPLIFETIME(AKWUnitBase, RepShield);
+	DOREPLIFETIME(AKWUnitBase, StunRemaining);
+}
+
+void AKWUnitBase::SyncReplicatedVitals()
+{
+	if (!HasAuthority() || !Attributes)
+	{
+		return;
+	}
+	RepHealth = Attributes->GetHealth();
+	RepMaxHealth = Attributes->GetMaxHealth();
+	RepMana = Attributes->GetMana();
+	RepMaxMana = Attributes->GetMaxMana();
+	RepShield = Attributes->GetShield();
+}
+
+void AKWUnitBase::OnRep_TeamId()
+{
+	ApplyTint(KWTeam::Color(TeamId));
+}
+
+void AKWUnitBase::OnRep_Dead()
+{
+	SetDeadState(bDead);
+}
+
+void AKWUnitBase::OnRep_Pooled()
+{
+	SetActorHiddenInGame(bPooled);
+	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+	{
+		if (bPooled)
+		{
+			Events->UnregisterUnit(this);
+		}
+		else
+		{
+			Events->RegisterUnit(this);
+		}
+	}
+}
+
+void AKWUnitBase::OnRep_Vitals()
+{
+	if (!AbilitySystem)
+	{
+		return;
+	}
+	AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetMaxHealthAttribute(), FMath::Max(1.f, RepMaxHealth));
+	AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetHealthAttribute(), FMath::Clamp(RepHealth, 0.f, FMath::Max(1.f, RepMaxHealth)));
+	AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetMaxManaAttribute(), FMath::Max(0.f, RepMaxMana));
+	AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetManaAttribute(), FMath::Clamp(RepMana, 0.f, FMath::Max(0.f, RepMaxMana)));
+	AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetShieldAttribute(), FMath::Max(0.f, RepShield));
+}
+
+void AKWUnitBase::BeginPlay()
+{
+	Super::BeginPlay();
+	AbilitySystem->InitAbilityActorInfo(this, this);
+	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+	{
+		if (!bPooled)
+		{
+			Events->RegisterUnit(this);
+		}
+	}
+	if (!HasAuthority())
+	{
+		OnRep_Vitals();
+	}
+	// Ring under the feet, team coloured (emissive so it reads from the RTS camera).
+	if (TeamRing && TeamRing->GetStaticMesh())
+	{
+		const float HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		TeamRing->SetRelativeLocation(FVector(0, 0, -HalfHeight + 3.f));
+		TeamRing->SetRelativeScale3D(FVector(RingRadiusCm / 50.f, RingRadiusCm / 50.f, 0.015f));
+		if (UMaterialInterface* RingMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/EmissiveMeshMaterial.EmissiveMeshMaterial")))
+		{
+			RingMid = TeamRing->CreateDynamicMaterialInstance(0, RingMat);
+		}
+	}
+	ApplyTint(KWTeam::Color(TeamId));
+}
+
+void AKWUnitBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+	{
+		Events->UnregisterUnit(this);
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+void AKWUnitBase::PossessedBy(AController* NewController)
+{
+	Super::PossessedBy(NewController);
+	AbilitySystem->InitAbilityActorInfo(this, this);
+}
+
+void AKWUnitBase::SetTeam(uint8 NewTeam)
+{
+	TeamId = NewTeam;
+	ApplyTint(KWTeam::Color(TeamId));
+}
+
+float AKWUnitBase::GetHealth() const { return Attributes->GetHealth(); }
+float AKWUnitBase::GetMaxHealth() const { return Attributes->GetMaxHealth(); }
+float AKWUnitBase::GetHealthPct() const { return Attributes->GetMaxHealth() > 0.f ? Attributes->GetHealth() / Attributes->GetMaxHealth() : 0.f; }
+float AKWUnitBase::GetMana() const { return Attributes->GetMana(); }
+float AKWUnitBase::GetMaxMana() const { return Attributes->GetMaxMana(); }
+float AKWUnitBase::GetShield() const { return Attributes->GetShield(); }
+
+bool AKWUnitBase::IsTargetable() const
+{
+	return !bDead && !bPooled && !IsActorBeingDestroyed();
+}
+
+float AKWUnitBase::GetUnitRadius() const
+{
+	return GetCapsuleComponent()->GetScaledCapsuleRadius();
+}
+
+float AKWUnitBase::DistanceTo2D(const AKWUnitBase* Other) const
+{
+	return Other ? FVector::Dist2D(GetActorLocation(), Other->GetActorLocation()) : BIG_NUMBER;
+}
+
+float AKWUnitBase::EdgeDistanceTo(const AKWUnitBase* Other) const
+{
+	return Other ? FMath::Max(0.f, DistanceTo2D(Other) - GetUnitRadius() - Other->GetUnitRadius()) : BIG_NUMBER;
+}
+
+FVector AKWUnitBase::GetPopupLocation() const
+{
+	return GetActorLocation() + FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 30.f);
+}
+
+FVector AKWUnitBase::GetFeetLocation() const
+{
+	return GetActorLocation() - FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+}
+
+float AKWUnitBase::GetVfxBodyScale() const
+{
+	return FMath::Clamp(GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 2.f / 250.f, 0.4f, 1.6f);
+}
+
+void AKWUnitBase::SetHealth(float NewHealth)
+{
+	AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetHealthAttribute(), FMath::Clamp(NewHealth, 0.f, Attributes->GetMaxHealth()));
+	SyncReplicatedVitals();
+}
+
+void AKWUnitBase::SetMana(float NewMana)
+{
+	AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetManaAttribute(), FMath::Clamp(NewMana, 0.f, Attributes->GetMaxMana()));
+	SyncReplicatedVitals();
+}
+
+void AKWUnitBase::AddShield(float Amount, float Duration)
+{
+	if (Amount <= 0.f || bDead)
+	{
+		return;
+	}
+	AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetShieldAttribute(), Attributes->GetShield() + Amount);
+	ShieldRemaining = FMath::Max(ShieldRemaining, Duration);
+	if (!AbilitySystem->HasMatchingGameplayTag(KWTags::Buff_Shield))
+	{
+		AbilitySystem->AddLooseGameplayTag(KWTags::Buff_Shield);
+	}
+	if (!ShieldVfx)
+	{
+		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		{
+			ShieldVfx = Events->SpawnVfxAttached(TEXT("NS_Shield"), GetRootComponent(), KWColors::Hex(TEXT("00E5FF")), GetVfxBodyScale(), GetUnitRadius() * 1.6f, ShieldRemaining);
+		}
+	}
+}
+
+void AKWUnitBase::Heal(float Amount, AKWUnitBase* Source, bool bShowPopup)
+{
+	if (bDead || Amount <= 0.f)
+	{
+		return;
+	}
+	const float Old = Attributes->GetHealth();
+	SetHealth(Old + Amount);
+	const float Healed = Attributes->GetHealth() - Old;
+	if (bShowPopup && Healed >= 1.f)
+	{
+		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		{
+			FKWDamageEvent Ev;
+			Ev.Instigator = Source;
+			Ev.Target = this;
+			Ev.Amount = Healed;
+			Ev.Type = EKWDamageType::Heal;
+			Ev.Location = GetPopupLocation();
+			Ev.PopupColor = KWColors::Hex(TEXT("34D399"));
+			Events->BroadcastDamage(Ev);
+		}
+	}
+}
+
+void AKWUnitBase::RestoreMana(float Amount)
+{
+	if (!bDead && Amount > 0.f)
+	{
+		SetMana(Attributes->GetMana() + Amount);
+	}
+}
+
+void AKWUnitBase::OnDamaged(const FKWDamageEvent& Event)
+{
+}
+
+void AKWUnitBase::Die(AKWUnitBase* Killer)
+{
+	if (bDead)
+	{
+		return;
+	}
+	SetHealth(0.f);
+	SetDeadState(true);
+	if (AKWGameMode* GM = GetWorld()->GetAuthGameMode<AKWGameMode>())
+	{
+		GM->HandleUnitKilled(this, Killer);
+	}
+}
+
+void AKWUnitBase::SetDeadState(bool bNewDead)
+{
+	bDead = bNewDead;
+	if (bDead)
+	{
+		AbilitySystem->AddLooseGameplayTag(KWTags::State_Dead);
+		AbilitySystem->CancelAllAbilities();
+		ClearStun();
+		ClearFacingTarget();
+		ForcedMoveRemaining = 0.f;
+		ShieldRemaining = 0.f;
+		AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetShieldAttribute(), 0.f);
+		if (ShieldVfx) { ShieldVfx->ReleaseToPool(); ShieldVfx = nullptr; }
+		if (AController* C = GetController()) { C->StopMovement(); }
+		GetCharacterMovement()->StopMovementImmediately();
+		GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		if (TeamRing) TeamRing->SetVisibility(false);
+	}
+	else
+	{
+		AbilitySystem->SetLooseGameplayTagCount(KWTags::State_Dead, 0);
+		GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		if (TeamRing) TeamRing->SetVisibility(bShowRing);
+	}
+}
+
+void AKWUnitBase::ApplyStun(float Seconds, bool bIgnoreTenacity)
+{
+	if (bDead || Seconds <= 0.f || AbilitySystem->HasMatchingGameplayTag(KWTags::Buff_Unstoppable))
+	{
+		return;
+	}
+	const float Dur = bIgnoreTenacity ? Seconds : FMath::Max(FMath::Min(Seconds, 0.2f), Seconds * (1.f - FMath::Clamp(Attributes->GetTenacity(), 0.f, 0.65f)));
+	const bool bWasStunned = StunRemaining > 0.f;
+	StunRemaining = FMath::Max(StunRemaining, Dur);
+	if (!bWasStunned)
+	{
+		AbilitySystem->AddLooseGameplayTag(KWTags::State_Stunned);
+		FGameplayTagContainer Cancel;
+		Cancel.AddTag(KWTags::Ability_Skill);
+		Cancel.AddTag(KWTags::Ability_Basic);
+		Cancel.AddTag(KWTags::Ability_Universal);
+		AbilitySystem->CancelAbilities(&Cancel);
+		if (AController* C = GetController()) { C->StopMovement(); }
+		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		{
+			// NS_Stun_Loop puts its stars at 245 cm * Scale above the origin (feet) — scale to this unit's height.
+			StunVfx = Events->SpawnVfxAttached(TEXT("NS_Stun_Loop"), GetRootComponent(), KWColors::Hex(TEXT("FFC83D")), GetVfxBodyScale(), 55.f * GetVfxBodyScale());
+		}
+		OnStunChanged(true);
+	}
+}
+
+void AKWUnitBase::ClearStun()
+{
+	if (StunRemaining > 0.f || AbilitySystem->HasMatchingGameplayTag(KWTags::State_Stunned))
+	{
+		StunRemaining = 0.f;
+		AbilitySystem->SetLooseGameplayTagCount(KWTags::State_Stunned, 0);
+		if (StunVfx) { StunVfx->DeactivateImmediate(); StunVfx->ReleaseToPool(); StunVfx = nullptr; }
+		OnStunChanged(false);
+	}
+}
+
+void AKWUnitBase::StartForcedMove(const FVector& Delta, float Duration, bool bIsDash)
+{
+	if (bDead || Duration <= 0.f)
+	{
+		return;
+	}
+	ForcedMoveVelocity = FVector(Delta.X, Delta.Y, 0.f) / Duration;
+	ForcedMoveRemaining = Duration;
+	bForcedMoveIsDash = bIsDash;
+	if (AController* C = GetController()) { C->StopMovement(); }
+	GetCharacterMovement()->StopMovementImmediately();
+	if (bIsDash)
+	{
+		AbilitySystem->SetLooseGameplayTagCount(KWTags::State_Dashing, 1);
+		if (Delta.SizeSquared2D() > 1.f)
+		{
+			FaceLocation(GetActorLocation() + Delta);
+		}
+	}
+}
+
+void AKWUnitBase::SetDirectMoveTarget(const FVector& Dest, float Acceptance)
+{
+	bDirectMove = true;
+	DirectMoveDest = Dest;
+	DirectMoveAcceptance = FMath::Max(20.f, Acceptance);
+}
+
+void AKWUnitBase::RecordDamager(AKWHeroCharacter* Hero)
+{
+	if (!Hero)
+	{
+		return;
+	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	int32 Oldest = 0;
+	for (int32 i = 0; i < UE_ARRAY_COUNT(Damagers); ++i)
+	{
+		if (Damagers[i].Hero.Get() == Hero)
+		{
+			Damagers[i].Time = Now;
+			return;
+		}
+		if (Damagers[i].Time < Damagers[Oldest].Time)
+		{
+			Oldest = i;
+		}
+	}
+	Damagers[Oldest].Hero = Hero;
+	Damagers[Oldest].Time = Now;
+}
+
+void AKWUnitBase::GetRecentHeroDamagers(float WindowSeconds, TArray<AKWHeroCharacter*>& Out) const
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	for (const FDamagerRecord& R : Damagers)
+	{
+		if (AKWHeroCharacter* H = R.Hero.Get())
+		{
+			if (Now - R.Time <= WindowSeconds)
+			{
+				Out.AddUnique(H);
+			}
+		}
+	}
+}
+
+void AKWUnitBase::FaceLocation(const FVector& Location)
+{
+	const FVector Dir = (Location - GetActorLocation()).GetSafeNormal2D();
+	if (!Dir.IsNearlyZero())
+	{
+		SetActorRotation(FRotator(0.f, Dir.Rotation().Yaw, 0.f));
+	}
+}
+
+void AKWUnitBase::TrackFacing(AKWUnitBase* Target, float Duration)
+{
+	FacingTarget = Target;
+	FacingTrackRemaining = Target ? FMath::Max(FacingTrackRemaining, Duration) : 0.f;
+	if (Target && Target->IsTargetable())
+	{
+		FaceLocation(Target->GetActorLocation());
+	}
+}
+
+void AKWUnitBase::ClearFacingTarget()
+{
+	FacingTarget = nullptr;
+	FacingTrackRemaining = 0.f;
+}
+
+UAnimMontage* AKWUnitBase::PlayUnitMontageLocal(UAnimMontage* Montage, float Rate, FName Section)
+{
+	UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (!Anim || !Montage || bRagdoll)
+	{
+		return nullptr;
+	}
+	if (Anim->Montage_Play(Montage, Rate) <= 0.f)
+	{
+		return nullptr;
+	}
+	if (!Section.IsNone() && Montage->IsValidSectionName(Section))
+	{
+		Anim->Montage_JumpToSection(Section, Montage);
+	}
+	return Montage;
+}
+
+UAnimMontage* AKWUnitBase::PlayUnitMontage(UAnimMontage* Montage, float Rate, FName Section)
+{
+	UAnimMontage* Res = PlayUnitMontageLocal(Montage, Rate, Section);
+	if (HasAuthority() && GetNetMode() != NM_Standalone && Montage)
+	{
+		MulticastPlayMontage(Montage, Rate, Section);
+	}
+	return Res;
+}
+
+void AKWUnitBase::MulticastPlayMontage_Implementation(UAnimMontage* Montage, float Rate, FName Section)
+{
+	if (!HasAuthority())
+	{
+		PlayUnitMontageLocal(Montage, Rate, Section);
+	}
+}
+
+UAnimMontage* AKWUnitBase::PlayFallbackAnimLocal(const TCHAR* SequencePath, float Rate, float BlendOut)
+{
+	UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
+	if (!Anim || !Events || bRagdoll)
+	{
+		return nullptr;
+	}
+	UAnimSequenceBase* Seq = ResolveFallbackSequence(SequencePath);
+	if (!Seq)
+	{
+		return nullptr;
+	}
+	return Anim->PlaySlotAnimationAsDynamicMontage(Seq, TEXT("DefaultSlot"), 0.08f, BlendOut, Rate, 1, -1.f, 0.f);
+}
+
+UAnimMontage* AKWUnitBase::PlayFallbackAnim(const TCHAR* SequencePath, float Rate, float BlendOut)
+{
+	UAnimMontage* Res = PlayFallbackAnimLocal(SequencePath, Rate, BlendOut);
+	if (HasAuthority() && GetNetMode() != NM_Standalone && SequencePath)
+	{
+		MulticastPlayFallbackAnim(FString(SequencePath), Rate, BlendOut);
+	}
+	return Res;
+}
+
+void AKWUnitBase::MulticastPlayFallbackAnim_Implementation(const FString& SequencePath, float Rate, float BlendOut)
+{
+	if (!HasAuthority())
+	{
+		PlayFallbackAnimLocal(*SequencePath, Rate, BlendOut);
+	}
+}
+
+UAnimSequenceBase* AKWUnitBase::ResolveFallbackSequence(const TCHAR* SequencePath)
+{
+	const FName Key(SequencePath);
+	if (TObjectPtr<UAnimSequenceBase>* Found = FallbackSeqCache.Find(Key))
+	{
+		return *Found;
+	}
+	UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
+	USkeletalMesh* SkelMesh = GetMesh() ? GetMesh()->GetSkeletalMeshAsset() : nullptr;
+	const USkeleton* MeshSkeleton = SkelMesh ? SkelMesh->GetSkeleton() : nullptr;
+	UAnimSequenceBase* Seq = nullptr;
+	if (Events && MeshSkeleton)
+	{
+		// Mannequin fallback sequences only play on the mannequin skeleton. For a custom skeleton (SK_Kachi) prefer
+		// the characters area's retargeted copy with the same asset name: <mesh folder>/Anims/Retargeted/<Name>.
+		const FString AssetName = FPackageName::ObjectPathToObjectName(FString(SequencePath));
+		const FString MeshFolder = FPackageName::GetLongPackagePath(SkelMesh->GetOutermost()->GetName());
+		const FString Retargeted = FString::Printf(TEXT("%s/Anims/Retargeted/%s.%s"), *MeshFolder, *AssetName, *AssetName);
+		const FString RetargetedPkg = FPackageName::ObjectPathToPackageName(Retargeted);
+		if (!bUsingFallbackMesh && FPackageName::DoesPackageExist(RetargetedPkg))
+		{
+			UAnimSequenceBase* Alt = Cast<UAnimSequenceBase>(Events->LoadSoft(Retargeted, UAnimSequenceBase::StaticClass()));
+			if (Alt && Alt->GetSkeleton() == MeshSkeleton)
+			{
+				Seq = Alt;
+			}
+		}
+		if (!Seq)
+		{
+			UAnimSequenceBase* Orig = Cast<UAnimSequenceBase>(Events->LoadSoft(SequencePath, UAnimSequenceBase::StaticClass()));
+			if (Orig && Orig->GetSkeleton() == MeshSkeleton)
+			{
+				Seq = Orig;
+			}
+			else if (Orig)
+			{
+				UE_LOG(LogKachiWars, Log, TEXT("KW: %s skipping fallback anim %s (skeleton %s != %s)"), *GetName(), *AssetName,
+					Orig->GetSkeleton() ? *Orig->GetSkeleton()->GetName() : TEXT("none"), *MeshSkeleton->GetName());
+			}
+		}
+	}
+	FallbackSeqCache.Add(Key, Seq);
+	return Seq;
+}
+
+void AKWUnitBase::SetupVisual(const TCHAR* MeshPath, const TCHAR* AnimClassPath, float TargetHeightCm, const FLinearColor& Tint, const TCHAR* FallbackMeshPath, float AssetYawOffset)
+{
+	UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
+	if (!Events)
+	{
+		return;
+	}
+	USkeletalMesh* SkelAsset = MeshPath ? Cast<USkeletalMesh>(Events->LoadSoft(MeshPath, USkeletalMesh::StaticClass())) : nullptr;
+	UClass* AnimClass = (SkelAsset && AnimClassPath) ? Cast<UClass>(Events->LoadSoft(AnimClassPath, UClass::StaticClass())) : nullptr;
+	bUsingFallbackMesh = false;
+	if (!SkelAsset)
+	{
+		bUsingFallbackMesh = true;
+		SkelAsset = Cast<USkeletalMesh>(Events->LoadSoft(FallbackMeshPath ? FString(FallbackMeshPath) : FString(TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple")), USkeletalMesh::StaticClass()));
+		AnimClass = Cast<UClass>(Events->LoadSoft(TEXT("/Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarmed.ABP_Unarmed_C"), UClass::StaticClass()));
+	}
+	if (!SkelAsset)
+	{
+		return;
+	}
+	USkeletalMeshComponent* SkMesh = GetMesh();
+	SkMesh->SetSkeletalMesh(SkelAsset);
+	FallbackSeqCache.Reset();
+	if (AnimClass)
+	{
+		SkMesh->SetAnimInstanceClass(AnimClass);
+	}
+	const FBoxSphereBounds B = SkelAsset->GetBounds();
+	const float MeshHeight = FMath::Max(10.f, B.BoxExtent.Z * 2.f);
+	const float MinZ = B.Origin.Z - B.BoxExtent.Z;
+	const float Scale = TargetHeightCm / MeshHeight;
+	const float HalfHeight = GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
+	MeshRelScale = FVector(Scale);
+	MeshRelLocation = FVector(0.f, 0.f, -HalfHeight - MinZ * Scale);
+	MeshRelRotation = FRotator(0.f, bUsingFallbackMesh ? -90.f : AssetYawOffset, 0.f);
+	SkMesh->SetRelativeLocationAndRotation(MeshRelLocation, MeshRelRotation);
+	SkMesh->SetRelativeScale3D(MeshRelScale);
+	UE_LOG(LogKachiWars, Log, TEXT("KW: %s visual %s (anim %s) height %.0f cm -> scale %.3f%s"), *GetName(), *SkelAsset->GetName(),
+		AnimClass ? *AnimClass->GetName() : TEXT("none"), MeshHeight, Scale, bUsingFallbackMesh ? TEXT(" [fallback]") : TEXT(""));
+
+	// Ponytail secondary motion (Contracts §5) when the mesh has physics bodies under ponytail_01.
+	static const FName Ponytail(TEXT("ponytail_01"));
+	if (SkMesh->GetBoneIndex(Ponytail) != INDEX_NONE && SkMesh->GetPhysicsAsset() && SkMesh->GetBodyInstance(Ponytail))
+	{
+		// Bodies need physics collision to simulate; ignore every channel so the hair never blocks anything.
+		SkMesh->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
+		SkMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+		SkMesh->SetAllBodiesBelowSimulatePhysics(Ponytail, true, true);
+		SkMesh->SetAllBodiesBelowPhysicsBlendWeight(Ponytail, 0.8f, false, true);
+	}
+
+	TintMids.Reset();
+	for (int32 i = 0; i < SkMesh->GetNumMaterials(); ++i)
+	{
+		if (UMaterialInstanceDynamic* Mid = SkMesh->CreateDynamicMaterialInstance(i))
+		{
+			TintMids.Add(Mid);
+		}
+	}
+	ApplyTint(Tint);
+}
+
+void AKWUnitBase::ApplyTint(const FLinearColor& Tint)
+{
+	for (UMaterialInstanceDynamic* Mid : TintMids)
+	{
+		if (Mid)
+		{
+			Mid->SetVectorParameterValue(TEXT("Paint Tint"), Tint);   // template mannequin
+			Mid->SetVectorParameterValue(TEXT("TeamColor"), Tint);    // Kachi / robot materials (characters area)
+		}
+	}
+	if (RingMid)
+	{
+		RingMid->SetVectorParameterValue(TEXT("Color"), KWTeam::Color(TeamId) * 2.5f);
+	}
+}
+
+void AKWUnitBase::EnableRagdoll()
+{
+	USkeletalMeshComponent* SkMesh = GetMesh();
+	if (!SkMesh || !SkMesh->GetPhysicsAsset() || bRagdoll)
+	{
+		return;
+	}
+	bRagdoll = true;
+	SkMesh->SetCollisionProfileName(TEXT("Ragdoll"));
+	SkMesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+	SkMesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	SkMesh->SetAllBodiesSimulatePhysics(true);
+	SkMesh->SetSimulatePhysics(true);
+	SkMesh->WakeAllRigidBodies();
+	SkMesh->bBlendPhysics = true;
+}
+
+void AKWUnitBase::ResetMeshAfterRagdoll()
+{
+	USkeletalMeshComponent* SkMesh = GetMesh();
+	if (!SkMesh || !bRagdoll)
+	{
+		return;
+	}
+	bRagdoll = false;
+	SkMesh->SetSimulatePhysics(false);
+	SkMesh->SetAllBodiesSimulatePhysics(false);
+	SkMesh->SetCollisionProfileName(TEXT("NoCollision"));
+	SkMesh->AttachToComponent(GetCapsuleComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+	SkMesh->SetRelativeLocationAndRotation(MeshRelLocation, MeshRelRotation);
+	SkMesh->SetRelativeScale3D(MeshRelScale);
+	// Re-enable ponytail bodies if present
+	static const FName Ponytail(TEXT("ponytail_01"));
+	if (SkMesh->GetBoneIndex(Ponytail) != INDEX_NONE && SkMesh->GetBodyInstance(Ponytail))
+	{
+		SkMesh->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
+		SkMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+		SkMesh->SetAllBodiesBelowSimulatePhysics(Ponytail, true, true);
+		SkMesh->SetAllBodiesBelowPhysicsBlendWeight(Ponytail, 0.8f, false, true);
+	}
+}
+
+void AKWUnitBase::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (!HasAuthority())
+	{
+		return;
+	}
+	SyncReplicatedVitals();
+	if (bDead || bPooled)
+	{
+		return;
+	}
+	if (StunRemaining > 0.f)
+	{
+		StunRemaining -= DeltaSeconds;
+		if (StunRemaining <= 0.f)
+		{
+			ClearStun();
+		}
+	}
+	if (ShieldRemaining > 0.f)
+	{
+		ShieldRemaining -= DeltaSeconds;
+		if (ShieldRemaining <= 0.f)
+		{
+			AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetShieldAttribute(), 0.f);
+			AbilitySystem->SetLooseGameplayTagCount(KWTags::Buff_Shield, 0);
+			if (ShieldVfx) { ShieldVfx->Deactivate(); ShieldVfx->ReleaseToPool(); ShieldVfx = nullptr; }
+		}
+	}
+	else if (ShieldVfx && Attributes->GetShield() <= 0.f)
+	{
+		ShieldVfx->Deactivate();
+		ShieldVfx->ReleaseToPool();
+		ShieldVfx = nullptr;
+	}
+	if (ForcedMoveRemaining > 0.f)
+	{
+		const float Step = FMath::Min(DeltaSeconds, ForcedMoveRemaining);
+		ForcedMoveRemaining -= Step;
+		FHitResult Hit;
+		UCharacterMovementComponent* Move = GetCharacterMovement();
+		const FVector Delta = ForcedMoveVelocity * Step;
+		Move->SafeMoveUpdatedComponent(Delta, GetActorQuat(), true, Hit);
+		if (Hit.IsValidBlockingHit())
+		{
+			static_cast<UMovementComponent*>(Move)->SlideAlongSurface(Delta, 1.f - Hit.Time, Hit.Normal, Hit, true);
+		}
+		if (ForcedMoveRemaining <= 0.f && bForcedMoveIsDash)
+		{
+			AbilitySystem->SetLooseGameplayTagCount(KWTags::State_Dashing, 0);
+		}
+	}
+	if (bDirectMove)
+	{
+		const FVector To = (DirectMoveDest - GetActorLocation()) * FVector(1, 1, 0);
+		if (To.SizeSquared() <= FMath::Square(DirectMoveAcceptance) || IsStunned() || ForcedMoveRemaining > 0.f)
+		{
+			bDirectMove = To.SizeSquared() > FMath::Square(DirectMoveAcceptance) && !IsStunned() ? bDirectMove : false;
+		}
+		else
+		{
+			AddMovementInput(To.GetSafeNormal());
+		}
+	}
+	if (FacingTrackRemaining > 0.f)
+	{
+		FacingTrackRemaining -= DeltaSeconds;
+		AKWUnitBase* TrackT = FacingTarget.Get();
+		const FVector Vel = GetVelocity();
+		if (TrackT && TrackT->IsTargetable() && !IsStunned() && ForcedMoveRemaining <= 0.f && Vel.SizeSquared2D() < 2500.f)
+		{
+			const FVector Dir = (TrackT->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+			if (!Dir.IsNearlyZero())
+			{
+				const FRotator Desired(0.f, Dir.Rotation().Yaw, 0.f);
+				SetActorRotation(FMath::RInterpTo(GetActorRotation(), Desired, DeltaSeconds, 16.f));
+			}
+		}
+		if (FacingTrackRemaining <= 0.f || !TrackT || !TrackT->IsTargetable())
+		{
+			FacingTarget = nullptr;
+			FacingTrackRemaining = 0.f;
+		}
+	}
+	if (bRegenEnabled)
+	{
+		const float HR = Attributes->GetHealthRegen();
+		if (HR > 0.f && Attributes->GetHealth() < Attributes->GetMaxHealth())
+		{
+			SetHealth(Attributes->GetHealth() + HR * DeltaSeconds);
+		}
+		const float MR = Attributes->GetManaRegen();
+		if (MR > 0.f && Attributes->GetMana() < Attributes->GetMaxMana())
+		{
+			SetMana(Attributes->GetMana() + MR * DeltaSeconds);
+		}
+	}
+}

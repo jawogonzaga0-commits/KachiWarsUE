@@ -1,0 +1,31 @@
+# Auto-detect text files and normalize line endings
+* text=auto
+
+# Keep Unix LF for macOS / Linux shell scripts
+*.sh text eol=lf
+
+# Keep Windows CRLF for batch / PowerShell scripts
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary Unreal Engine & art assets (never diff or alter line endings)
+*.uasset binary
+*.umap binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.tga binary
+*.exr binary
+*.hdr binary
+*.ico binary
+*.icns binary
+*.wav binary
+*.mp3 binary
+*.ogg binary
+*.fbx binary
+*.glb binary
+*.gltf binary
+*.blend binary
+*.ttf binary
+*.otf binary

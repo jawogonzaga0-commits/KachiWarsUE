@@ -1,0 +1,4989 @@
+{
+ "summary": {
+  "systemName": "NS_MeteorCrash_TL",
+  "userVariables": [
+   {
+    "defaultValue": {
+     "struct": {
+      "refPath": "/Script/CoreUObject.LinearColor"
+     },
+     "value": {
+      "r": 1,
+      "g": 0.30000001192092896,
+      "b": 0.03999999910593033,
+      "a": 1
+     }
+    },
+    "description": "",
+    "name": "User.Color",
+    "type": {
+     "classStructOrEnum": {
+      "refPath": "/Script/CoreUObject.LinearColor"
+     }
+    }
+   },
+   {
+    "defaultValue": {
+     "struct": {
+      "refPath": "/Script/Niagara.NiagaraFloat"
+     },
+     "value": {
+      "value": 600
+     }
+    },
+    "description": "",
+    "name": "User.Radius",
+    "type": {
+     "classStructOrEnum": {
+      "refPath": "/Script/Niagara.NiagaraFloat"
+     }
+    }
+   },
+   {
+    "defaultValue": {
+     "struct": {
+      "refPath": "/Script/Niagara.NiagaraFloat"
+     },
+     "value": {
+      "value": 1
+     }
+    },
+    "description": "",
+    "name": "User.Scale",
+    "type": {
+     "classStructOrEnum": {
+      "refPath": "/Script/Niagara.NiagaraFloat"
+     }
+    }
+   }
+  ],
+  "emitters": [
+   {
+    "emitterName": "Meteor",
+    "bEnabled": true,
+    "simTarget": "CPUSim",
+    "rendererClasses": [
+     {
+      "refPath": "/Script/Niagara.NiagaraSpriteRendererProperties"
+     }
+    ]
+   },
+   {
+    "emitterName": "MeteorStar",
+    "bEnabled": true,
+    "simTarget": "CPUSim",
+    "rendererClasses": [
+     {
+      "refPath": "/Script/Niagara.NiagaraSpriteRendererProperties"
+     }
+    ]
+   },
+   {
+    "emitterName": "FireTrail",
+    "bEnabled": true,
+    "simTarget": "CPUSim",
+    "rendererClasses": [
+     {
+      "refPath": "/Script/Niagara.NiagaraSpriteRendererProperties"
+     }
+    ]
+   },
+   {
+    "emitterName": "TrailRibbon",
+    "bEnabled": true,
+    "simTarget": "CPUSim",
+    "rendererClasses": [
+     {
+      "refPath": "/Script/Niagara.NiagaraRibbonRendererProperties"
+     }
+    ]
+   },
+   {
+    "emitterName": "Flash",
+    "bEnabled": true,
+    "simTarget": "CPUSim",
+    "rendererClasses": [
+     {
+      "refPath": "/Script/Niagara.NiagaraSpriteRendererProperties"
+     }
+    ]
+   },
+   {
+    "emitterName": "Star",
+    "bEnabled": true,
+    "simTarget": "CPUSim",
+    "rendererClasses": [
+     {
+      "refPath": "/Script/Niagara.NiagaraSpriteRendererProperties"
+     }
+    ]
+   },
+   {
+    "emitterName": "Fireball",
+    "bEnabled": true,
+    "simTarget": "CPUSim",
+    "rendererClasses": [
+     {
+      "refPath": "/Script/Niagara.NiagaraSpriteRendererProperties"
+     }
+    ]
+   },
+   {
+    "emitterName": "SmokeColumn",
+    "bEnabled": true,
+    "simTarget": "CPUSim",
+    "rendererClasses": [
+     {
+      "refPath": "/Script/Niagara.NiagaraSpriteRendererProperties"
+     }
+    ]
+   },
+   {
+    "emitterName": "ShockDome",
+    "bEnabled": true,
+    "simTarget": "CPUSim",
+    "rendererClasses": [
+     {
+      "refPath": "/Script/Niagara.NiagaraMeshRendererProperties"
+     }
+    ]
+   },
+   {
+    "emitterName": "ShockGround",
+    "bEnabled": true,
+    "simTarget": "CPUSim",
+    "rendererClasses": [
+     {
+      "refPath": "/Script/Niagara.NiagaraMeshRendererProperties"
+     }
+    ]
+   },
+   {
+    "emitterName": "Cracks",
+    "bEnabled": true,
+    "simTarget": "CPUSim",
+    "rendererClasses": [
+     {
+      "refPath": "/Script/Niagara.NiagaraMeshRendererProperties"
+     }
+    ]
+   },
+   {
+    "emitterName": "Scorch",
+    "bEnabled": true,
+    "simTarget": "CPUSim",
+    "rendererClasses": [
+     {
+      "refPath": "/Script/Niagara.NiagaraDecalRendererProperties"
+     }
+    ]
+   },
+   {
+    "emitterName": "Rocks0",
+    "bEnabled": true,
+    "simTarget": "CPUSim",
+    "rendererClasses": [
+     {
+      "refPath": "/Script/Niagara.NiagaraMeshRendererProperties"
+     }
+    ]
+   },
+   {
+    "emitterName": "Rocks1",
+    "bEnabled": true,
+    "simTarget": "CPUSim",
+    "rendererClasses": [
+     {
+      "refPath": "/Script/Niagara.NiagaraMeshRendererProperties"
+     }
+    ]
+   },
+   {
+    "emitterName": "Rocks2",
+    "bEnabled": true,
+    "simTarget": "CPUSim",
+    "rendererClasses": [
+     {
+      "refPath": "/Script/Niagara.NiagaraMeshRendererProperties"
+     }
+    ]
+   },
+   {
+    "emitterName": "Sparks",
+    "bEnabled": true,
+    "simTarget": "CPUSim",
+    "rendererClasses": [
+     {
+      "refPath": "/Script/Niagara.NiagaraSpriteRendererProperties"
+     }
+    ]
+   },
+   {
+    "emitterName": "Embers",
+    "bEnabled": true,
+    "simTarget": "GPUComputeSim",
+    "rendererClasses": [
+     {
+      "refPath": "/Script/Niagara.NiagaraSpriteRendererProperties"
+     }
+    ]
+   },
+   {
+    "emitterName": "Light",
+    "bEnabled": true,
+    "simTarget": "CPUSim",
+    "rendererClasses": [
+     {
+      "refPath": "/Script/Niagara.NiagaraLightRendererProperties"
+     }
+    ]
+   },
+   {
+    "emitterName": "FallLight",
+    "bEnabled": true,
+    "simTarget": "CPUSim",
+    "rendererClasses": [
+     {
+      "refPath": "/Script/Niagara.NiagaraLightRendererProperties"
+     }
+    ]
+   }
+  ]
+ },
+ "system": {
+  "TemplateAssetDescription": "",
+  "PreviewMoviePath": {
+   "refPath": ""
+  },
+  "bBakeOutRapidIteration": false,
+  "bBakeOutRapidIterationOnCook": true,
+  "bCompressAttributes": false,
+  "bTrimAttributes": false,
+  "bTrimAttributesOnCook": true,
+  "bIgnoreParticleReadsForAttributeTrim": false,
+  "bDisableDebugSwitches": false,
+  "bDisableDebugSwitchesOnCook": true,
+  "bSupportLargeWorldCoordinates": true,
+  "bOverrideCastShadow": false,
+  "bOverrideReceivesDecals": false,
+  "bOverrideRenderCustomDepth": false,
+  "bOverrideCustomDepthStencilValue": false,
+  "bOverrideCustomDepthStencilWriteMask": false,
+  "bOverrideTranslucencySortPriority": false,
+  "bOverrideTranslucencySortDistanceOffset": false,
+  "bCastShadow": false,
+  "bReceivesDecals": false,
+  "bRenderCustomDepth": false,
+  "bInitialOwnerVelocityFromActor": true,
+  "LargeWorldCoordinateTileUpdateMode": null,
+  "CustomDepthStencilWriteMask": "ERSM_Default",
+  "CustomDepthStencilValue": 0,
+  "TranslucencySortPriority": 0,
+  "TranslucencySortDistanceOffset": 0,
+  "bDumpDebugSystemInfo": false,
+  "bDumpDebugEmitterInfo": false,
+  "bRequireCurrentFrameData": true,
+  "bOverrideScalabilitySettings": false,
+  "bFixedBounds": true,
+  "EffectType": "None",
+  "bOverrideAllowCullingForLocalPlayers": false,
+  "bAllowCullingForLocalPlayersOverride": false,
+  "SystemScalabilityOverrides": {
+   "overrides": []
+  },
+  "Platforms": {
+   "deviceProfileStates": [],
+   "cVarConditions": [],
+   "qualityLevelMask": -1
+  },
+  "ParameterCollectionOverrides": [],
+  "FixedBounds": {
+   "min": {
+    "x": -1300,
+    "y": -1300,
+    "z": -200
+   },
+   "max": {
+    "x": 1300,
+    "y": 1300,
+    "z": 2000
+   },
+   "isValid": true
+  },
+  "bUseInitialStreamingBounds": false,
+  "InitialStreamingBounds": {
+   "min": {
+    "x": -100,
+    "y": -100,
+    "z": -100
+   },
+   "max": {
+    "x": 100,
+    "y": 100,
+    "z": 100
+   },
+   "isValid": true
+  },
+  "bDeterminism": false,
+  "bFixedTickDelta": false,
+  "RandomSeed": 0,
+  "WarmupTime": 0,
+  "WarmupTickCount": 0,
+  "WarmupTickDelta": 0.06666667014360428,
+  "FixedTickDeltaTime": 0.016669999808073044,
+  "bAllowSystemStateFastPath": true,
+  "MaxPoolSize": 16,
+  "PoolPrimeSize": 0
+ },
+ "emitters": {
+  "Meteor": {
+   "emitter": {
+    "Name": "Meteor",
+    "bIsEnabled": true,
+    "Id": "1164E04D-4128-B650-DF74-35912AAEF0F5",
+    "IdName": "1164E04D4128B650DF7435912AAEF0F5",
+    "bLocalSpace": false,
+    "bDeterminism": false,
+    "RandomSeed": 0,
+    "InterpolatedSpawnMode": "Interpolation",
+    "SimTarget": "CPUSim",
+    "Importance": "Normal",
+    "CalculateBoundsMode": "Dynamic",
+    "FixedBounds": {
+     "min": {
+      "x": -100,
+      "y": -100,
+      "z": -100
+     },
+     "max": {
+      "x": 100,
+      "y": 100,
+      "z": 100
+     },
+     "isValid": true
+    },
+    "bRequiresPersistentIDs": false,
+    "Platforms": {
+     "deviceProfileStates": [],
+     "cVarConditions": [],
+     "qualityLevelMask": 31
+    },
+    "ScalabilityOverrides": {
+     "overrides": []
+    },
+    "MaxGPUParticlesSpawnPerFrame": 0,
+    "AllocationMode": "AutomaticEstimate",
+    "PreAllocationCount": 0,
+    "EmitterDependencies": [],
+    "AttributesToPreserve": [],
+    "AddEmitterDefaultViewState": "Default",
+    "SimStageExecutionLoopEditorData": []
+   },
+   "topo": {
+    "emitterName": "Meteor",
+    "bEnabled": true,
+    "simTarget": "CPUSim",
+    "rendererClasses": [
+     {
+      "refPath": "/Script/Niagara.NiagaraSpriteRendererProperties"
+     }
+    ],
+    "emitterSpawnScript": {
+     "scriptName": "EmitterSpawnScript",
+     "modules": []
+    },
+    "emitterUpdateScript": {
+     "scriptName": "EmitterUpdateScript",
+     "modules": [
+      {
+       "moduleName": "EmitterState",
+       "enabled": true,
+       "moduleScript": {
+        "refPath": "/Niagara/Modules/Emitter/EmitterState.EmitterState"
+       },
+       "bIsSetParametersModule": false,
+       "inputs": [
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Life Cycle Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraEmitterLifeCycleMode.ENiagaraEmitterLifeCycleMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Inactive Response",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraInactiveMode.ENiagaraInactiveMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Loop Behavior",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_EmitterStateOptions.ENiagara_EmitterStateOptions"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Loop Duration Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_InfiniteLoopDuration.ENiagara_InfiniteLoopDuration"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Loop Count",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraInt32"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Loop Duration",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Recalculate Duration Each Loop",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "UseLoopDelay",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Loop Delay",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Delay First Loop Only",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Scalability Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraEmitterScalabilityMode_Limited.ENiagaraEmitterScalabilityMode_Limited"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Enable Distance Culling",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "MinDistance",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Min Distance Response",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.ENiagaraExecutionStateManagement"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "MaxDistance",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Max Distance Response",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.ENiagaraExecutionStateManagement"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Scale Spawn Count",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Spawn Count Scale",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Spawn Count Scale By Distance",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraDataInterfaceCurve"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Enable Visibility Culling",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Visibility Cull Response",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.ENiagaraExecutionStateManagement"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Visibility Cull Delay",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Reset Age On Awaken",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "moduleName": "SpawnBurst_Instantaneous",
+       "enabled": true,
+       "moduleScript": {
+        "refPath": "/Niagara/Modules/Emitter/SpawnBurst_Instantaneous.SpawnBurst_Instantaneous"
+       },
+       "bIsSetParametersModule": false,
+       "inputs": [
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Spawn Count",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraInt32"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Spawn Time",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Use Spawn Probability",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Spawn Probability",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "UseLoopCountLimit",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Loop Count Limit",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraInt32"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Spawn Group",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraInt32"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Age",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "particleSpawnScript": {
+     "scriptName": "ParticleSpawnScript",
+     "modules": [
+      {
+       "moduleName": "InitializeParticle",
+       "enabled": true,
+       "moduleScript": {
+        "refPath": "/Niagara/Modules/Spawn/Initialization/V2/InitializeParticle.InitializeParticle"
+       },
+       "bIsSetParametersModule": false,
+       "inputs": [
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Lifetime Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_LifetimeMode.ENiagara_LifetimeMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Lifetime Min",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Lifetime",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Lifetime Max",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Lifetime Randomness Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraRandomnessMode.ENiagaraRandomnessMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Color Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_ColorInitializationMode.ENiagara_ColorInitializationMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Color Minimum",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.LinearColor"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Color",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.LinearColor"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "AdjustHue",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Hue Shift Range",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector2f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Color Maximum",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.LinearColor"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "AdjustSaturation",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Saturation Range",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector2f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "AdjustValue",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Value Range",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector2f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "AdjustAlpha",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Alpha Scale Range",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector2f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Color Channel Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraChannelCorrelation.ENiagaraChannelCorrelation"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Color Randomness Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraRandomnessMode.ENiagaraRandomnessMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Position Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_PositionInitializationMode.ENiagara_PositionInitializationMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Position",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraPosition"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "UsePositionOffset",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Position Offset",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector3f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Position Offset Coordinate Space",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.ENiagaraCoordinateSpace"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Mass Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_MassInitializationMode.ENiagara_MassInitializationMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mass Min",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mass",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mass Max",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Mass Randomness Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraRandomnessMode.ENiagaraRandomnessMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Write Material Random",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Material Random",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Sprite Size Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_SizeScaleMode.ENiagara_SizeScaleMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Sprite Size",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector2f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Uniform Sprite Size",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Uniform Sprite Size Min",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Sprite Size Min",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector2f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Sprite Size Max",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector2f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Uniform Sprite Size Max",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Sprite Size Randomness Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraRandomnessMode.ENiagaraRandomnessMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Sprite Rotation Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_SpriteRotationMode.ENiagara_SpriteRotationMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Sprite Rotation Angle Min",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Sprite Rotation Angle",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Sprite Rotation Angle Max",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Sprite Rotation Randomness Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraRandomnessMode.ENiagaraRandomnessMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Sprite UV Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_UVFlippingMode.ENiagara_UVFlippingMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Sprite UV Randomness Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraRandomnessMode.ENiagaraRandomnessMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Sprite UV Scale",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector2f"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Mesh Scale Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_SizeScaleMode.ENiagara_SizeScaleMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mesh Uniform Scale Min",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mesh Uniform Scale",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mesh Scale Min",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector3f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mesh Scale",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector3f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mesh Scale Max",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector3f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mesh Uniform Scale Max",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Mesh Scale Randomness Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraRandomnessMode.ENiagaraRandomnessMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Mesh Renderer Array Visibility Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/Ribbons/ENiagara_UnsetDirectSetRandom.ENiagara_UnsetDirectSetRandom"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mesh Renderer Mesh Index",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraInt32"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Wrap Index By Mesh Count",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mesh Renderer Info",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraDataInterfaceMeshRendererInfo"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mesh Renderer Random Seed",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraInt32"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Ribbon Width Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/Ribbons/ENiagara_UnsetDirectSet.ENiagara_UnsetDirectSet"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Ribbon Width",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Ribbon Facing Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/Ribbons/ENiagara_UnsetDirectSet.ENiagara_UnsetDirectSet"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Ribbon Facing Vector",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector3f"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Ribbon Twist Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/Ribbons/ENiagara_UnsetDirectSet.ENiagara_UnsetDirectSet"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Ribbon Twist ",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "moduleName": "SetVariables_366C7CE840F92479EE72B5A723733DDA",
+       "enabled": true,
+       "moduleScript": {
+        "refPath": "/Game/KachiWars/VFX/Test/NS_MeteorCrash_TL.NS_MeteorCrash_TL:Meteor_1.NiagaraScriptSource_0.NiagaraGraph_0.NiagaraNodeAssignment_0.SetVariables_366C7CE840F92479EE72B5A723733DDA"
+       },
+       "bIsSetParametersModule": true,
+       "inputs": [
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Particles.KWSize",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Particles.KWR",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Particles.KWQ",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "moduleName": "SetVariables_442DE990446EE248F3B47DB678D2165B",
+       "enabled": true,
+       "moduleScript": {
+        "refPath": "/Game/KachiWars/VFX/Test/NS_MeteorCrash_TL.NS_MeteorCrash_TL:Meteor_1.NiagaraScriptSource_0.NiagaraGraph_0.NiagaraNodeAssignment_1.SetVariables_442DE990446EE248F3B47DB678D2165B"
+       },
+       "bIsSetParametersModule": true,
+       "inputs": [
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Particles.Position",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraPosition"
+          }
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "particleUpdateScript": {
+     "scriptName": "ParticleUpdateScript",
+     "modules": [
+      {
+       "moduleName": "ParticleState",
+       "enabled": true,
+       "moduleScript": {
+        "refPath": "/Niagara/Modules/Update/Lifetime/ParticleState.ParticleState"
+       },
+       "bIsSetParametersModule": false,
+       "inputs": [
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Kill Particles When Lifetime Has Elapsed",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Loop Particles Lifetime",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Let Infinitely Lived Particles Die When Emitter Deactivates",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Lifetime",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "DeltaTime",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "moduleName": "SetVariables_64CA46BF434845D31DAD06A27958B9EF",
+       "enabled": true,
+       "moduleScript": {
+        "refPath": "/Game/KachiWars/VFX/Test/NS_MeteorCrash_TL.NS_MeteorCrash_TL:Meteor_1.NiagaraScriptSource_0.NiagaraGraph_0.NiagaraNodeAssignment_2.SetVariables_64CA46BF434845D31DAD06A27958B9EF"
+       },
+       "bIsSetParametersModule": true,
+       "inputs": [
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Particles.Color",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.LinearColor"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Particles.SpriteSize",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector2f"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Particles.Position",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraPosition"
+          }
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "renderers": [
+     {
+      "rendererIndex": 0,
+      "rendererClass": {
+       "refPath": "/Script/Niagara.NiagaraSpriteRendererProperties"
+      }
+     }
+    ]
+   }
+  },
+  "MeteorStar": {
+   "emitter": {
+    "Name": "MeteorStar",
+    "bIsEnabled": true,
+    "Id": "0014C09C-491C-C4A8-B5F9-A0BFAEFC4985",
+    "IdName": "0014C09C491CC4A8B5F9A0BFAEFC4985",
+    "bLocalSpace": false,
+    "bDeterminism": false,
+    "RandomSeed": 0,
+    "InterpolatedSpawnMode": "Interpolation",
+    "SimTarget": "CPUSim",
+    "Importance": "Normal",
+    "CalculateBoundsMode": "Dynamic",
+    "FixedBounds": {
+     "min": {
+      "x": -100,
+      "y": -100,
+      "z": -100
+     },
+     "max": {
+      "x": 100,
+      "y": 100,
+      "z": 100
+     },
+     "isValid": true
+    },
+    "bRequiresPersistentIDs": false,
+    "Platforms": {
+     "deviceProfileStates": [],
+     "cVarConditions": [],
+     "qualityLevelMask": 31
+    },
+    "ScalabilityOverrides": {
+     "overrides": []
+    },
+    "MaxGPUParticlesSpawnPerFrame": 0,
+    "AllocationMode": "AutomaticEstimate",
+    "PreAllocationCount": 0,
+    "EmitterDependencies": [],
+    "AttributesToPreserve": [],
+    "AddEmitterDefaultViewState": "Default",
+    "SimStageExecutionLoopEditorData": []
+   },
+   "topo": {
+    "emitterName": "MeteorStar",
+    "bEnabled": true,
+    "simTarget": "CPUSim",
+    "rendererClasses": [
+     {
+      "refPath": "/Script/Niagara.NiagaraSpriteRendererProperties"
+     }
+    ],
+    "emitterSpawnScript": {
+     "scriptName": "EmitterSpawnScript",
+     "modules": []
+    },
+    "emitterUpdateScript": {
+     "scriptName": "EmitterUpdateScript",
+     "modules": [
+      {
+       "moduleName": "EmitterState",
+       "enabled": true,
+       "moduleScript": {
+        "refPath": "/Niagara/Modules/Emitter/EmitterState.EmitterState"
+       },
+       "bIsSetParametersModule": false,
+       "inputs": [
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Life Cycle Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraEmitterLifeCycleMode.ENiagaraEmitterLifeCycleMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Inactive Response",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraInactiveMode.ENiagaraInactiveMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Loop Behavior",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_EmitterStateOptions.ENiagara_EmitterStateOptions"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Loop Duration Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_InfiniteLoopDuration.ENiagara_InfiniteLoopDuration"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Loop Count",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraInt32"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Loop Duration",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Recalculate Duration Each Loop",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "UseLoopDelay",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Loop Delay",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Delay First Loop Only",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Scalability Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraEmitterScalabilityMode_Limited.ENiagaraEmitterScalabilityMode_Limited"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Enable Distance Culling",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "MinDistance",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Min Distance Response",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.ENiagaraExecutionStateManagement"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "MaxDistance",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Max Distance Response",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.ENiagaraExecutionStateManagement"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Scale Spawn Count",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Spawn Count Scale",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Spawn Count Scale By Distance",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraDataInterfaceCurve"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Enable Visibility Culling",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Visibility Cull Response",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.ENiagaraExecutionStateManagement"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Visibility Cull Delay",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Reset Age On Awaken",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "moduleName": "SpawnBurst_Instantaneous",
+       "enabled": true,
+       "moduleScript": {
+        "refPath": "/Niagara/Modules/Emitter/SpawnBurst_Instantaneous.SpawnBurst_Instantaneous"
+       },
+       "bIsSetParametersModule": false,
+       "inputs": [
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Spawn Count",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraInt32"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Spawn Time",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Use Spawn Probability",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Spawn Probability",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "UseLoopCountLimit",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Loop Count Limit",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraInt32"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Spawn Group",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraInt32"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Age",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "particleSpawnScript": {
+     "scriptName": "ParticleSpawnScript",
+     "modules": [
+      {
+       "moduleName": "InitializeParticle",
+       "enabled": true,
+       "moduleScript": {
+        "refPath": "/Niagara/Modules/Spawn/Initialization/V2/InitializeParticle.InitializeParticle"
+       },
+       "bIsSetParametersModule": false,
+       "inputs": [
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Lifetime Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_LifetimeMode.ENiagara_LifetimeMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Lifetime Min",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Lifetime",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Lifetime Max",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Lifetime Randomness Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraRandomnessMode.ENiagaraRandomnessMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Color Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_ColorInitializationMode.ENiagara_ColorInitializationMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Color Minimum",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.LinearColor"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Color",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.LinearColor"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "AdjustHue",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Hue Shift Range",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector2f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Color Maximum",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.LinearColor"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "AdjustSaturation",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Saturation Range",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector2f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "AdjustValue",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Value Range",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector2f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "AdjustAlpha",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Alpha Scale Range",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector2f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Color Channel Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraChannelCorrelation.ENiagaraChannelCorrelation"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Color Randomness Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraRandomnessMode.ENiagaraRandomnessMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Position Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_PositionInitializationMode.ENiagara_PositionInitializationMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Position",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraPosition"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "UsePositionOffset",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Position Offset",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector3f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Position Offset Coordinate Space",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.ENiagaraCoordinateSpace"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Mass Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_MassInitializationMode.ENiagara_MassInitializationMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mass Min",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mass",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mass Max",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Mass Randomness Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraRandomnessMode.ENiagaraRandomnessMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Write Material Random",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Material Random",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Sprite Size Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_SizeScaleMode.ENiagara_SizeScaleMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Sprite Size",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector2f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Uniform Sprite Size",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Uniform Sprite Size Min",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Sprite Size Min",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector2f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Sprite Size Max",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector2f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Uniform Sprite Size Max",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Sprite Size Randomness Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraRandomnessMode.ENiagaraRandomnessMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Sprite Rotation Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_SpriteRotationMode.ENiagara_SpriteRotationMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Sprite Rotation Angle Min",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Sprite Rotation Angle",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Sprite Rotation Angle Max",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Sprite Rotation Randomness Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraRandomnessMode.ENiagaraRandomnessMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Sprite UV Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_UVFlippingMode.ENiagara_UVFlippingMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Sprite UV Randomness Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraRandomnessMode.ENiagaraRandomnessMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Sprite UV Scale",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector2f"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Mesh Scale Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_SizeScaleMode.ENiagara_SizeScaleMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mesh Uniform Scale Min",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mesh Uniform Scale",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mesh Scale Min",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector3f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mesh Scale",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector3f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mesh Scale Max",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector3f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mesh Uniform Scale Max",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Mesh Scale Randomness Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraRandomnessMode.ENiagaraRandomnessMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Mesh Renderer Array Visibility Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/Ribbons/ENiagara_UnsetDirectSetRandom.ENiagara_UnsetDirectSetRandom"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mesh Renderer Mesh Index",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraInt32"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Wrap Index By Mesh Count",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mesh Renderer Info",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraDataInterfaceMeshRendererInfo"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mesh Renderer Random Seed",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraInt32"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Ribbon Width Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/Ribbons/ENiagara_UnsetDirectSet.ENiagara_UnsetDirectSet"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Ribbon Width",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Ribbon Facing Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/Ribbons/ENiagara_UnsetDirectSet.ENiagara_UnsetDirectSet"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Ribbon Facing Vector",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector3f"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Ribbon Twist Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/Ribbons/ENiagara_UnsetDirectSet.ENiagara_UnsetDirectSet"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Ribbon Twist ",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "moduleName": "SetVariables_4545B4264992AACFE161EBA35C310F24",
+       "enabled": true,
+       "moduleScript": {
+        "refPath": "/Game/KachiWars/VFX/Test/NS_MeteorCrash_TL.NS_MeteorCrash_TL:MeteorStar_1.NiagaraScriptSource_0.NiagaraGraph_0.NiagaraNodeAssignment_0.SetVariables_4545B4264992AACFE161EBA35C310F24"
+       },
+       "bIsSetParametersModule": true,
+       "inputs": [
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Particles.KWSize",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Particles.KWR",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Particles.KWQ",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "moduleName": "SetVariables_9B9C7AA24E6460DDF56F8688EF4E491C",
+       "enabled": true,
+       "moduleScript": {
+        "refPath": "/Game/KachiWars/VFX/Test/NS_MeteorCrash_TL.NS_MeteorCrash_TL:MeteorStar_1.NiagaraScriptSource_0.NiagaraGraph_0.NiagaraNodeAssignment_1.SetVariables_9B9C7AA24E6460DDF56F8688EF4E491C"
+       },
+       "bIsSetParametersModule": true,
+       "inputs": [
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Particles.Position",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraPosition"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Particles.SpriteRotation",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "particleUpdateScript": {
+     "scriptName": "ParticleUpdateScript",
+     "modules": [
+      {
+       "moduleName": "ParticleState",
+       "enabled": true,
+       "moduleScript": {
+        "refPath": "/Niagara/Modules/Update/Lifetime/ParticleState.ParticleState"
+       },
+       "bIsSetParametersModule": false,
+       "inputs": [
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Kill Particles When Lifetime Has Elapsed",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Loop Particles Lifetime",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Let Infinitely Lived Particles Die When Emitter Deactivates",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Lifetime",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "DeltaTime",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "moduleName": "SetVariables_27D3D73C47ACF3CF6F6859A86A86EE68",
+       "enabled": true,
+       "moduleScript": {
+        "refPath": "/Game/KachiWars/VFX/Test/NS_MeteorCrash_TL.NS_MeteorCrash_TL:MeteorStar_1.NiagaraScriptSource_0.NiagaraGraph_0.NiagaraNodeAssignment_2.SetVariables_27D3D73C47ACF3CF6F6859A86A86EE68"
+       },
+       "bIsSetParametersModule": true,
+       "inputs": [
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Particles.Color",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.LinearColor"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Particles.SpriteSize",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector2f"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Particles.SpriteRotation",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Particles.Position",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraPosition"
+          }
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "renderers": [
+     {
+      "rendererIndex": 0,
+      "rendererClass": {
+       "refPath": "/Script/Niagara.NiagaraSpriteRendererProperties"
+      }
+     }
+    ]
+   }
+  },
+  "FireTrail": {
+   "emitter": {
+    "Name": "FireTrail",
+    "bIsEnabled": true,
+    "Id": "04D82989-440B-B2ED-8BF3-C1843456C9C7",
+    "IdName": "04D82989440BB2ED8BF3C1843456C9C7",
+    "bLocalSpace": false,
+    "bDeterminism": false,
+    "RandomSeed": 0,
+    "InterpolatedSpawnMode": "Interpolation",
+    "SimTarget": "CPUSim",
+    "Importance": "Normal",
+    "CalculateBoundsMode": "Dynamic",
+    "FixedBounds": {
+     "min": {
+      "x": -100,
+      "y": -100,
+      "z": -100
+     },
+     "max": {
+      "x": 100,
+      "y": 100,
+      "z": 100
+     },
+     "isValid": true
+    },
+    "bRequiresPersistentIDs": false,
+    "Platforms": {
+     "deviceProfileStates": [],
+     "cVarConditions": [],
+     "qualityLevelMask": 31
+    },
+    "ScalabilityOverrides": {
+     "overrides": []
+    },
+    "MaxGPUParticlesSpawnPerFrame": 0,
+    "AllocationMode": "AutomaticEstimate",
+    "PreAllocationCount": 0,
+    "EmitterDependencies": [],
+    "AttributesToPreserve": [],
+    "AddEmitterDefaultViewState": "Default",
+    "SimStageExecutionLoopEditorData": []
+   },
+   "topo": {
+    "emitterName": "FireTrail",
+    "bEnabled": true,
+    "simTarget": "CPUSim",
+    "rendererClasses": [
+     {
+      "refPath": "/Script/Niagara.NiagaraSpriteRendererProperties"
+     }
+    ],
+    "emitterSpawnScript": {
+     "scriptName": "EmitterSpawnScript",
+     "modules": []
+    },
+    "emitterUpdateScript": {
+     "scriptName": "EmitterUpdateScript",
+     "modules": [
+      {
+       "moduleName": "EmitterState",
+       "enabled": true,
+       "moduleScript": {
+        "refPath": "/Niagara/Modules/Emitter/EmitterState.EmitterState"
+       },
+       "bIsSetParametersModule": false,
+       "inputs": [
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Life Cycle Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraEmitterLifeCycleMode.ENiagaraEmitterLifeCycleMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Inactive Response",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraInactiveMode.ENiagaraInactiveMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Loop Behavior",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_EmitterStateOptions.ENiagara_EmitterStateOptions"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Loop Duration Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_InfiniteLoopDuration.ENiagara_InfiniteLoopDuration"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Loop Count",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraInt32"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Loop Duration",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Recalculate Duration Each Loop",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "UseLoopDelay",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Loop Delay",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Delay First Loop Only",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Scalability Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraEmitterScalabilityMode_Limited.ENiagaraEmitterScalabilityMode_Limited"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Enable Distance Culling",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "MinDistance",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Min Distance Response",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.ENiagaraExecutionStateManagement"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "MaxDistance",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Max Distance Response",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.ENiagaraExecutionStateManagement"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Scale Spawn Count",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Spawn Count Scale",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Spawn Count Scale By Distance",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraDataInterfaceCurve"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Enable Visibility Culling",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Visibility Cull Response",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.ENiagaraExecutionStateManagement"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Visibility Cull Delay",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Reset Age On Awaken",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "moduleName": "SpawnRate",
+       "enabled": true,
+       "moduleScript": {
+        "refPath": "/Niagara/Modules/Emitter/SpawnRate.SpawnRate"
+       },
+       "bIsSetParametersModule": false,
+       "inputs": [
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "SpawnRate",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Use Spawn Probability",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Spawn Probability",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "SpawnGroup",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraInt32"
+          }
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "particleSpawnScript": {
+     "scriptName": "ParticleSpawnScript",
+     "modules": [
+      {
+       "moduleName": "InitializeParticle",
+       "enabled": true,
+       "moduleScript": {
+        "refPath": "/Niagara/Modules/Spawn/Initialization/V2/InitializeParticle.InitializeParticle"
+       },
+       "bIsSetParametersModule": false,
+       "inputs": [
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Lifetime Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_LifetimeMode.ENiagara_LifetimeMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Lifetime Min",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Lifetime",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Lifetime Max",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Lifetime Randomness Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraRandomnessMode.ENiagaraRandomnessMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Color Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_ColorInitializationMode.ENiagara_ColorInitializationMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Color Minimum",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.LinearColor"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Color",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.LinearColor"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "AdjustHue",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Hue Shift Range",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector2f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Color Maximum",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.LinearColor"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "AdjustSaturation",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Saturation Range",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector2f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "AdjustValue",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Value Range",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector2f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "AdjustAlpha",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Alpha Scale Range",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector2f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Color Channel Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraChannelCorrelation.ENiagaraChannelCorrelation"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Color Randomness Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraRandomnessMode.ENiagaraRandomnessMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Position Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_PositionInitializationMode.ENiagara_PositionInitializationMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Position",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraPosition"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "UsePositionOffset",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Position Offset",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector3f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Position Offset Coordinate Space",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.ENiagaraCoordinateSpace"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Mass Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_MassInitializationMode.ENiagara_MassInitializationMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mass Min",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mass",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mass Max",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Mass Randomness Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraRandomnessMode.ENiagaraRandomnessMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Write Material Random",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Material Random",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Sprite Size Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_SizeScaleMode.ENiagara_SizeScaleMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Sprite Size",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector2f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Uniform Sprite Size",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Uniform Sprite Size Min",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Sprite Size Min",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector2f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Sprite Size Max",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector2f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Uniform Sprite Size Max",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Sprite Size Randomness Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraRandomnessMode.ENiagaraRandomnessMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Sprite Rotation Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_SpriteRotationMode.ENiagara_SpriteRotationMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Sprite Rotation Angle Min",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Sprite Rotation Angle",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Sprite Rotation Angle Max",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Sprite Rotation Randomness Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraRandomnessMode.ENiagaraRandomnessMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Sprite UV Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_UVFlippingMode.ENiagara_UVFlippingMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Sprite UV Randomness Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraRandomnessMode.ENiagaraRandomnessMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Sprite UV Scale",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector2f"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Mesh Scale Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagara_SizeScaleMode.ENiagara_SizeScaleMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mesh Uniform Scale Min",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mesh Uniform Scale",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mesh Scale Min",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector3f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mesh Scale",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector3f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mesh Scale Max",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector3f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mesh Uniform Scale Max",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Mesh Scale Randomness Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/ENiagaraRandomnessMode.ENiagaraRandomnessMode"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Mesh Renderer Array Visibility Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/Ribbons/ENiagara_UnsetDirectSetRandom.ENiagara_UnsetDirectSetRandom"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mesh Renderer Mesh Index",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraInt32"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Wrap Index By Mesh Count",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mesh Renderer Info",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraDataInterfaceMeshRendererInfo"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mesh Renderer Random Seed",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraInt32"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Ribbon Width Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/Ribbons/ENiagara_UnsetDirectSet.ENiagara_UnsetDirectSet"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Ribbon Width",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Ribbon Facing Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/Ribbons/ENiagara_UnsetDirectSet.ENiagara_UnsetDirectSet"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Ribbon Facing Vector",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector3f"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Ribbon Twist Mode",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Niagara/Enums/Ribbons/ENiagara_UnsetDirectSet.ENiagara_UnsetDirectSet"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Ribbon Twist ",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "moduleName": "SetVariables_7B30ECAA4EE061BB9CBF10946B7F9243",
+       "enabled": true,
+       "moduleScript": {
+        "refPath": "/Game/KachiWars/VFX/Test/NS_MeteorCrash_TL.NS_MeteorCrash_TL:FireTrail_1.NiagaraScriptSource_0.NiagaraGraph_0.NiagaraNodeAssignment_0.SetVariables_7B30ECAA4EE061BB9CBF10946B7F9243"
+       },
+       "bIsSetParametersModule": true,
+       "inputs": [
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Particles.KWSize",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Particles.KWR",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Particles.KWQ",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "moduleName": "SetVariables_DD461D0F4697B5FA74199D8FB84A3654",
+       "enabled": true,
+       "moduleScript": {
+        "refPath": "/Game/KachiWars/VFX/Test/NS_MeteorCrash_TL.NS_MeteorCrash_TL:FireTrail_1.NiagaraScriptSource_0.NiagaraGraph_0.NiagaraNodeAssignment_1.SetVariables_DD461D0F4697B5FA74199D8FB84A3654"
+       },
+       "bIsSetParametersModule": true,
+       "inputs": [
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Particles.Position",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraPosition"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Particles.Velocity",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector3f"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Particles.SpriteRotation",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "particleUpdateScript": {
+     "scriptName": "ParticleUpdateScript",
+     "modules": [
+      {
+       "moduleName": "ParticleState",
+       "enabled": true,
+       "moduleScript": {
+        "refPath": "/Niagara/Modules/Update/Lifetime/ParticleState.ParticleState"
+       },
+       "bIsSetParametersModule": false,
+       "inputs": [
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Kill Particles When Lifetime Has Elapsed",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Loop Particles Lifetime",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Let Infinitely Lived Particles Die When Emitter Deactivates",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Lifetime",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "DeltaTime",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "moduleName": "Drag",
+       "enabled": true,
+       "moduleScript": {
+        "refPath": "/Niagara/Modules/Update/Forces/Drag.Drag"
+       },
+       "bIsSetParametersModule": false,
+       "inputs": [
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Use Linear Drag",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Drag",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Use Rotational Drag",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Rotational Drag",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Ignore Mass",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "moduleName": "SolveForcesAndVelocity",
+       "enabled": true,
+       "moduleScript": {
+        "refPath": "/Niagara/Modules/Solvers/SolveForcesAndVelocity.SolveForcesAndVelocity"
+       },
+       "bIsSetParametersModule": false,
+       "inputs": [
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Clamp Velocity",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Speed Limit",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Limit Acceleration",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Acceleration Limit",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Manually Enable Rotational Solver",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Write to Intrinsic Properties",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": true,
+         "name": "Write to Presolve Properties",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraBool"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "DeltaTime",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mass",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Position",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraPosition"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Velocity",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector3f"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "PreviousVelocity",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector3f"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Force",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector3f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Mesh Orientation",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Quat4f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Rotational Velocity",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector3f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Rotational Force",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector3f"
+          }
+         }
+        },
+        {
+         "bIsVisible": false,
+         "bIsEditable": false,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Rotational Inertia",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/Niagara.NiagaraFloat"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "moduleName": "SetVariables_02B557D7423CD11293C73EAB8CAFAF6E",
+       "enabled": true,
+       "moduleScript": {
+        "refPath": "/Game/KachiWars/VFX/Test/NS_MeteorCrash_TL.NS_MeteorCrash_TL:FireTrail_1.NiagaraScriptSource_0.NiagaraGraph_0.NiagaraNodeAssignment_2.SetVariables_02B557D7423CD11293C73EAB8CAFAF6E"
+       },
+       "bIsSetParametersModule": true,
+       "inputs": [
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Particles.Color",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.LinearColor"
+          }
+         }
+        },
+        {
+         "bIsVisible": true,
+         "bIsEditable": true,
+         "bIsDynamic": false,
+         "bIsStaticSwitch": false,
+         "name": "Particles.SpriteSize",
+         "type": {
+          "classStructOrEnum": {
+           "refPath": "/Script/CoreUObject.Vector2f"
+          }
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "renderers": [
+     {
+      "rendererIndex": 0,
+      "rendererClass": {
+       "refPath": "/Script/Niagara.NiagaraSpriteRendererProperties"
+      }
+     }
+    ]
+   }
+  }
+ }
+}

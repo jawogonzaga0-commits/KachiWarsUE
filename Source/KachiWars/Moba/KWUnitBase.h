@@ -1,0 +1,188 @@
+// Kachi Wars — base of every combat unit (heroes, robot minions, cores, pillars, neutrals).
+// ACharacter + AbilitySystemComponent + UKWAttributeSet + team id + status (stun, forced moves) + team tint.
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Character.h"
+#include "AbilitySystemInterface.h"
+#include "KWTypes.h"
+#include "KWUnitBase.generated.h"
+
+class UAbilitySystemComponent;
+class UKWAttributeSet;
+class UStaticMeshComponent;
+class UMaterialInstanceDynamic;
+class USkeletalMesh;
+class UNiagaraComponent;
+
+UCLASS(Abstract)
+class KACHIWARS_API AKWUnitBase : public ACharacter, public IAbilitySystemInterface
+{
+	GENERATED_BODY()
+
+public:
+	AKWUnitBase();
+
+	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
+	UKWAttributeSet* GetAttributes() const { return Attributes; }
+
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void PossessedBy(AController* NewController) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	// ---------------- identity ----------------
+	UFUNCTION(BlueprintCallable, Category = "KW|Unit") uint8 GetTeam() const { return TeamId; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Unit") virtual void SetTeam(uint8 NewTeam);
+	UFUNCTION(BlueprintCallable, Category = "KW|Unit") EKWUnitKind GetKind() const { return Kind; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Unit") FText GetDisplayName() const { return DisplayName; }
+	void SetDisplayName(const FText& InName) { DisplayName = InName; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Unit") virtual int32 GetUnitLevel() const { return 1; }
+	bool IsEnemyOf(const AKWUnitBase* Other) const { return Other && Other->TeamId != TeamId; }
+	bool IsHero() const { return Kind == EKWUnitKind::Hero; }
+
+	// ---------------- vitals ----------------
+	UFUNCTION(BlueprintCallable, Category = "KW|Unit") float GetHealth() const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Unit") float GetMaxHealth() const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Unit") float GetHealthPct() const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Unit") float GetMana() const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Unit") float GetMaxMana() const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Unit") float GetShield() const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Unit") bool IsDead() const { return bDead; }
+	/** Alive, active (not pooled) and damageable at all. */
+	UFUNCTION(BlueprintCallable, Category = "KW|Unit") bool IsTargetable() const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Unit") bool IsStunned() const { return StunRemaining > 0.f; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Unit") float GetStunRemaining() const { return StunRemaining; }
+	/** Collision radius in cm (for range checks: edge-to-edge distances). */
+	float GetUnitRadius() const;
+	float DistanceTo2D(const AKWUnitBase* Other) const;
+	float EdgeDistanceTo(const AKWUnitBase* Other) const;
+	FVector GetPopupLocation() const;
+
+	void SetHealth(float NewHealth);
+	void SetMana(float NewMana);
+	void AddShield(float Amount, float Duration);
+	/** Restore health (clamped), broadcasts a Heal event if Amount >= 1. */
+	void Heal(float Amount, AKWUnitBase* Source = nullptr, bool bShowPopup = true);
+	void RestoreMana(float Amount);
+
+	/** Which damage types can hurt this unit (Core: Siege only). */
+	virtual bool CanBeDamagedBy(EKWDamageType Type) const { return Type != EKWDamageType::Heal; }
+	/** Called by the damage pipeline after health was reduced. */
+	virtual void OnDamaged(const FKWDamageEvent& Event);
+	/** Called by the pipeline when health hits 0. */
+	virtual void Die(AKWUnitBase* Killer);
+	/** Gold / XP awarded to the killer (spec §5, §8). */
+	virtual float GetGoldBounty() const { return 0.f; }
+	virtual float GetXpBounty() const { return 0.f; }
+	/** Multiplier on knockbacks / pulls received (world bosses 0.25). */
+	virtual float GetKnockbackScale() const { return 1.f; }
+
+	// ---------------- crowd control ----------------
+	/** Hard stun after tenacity (min min(dur,0.2)). Cancels channels. */
+	void ApplyStun(float Seconds, bool bIgnoreTenacity = false);
+	void ClearStun();
+	/** Displace by Delta over Duration with sweep (knockback, pull, dashes). */
+	void StartForcedMove(const FVector& Delta, float Duration, bool bIsDash = false);
+	bool IsInForcedMove() const { return ForcedMoveRemaining > 0.f; }
+
+	/** Fallback steering when no nav path exists (AddMovementInput toward Dest each tick). */
+	void SetDirectMoveTarget(const FVector& Dest, float Acceptance);
+	void ClearDirectMove() { bDirectMove = false; }
+	bool HasDirectMoveTarget() const { return bDirectMove; }
+
+	/** PRD miss counter (crit) used by UKWCombat. */
+	int32 PrdCritMisses = 0;
+
+	/** Records damage dealers (heroes) for assists. */
+	void RecordDamager(class AKWHeroCharacter* Hero);
+	void GetRecentHeroDamagers(float WindowSeconds, TArray<class AKWHeroCharacter*>& Out) const;
+
+	/** Face a world location (yaw only). */
+	void FaceLocation(const FVector& Location);
+	/** Smoothly track facing toward Target for Duration seconds while not moving (combat wind-ups, laser charges). */
+	void TrackFacing(AKWUnitBase* Target, float Duration = 0.8f);
+	void ClearFacingTarget();
+
+	/** Play a montage from Contracts §5 (or a fallback sequence on DefaultSlot). Returns the montage that plays (may be dynamic) or nullptr. */
+	UAnimMontage* PlayUnitMontage(UAnimMontage* Montage, float Rate = 1.f, FName Section = NAME_None);
+	UAnimMontage* PlayFallbackAnim(const TCHAR* SequencePath, float Rate = 1.f, float BlendOut = 0.15f);
+	UFUNCTION(NetMulticast, Unreliable) void MulticastPlayMontage(UAnimMontage* Montage, float Rate, FName Section);
+	UFUNCTION(NetMulticast, Unreliable) void MulticastPlayFallbackAnim(const FString& SequencePath, float Rate, float BlendOut);
+	/** Mannequin sequence path -> a sequence playable on this mesh's skeleton (retargeted copy under <mesh>/Anims/Retargeted/), cached. */
+	UAnimSequenceBase* ResolveFallbackSequence(const TCHAR* SequencePath);
+	/** Feet (capsule bottom) location. */
+	FVector GetFeetLocation() const;
+	/** VFX size factor: capsule height / 250 cm (Contracts VFX are authored for a ~2.5 m hero). */
+	float GetVfxBodyScale() const;
+
+	/** Visual root for team tint (ring under feet). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "KW") TObjectPtr<UStaticMeshComponent> TeamRing;
+
+protected:
+	/** Load the skeletal mesh + anim class (soft, with fallback) and scale it to TargetHeightCm.
+	 *  AssetYawOffset aligns the asset's forward axis with UE +X (-90 for mannequin/+Y meshes like Kachi, 0 for +X robot meshes).
+	 *  Fallback mannequin meshes always use -90. */
+	void SetupVisual(const TCHAR* MeshPath, const TCHAR* AnimClassPath, float TargetHeightCm, const FLinearColor& Tint, const TCHAR* FallbackMeshPath = nullptr, float AssetYawOffset = -90.f);
+	virtual void ApplyTint(const FLinearColor& Tint);
+	virtual void OnStunChanged(bool bStunned) {}
+	void EnableRagdoll();
+	void ResetMeshAfterRagdoll();
+	/** Set alive state (tags, collision, visibility). */
+	void SetDeadState(bool bNewDead);
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "KW") TObjectPtr<UAbilitySystemComponent> AbilitySystem;
+	UPROPERTY() TObjectPtr<UKWAttributeSet> Attributes;
+
+	UPROPERTY(ReplicatedUsing = OnRep_TeamId, EditAnywhere, BlueprintReadOnly, Category = "KW") uint8 TeamId = 0;
+	UPROPERTY(Replicated, EditAnywhere, BlueprintReadOnly, Category = "KW") EKWUnitKind Kind = EKWUnitKind::Minion;
+	UPROPERTY(Replicated, EditAnywhere, BlueprintReadOnly, Category = "KW") FText DisplayName;
+	UPROPERTY(ReplicatedUsing = OnRep_Dead, BlueprintReadOnly, Category = "KW") bool bDead = false;
+	/** Pooled & inactive (minions). */
+	UPROPERTY(ReplicatedUsing = OnRep_Pooled, BlueprintReadOnly, Category = "KW") bool bPooled = false;
+
+	UPROPERTY(ReplicatedUsing = OnRep_Vitals) float RepHealth = 100.f;
+	UPROPERTY(ReplicatedUsing = OnRep_Vitals) float RepMaxHealth = 100.f;
+	UPROPERTY(ReplicatedUsing = OnRep_Vitals) float RepMana = 0.f;
+	UPROPERTY(ReplicatedUsing = OnRep_Vitals) float RepMaxMana = 0.f;
+	UPROPERTY(ReplicatedUsing = OnRep_Vitals) float RepShield = 0.f;
+	UPROPERTY(Replicated) float StunRemaining = 0.f;
+
+	UFUNCTION() virtual void OnRep_TeamId();
+	UFUNCTION() virtual void OnRep_Dead();
+	UFUNCTION() virtual void OnRep_Pooled();
+	UFUNCTION() void OnRep_Vitals();
+	void SyncReplicatedVitals();
+	UAnimMontage* PlayUnitMontageLocal(UAnimMontage* Montage, float Rate, FName Section);
+	UAnimMontage* PlayFallbackAnimLocal(const TCHAR* SequencePath, float Rate, float BlendOut);
+
+	/** Regen ticks while alive (heroes only by default). */
+	bool bRegenEnabled = false;
+	float RingRadiusCm = 70.f;
+	bool bShowRing = true;
+
+	bool bDirectMove = false;
+	FVector DirectMoveDest = FVector::ZeroVector;
+	float DirectMoveAcceptance = 50.f;
+	float ShieldRemaining = 0.f;
+	FVector ForcedMoveVelocity = FVector::ZeroVector;
+	float ForcedMoveRemaining = 0.f;
+	bool bForcedMoveIsDash = false;
+	TWeakObjectPtr<AKWUnitBase> FacingTarget;
+	float FacingTrackRemaining = 0.f;
+
+	UPROPERTY() TObjectPtr<UNiagaraComponent> StunVfx;
+	UPROPERTY() TObjectPtr<UNiagaraComponent> ShieldVfx;
+	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> TintMids;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> RingMid;
+	FVector MeshRelLocation = FVector::ZeroVector;
+	FRotator MeshRelRotation = FRotator::ZeroRotator;
+	FVector MeshRelScale = FVector::OneVector;
+	bool bUsingFallbackMesh = false;
+	bool bRagdoll = false;
+	UPROPERTY() TMap<FName, TObjectPtr<UAnimSequenceBase>> FallbackSeqCache;
+
+	struct FDamagerRecord { TWeakObjectPtr<class AKWHeroCharacter> Hero; double Time = 0.0; };
+	FDamagerRecord Damagers[6];
+};

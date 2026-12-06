@@ -1,0 +1,426 @@
+// Kachi Wars — in-game HUD (spec §10 / §15 item 7), PC Worth brand palette.
+// AKWHUD (/Script/KachiWars.KWHUD — picked up by AKWGameMode::InitGame) owns ONE full-screen Slate leaf widget
+// (SKWHudWidget) and paints everything in a single batched pass per frame (see KWHudDraw.h):
+//   bottom console (portrait, HP/MP/XP, level, Q W E D R F skill slots with sweep cooldowns / rank pips / mana state,
+//   Limit Break gauge, Flash/Parry/Recall chips, stat strip), inventory + gold + SHOP button, tactical minimap (arena drawn
+//   from the Contracts §4 markers, unit dots, camera frustum, click/drag to move the camera), top broadcast scoreboard
+//   (kills, kill limit, clock, day/night badge, team portrait strips), kill feed, announcer/toast banners (text only),
+//   overhead HP/MP bars for every unit + pooled floating combat text (spec §7 colours), Tab scoreboard, N shop,
+//   victory/defeat + MVP screen.
+// Skill row / chips / tooltips use the owner's icon pack (/Game/KachiWars/UI/SkillIcons/Kachi, Contracts §5), with vector glyph
+// fallbacks if an icon is missing. Also: boss context bar + objective chips (AKWArenaDirector), dead overlay, item tooltips,
+// decluttered hero plates, popup stacking. Paint cost is logged every 10 s ("KWHUD: paint avg=...").
+// All coordinates are in a 1080-unit-tall reference space; the widget geometry carries the DPI / resolution scale.
+//
+// Test flags (command line): -KWUIShow=scoreboard|shop|end|dead|boss (force a panel open for screenshots), -KWUINoHud (hide HUD).
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/HUD.h"
+#include "Styling/SlateBrush.h"
+#include "KWTypes.h"
+#include "KWSettingsSubsystem.h"
+#include "KWHUD.generated.h"
+
+class FKWDraw;
+class SKWHudWidget;
+class SWidget;
+class UTexture2D;
+class UDataTable;
+class AKWUnitBase;
+class AKWHeroCharacter;
+class AKWGameState;
+class AKWPlayerController;
+struct FSceneViewProjectionData;
+
+UCLASS()
+class KACHIWARS_API AKWHUD : public AHUD
+{
+	GENERATED_BODY()
+
+public:
+	AKWHUD();
+
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void Tick(float DeltaSeconds) override;
+
+	// ---- called by SKWHudWidget ----
+	void PaintHud(FKWDraw& D);
+	bool IsHudVisible() const { return bShowHUD && !bHideAll; }
+	bool HandleMouseDown(FVector2f RefPos, const FKey& Button, bool& bOutCapture);
+	void HandleMouseMove(FVector2f RefPos);
+	void HandleMouseUp();
+	bool HandleMouseWheel(FVector2f RefPos, float Delta);
+	bool HandleKeyChar(TCHAR Ch);
+	bool HandleKeyDown(const FKey& Key);
+	bool WantsKeyboardFocus() const { return (IsInMainMenu() && MenuModeTab == 1 && bLanIpFocused) || ((IsInRoomLobby() || IsInHeroSelect()) && (bLobbyChatFocused || bHeroSearchFocused)) || (IsOptionsOpen() && OptionsRebindIndex != INDEX_NONE); }
+
+	// ---- panels ----
+	UFUNCTION(BlueprintCallable, Category = "KW|HUD") void ToggleShop();
+	UFUNCTION(BlueprintCallable, Category = "KW|HUD") void ToggleScoreboard();
+	UFUNCTION(BlueprintCallable, Category = "KW|HUD") void TogglePause();
+	UFUNCTION(BlueprintCallable, Category = "KW|HUD") void OpenOptions(int32 InitialTab = 0);
+	UFUNCTION(BlueprintCallable, Category = "KW|HUD") void CloseOptions(bool bApplyChanges);
+	UFUNCTION(BlueprintCallable, Category = "KW|HUD") bool IsInMainMenu() const;
+	UFUNCTION(BlueprintCallable, Category = "KW|HUD") bool IsInRoomLobby() const;
+	UFUNCTION(BlueprintCallable, Category = "KW|HUD") bool IsInHeroSelect() const;
+	UFUNCTION(BlueprintCallable, Category = "KW|HUD") bool IsPauseMenuOpen() const { return bPauseOpen || bPauseForced; }
+	UFUNCTION(BlueprintCallable, Category = "KW|HUD") bool IsOptionsOpen() const { return bOptionsOpen || bOptionsForced; }
+	UFUNCTION(BlueprintCallable, Category = "KW|HUD") bool IsShopOpen() const { return bShopOpen; }
+	UFUNCTION(BlueprintCallable, Category = "KW|HUD") bool IsScoreboardOpen() const { return bScoreboardOpen || bScoreboardForced; }
+	UFUNCTION(BlueprintCallable, Category = "KW|HUD") bool IsSpectating() const;
+	UFUNCTION(BlueprintCallable, Category = "KW|HUD") bool IsMinimapDragging() const { return bMinimapDrag; }
+	UFUNCTION(BlueprintCallable, Category = "KW|HUD") bool IsEndScreenVisible() const;
+	UFUNCTION(BlueprintCallable, Category = "KW|HUD") void SetScoreboardVisible(bool bVisible) { bScoreboardForced = bVisible; }
+
+protected:
+	// ---- event bindings (UKWEventsSubsystem) ----
+	UFUNCTION() void HandleDamage(const FKWDamageEvent& Event);
+	UFUNCTION() void HandleHeroKilled(const FKWKillEvent& Event);
+	UFUNCTION() void HandleAnnouncement(const FKWAnnouncement& Announcement);
+	UFUNCTION() void HandleToast(const FText& Message);
+	UFUNCTION() void HandleMatchEnd(int32 WinningTeam, const FString& Reason);
+	UFUNCTION() void HandleLevelUp(AKWHeroCharacter* Hero, int32 NewLevel);
+	UFUNCTION() void HandleHeroDied(AKWHeroCharacter* Hero, float RespawnSeconds);
+	void BindEvents();
+
+	// ---- painting (KWHudPaint_*.cpp) ----
+	void PaintSkillTargeting(FKWDraw& D);
+	void PaintWorld(FKWDraw& D);
+	void PaintPopups(FKWDraw& D);
+	void PaintConsole(FKWDraw& D);
+	void PaintInventory(FKWDraw& D);
+	void PaintMinimap(FKWDraw& D);
+	void PaintTopBar(FKWDraw& D);
+	void PaintKillFeed(FKWDraw& D);
+	void PaintBanners(FKWDraw& D);
+	void PaintHeroCard(FKWDraw& D);
+	void PaintBuildGuide(FKWDraw& D);
+	void PaintScoreboard(FKWDraw& D);
+	void PaintShop(FKWDraw& D);
+	void PaintEndScreen(FKWDraw& D);
+	void PaintMainMenu(FKWDraw& D);
+	void PaintRoomLobby(FKWDraw& D);
+	void PaintHeroSelect(FKWDraw& D);
+	void PaintPauseMenu(FKWDraw& D);
+	void PaintControlsOverlay(FKWDraw& D);
+	void PaintOptions(FKWDraw& D);
+	void PaintContextBar(FKWDraw& D, float Y);
+	void PaintDeathOverlay(FKWDraw& D);
+	bool HandleRoomLobbyMouseDown(FVector2f P, const FKey& Button);
+	bool HandleHeroSelectMouseDown(FVector2f P, const FKey& Button);
+	bool HandleOptionsMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture);
+	void HandleOptionsMouseMove(FVector2f P);
+	void HandleOptionsMouseUp();
+	bool HandleOptionsKeyDown(const FKey& Key);
+	const FKWUserSettingsData& GetSettingsData() const;
+	class AKWArenaDirector* GetArenaDirector() const;
+
+	void DrawPanel(FKWDraw& D, float X, float Y, float W, float H, float Ch, const FLinearColor& Accent, bool bCircuit = true);
+	void DrawPortrait(FKWDraw& D, const AKWHeroCharacter* Hero, float X, float Y, float Size, float Ch, bool bGreyIfDead = true);
+	void DrawPortraitCircle(FKWDraw& D, const AKWHeroCharacter* Hero, FVector2f C, float R);
+	void DrawSkillGlyph(FKWDraw& D, EKWSkillSlot Slot, FVector2f C, float S, const FLinearColor& Col);
+	void DrawGoldCoin(FKWDraw& D, FVector2f C, float R);
+
+	// ---- helpers ----
+	AKWHeroCharacter* GetViewHero() const;
+	AKWGameState* GetKWGameState() const;
+	AKWPlayerController* GetKWController() const;
+	uint8 GetViewerTeam() const;
+	bool IsFriendly(const AKWUnitBase* Unit) const;
+	const FSlateBrush* GetPortraitBrush(const AKWHeroCharacter* Hero) const;
+	const FSlateBrush* GetPortraitBrushForClass(FName ClassId, bool bDead = false) const;
+	FBox2f GetPortraitUV(FName ClassId) const;
+	void GetClassGearNames(FName ClassId, FString& OutWeapon, FString& OutArmor) const;
+	void QuitApplication();
+	/** World -> HUD reference space using the cached view-projection of this frame. False if behind the camera. */
+	bool Project(const FVector& World, FVector2f& Out) const;
+	void UpdateViewProjection(const FVector2f& RefSize);
+	void GatherArena();
+	FVector2f WorldToMinimap(const FVector& W) const;
+	FVector MinimapToWorld(FVector2f P) const;
+	double Now() const;
+	float MvpScore(const AKWHeroCharacter* Hero, int32 WinningTeam) const;
+	static FString FormatClock(float Seconds);
+	static FString FormatNum(float V);
+
+	// ---- textures ----
+	UPROPERTY() TArray<TObjectPtr<UTexture2D>> PortraitTextures;
+	UPROPERTY() TArray<TObjectPtr<UTexture2D>> ClassPortraitTextures;
+	UPROPERTY() TObjectPtr<UTexture2D> BrandMark;
+	UPROPERTY() TObjectPtr<UTexture2D> BrandLogo;
+	UPROPERTY() TObjectPtr<UDataTable> GearTable;
+	/** Owner-supplied skill icons (Contracts §5: /Game/KachiWars/UI/SkillIcons/Kachi/T_Icon_Kachi_*). */
+	UPROPERTY() TArray<TObjectPtr<UTexture2D>> SkillIconTextures;
+	TMap<uint8, FSlateBrush> SkillIconBrushes; // keyed by EKWSkillSlot
+	const FSlateBrush* GetSkillIcon(EKWSkillSlot Slot) const { return SkillIconBrushes.Find((uint8)Slot); }
+	/** Generated artistic item icons (/Game/KachiWars/UI/ItemIcons/T_Item_<id>). */
+	UPROPERTY() TArray<TObjectPtr<UTexture2D>> ItemIconTextures;
+	TMap<FName, FSlateBrush> ItemIconBrushes; // keyed by FKWItemDef::Id
+	const FSlateBrush* GetItemIcon(FName ItemId) const { return ItemIconBrushes.Find(ItemId); }
+	TMap<FName, FSlateBrush> PortraitBrushes; // keyed by expression (fallback)
+	TMap<FName, FSlateBrush> ClassPortraitBrushes; // keyed by ClassId (3D model studio bust portraits)
+	FSlateBrush BrandBrush;
+	FSlateBrush BrandLogoBrush;
+	void LoadTextures();
+
+	TSharedPtr<SKWHudWidget> HudWidget;
+	// paint cost telemetry ("KWHUD: paint" log line every 10 s real time)
+	double PaintMsAccum = 0.0, PaintMsMax = 0.0, LastPaintLog = 0.0;
+	int32 PaintCount = 0;
+	TSharedPtr<SWidget> HudWidgetContainer;
+
+	// ---- floating combat text (fixed pool, no allocations after BeginPlay) ----
+	struct FPopup
+	{
+		FVector World = FVector::ZeroVector;
+		FString Text;
+		FLinearColor Color = FLinearColor::White;
+		double Born = -100.0;
+		float Life = 0.f;
+		float Scale = 1.f;
+		float DriftX = 0.f;
+		int32 Stack = 0;      // how many numbers were already rising from this spot (screen-space offset)
+		bool bActive = false;
+	};
+	TArray<FPopup> Popups;
+	int32 NextPopup = 0;
+	void AddPopup(const FVector& World, FString Text, const FLinearColor& Color, float Scale, float Life);
+
+	// ---- overhead hero plates (collected per frame, decluttered; storage reused) ----
+	struct FHeroPlate { const AKWHeroCharacter* Hero = nullptr; FVector2f Anchor; FVector2f Pos; };
+	TArray<FHeroPlate> HeroPlates;
+
+	// ---- kill feed ----
+	struct FFeedEntry
+	{
+		FString Killer, Victim;
+		uint8 KillerTeam = 0, VictimTeam = 1;
+		TWeakObjectPtr<AKWHeroCharacter> KillerHero, VictimHero;
+		int32 Gold = 0;
+		bool bFirstBlood = false;
+		int32 Multi = 0;
+		double Time = 0.0;
+	};
+	TArray<FFeedEntry> Feed;
+
+	// ---- banners / toasts ----
+	struct FBanner
+	{
+		FKWAnnouncement A;
+		double Start = 0.0;
+		TWeakObjectPtr<AKWUnitBase> Killer, Victim;
+	};
+	TArray<FBanner> BannerQueue;
+	FBanner CurrentBanner;
+	bool bBannerActive = false;
+	FString ToastText;
+	double ToastTime = -100.0;
+
+	// ---- match end ----
+	bool bMatchEnded = false;
+	int32 EndWinner = -1;
+	FString EndReason;
+	double EndTime = 0.0;
+
+	// ---- panels / input ----
+	bool bShopOpen = false;
+	bool bScoreboardOpen = false;
+	double LastTabToggleTime = -10.0;
+	bool bBuildGuideOpen = true;
+	bool bPauseOpen = false;
+	bool bControlsOpen = false;
+	bool bOptionsOpen = false;
+	bool bOptionsForced = false;
+	int32 OptionsTab = 0; // 0 = HOTKEYS, 1 = VIDEO, 2 = SOUND, 3 = INTERFACE, 4 = GAME
+	FKWUserSettingsData OptionsDraft;
+	bool bOptionsAdditionalExpanded = true;
+	int32 OptionsRebindIndex = INDEX_NONE;
+	double OptionsRebindCancelTime = -100.0;
+	int32 OptionsDragSlider = INDEX_NONE;
+	bool bOptionsLockDropdownOpen = false;
+	bool bMenuSynced = false;
+	bool bMenuForced = false;
+	bool bPauseForced = false;
+	bool bScoreboardForced = false;
+	bool bEndForced = false;
+	bool bDeathForced = false;
+	bool bBossBarForced = false;
+	bool bHideAll = false;
+	bool bMinimapDrag = false;
+	EKWSkillSlot HoverSkillSlot = EKWSkillSlot::MAX;
+	EKWSkillSlot ForcedAimSlot = EKWSkillSlot::MAX;
+	FName MenuSelectedClass = TEXT("kachi");
+	int32 MenuAttrFilter = 0; // 0 = All, 1 = STR, 2 = AGI, 3 = INT
+	int32 MenuKillLimit = 50;
+	int32 MenuTeamSize = 4;
+	int32 MenuMapIndex = 0; // 0 = Classic Coliseum (L_Arena), 1 = 3-Lane Cyber Rift (L_Arena_3Lane)
+	EKWAiDifficulty MenuAiDifficulty = EKWAiDifficulty::Normal;
+	int32 MenuModeTab = 0; // 0 = Local Solo, 1 = LAN Multiplayer, 2 = Online (Future)
+	int32 MenuLanPreferredTeam = -1; // -1 = Auto, 0 = Red, 1 = Blue, 2 = Spectator
+	FString LanIpInput = TEXT("127.0.0.1");
+	bool bLanIpFocused = false;
+	bool bLanDiscoveryActive = false;
+	// ---- Room Lobby & Hero Selection state ----
+	bool bRoomLobbyForced = false;
+	bool bHeroSelectForced = false;
+	FString LobbyChatInput;
+	bool bLobbyChatFocused = false;
+	int32 HeroSelectFilter = 0; // 0 = All, 1 = STR, 2 = AGI, 3 = INT
+	FString HeroSearchInput;
+	bool bHeroSearchFocused = false;
+	FName HeroSelectPreviewClass = NAME_None;
+	double LastHeroClickTime = -100.0;
+	FName LastHeroClickId = NAME_None;
+	int32 ShopTab = 0; // 0=STR, 1=AGI, 2=INT, 3=Core, 4=Fusions, 5=Consumables, 6=SecretTier
+	bool bShopTabAutoPicked = false;
+	int32 ShopHover = INDEX_NONE;
+	FVector2f MouseRef = FVector2f::ZeroVector;
+	FString ShopMessage;
+	double ShopMessageTime = -100.0;
+
+	// ---- per-frame cached view ----
+	FMatrix ViewProj = FMatrix::Identity;
+	bool bViewValid = false;
+	FVector2f RefSize = FVector2f(1920.f, 1080.f);
+
+	// ---- layout rects (reference space, recomputed every paint) ----
+	FBox2f MinimapRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f ShopButtonRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f ShopPanelRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	TArray<FBox2f> ShopRowRects;
+	TArray<FName> ShopRowIds;
+	TArray<FBox2f> ShopTabRects;
+	FBox2f ShopInvSlotRects[6];
+	FBox2f InventorySlotRects[6];
+	FBox2f ShopCloseRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f HeroCardRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f BuildGuidePanelRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f BuildGuideCloseRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f BuildGuideToggleRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	TArray<FBox2f> BuildGuideRowRects;
+	TArray<FName> BuildGuideRowIds;
+	FBox2f BattleRockToggleRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f ScoreboardToggleRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f ScoreboardPanelRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f ScoreboardCloseRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f SkillSlotRects[6];
+	FBox2f SkillPlusRects[6];
+	FBox2f FlashChipRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	// ---- Spectator broadcast hit rects ----
+	TArray<FBox2f> TopBarHeroRects;
+	TArray<TWeakObjectPtr<AKWHeroCharacter>> TopBarHeroPtrs;
+	FBox2f SpecPrevRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f SpecNextRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f SpecFollowRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f SpecFreeRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f SpecCenterRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+
+	// ---- Options / Settings hit rects ----
+	FBox2f OptPanelRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f OptCloseRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f OptRestoreRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f OptOkayRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f OptCancelRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f OptExitRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f OptMainMenuRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f OptTabRects[5];
+	// Hotkeys tab
+	FBox2f OptQuickCastAllRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f OptNormalCastAllRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f OptQcIndicatorRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f OptAdditionalToggleRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	// Rebind indices: 0..5 = Q..F, 6 = Flash(Space), 7 = Guard, 8 = Recall, 9..14 = Item1..6, 15 = CenterHero(F1), 16 = CamLock(Y), 17 = AttackMove(A), 18 = Shop(N), 19 = Scoreboard(Tab), 20 = TargetHeroesOnly
+	static constexpr int32 NumRebindSlots = 21;
+	FBox2f OptKeyRects[NumRebindSlots];
+	// Quick cast toggles: 0..5 = Q..F, 6 = Flash, 7..12 = Item1..6
+	static constexpr int32 NumQcToggleSlots = 13;
+	FBox2f OptQcRects[NumQcToggleSlots];
+	// Sliders (Game tab: 0=MouseCamSpeed, 1=KeyCamSpeed; Sound tab: 2=Master, 3=Sfx, 4=Music, 5=UI)
+	static constexpr int32 NumOptSliders = 6;
+	FBox2f OptSliderRects[NumOptSliders];
+	// Checkboxes (Game: 0..8, Video: 9, Sound: 10 & 16, Interface: 11..15)
+	static constexpr int32 NumOptChecks = 17;
+	FBox2f OptCheckRects[NumOptChecks];
+	// Game Camera Lock Mode dropdown + Video pill selectors
+	FBox2f OptLockDropRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f OptLockItemRects[3];
+	FBox2f OptVidModeRects[3];
+	FBox2f OptVidResRects[4];
+	FBox2f OptVidQualRects[4];
+	FBox2f OptVidFpsRects[4];
+
+	// ---- menu / pause / end-screen hit rects ----
+	FBox2f MenuModeTabRects[3];
+	FBox2f MenuOnlineSwitchLanRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f MenuPlayRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f MenuSpectateLocalRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f MenuLanHostRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f MenuLanTeamRects[4];
+	FBox2f MenuLanRefreshRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f MenuLanIpRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f MenuLanJoinIpRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f MenuLanWatchIpRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	TArray<FBox2f> MenuLanRoomRects;
+	TArray<FBox2f> MenuLanWatchRects;
+	TArray<FString> MenuLanRoomEndpoints;
+	FBox2f MenuControlsRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f MenuQuitRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f MenuTeamRects[4];
+	FBox2f MenuKillRects[4];
+	FBox2f MenuDiffRects[4];
+	FBox2f MenuMapRects[2];
+	FBox2f MenuAttrFilterRects[4];
+	TArray<FBox2f> MenuClassRects;
+	TArray<FName> MenuClassIds;
+	FBox2f PauseResumeRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f PauseRestartRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f PauseControlsRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f PauseMainMenuRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f PauseQuitRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f PauseCloseRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f ControlsPanelRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f ControlsCloseRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f EndPlayAgainRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f EndMainMenuRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	// ---- Room Lobby & Hero Select hit rects ----
+	FBox2f LobbyRedSlotRects[5];
+	FBox2f LobbyBlueSlotRects[5];
+	FBox2f LobbyRedKickRects[5];
+	FBox2f LobbyBlueKickRects[5];
+	int32 LobbyRedKickIds[5] = { 0, 0, 0, 0, 0 };
+	int32 LobbyBlueKickIds[5] = { 0, 0, 0, 0, 0 };
+	FBox2f LobbySpecSlotRects[4];
+	FBox2f LobbySpecKickRects[4];
+	int32 LobbySpecKickIds[4] = { 0, 0, 0, 0 };
+	FBox2f LobbyTeamSizeRects[4];
+	FBox2f LobbyKillLimitRects[4];
+	FBox2f LobbyFillBotsRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f LobbyShuffleRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f LobbySwapRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f LobbyReadyRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f LobbyStartSelectRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f LobbyLeaveRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f LobbyChatInputRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f LobbyChatSendRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f HeroFilterRects[4];
+	FBox2f HeroSearchRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f HeroSearchClearRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	TArray<FBox2f> HeroGridRects;
+	TArray<FName> HeroGridIds;
+	FBox2f HeroLockInRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f HeroBackLobbyRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f HeroForceStartRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f HeroLeaveRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	/** True while the boss context bar is shown under the top bar (banners / toasts move down). */
+	bool bContextBar = false;
+
+	// ---- arena (minimap) ----
+	bool bArenaGathered = false;
+	bool bIsThreeLaneMap = false;
+	FBox2D ArenaBounds = FBox2D(FVector2D(-5500.0, -4000.0), FVector2D(5500.0, 4000.0));
+	struct FMapMarker { FVector2D P; uint8 Type = 0; FLinearColor Color; };
+	TArray<FMapMarker> MapMarkers;
+	FVector FountainRed = FVector(-3900, 0, 0), FountainBlue = FVector(3900, 0, 0);
+};

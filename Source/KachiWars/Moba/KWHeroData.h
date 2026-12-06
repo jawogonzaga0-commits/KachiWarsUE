@@ -1,0 +1,49 @@
+// Kachi Wars — static game data mirroring the spec numbers (spec §3, §8, §9).
+// The skill/class rows are FTableRowBase structs: a DataTable asset (row struct FKWSkillDef) named by
+// [KachiWars.Gameplay] SkillTable=... in DefaultGame.ini overrides the built-in Kachi Blaze kit (see KWHeroData.cpp).
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Kismet/BlueprintFunctionLibrary.h"
+#include "KWTypes.h"
+#include "KWHeroData.generated.h"
+
+UCLASS()
+class KACHIWARS_API UKWHeroData : public UBlueprintFunctionLibrary
+{
+	GENERATED_BODY()
+
+public:
+	/** The 10 class forms (spec §3 table) in roster order: kachi, ryuji, aegis, seraphina, vex, nova, kage, freya, ignis, volt. */
+	static const TArray<FKWHeroClassDef>& GetClasses();
+	UFUNCTION(BlueprintCallable, Category = "KW|Data") static FKWHeroClassDef GetClassDef(FName ClassId);
+
+	/** Kachi Blaze active loadout Q W E D R F (spec §3). Optional DataTable override: [KachiWars.Gameplay] SkillTable in DefaultGame.ini. */
+	static const TArray<FKWSkillDef>& GetKachiBlazeSkills();
+	UFUNCTION(BlueprintCallable, Category = "KW|Data") static FKWSkillDef GetKachiSkill(EKWSkillSlot Slot);
+	/** Active loadout Q W E D R F of any class form (spec §3 tables; kachi = GetKachiBlazeSkills). */
+	static const TArray<FKWSkillDef>& GetClassSkills(FName ClassId);
+	UFUNCTION(BlueprintCallable, Category = "KW|Data") static FKWSkillDef GetClassSkill(FName ClassId, EKWSkillSlot Slot);
+	/** Ranged class (attack range >= 6 m) — fires bolts, kites. */
+	UFUNCTION(BlueprintPure, Category = "KW|Data") static bool IsRangedClass(FName ClassId);
+	/** Support / healer class forms (heal allies with self-centred heal skills). */
+	UFUNCTION(BlueprintPure, Category = "KW|Data") static bool IsSupportClass(FName ClassId);
+	/** Hero classification helpers (STR / AGI / INT). */
+	UFUNCTION(BlueprintPure, Category = "KW|Data") static EKWHeroAttr AttrFromName(FName AttrName);
+	UFUNCTION(BlueprintPure, Category = "KW|Data") static FString GetAttrShort(EKWHeroAttr Attr);
+	UFUNCTION(BlueprintPure, Category = "KW|Data") static FString GetAttrFullName(EKWHeroAttr Attr);
+	UFUNCTION(BlueprintPure, Category = "KW|Data") static FLinearColor GetAttrColor(EKWHeroAttr Attr);
+	UFUNCTION(BlueprintPure, Category = "KW|Data") static FString GetAttrBonusSummary(EKWHeroAttr Attr);
+
+	/** XP needed to go from level L to L+1: 200 + 110 L + 18 L^2 (spec §3). */
+	UFUNCTION(BlueprintPure, Category = "KW|Data") static int32 XpToNextLevel(int32 Level);
+	/** Respawn seconds = min(38, 5 + 1.25 * level). */
+	UFUNCTION(BlueprintPure, Category = "KW|Data") static float RespawnTime(int32 Level);
+	/** Streak bonus gold when reaching a streak tier (3..12+), 0 below 3. */
+	UFUNCTION(BlueprintPure, Category = "KW|Data") static int32 StreakBonusGold(int32 Streak);
+	/** Original streak tier names (Contracts §4b — no franchise announcer phrases). */
+	UFUNCTION(BlueprintPure, Category = "KW|Data") static FText StreakName(int32 Streak);
+	UFUNCTION(BlueprintPure, Category = "KW|Data") static FText MultiKillName(int32 Count);
+
+	static constexpr int32 MaxLevel = 30;
+};
