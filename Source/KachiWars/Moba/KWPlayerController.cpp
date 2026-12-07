@@ -22,6 +22,7 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerState.h"
 #include "Net/UnrealNetwork.h"
 #include "UnrealClient.h"
 #include "Widgets/SViewport.h"
@@ -40,6 +41,38 @@ void AKWPlayerController::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 	DOREPLIFETIME(AKWPlayerController, ReplicatedHero);
 	DOREPLIFETIME(AKWPlayerController, bIsSpectator);
 	DOREPLIFETIME(AKWPlayerController, LobbyPlayerId);
+}
+
+int32 AKWPlayerController::GetPingMs() const
+{
+	return PlayerState ? FMath::Max(0, FMath::RoundToInt(PlayerState->GetPingInMilliseconds())) : 0;
+}
+
+void AKWPlayerController::OnRep_Pawn()
+{
+	Super::OnRep_Pawn();
+	if (!HasAuthority())
+	{
+		if (bIsSpectator)
+		{
+			ApplySpectatorCameraSetup();
+		}
+		else if (AKWHeroCharacter* H = GetHero())
+		{
+			if (AKWCameraPawn* Cam = GetCameraPawn())
+			{
+				if (const AKWGameState* GS = GetWorld() ? GetWorld()->GetGameState<AKWGameState>() : nullptr)
+				{
+					Cam->SetBounds(GS->GetCameraBounds());
+				}
+				Cam->ClearMenuShowcaseView();
+				Cam->SetMaxZoomLimit(AKWCameraPawn::MaxZoom);
+				Cam->SetFollowTarget(H);
+				Cam->SetTeamSign(H->GetTeam() == KWTeam::Red ? 1.f : -1.f);
+				Cam->CenterOnActor(H, true);
+			}
+		}
+	}
 }
 
 void AKWPlayerController::BeginPlay()
@@ -442,6 +475,14 @@ void AKWPlayerController::RequestMoveTo(const FVector& Destination)
 	else { ServerMoveTo(Destination); }
 }
 
+void AKWPlayerController::RequestMoveToHeld(const FVector& Destination)
+{
+	if (bIsSpectator) return;
+	bLastOrderWasMove = true;
+	if (HasAuthority()) { ServerMoveToHeld_Implementation(Destination); }
+	else { ServerMoveToHeld(Destination); }
+}
+
 void AKWPlayerController::RequestAttackTarget(AKWUnitBase* Target)
 {
 	if (bIsSpectator) return;
@@ -517,6 +558,11 @@ void AKWPlayerController::ServerMoveTo_Implementation(FVector Destination)
 	{
 		C->IssueMove(Destination);
 	}
+}
+
+void AKWPlayerController::ServerMoveToHeld_Implementation(FVector Destination)
+{
+	ServerMoveTo_Implementation(Destination);
 }
 
 void AKWPlayerController::ServerAttackTarget_Implementation(AKWUnitBase* Target)
@@ -1220,6 +1266,7 @@ void AKWPlayerController::OnCommand(const FInputActionValue& V)
 	if (Target)
 	{
 		RequestAttackTarget(Target);
+		LastSentHeldMoveDest = FVector(BIG_NUMBER);
 		SelectUnit(Target);
 		if (Events)
 		{
@@ -1229,6 +1276,7 @@ void AKWPlayerController::OnCommand(const FInputActionValue& V)
 	else if (bGround)
 	{
 		RequestMoveTo(Ground);
+		LastSentHeldMoveDest = Ground;
 		if (Events)
 		{
 			Events->SpawnVfxLocal(TEXT("NS_MoveClick"), Ground + FVector(0, 0, 3.f), FRotator::ZeroRotator, KWColors::Hex(TEXT("00E5FF")), 1.f, 80.f);
@@ -1239,22 +1287,27 @@ void AKWPlayerController::OnCommand(const FInputActionValue& V)
 
 void AKWPlayerController::OnCommandHeld(const FInputActionValue& V)
 {
-	if (IsGameplayInputBlocked() || bIsSpectator)
+	if (IsGameplayInputBlocked() || bIsSpectator || bAutoPlayView)
 	{
 		return;
 	}
-	// Holding RMB keeps steering toward the cursor (no ripple spam).
+	// Holding RMB keeps steering toward the cursor (throttled + Unreliable RPC to prevent reliable buffer overflow).
 	const double Now = GetWorld()->GetRealTimeSeconds();
-	if (Now - LastHeldCommand < 0.2 || bAutoPlayView)
+	if (Now - LastHeldCommand < 0.09)
 	{
 		return;
 	}
-	LastHeldCommand = Now;
 	AKWHeroCharacter* H = GetHero();
 	FVector Ground;
 	if (H && !H->IsDead() && bLastOrderWasMove && GetCursorGround(Ground))
 	{
-		RequestMoveTo(Ground);
+		if (FVector::DistSquared2D(Ground, LastSentHeldMoveDest) < FMath::Square(40.f))
+		{
+			return;
+		}
+		LastHeldCommand = Now;
+		LastSentHeldMoveDest = Ground;
+		RequestMoveToHeld(Ground);
 	}
 }
 

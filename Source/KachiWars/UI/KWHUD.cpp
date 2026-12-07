@@ -3,6 +3,7 @@
 #include "UI/KWHudDraw.h"
 #include "UI/SKWHudWidget.h"
 #include "KWPublicApi.h"
+#include "Moba/KWOnlineSubsystem.h"
 #include "KWSecretShopVolume.h"
 #include "Moba/Equipment/KWClassEquipmentTypes.h"
 
@@ -13,6 +14,10 @@
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
+#if !UE_SERVER
+#include "HAL/PlatformApplicationMisc.h"
+#endif
 #include "InputCoreTypes.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -111,6 +116,20 @@ void AKWHUD::BeginPlay()
 		{
 			MenuModeTab = 1;
 			Lan->bReturnToLanTab = false;
+		}
+	}
+	if (UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this))
+	{
+		OnlineServerInput = Online->GetServerApiUrl();
+		if (Online->bReturnToOnlineTab)
+		{
+			MenuModeTab = 2;
+			Online->bReturnToOnlineTab = false;
+		}
+		if (IsInMainMenu())
+		{
+			Online->NotifyEnteredMainMenu();
+			bOnlineMenuNotified = true;
 		}
 	}
 
@@ -331,6 +350,39 @@ void AKWHUD::Tick(float DeltaSeconds)
 			bLanIpFocused = false;
 		}
 	}
+	if (UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this))
+	{
+		if (bMainMenu)
+		{
+			if (!bOnlineMenuNotified)
+			{
+				Online->NotifyEnteredMainMenu();
+				if (OnlineServerInput.IsEmpty())
+				{
+					OnlineServerInput = Online->GetServerApiUrl();
+				}
+				if (Online->bReturnToOnlineTab)
+				{
+					MenuModeTab = 2;
+					Online->bReturnToOnlineTab = false;
+				}
+				bOnlineMenuNotified = true;
+			}
+			if (MenuModeTab == 2 && !Online->bIsConnecting)
+			{
+				Online->PollOnlineMenu(DeltaSeconds);
+			}
+			else
+			{
+				bOnlineServerFocused = false;
+			}
+		}
+		else
+		{
+			bOnlineMenuNotified = false;
+			bOnlineServerFocused = false;
+		}
+	}
 	const AKWGameState* GS = GetKWGameState();
 	// Drive smooth local Pre-Match loading animation (0..100%) and notify server once ready!
 	if (GS && GS->GetPhase() == EKWMatchPhase::PreMatch)
@@ -410,6 +462,8 @@ void AKWHUD::Tick(float DeltaSeconds)
 			{
 				bLobbyChatFocused = false;
 				bHeroSearchFocused = false;
+				bLanIpFocused = false;
+				bOnlineServerFocused = false;
 			}
 			else if ((bScoreboardOpen || bScoreboardForced) && bEsc)
 			{
@@ -750,6 +804,10 @@ void AKWHUD::HandleMatchEnd(int32 WinningTeam, const FString& Reason)
 	bShopOpen = false;
 	BannerQueue.Reset();
 	bBannerActive = false;
+	if (UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this))
+	{
+		Online->MarkMatchEndedCleanly();
+	}
 }
 
 void AKWHUD::HandleLevelUp(AKWHeroCharacter* Hero, int32 NewLevel)
@@ -1025,18 +1083,27 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 		return HandlePreMatchMouseDown(P, Button);
 	}
 
-	// Main Menu (Three.js-style front end: LOCAL SOLO + LAN MULTIPLAYER + ONLINE SOON)
+	// Main Menu (Three.js-style front end: LOCAL SOLO + LAN MULTIPLAYER + ONLINE MULTIPLAYER)
 	if (IsInMainMenu())
 	{
 		if (Button == EKeys::LeftMouseButton)
 		{
 			UKWLanSubsystem* Lan = UKWLanSubsystem::Get(this);
+			UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this);
 			if (MenuModeTab == 1 && MenuLanIpRect.IsInside(P))
 			{
 				bLanIpFocused = true;
+				bOnlineServerFocused = false;
+				return true;
+			}
+			if (MenuModeTab == 2 && MenuOnlineServerRect.GetSize().X > 1.f && MenuOnlineServerRect.IsInside(P))
+			{
+				bOnlineServerFocused = true;
+				bLanIpFocused = false;
 				return true;
 			}
 			bLanIpFocused = false;
+			bOnlineServerFocused = false;
 
 			// Top-Right GitHub OTA Auto-Update HUD card buttons
 			if (UKWOtaUpdateSubsystem* Ota = UKWOtaUpdateSubsystem::Get(this))
@@ -1079,15 +1146,24 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 				if (MenuModeTabRects[I].IsInside(P))
 				{
 					MenuModeTab = I;
+					if (I == 2 && Online)
+					{
+						if (OnlineServerInput.IsEmpty())
+						{
+							OnlineServerInput = Online->GetServerApiUrl();
+						}
+						if (!Online->IsPinging())
+						{
+							Online->PingServer();
+						}
+						if (!Online->IsRefreshingRooms())
+						{
+							Online->RefreshRooms();
+						}
+					}
 					if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
 					return true;
 				}
-			}
-			if (MenuModeTab == 2 && MenuOnlineSwitchLanRect.IsInside(P))
-			{
-				MenuModeTab = 1;
-				if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
-				return true;
 			}
 			if (MenuModeTab == 0 && MenuPlayRect.IsInside(P))
 			{
@@ -1215,6 +1291,102 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 					return true;
 				}
 			}
+			if (MenuModeTab == 2)
+			{
+				if (MenuOnlineDismissReconnectRect.GetSize().X > 1.f && MenuOnlineDismissReconnectRect.IsInside(P) && Online)
+				{
+					if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+					Online->ClearReconnectSession();
+					return true;
+				}
+				if (MenuOnlineReconnectRect.GetSize().X > 1.f && MenuOnlineReconnectRect.IsInside(P) && Online)
+				{
+					if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("hero_lock_in")); }
+					bMenuForced = false;
+					Online->ReconnectToLastMatch(GetOwningPlayerController());
+					return true;
+				}
+				if (MenuOnlineHostRect.GetSize().X > 1.f && MenuOnlineHostRect.IsInside(P) && Online)
+				{
+					if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("hero_lock_in")); }
+					const FString TrimmedUrl = OnlineServerInput.TrimStartAndEnd();
+					if (!TrimmedUrl.IsEmpty() && !TrimmedUrl.Equals(Online->GetServerApiUrl(), ESearchCase::IgnoreCase))
+					{
+						Online->SetServerApiUrl(TrimmedUrl, true);
+						OnlineServerInput = Online->GetServerApiUrl();
+					}
+					bMenuForced = false;
+					const int32 PrefTeam = MenuLanPreferredTeam == 2 ? -1 : MenuLanPreferredTeam;
+					const FString MapShort = (MenuMapIndex == 1) ? TEXT("L_Arena_3Lane") : TEXT("L_Arena");
+					Online->HostOnlineMatch(this, MenuSelectedClass, MenuKillLimit, MenuTeamSize, PrefTeam, MenuFillBots, MapShort);
+					return true;
+				}
+				if (MenuOnlinePingRect.GetSize().X > 1.f && MenuOnlinePingRect.IsInside(P) && Online)
+				{
+					if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+					const FString TrimmedUrl = OnlineServerInput.TrimStartAndEnd();
+					if (!TrimmedUrl.IsEmpty() && !TrimmedUrl.Equals(Online->GetServerApiUrl(), ESearchCase::IgnoreCase))
+					{
+						Online->SetServerApiUrl(TrimmedUrl, true);
+						OnlineServerInput = Online->GetServerApiUrl();
+					}
+					else
+					{
+						Online->PingServer();
+						Online->RefreshRooms();
+					}
+					return true;
+				}
+				static const int32 OnlineTeams[4] = { -1, 0, 1, 2 };
+				for (int32 I = 0; I < 4; ++I)
+				{
+					if (MenuLanTeamRects[I].GetSize().X > 1.f && MenuLanTeamRects[I].IsInside(P))
+					{
+						MenuLanPreferredTeam = OnlineTeams[I];
+						if (Lan) { Lan->PendingPreferredTeam = MenuLanPreferredTeam; }
+						if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+						return true;
+					}
+				}
+				if (MenuOnlineRefreshRect.GetSize().X > 1.f && MenuOnlineRefreshRect.IsInside(P) && Online)
+				{
+					if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+					Online->PingServer();
+					Online->RefreshRooms();
+					return true;
+				}
+				for (int32 I = 0; I < MenuOnlineWatchRects.Num(); ++I)
+				{
+					if (MenuOnlineWatchRects[I].IsInside(P) && MenuOnlineRoomEndpoints.IsValidIndex(I) && Online)
+					{
+						if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("lobby_join")); }
+						bMenuForced = false;
+						const FString RoomName = MenuOnlineRoomNames.IsValidIndex(I) ? MenuOnlineRoomNames[I] : FString();
+						const FString RelayUrl = MenuOnlineRoomRelays.IsValidIndex(I) ? MenuOnlineRoomRelays[I] : FString();
+						Online->SpectateOnlineMatch(GetOwningPlayerController(), MenuOnlineRoomEndpoints[I], RoomName, RelayUrl);
+						return true;
+					}
+				}
+				for (int32 I = 0; I < MenuOnlineRoomRects.Num(); ++I)
+				{
+					if (MenuOnlineRoomRects[I].IsInside(P) && MenuOnlineRoomEndpoints.IsValidIndex(I) && Online)
+					{
+						if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("lobby_join")); }
+						bMenuForced = false;
+						const FString RoomName = MenuOnlineRoomNames.IsValidIndex(I) ? MenuOnlineRoomNames[I] : FString();
+						const FString RelayUrl = MenuOnlineRoomRelays.IsValidIndex(I) ? MenuOnlineRoomRelays[I] : FString();
+						if (MenuLanPreferredTeam == 2)
+						{
+							Online->SpectateOnlineMatch(GetOwningPlayerController(), MenuOnlineRoomEndpoints[I], RoomName, RelayUrl);
+						}
+						else
+						{
+							Online->JoinOnlineMatch(GetOwningPlayerController(), MenuOnlineRoomEndpoints[I], MenuSelectedClass, MenuLanPreferredTeam, RoomName, RelayUrl);
+						}
+						return true;
+					}
+				}
+			}
 			if (MenuControlsRect.IsInside(P))
 			{
 				if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
@@ -1246,7 +1418,7 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 			static const int32 KillChoices[4] = { 15, 30, 50, 100 };
 			for (int32 I = 0; I < 4; ++I)
 			{
-				if (MenuKillRects[I].IsInside(P))
+				if (MenuKillRects[I].GetSize().X > 1.f && MenuKillRects[I].IsInside(P))
 				{
 					MenuKillLimit = KillChoices[I];
 					if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
@@ -1347,6 +1519,14 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 			{
 				bPauseOpen = false;
 				bPauseForced = false;
+				if (UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this))
+				{
+					Online->MarkMatchEndedCleanly();
+					if (GS && GS->GetSessionTransport() == EKWSessionTransport::Online)
+					{
+						Online->bReturnToOnlineTab = true;
+					}
+				}
 				if (GM)
 				{
 					GM->ReturnToMainMenu();
@@ -1378,6 +1558,14 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 			}
 			if (EndMainMenuRect.IsInside(P))
 			{
+				if (UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this))
+				{
+					Online->MarkMatchEndedCleanly();
+					if (GS && GS->GetSessionTransport() == EKWSessionTransport::Online)
+					{
+						Online->bReturnToOnlineTab = true;
+					}
+				}
 				if (GM)
 				{
 					GM->ReturnToMainMenu();
@@ -1851,14 +2039,30 @@ bool AKWHUD::HandleKeyChar(TCHAR Ch)
 		}
 		return false;
 	}
-	const bool bAllowed = (Ch >= TEXT('0') && Ch <= TEXT('9'))
-		|| (Ch >= TEXT('a') && Ch <= TEXT('z'))
-		|| (Ch >= TEXT('A') && Ch <= TEXT('Z'))
-		|| Ch == TEXT('.') || Ch == TEXT(':') || Ch == TEXT('-');
-	if (bAllowed && LanIpInput.Len() < 48)
+	if (IsInMainMenu() && MenuModeTab == 2 && bOnlineServerFocused)
 	{
-		LanIpInput.AppendChar(Ch);
-		return true;
+		const bool bUrlChar = (Ch >= TEXT('0') && Ch <= TEXT('9'))
+			|| (Ch >= TEXT('a') && Ch <= TEXT('z'))
+			|| (Ch >= TEXT('A') && Ch <= TEXT('Z'))
+			|| Ch == TEXT(':') || Ch == TEXT('/') || Ch == TEXT('.') || Ch == TEXT('-') || Ch == TEXT('_');
+		if (bUrlChar && OnlineServerInput.Len() < 96)
+		{
+			OnlineServerInput.AppendChar(Ch);
+			return true;
+		}
+		return false;
+	}
+	if (IsInMainMenu() && MenuModeTab == 1 && bLanIpFocused)
+	{
+		const bool bAllowed = (Ch >= TEXT('0') && Ch <= TEXT('9'))
+			|| (Ch >= TEXT('a') && Ch <= TEXT('z'))
+			|| (Ch >= TEXT('A') && Ch <= TEXT('Z'))
+			|| Ch == TEXT('.') || Ch == TEXT(':') || Ch == TEXT('-');
+		if (bAllowed && LanIpInput.Len() < 48)
+		{
+			LanIpInput.AppendChar(Ch);
+			return true;
+		}
 	}
 	return false;
 }
@@ -1920,28 +2124,99 @@ bool AKWHUD::HandleKeyDown(const FKey& Key)
 		}
 		return false;
 	}
-	if (Key == EKeys::BackSpace)
+	if (IsInMainMenu() && MenuModeTab == 2 && bOnlineServerFocused)
 	{
-		if (LanIpInput.Len() > 0)
+		const APlayerController* PC = GetOwningPlayerController();
+		const bool bCtrl = PC && (PC->IsInputKeyDown(EKeys::LeftControl) || PC->IsInputKeyDown(EKeys::RightControl));
+		if (Key == EKeys::BackSpace)
 		{
-			LanIpInput.LeftChopInline(1);
+			if (bCtrl)
+			{
+				OnlineServerInput.Reset();
+			}
+			else if (OnlineServerInput.Len() > 0)
+			{
+				OnlineServerInput.LeftChopInline(1);
+			}
+			return true;
 		}
-		return true;
-	}
-	if (Key == EKeys::Enter || Key == EKeys::Virtual_Accept)
-	{
-		bLanIpFocused = false;
-		if (UKWLanSubsystem* Lan = UKWLanSubsystem::Get(this))
+#if !UE_SERVER
+		if (bCtrl && Key == EKeys::V)
 		{
-			bMenuForced = false;
-			Lan->JoinLanMatch(GetOwningPlayerController(), LanIpInput, MenuSelectedClass, MenuLanPreferredTeam);
+			FString Clip;
+			FPlatformApplicationMisc::ClipboardPaste(Clip);
+			FString Clean;
+			Clean.Reserve(FMath::Min(96, Clip.Len()));
+			for (TCHAR C : Clip)
+			{
+				const bool bOk = (C >= TEXT('0') && C <= TEXT('9'))
+					|| (C >= TEXT('a') && C <= TEXT('z'))
+					|| (C >= TEXT('A') && C <= TEXT('Z'))
+					|| C == TEXT(':') || C == TEXT('/') || C == TEXT('.') || C == TEXT('-') || C == TEXT('_');
+				if (bOk && Clean.Len() < 96)
+				{
+					Clean.AppendChar(C);
+				}
+			}
+			if (!Clean.IsEmpty())
+			{
+				OnlineServerInput = Clean;
+			}
+			return true;
 		}
-		return true;
+#endif
+		if (Key == EKeys::Enter || Key == EKeys::Virtual_Accept)
+		{
+			bOnlineServerFocused = false;
+			if (UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this))
+			{
+				const FString Trimmed = OnlineServerInput.TrimStartAndEnd();
+				if (!Trimmed.IsEmpty() && !Trimmed.Equals(Online->GetServerApiUrl(), ESearchCase::IgnoreCase))
+				{
+					Online->SetServerApiUrl(Trimmed, true);
+					OnlineServerInput = Online->GetServerApiUrl();
+				}
+				else
+				{
+					Online->PingServer();
+					Online->RefreshRooms();
+				}
+			}
+			if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+			return true;
+		}
+		if (Key == EKeys::Escape)
+		{
+			bOnlineServerFocused = false;
+			return true;
+		}
+		return false;
 	}
-	if (Key == EKeys::Escape)
+	if (IsInMainMenu() && MenuModeTab == 1 && bLanIpFocused)
 	{
-		bLanIpFocused = false;
-		return true;
+		if (Key == EKeys::BackSpace)
+		{
+			if (LanIpInput.Len() > 0)
+			{
+				LanIpInput.LeftChopInline(1);
+			}
+			return true;
+		}
+		if (Key == EKeys::Enter || Key == EKeys::Virtual_Accept)
+		{
+			bLanIpFocused = false;
+			if (UKWLanSubsystem* Lan = UKWLanSubsystem::Get(this))
+			{
+				bMenuForced = false;
+				Lan->JoinLanMatch(GetOwningPlayerController(), LanIpInput, MenuSelectedClass, MenuLanPreferredTeam);
+			}
+			return true;
+		}
+		if (Key == EKeys::Escape)
+		{
+			bLanIpFocused = false;
+			return true;
+		}
 	}
 	return false;
 }
@@ -2035,6 +2310,7 @@ void AKWHUD::PaintHud(FKWDraw& D)
 	D.L = 3; PaintTopBar(D);
 	D.L = 3; PaintKillFeed(D);
 	D.L = 3; PaintHeroCard(D);
+	D.L = 3; PaintNetStatusBadge(D);
 	const bool bTab = !bPaused && !bOpt && (bScoreboardForced || bScoreboardOpen);
 	const bool bModal = bPaused || bOpt || bTab || (bShopOpen && !bEnded);
 	D.L = 6; if (!bEnded && !bModal) { PaintDeathOverlay(D); }
@@ -2086,4 +2362,53 @@ void AKWHUD::PaintHud(FKWDraw& D)
 		D.L = 18;
 		PaintPreMatchOverlay(D);
 	}
+}
+
+void AKWHUD::PaintNetStatusBadge(FKWDraw& D)
+{
+	const AKWGameState* GS = GetKWGameState();
+	if (!GS)
+	{
+		return;
+	}
+	const bool bIsOnline = GS->GetSessionTransport() == EKWSessionTransport::Online;
+	const bool bIsLan = GS->IsLanMatch() && !bIsOnline;
+	if (!bIsOnline && !bIsLan)
+	{
+		return;
+	}
+	int32 PingMs = 0;
+	if (const APlayerController* PC = GetOwningPlayerController())
+	{
+		if (const APlayerState* PS = PC->PlayerState)
+		{
+			PingMs = FMath::Max(0, FMath::RoundToInt(PS->GetPingInMilliseconds()));
+		}
+	}
+	if (PingMs <= 0 && bIsOnline)
+	{
+		if (const UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this))
+		{
+			PingMs = FMath::Max(0, Online->GetServerPingMs());
+		}
+	}
+	const FString Label = bIsOnline
+		? (PingMs > 0 ? FString::Printf(TEXT("ONLINE  \u00B7  %dms"), PingMs) : TEXT("ONLINE  \u00B7  LIVE"))
+		: (PingMs > 0 ? FString::Printf(TEXT("LAN  \u00B7  %dms"), PingMs) : TEXT("LAN  \u00B7  HOST"));
+	const FLinearColor DotCol = (PingMs <= 0 || PingMs < 90) ? Emerald : (PingMs < 180 ? Gold : Hex(TEXT("FF6B70")));
+	const FLinearColor RimCol = bIsOnline ? Hex(TEXT("A855F7")) : Cyan;
+	const FSlateFontInfo BF = Font(TEXT("Black"), 7.4f);
+	const float BadgeW = FMath::Max(118.f, D.Measure(Label, BF).X + 32.f);
+	const float BadgeH = 24.f;
+	const float BX = D.Size.X - BadgeW - 14.f;
+	const float BY = D.Size.Y - BadgeH - 12.f;
+	const int32 BaseL = D.L;
+	D.L = BaseL;
+	D.Chamfer(BX, BY, BadgeW, BadgeH, 6.f, 2.f, 6.f, 2.f, bIsOnline ? Hex(TEXT("130E26"), 0.88f) : Hex(TEXT("071A29"), 0.88f));
+	D.Rect(BX, BY + 4.f, 3.f, BadgeH - 8.f, RimCol);
+	D.ChamferStroke(BX, BY, BadgeW, BadgeH, 6.f, 2.f, 6.f, 2.f, WithA(RimCol, 0.72f), 1.1f);
+	D.Disc(FVector2f(BX + 13.f, BY + BadgeH * 0.5f), 3.3f, DotCol);
+	D.L = BaseL + 2;
+	D.TextV(Label, BX + 22.f, BY + BadgeH * 0.5f, BF, bIsOnline ? Hex(TEXT("E9D5FF")) : Cyan);
+	D.L = BaseL;
 }

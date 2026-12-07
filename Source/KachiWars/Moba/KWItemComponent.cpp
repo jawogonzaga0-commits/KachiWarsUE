@@ -30,6 +30,11 @@ void UKWItemComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 	DOREPLIFETIME(UKWItemComponent, CooldownTotal);
 }
 
+void UKWItemComponent::OnRep_Gold()
+{
+	OnGoldChanged.Broadcast(Gold);
+}
+
 void UKWItemComponent::OnRep_Slots()
 {
 	FKWItemStats Sum;
@@ -41,6 +46,15 @@ void UKWItemComponent::OnRep_Slots()
 		}
 	}
 	CachedStats = Sum;
+	if (AKWHeroCharacter* H = GetHero())
+	{
+		H->OnClientItemsReplicated();
+	}
+	OnInventoryChanged.Broadcast();
+}
+
+void UKWItemComponent::OnRep_Charges()
+{
 	OnInventoryChanged.Broadcast();
 }
 
@@ -437,6 +451,10 @@ bool UKWItemComponent::BuyItem(FName ItemId)
 				if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("shop_buy")); }
 			}
 			UE_LOG(LogKachiWars, Display, TEXT("KWShop: %s bought %s (+%d charges) for %d g, gold left %.0f"), *Who, *D->DisplayName.ToString(), D->Charges, Cost, Gold);
+			if (AActor* Owner = GetOwner(); Owner && Owner->HasAuthority())
+			{
+				Owner->ForceNetUpdate();
+			}
 			return true;
 		}
 	}
@@ -473,6 +491,10 @@ bool UKWItemComponent::BuyItem(FName ItemId)
 		{
 			Audio->PlayUiSfx(D->IsFusion() ? TEXT("shop_forge") : TEXT("shop_buy"));
 		}
+	}
+	if (AActor* Owner = GetOwner(); Owner && Owner->HasAuthority())
+	{
+		Owner->ForceNetUpdate();
 	}
 	return true;
 }
@@ -517,6 +539,10 @@ bool UKWItemComponent::SellItem(int32 SlotIndex)
 		{
 			Audio->PlayUiSfx(TEXT("shop_sell"));
 		}
+	}
+	if (AActor* Owner = GetOwner(); Owner && Owner->HasAuthority())
+	{
+		Owner->ForceNetUpdate();
 	}
 	return true;
 }
@@ -688,5 +714,9 @@ bool UKWItemComponent::UseItemSlotAt(int32 SlotIndex, FVector TargetLocation)
 		}
 	}
 	OnItemUsed.Broadcast(SlotIndex, UsedId);
+	if (AActor* Owner = GetOwner(); Owner && Owner->HasAuthority())
+	{
+		Owner->ForceNetUpdate();
+	}
 	return true;
 }

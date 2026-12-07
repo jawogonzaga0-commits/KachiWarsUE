@@ -1,0 +1,2 @@
+# Place packaged Unreal Engine 5.9 Wasm output (index.html, *.wasm, *.js, *.data) here.
+# Run Tools\Wasm\package_wasm.ps1 to build and copy automatically.

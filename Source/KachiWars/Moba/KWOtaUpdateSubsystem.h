@@ -50,7 +50,7 @@ class KACHIWARS_API UKWOtaUpdateSubsystem : public UGameInstanceSubsystem
 
 public:
 	/** Fallback compiled version if DefaultGame.ini [KachiWars.OTA] AppVersion is absent. */
-	static constexpr const TCHAR* DefaultAppVersion = TEXT("1.1.0");
+	static constexpr const TCHAR* DefaultAppVersion = TEXT("1.2.0");
 
 	static UKWOtaUpdateSubsystem* Get(const UObject* WorldContext);
 

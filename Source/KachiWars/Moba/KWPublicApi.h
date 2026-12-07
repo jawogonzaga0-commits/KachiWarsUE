@@ -93,6 +93,7 @@
 #include "KWItems.h"
 #include "KWArenaDirector.h"
 #include "KWLanSubsystem.h"
+#include "KWOnlineSubsystem.h"
 #include "KWSettingsSubsystem.h"
 #include "KWAudioSubsystem.h"
 #include "KWOtaUpdateSubsystem.h"

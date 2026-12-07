@@ -1,0 +1,43 @@
+# Kachi Wars Online Lobby Registry + WebSocket-to-UDP Relay + UE 5.9 Wasm Host
+# Ready for simso-main deployment.
+#
+# Quick start:
+#   PUBLIC_HOST=kachiwars.simsotech.com docker compose up -d --build
+#
+# To point browser & native clients at a running dedicated UE server on port 7777:
+#   PUBLIC_HOST=kachiwars.simsotech.com \
+#   DEFAULT_DEDICATED_ENDPOINT=kachiwars.simsotech.com:7777 \
+#   WS_RELAY_TARGET_HOST=host.docker.internal \
+#   docker compose up -d --build
+
+services:
+  kachiwars-online:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: kachiwars-online
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8090}:8090/tcp"
+      - "7777-7799:7777-7799/udp"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "${PORT:-8090}"
+      PUBLIC_HOST: "${PUBLIC_HOST:-kachiwars.simsotech.com}"
+      PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:-}"
+      DEFAULT_DEDICATED_ENDPOINT: "${DEFAULT_DEDICATED_ENDPOINT:-}"
+      DEDICATED_SERVER_BIN: "${DEDICATED_SERVER_BIN:-}"
+      DEDICATED_SERVER_EXTRA_ARGS: "${DEDICATED_SERVER_EXTRA_ARGS:-}"
+      DEDICATED_PORT_MIN: "${DEDICATED_PORT_MIN:-7777}"
+      DEDICATED_PORT_MAX: "${DEDICATED_PORT_MAX:-7799}"
+      WS_RELAY_TARGET_HOST: "${WS_RELAY_TARGET_HOST:-}"
+      WS_RELAY_ALLOWED_HOSTS: "${WS_RELAY_ALLOWED_HOSTS:-127.0.0.1,localhost,host.docker.internal}"
+      WS_RELAY_IDLE_MS: "${WS_RELAY_IDLE_MS:-60000}"
+      ROOM_STALE_MS: "${ROOM_STALE_MS:-25000}"
+      WASM_DIST_DIR: "/app/wasm-dist"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./wasm-dist:/app/wasm-dist:ro
+      # Uncomment if running Mode 1 (auto-spawning Linux UE Dedicated Server inside container):
+      # - /opt/kachiwars-server:/opt/kachiwars-server:ro

@@ -153,6 +153,8 @@ public:
 	double GetSyncedTime() const;
 	/** Reassign this hero between human LAN player and AI bot cleanly on the server. */
 	void SetPlayerControlledState(bool bInPlayerHero);
+	/** Called on clients when replicated inventory slots change so HUD/stat strip/movement speed stay synced immediately. */
+	void OnClientItemsReplicated();
 
 protected:
 	virtual void ApplyTint(const FLinearColor& Tint) override;
@@ -164,6 +166,8 @@ protected:
 	void ApplyClientClassVisuals();
 	UFUNCTION() void OnRep_ClassId();
 	UFUNCTION() void OnRep_CombatStats();
+	UFUNCTION() void OnRep_SkillRanks();
+	UFUNCTION() void OnRep_Cooldowns();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "KW") TObjectPtr<UKWItemComponent> Items;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "KW") TObjectPtr<UKWClassEquipmentComponent> ClassEquipment;
@@ -178,8 +182,8 @@ protected:
 	UPROPERTY(Replicated) int32 Level = 1;
 	UPROPERTY(Replicated) float Xp = 0.f;
 	UPROPERTY(Replicated) int32 SkillPoints = 1;
-	UPROPERTY(Replicated) int32 SkillRanks[6] = { 0, 0, 0, 0, 0, 0 };
-	UPROPERTY(Replicated) TArray<double> CooldownEnd;
+	UPROPERTY(ReplicatedUsing = OnRep_SkillRanks) int32 SkillRanks[6] = { 0, 0, 0, 0, 0, 0 };
+	UPROPERTY(ReplicatedUsing = OnRep_Cooldowns) TArray<double> CooldownEnd;
 	UPROPERTY(Replicated) TArray<float> CooldownTotal;
 	TArray<FGameplayAbilitySpecHandle> AbilityHandles;
 	UPROPERTY(Replicated) bool bPlayerHero = false;

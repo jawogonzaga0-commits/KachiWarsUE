@@ -36,6 +36,9 @@ namespace
 AKWMinion::AKWMinion()
 {
 	Kind = EKWUnitKind::Minion;
+	SetNetUpdateFrequency(18.f);
+	SetMinNetUpdateFrequency(4.f);
+	NetPriority = 1.0f;
 	RingRadiusCm = 48.f;
 	DisplayName = NSLOCTEXT("KW", "RobotMinion", "AI Robot Minion");
 	GetCapsuleComponent()->InitCapsuleSize(36.f, MinionHeight * 0.5f);
@@ -142,6 +145,10 @@ FVector AKWMinion::GetMouthLocation() const
 
 void AKWMinion::Activate(uint8 InTeam, const FVector& Location, float InLaneY, float InGoalX, int32 WaveIndex)
 {
+	if (HasAuthority())
+	{
+		SetNetDormancy(DORM_Awake);
+	}
 	bPooled = false;
 	LaneY = InLaneY;
 	GoalX = InGoalX;
@@ -178,6 +185,10 @@ void AKWMinion::Activate(uint8 InTeam, const FVector& Location, float InLaneY, f
 	{
 		Events->RegisterUnit(this);
 	}
+	if (HasAuthority())
+	{
+		ForceNetUpdate();
+	}
 }
 
 void AKWMinion::ReturnToPool()
@@ -209,6 +220,11 @@ void AKWMinion::ReturnToPool()
 	if (AKWWaveManager* Mgr = Cast<AKWWaveManager>(GetOwner()))
 	{
 		Mgr->NotifyMinionPooled(this);
+	}
+	if (HasAuthority())
+	{
+		ForceNetUpdate();
+		SetNetDormancy(DORM_DormantAll);
 	}
 }
 

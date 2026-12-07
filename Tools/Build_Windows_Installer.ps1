@@ -151,8 +151,11 @@ if ($PublishRelease) {
   Push-Location $ProjectDir
   try {
     $exists = $false
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
     gh release view $Tag 2>$null | Out-Null
     if ($LASTEXITCODE -eq 0) { $exists = $true }
+    $ErrorActionPreference = $prevEap
 
     $Assets = @()
     if (Test-Path $ZipOutPath) { $Assets += $ZipOutPath }

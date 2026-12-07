@@ -49,6 +49,9 @@ public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 
+	/** Returns false on Web/Wasm builds where raw UDP broadcast sockets and listen servers are unavailable. */
+	UFUNCTION(BlueprintCallable, Category = "KW|LAN") static bool IsLanSupportedOnPlatform();
+
 	/** Best non-loopback local IPv4 address for sharing with LAN friends (falls back to 127.0.0.1). */
 	UFUNCTION(BlueprintCallable, Category = "KW|LAN") FString GetLocalIPv4() const;
 

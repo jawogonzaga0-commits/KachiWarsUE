@@ -53,6 +53,11 @@ AKWUnitBase::AKWUnitBase()
 	Move->BrakingDecelerationWalking = 4096.f;
 	Move->GroundFriction = 8.f;
 	Move->bRunPhysicsWithNoController = true;
+	Move->NetworkSmoothingMode = ENetworkSmoothingMode::Exponential;
+	Move->NetworkSimulatedSmoothLocationTime = 0.08f;
+	Move->NetworkSimulatedSmoothRotationTime = 0.06f;
+	Move->NetworkMaxSmoothUpdateDistance = 450.f;
+	Move->NetworkNoSmoothUpdateDistance = 1200.f;
 	if (FNavMovementProperties* NavProps = Move->GetNavMovementProperties())
 	{
 		NavProps->bUseAccelerationForPaths = true;
@@ -106,11 +111,44 @@ void AKWUnitBase::SyncReplicatedVitals()
 	{
 		return;
 	}
-	RepHealth = Attributes->GetHealth();
-	RepMaxHealth = Attributes->GetMaxHealth();
-	RepMana = Attributes->GetMana();
-	RepMaxMana = Attributes->GetMaxMana();
-	RepShield = Attributes->GetShield();
+	constexpr float Deadband = 0.5f;
+	auto ShouldSync = [Deadband](float Current, float Replicated, float MaxVal) -> bool
+	{
+		if (FMath::Abs(Current - Replicated) >= Deadband)
+		{
+			return true;
+		}
+		const bool bAtMin = Current <= 0.01f && Replicated > 0.01f;
+		const bool bAtMax = MaxVal > 0.01f && Current >= MaxVal - 0.01f && Replicated < MaxVal - 0.01f;
+		return bAtMin || bAtMax;
+	};
+
+	const float CurMaxH = Attributes->GetMaxHealth();
+	const float CurH = Attributes->GetHealth();
+	const float CurMaxM = Attributes->GetMaxMana();
+	const float CurM = Attributes->GetMana();
+	const float CurS = Attributes->GetShield();
+
+	if (FMath::Abs(CurMaxH - RepMaxHealth) >= 0.01f)
+	{
+		RepMaxHealth = CurMaxH;
+	}
+	if (ShouldSync(CurH, RepHealth, CurMaxH))
+	{
+		RepHealth = CurH;
+	}
+	if (FMath::Abs(CurMaxM - RepMaxMana) >= 0.01f)
+	{
+		RepMaxMana = CurMaxM;
+	}
+	if (ShouldSync(CurM, RepMana, CurMaxM))
+	{
+		RepMana = CurM;
+	}
+	if (ShouldSync(CurS, RepShield, 0.f))
+	{
+		RepShield = CurS;
+	}
 }
 
 void AKWUnitBase::OnRep_TeamId()
@@ -264,6 +302,7 @@ void AKWUnitBase::AddShield(float Amount, float Duration)
 	}
 	AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetShieldAttribute(), Attributes->GetShield() + Amount);
 	ShieldRemaining = FMath::Max(ShieldRemaining, Duration);
+	SyncReplicatedVitals();
 	if (!AbilitySystem->HasMatchingGameplayTag(KWTags::Buff_Shield))
 	{
 		AbilitySystem->AddLooseGameplayTag(KWTags::Buff_Shield);
@@ -340,6 +379,7 @@ void AKWUnitBase::SetDeadState(bool bNewDead)
 		ForcedMoveRemaining = 0.f;
 		ShieldRemaining = 0.f;
 		AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetShieldAttribute(), 0.f);
+		SyncReplicatedVitals();
 		if (ShieldVfx) { ShieldVfx->ReleaseToPool(); ShieldVfx = nullptr; }
 		if (AController* C = GetController()) { C->StopMovement(); }
 		GetCharacterMovement()->StopMovementImmediately();

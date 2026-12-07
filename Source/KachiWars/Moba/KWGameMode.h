@@ -120,6 +120,14 @@ protected:
 	void EnterMainMenu();
 	void RegisterLobbyPlayer(class AKWPlayerController* PC);
 	void RemoveLobbyPlayer(class AKWPlayerController* PC);
+	bool IsLobbyHost(const class AKWPlayerController* PC) const;
+	FString GetReconnectKey(const class AKWPlayerController* PC) const;
+	void InitOnlineHeartbeatIfConfigured(const FString& InitialPhase);
+	FString GetOnlinePhaseString() const;
+	void SyncOnlineHeartbeat();
+	void ScheduleDedicatedResetIfEmpty(float DelaySeconds);
+	void CancelDedicatedReset();
+	void ExecuteDedicatedReset();
 	void LaunchMatchFromHeroSelect();
 	void TickHeroSelectTimer();
 	void BeginPreMatchCountdown(float Seconds);
@@ -160,8 +168,15 @@ protected:
 	bool bMenuOption = false;
 	bool bNoMenuOption = false;
 	bool bLanOption = false;
+	bool bOnlineOption = false;
+	bool bDedicatedLobbyOption = false;
 	bool bLobbyOption = false;
 	bool bHeroSelectOption = false;
+	FString OnlineApiUrl;
+	FString OnlineRoomId;
+	FString OnlineRoomName;
+	FString OnlinePublicEndpoint;
+	TMap<FString, TWeakObjectPtr<AKWHeroCharacter>> DisconnectedHeroesByPlayerId;
 	bool bFillWithBots = true;
 	uint16 SlotBotMask = 0x03FF;
 	bool bLaunchedFromLobby = false;
@@ -178,6 +193,7 @@ protected:
 	FTimerHandle HeroSelectTimer;
 	FTimerHandle PreMatchTimer;
 	FTimerHandle PreMatchFightClearTimer;
+	FTimerHandle DedicatedResetTimer;
 
 	// perf accumulators (no allocations)
 	int64 PerfFrames = 0;

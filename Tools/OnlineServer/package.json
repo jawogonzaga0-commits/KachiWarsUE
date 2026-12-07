@@ -1,0 +1,15 @@
+{
+  "name": "kachiwars-online-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Zero-dependency Kachi Wars Online Lobby Registry, Dedicated Room Orchestrator, WebSocket-to-UDP Relay, and UE 5.9 Wasm Web Host",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "check": "node --check server.mjs"
+  },
+  "dependencies": {}
+}

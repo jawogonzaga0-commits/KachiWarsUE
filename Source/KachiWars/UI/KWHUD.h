@@ -56,7 +56,7 @@ public:
 	bool HandleMouseWheel(FVector2f RefPos, float Delta);
 	bool HandleKeyChar(TCHAR Ch);
 	bool HandleKeyDown(const FKey& Key);
-	bool WantsKeyboardFocus() const { return (IsInMainMenu() && MenuModeTab == 1 && bLanIpFocused) || ((IsInRoomLobby() || IsInHeroSelect()) && (bLobbyChatFocused || bHeroSearchFocused)) || (IsOptionsOpen() && OptionsRebindIndex != INDEX_NONE); }
+	bool WantsKeyboardFocus() const { return (IsInMainMenu() && ((MenuModeTab == 1 && bLanIpFocused) || (MenuModeTab == 2 && bOnlineServerFocused))) || ((IsInRoomLobby() || IsInHeroSelect()) && (bLobbyChatFocused || bHeroSearchFocused)) || (IsOptionsOpen() && OptionsRebindIndex != INDEX_NONE); }
 
 	// ---- panels ----
 	UFUNCTION(BlueprintCallable, Category = "KW|HUD") void ToggleShop();
@@ -112,6 +112,7 @@ protected:
 	void PaintOptions(FKWDraw& D);
 	void PaintContextBar(FKWDraw& D, float Y);
 	void PaintDeathOverlay(FKWDraw& D);
+	void PaintNetStatusBadge(FKWDraw& D);
 	bool HandleRoomLobbyMouseDown(FVector2f P, const FKey& Button);
 	bool HandleHeroSelectMouseDown(FVector2f P, const FKey& Button);
 	bool HandlePreMatchMouseDown(FVector2f P, const FKey& Button);
@@ -276,11 +277,14 @@ protected:
 	int32 MenuMapIndex = 0; // 0 = Classic Coliseum (L_Arena), 1 = 3-Lane Cyber Rift (L_Arena_3Lane)
 	EKWAiDifficulty MenuAiDifficulty = EKWAiDifficulty::Normal;
 	bool MenuFillBots = true;
-	int32 MenuModeTab = 0; // 0 = Local Solo, 1 = LAN Multiplayer, 2 = Online (Future)
+	int32 MenuModeTab = 0; // 0 = Local Solo, 1 = LAN Multiplayer, 2 = Online Multiplayer
 	int32 MenuLanPreferredTeam = -1; // -1 = Auto, 0 = Red, 1 = Blue, 2 = Spectator
 	FString LanIpInput = TEXT("127.0.0.1");
 	bool bLanIpFocused = false;
 	bool bLanDiscoveryActive = false;
+	FString OnlineServerInput;
+	bool bOnlineServerFocused = false;
+	bool bOnlineMenuNotified = false;
 	// ---- Room Lobby, Hero Selection & Pre-Match Loading/Waiting state ----
 	bool bRoomLobbyForced = false;
 	bool bHeroSelectForced = false;
@@ -377,7 +381,17 @@ protected:
 
 	// ---- menu / pause / end-screen hit rects ----
 	FBox2f MenuModeTabRects[3];
-	FBox2f MenuOnlineSwitchLanRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f MenuOnlineHostRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f MenuOnlineServerRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f MenuOnlinePingRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f MenuOnlineRefreshRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f MenuOnlineReconnectRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f MenuOnlineDismissReconnectRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	TArray<FBox2f> MenuOnlineRoomRects;
+	TArray<FBox2f> MenuOnlineWatchRects;
+	TArray<FString> MenuOnlineRoomEndpoints;
+	TArray<FString> MenuOnlineRoomNames;
+	TArray<FString> MenuOnlineRoomRelays;
 	FBox2f MenuPlayRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f MenuSpectateLocalRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f MenuLanHostRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);

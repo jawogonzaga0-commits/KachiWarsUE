@@ -5,7 +5,9 @@
 #include "UI/KWHUD.h"
 #include "UI/KWHudDraw.h"
 #include "KWPublicApi.h"
+#include "Moba/KWOnlineSubsystem.h"
 #include "Engine/Texture2D.h"
+#include "GameFramework/PlayerState.h"
 
 using namespace KWUI;
 
@@ -101,14 +103,41 @@ void AKWHUD::PaintRoomLobby(FKWDraw& D)
 	const int32 BaseL = D.L;
 	const AKWGameState* GS = GetKWGameState();
 	const AKWPlayerController* KWPC = GetKWController();
-	const bool bIsHost = GetWorld() && GetWorld()->GetAuthGameMode<AKWGameMode>() != nullptr;
 	const int32 MyId = KWPC ? KWPC->LobbyPlayerId : 0;
 	const FKWLobbyPlayer* MyEntry = GS ? GS->FindLobbyPlayer(MyId) : nullptr;
+	const bool bIsOnline = GS && GS->GetSessionTransport() == EKWSessionTransport::Online;
+	const bool bHasLocalAuth = GetWorld() && GetWorld()->GetAuthGameMode<AKWGameMode>() != nullptr;
+	const bool bIsHost = bHasLocalAuth || (MyEntry && MyEntry->bIsHost);
 	const int32 TeamSize = GS ? FMath::Clamp(GS->TeamSize, 1, 5) : FMath::Clamp(MenuTeamSize, 1, 5);
 	const int32 KillLimit = GS ? FMath::Max(1, GS->GetKillLimit()) : MenuKillLimit;
 	const bool bFillBots = GS ? GS->bFillWithBots : MenuFillBots;
-	const FString HostAddr = (GS && !GS->LanHostAddress.IsEmpty()) ? GS->LanHostAddress
-		: (UKWLanSubsystem::Get(this) ? FString::Printf(TEXT("%s:%d"), *UKWLanSubsystem::Get(this)->GetLocalIPv4(), UKWLanSubsystem::GamePort) : TEXT("127.0.0.1:7777"));
+	const UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this);
+	FString HostAddr = (GS && !GS->LanHostAddress.IsEmpty()) ? GS->LanHostAddress : FString();
+	if (HostAddr.IsEmpty() && bIsOnline && Online)
+	{
+		HostAddr = !Online->GetActiveEndpoint().IsEmpty() ? Online->GetActiveEndpoint() : Online->GetServerApiUrl();
+	}
+	if (HostAddr.IsEmpty())
+	{
+		HostAddr = UKWLanSubsystem::Get(this)
+			? FString::Printf(TEXT("%s:%d"), *UKWLanSubsystem::Get(this)->GetLocalIPv4(), UKWLanSubsystem::GamePort)
+			: TEXT("127.0.0.1:7777");
+	}
+	const FString RoomIdPart = (bIsOnline && Online && !Online->GetActiveRoomId().IsEmpty())
+		? FString::Printf(TEXT("  \u00B7  #%s"), *Online->GetActiveRoomId().Left(8))
+		: FString();
+	int32 LivePingMs = 0;
+	if (const APlayerController* PC = GetOwningPlayerController())
+	{
+		if (const APlayerState* PS = PC->PlayerState)
+		{
+			LivePingMs = FMath::Max(0, FMath::RoundToInt(PS->GetPingInMilliseconds()));
+		}
+	}
+	if (LivePingMs <= 0 && bIsOnline && Online)
+	{
+		LivePingMs = FMath::Max(0, Online->GetServerPingMs());
+	}
 	const float Pulse = 0.62f + 0.38f * FMath::Sin((float)Now() * 3.8f);
 
 	// Reset hit rects
@@ -146,18 +175,30 @@ void AKWHUD::PaintRoomLobby(FKWDraw& D)
 		D.L = BaseL + 2;
 		D.Image(BrandBrush, PX + 24.f, PY + 18.f, 40.f, 40.f * 515.f / 576.f);
 	}
+	const FSlateFontInfo LobbyTitleF = Font(TEXT("Black"), 18.5f);
+	const FString LobbyTitleStr = bIsOnline ? TEXT("ONLINE SERVER LOBBY") : TEXT("MATCH LOBBY");
+	const float LobbyTitleW = D.Measure(LobbyTitleStr, LobbyTitleF).X;
+	const FSlateFontInfo TransportF = Font(TEXT("Black"), 7.8f);
+	const FString PingPart = LivePingMs > 0 ? FString::Printf(TEXT("  \u00B7  %dms"), LivePingMs) : FString();
+	const FString TransportStr = bIsOnline
+		? FString::Printf(TEXT("ONLINE SERVER  \u00B7  %s%s%s"), *HostAddr, *RoomIdPart, *PingPart)
+		: FString::Printf(TEXT("LAN  %s%s"), *HostAddr, *PingPart);
+	const float PillX = FMath::Max(PX + 318.f, PX + 74.f + LobbyTitleW + 18.f);
+	const float MaxPillW = FMath::Max(210.f, (PX + PW - 172.f) - PillX);
+	const float PillW = FMath::Clamp(D.Measure(TransportStr, TransportF).X + 38.f, 210.f, MaxPillW);
+
 	D.L = BaseL + 1;
-	D.Chamfer(PX + 318.f, PY + 20.f, 210.f, 24.f, 5.f, 2.f, 5.f, 2.f, Hex(TEXT("072035"), 0.92f));
-	D.ChamferStroke(PX + 318.f, PY + 20.f, 210.f, 24.f, 5.f, 2.f, 5.f, 2.f, WithA(Cyan, 0.72f), 1.f);
-	D.Disc(FVector2f(PX + 332.f, PY + 32.f), 3.6f, WithA(Emerald, Pulse));
+	D.Chamfer(PillX, PY + 20.f, PillW, 24.f, 5.f, 2.f, 5.f, 2.f, bIsOnline ? Hex(TEXT("18102C"), 0.94f) : Hex(TEXT("072035"), 0.92f));
+	D.ChamferStroke(PillX, PY + 20.f, PillW, 24.f, 5.f, 2.f, 5.f, 2.f, bIsOnline ? Hex(TEXT("A855F7"), 0.85f) : WithA(Cyan, 0.72f), 1.1f);
+	D.Disc(FVector2f(PillX + 14.f, PY + 32.f), 3.6f, WithA(Emerald, Pulse));
 
 	D.L = BaseL + 2;
-	D.Text(TEXT("MATCH LOBBY"), PX + 74.f, PY + 14.f, Font(TEXT("Black"), 18.5f), White);
+	D.Text(LobbyTitleStr, PX + 74.f, PY + 14.f, LobbyTitleF, bIsOnline ? Lerp(Cyan, Hex(TEXT("D8B4FE")), 0.45f) : White);
 	D.Text(FString::Printf(TEXT("%s   \u00B7   %s"),
 		GS && !GS->LobbyName.IsEmpty() ? *GS->LobbyName.ToUpper() : TEXT("KACHI ARENA"),
 		bIsHost ? TEXT("HOST") : TEXT("PLAYER")),
-		PX + 74.f, PY + 45.f, Font(TEXT("Bold"), 8.0f), Hex(TEXT("9AD7FF")));
-	D.TextV(FString::Printf(TEXT("LAN  %s"), *HostAddr), PX + 344.f, PY + 32.f, Font(TEXT("Black"), 7.8f), Cyan);
+		PX + 74.f, PY + 45.f, Font(TEXT("Bold"), 8.0f), bIsOnline ? Hex(TEXT("D8B4FE")) : Hex(TEXT("9AD7FF")));
+	D.TextV(TransportStr, PillX + 26.f, PY + 32.f, TransportF, bIsOnline ? Hex(TEXT("E9D5FF")) : Cyan);
 
 	// Leave Lobby button top-right
 	LobbyLeaveRect = FBox2f(FVector2f(PX + PW - 156.f, PY + 20.f), FVector2f(PX + PW - 24.f, PY + 56.f));
@@ -168,7 +209,7 @@ void AKWHUD::PaintRoomLobby(FKWDraw& D)
 	D.ChamferStroke(LobbyLeaveRect.Min.X, LobbyLeaveRect.Min.Y, 132.f, 36.f, 6.f, 3.f, 6.f, 3.f,
 		bLeaveHov ? Hex(TEXT("FF5A5F")) : WithA(KWUI::Red, 0.65f), 1.2f);
 	D.L = BaseL + 2;
-	D.TextV(bIsHost ? TEXT("CLOSE LOBBY") : TEXT("LEAVE LOBBY"), LobbyLeaveRect.GetCenter().X, LobbyLeaveRect.GetCenter().Y, Font(TEXT("Black"), 8.4f), bLeaveHov ? White : Hex(TEXT("FFC9CB")), EAlign::Center);
+	D.TextV(bHasLocalAuth ? TEXT("CLOSE LOBBY") : TEXT("LEAVE LOBBY"), LobbyLeaveRect.GetCenter().X, LobbyLeaveRect.GetCenter().Y, Font(TEXT("Black"), 8.4f), bLeaveHov ? White : Hex(TEXT("FFC9CB")), EAlign::Center);
 
 	D.L = BaseL + 1;
 	D.Rect(PX + 24.f, PY + 74.f, PW - 48.f, 1.5f, Hex(TEXT("22618A"), 0.55f));
@@ -544,8 +585,9 @@ bool AKWHUD::HandleRoomLobbyMouseDown(FVector2f P, const FKey& Button)
 	AKWPlayerController* KWPC = GetKWController();
 	AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr;
 	const AKWGameState* GS = GetKWGameState();
-	const bool bIsHost = GM != nullptr;
 	const int32 MyId = KWPC ? KWPC->LobbyPlayerId : 0;
+	const FKWLobbyPlayer* MyEntry = GS ? GS->FindLobbyPlayer(MyId) : nullptr;
+	const bool bIsHost = (GM != nullptr) || (MyEntry && MyEntry->bIsHost);
 
 	if (LobbyChatInputRect.IsInside(P))
 	{
@@ -569,6 +611,14 @@ bool AKWHUD::HandleRoomLobbyMouseDown(FVector2f P, const FKey& Button)
 	{
 		if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
 		bRoomLobbyForced = false;
+		if (UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this))
+		{
+			Online->MarkMatchEndedCleanly();
+			if (GS && GS->GetSessionTransport() == EKWSessionTransport::Online)
+			{
+				Online->bReturnToOnlineTab = true;
+			}
+		}
 		if (GM)
 		{
 			GM->ReturnToMainMenu();
@@ -727,9 +777,10 @@ void AKWHUD::PaintHeroSelect(FKWDraw& D)
 	const int32 BaseL = D.L;
 	const AKWGameState* GS = GetKWGameState();
 	const AKWPlayerController* KWPC = GetKWController();
-	const bool bIsHost = GetWorld() && GetWorld()->GetAuthGameMode<AKWGameMode>() != nullptr;
 	const int32 MyId = KWPC ? KWPC->LobbyPlayerId : 0;
 	const FKWLobbyPlayer* MyEntry = GS ? GS->FindLobbyPlayer(MyId) : nullptr;
+	const bool bIsOnline = GS && GS->GetSessionTransport() == EKWSessionTransport::Online;
+	const bool bIsHost = (GetWorld() && GetWorld()->GetAuthGameMode<AKWGameMode>() != nullptr) || (MyEntry && MyEntry->bIsHost);
 	const bool bIsSpec = MyEntry && MyEntry->Team == 2;
 	const bool bMeLocked = MyEntry && MyEntry->bLockedIn;
 	const int32 TeamSize = GS ? FMath::Clamp(GS->TeamSize, 2, 5) : MenuTeamSize;
@@ -790,8 +841,9 @@ void AKWHUD::PaintHeroSelect(FKWDraw& D)
 	}
 	D.L = BaseL + 2;
 	D.Text(TEXT("HERO SELECTION"), 68.f, 14.f, Font(TEXT("Black"), 13.5f), White);
-	D.Text(FString::Printf(TEXT("LAN ALL PICK  \u00B7  %dv%d  \u00B7  FIRST TO %d"), TeamSize, TeamSize, KillLimit),
-		68.f, 36.f, Font(TEXT("Bold"), 7.6f), Cyan);
+	D.Text(FString::Printf(TEXT("%s  \u00B7  %dv%d  \u00B7  FIRST TO %d"),
+		bIsOnline ? TEXT("ONLINE ALL PICK") : TEXT("LAN ALL PICK"), TeamSize, TeamSize, KillLimit),
+		68.f, 36.f, Font(TEXT("Bold"), 7.6f), bIsOnline ? Hex(TEXT("D8B4FE")) : Cyan);
 
 	const TCHAR* PhaseBanner = bIsSpec ? TEXT("SPECTATING CHARACTER SELECTION")
 		: (bMeLocked ? TEXT("LOCKED IN  \u2014  WAITING FOR TEAMS") : TEXT("CHOOSE YOUR KACHI"));
@@ -962,7 +1014,8 @@ void AKWHUD::PaintHeroSelect(FKWDraw& D)
 			D.Text(TEXT("No broadcast spectators seated."), RX + 14.f, Sy + 6.f, Font(TEXT("Medium"), 7.8f), Hex(TEXT("5C768A")));
 			D.Text(TEXT("Spectators can also join live mid-match!"), RX + 14.f, Sy + 26.f, Font(TEXT("Medium"), 7.4f), Hex(TEXT("446075")));
 		}
-		D.Text(TEXT("LAN ACTIVE  \u00B7  ONLINE READY ARCHITECTURE"), RX + 14.f, RY + RH - 24.f, Font(TEXT("Bold"), 7.0f), Hex(TEXT("5C768A")));
+		D.Text(bIsOnline ? TEXT("ONLINE SERVER ACTIVE  \u00B7  RECONNECT PROTECTED") : TEXT("LAN ACTIVE  \u00B7  ONLINE READY ARCHITECTURE"),
+			RX + 14.f, RY + RH - 24.f, Font(TEXT("Bold"), 7.0f), bIsOnline ? Hex(TEXT("C084FC")) : Hex(TEXT("5C768A")));
 	}
 
 	// =========================================================================
@@ -1310,7 +1363,9 @@ bool AKWHUD::HandleHeroSelectMouseDown(FVector2f P, const FKey& Button)
 	AKWPlayerController* KWPC = GetKWController();
 	AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr;
 	const AKWGameState* GS = GetKWGameState();
-	const bool bIsHost = GM != nullptr;
+	const int32 MyId = KWPC ? KWPC->LobbyPlayerId : 0;
+	const FKWLobbyPlayer* MyEntry = GS ? GS->FindLobbyPlayer(MyId) : nullptr;
+	const bool bIsHost = (GM != nullptr) || (MyEntry && MyEntry->bIsHost);
 
 	// Focus management for Chat vs Search
 	if (LobbyChatInputRect.IsInside(P))
@@ -1348,6 +1403,14 @@ bool AKWHUD::HandleHeroSelectMouseDown(FVector2f P, const FKey& Button)
 	{
 		if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
 		bHeroSelectForced = false;
+		if (UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this))
+		{
+			Online->MarkMatchEndedCleanly();
+			if (GS && GS->GetSessionTransport() == EKWSessionTransport::Online)
+			{
+				Online->bReturnToOnlineTab = true;
+			}
+		}
 		if (GM) { GM->ReturnToMainMenu(); }
 		else if (UKWLanSubsystem* Lan = UKWLanSubsystem::Get(this)) { Lan->ReturnToLocalMainMenu(this, MenuSelectedClass, MenuKillLimit, MenuTeamSize); }
 		return true;
@@ -1414,8 +1477,8 @@ bool AKWHUD::HandleHeroSelectMouseDown(FVector2f P, const FKey& Button)
 	}
 	if (HeroLockInRect.IsInside(P) && KWPC)
 	{
-		const FKWLobbyPlayer* MyEntry = GS ? GS->FindLobbyPlayer(KWPC->LobbyPlayerId) : nullptr;
-		const FName LockId = !HeroSelectPreviewClass.IsNone() ? HeroSelectPreviewClass : (MyEntry ? MyEntry->SelectedClass : MenuSelectedClass);
+		const FKWLobbyPlayer* LockEntry = GS ? GS->FindLobbyPlayer(KWPC->LobbyPlayerId) : nullptr;
+		const FName LockId = !HeroSelectPreviewClass.IsNone() ? HeroSelectPreviewClass : (LockEntry ? LockEntry->SelectedClass : MenuSelectedClass);
 		KWPC->RequestHeroSelectLockIn(LockId);
 		if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this))
 		{
@@ -1445,7 +1508,10 @@ void AKWHUD::PaintPreMatchOverlay(FKWDraw& D)
 	const float Cy = D.Size.Y * 0.5f;
 	const double T = Now();
 	const float Pulse = 0.58f + 0.42f * FMath::Sin((float)T * 5.2f);
-	const bool bIsHost = GetWorld() && GetWorld()->GetAuthGameMode<AKWGameMode>() != nullptr;
+	const AKWPlayerController* PrePC = GetKWController();
+	const FKWLobbyPlayer* PreEntry = PrePC ? GS->FindLobbyPlayer(PrePC->LobbyPlayerId) : nullptr;
+	const bool bIsOnline = GS->GetSessionTransport() == EKWSessionTransport::Online;
+	const bool bIsHost = (GetWorld() && GetWorld()->GetAuthGameMode<AKWGameMode>() != nullptr) || (PreEntry && PreEntry->bIsHost);
 	const EKWPreMatchStage Stage = GS->PreMatchStage;
 	const FString MapLabel = GS->ModeName.IsEmpty() ? TEXT("CLASSIC KILL RACE") : GS->ModeName.ToString().ToUpper();
 
@@ -1518,7 +1584,8 @@ void AKWHUD::PaintPreMatchOverlay(FKWDraw& D)
 
 	const FString ModeMeta = FString::Printf(TEXT("%s   \u00B7   FIRST TO %d KILLS%s"),
 		*MapLabel, GS->GetKillLimit(),
-		GS->IsLanMatch() ? *FString::Printf(TEXT("   \u00B7   LAN %s"), *GS->LanHostAddress) : TEXT(""));
+		bIsOnline ? *FString::Printf(TEXT("   \u00B7   ONLINE %s"), GS->LanHostAddress.IsEmpty() ? TEXT("SERVER") : *GS->LanHostAddress)
+			: (GS->IsLanMatch() ? *FString::Printf(TEXT("   \u00B7   LAN %s"), *GS->LanHostAddress) : TEXT("")));
 	const float MetaW = FMath::Max(320.f, D.Measure(ModeMeta, Font(TEXT("Black"), 9.5f)).X + 44.f);
 	D.L = BaseL + 1;
 	D.Chamfer(Cx - MetaW * 0.5f, TopY, MetaW, 30.f, 6.f, 2.f, 6.f, 2.f, Hex(TEXT("0B243A"), 0.92f));

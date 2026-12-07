@@ -36,6 +36,9 @@ public:
 	virtual void SetupInputComponent() override;
 	virtual void PlayerTick(float DeltaTime) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	virtual void OnRep_Pawn() override;
+
+	UFUNCTION(BlueprintCallable, Category = "KW|Net") int32 GetPingMs() const;
 
 	void SetControlledHero(AKWHeroCharacter* Hero, bool bAutoPlay);
 	UFUNCTION(BlueprintCallable, Category = "KW|Player") AKWHeroCharacter* GetHero() const { return bIsSpectator ? nullptr : (Hero.IsValid() ? Hero.Get() : ReplicatedHero.Get()); }
@@ -58,6 +61,7 @@ public:
 
 	// ---- Local / LAN Unified Gameplay Command Helpers (direct on server, Server RPC on LAN clients) ----
 	void RequestMoveTo(const FVector& Destination);
+	void RequestMoveToHeld(const FVector& Destination);
 	void RequestAttackTarget(AKWUnitBase* Target);
 	void RequestFaceLocation(const FVector& Location);
 	void RequestCastSlot(EKWSkillSlot Slot, const FVector& TargetLocation, AKWUnitBase* TargetUnit = nullptr);
@@ -68,8 +72,9 @@ public:
 	void RequestSetAutoAttack(bool bEnabled);
 
 	UFUNCTION(Server, Reliable) void ServerMoveTo(FVector Destination);
+	UFUNCTION(Server, Unreliable) void ServerMoveToHeld(FVector Destination);
 	UFUNCTION(Server, Reliable) void ServerAttackTarget(AKWUnitBase* Target);
-	UFUNCTION(Server, Reliable) void ServerFaceLocation(FVector Location);
+	UFUNCTION(Server, Unreliable) void ServerFaceLocation(FVector Location);
 	UFUNCTION(Server, Reliable) void ServerCastSlot(EKWSkillSlot Slot, FVector TargetLocation, AKWUnitBase* TargetUnit);
 	UFUNCTION(Server, Reliable) void ServerLevelUpSkill(EKWSkillSlot Slot);
 	UFUNCTION(Server, Reliable) void ServerBuyItem(FName ItemId);
@@ -119,10 +124,11 @@ public:
 	/** Unique replicated player ID inside AKWGameState::LobbyPlayers (0 when unassigned). */
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Lobby") int32 LobbyPlayerId = 0;
 
-	/** Join preferences parsed from LAN connection URL (?KWPlayerClass=...&KWTeam=...&KWName=...). */
+	/** Join preferences parsed from LAN/Online connection URL (?KWPlayerClass=...&KWTeam=...&KWName=...&KWPlayerId=...). */
 	FName PreferredClassId = TEXT("kachi");
 	int32 PreferredTeam = -1; // -1 = Auto, 0 = Red, 1 = Blue, 2 = Spectator
 	FString PreferredPlayerName;
+	FString PersistentPlayerId;
 	/** League-style skill & attack-move targeting state (read by KWHUD to paint 3D ground range & aiming reticles). */
 	UFUNCTION(BlueprintCallable, Category = "KW|Player") bool IsTargeting() const { return bTargetingActive; }
 	UFUNCTION(BlueprintCallable, Category = "KW|Player") bool IsAttackMoveTargeting() const { return bTargetingActive && bTargetingAttackMove; }
@@ -241,6 +247,7 @@ protected:
 	bool bMouseLockedApplied = false;
 	bool bMouseLockInitialized = false;
 	double LastHeldCommand = 0.0;
+	FVector LastSentHeldMoveDest = FVector(BIG_NUMBER);
 	FVector2D PanKeys = FVector2D::ZeroVector;
 	FDelegateHandle SettingsChangedHandle;
 };

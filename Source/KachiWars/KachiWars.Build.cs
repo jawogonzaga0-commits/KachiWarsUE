@@ -31,10 +31,11 @@ public class KachiWars : ModuleRules
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
+			"ApplicationCore",	// FPlatformApplicationMisc::ClipboardPaste for Online Server URL box
 			"RenderCore",	// GGameThreadTime / GRenderThreadTime for the KWMatch perf log
 			"RHI",			// RHIGetGPUFrameCycles
-			"HTTP",			// GitHub OTA version check + streaming release auto-download
-			"Json"			// Parse ota-manifest.json & GitHub Releases API JSON
+			"HTTP",			// GitHub OTA version check + Online Server Lobby API
+			"Json"			// Parse ota-manifest.json, GitHub Releases API & Online Lobby JSON
 		});
 
 		PublicIncludePaths.AddRange(new string[] {

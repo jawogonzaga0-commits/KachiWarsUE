@@ -1,18 +1,26 @@
 #include "KWLanSubsystem.h"
 #include "KachiWars.h"
+
+#if !defined(PLATFORM_WASM)
+#define PLATFORM_WASM 0
+#endif
+
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/NetDriver.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#if !PLATFORM_WASM
 #include "Sockets.h"
 #include "SocketSubsystem.h"
 #include "Common/UdpSocketBuilder.h"
 #include "IPAddress.h"
+#endif
 #include "HAL/PlatformProcess.h"
 #include "Misc/App.h"
 
+#if !PLATFORM_WASM
 namespace
 {
 	bool IsPrivate172(const FString& Ip)
@@ -61,6 +69,16 @@ namespace
 		if (Octets.Num() != 4) return FString();
 		return FString::Printf(TEXT("%s.%s.%s.255"), *Octets[0], *Octets[1], *Octets[2]);
 	}
+}
+#endif // !PLATFORM_WASM
+
+bool UKWLanSubsystem::IsLanSupportedOnPlatform()
+{
+#if PLATFORM_WASM
+	return false;
+#else
+	return true;
+#endif
 }
 
 UKWLanSubsystem* UKWLanSubsystem::Get(const UObject* WorldContext)
@@ -152,6 +170,9 @@ void UKWLanSubsystem::HandleTravelFailure(UWorld* World, ETravelFailure::Type Fa
 
 FString UKWLanSubsystem::GetLocalIPv4() const
 {
+#if PLATFORM_WASM
+	return TEXT("127.0.0.1");
+#else
 	const double Now = FPlatformTime::Seconds();
 	if (!CachedLocalIp.IsEmpty() && (Now - CachedLocalIpTime) < 10.0)
 	{
@@ -190,6 +211,7 @@ FString UKWLanSubsystem::GetLocalIPv4() const
 	CachedLocalIp = BestIp.IsEmpty() ? TEXT("127.0.0.1") : BestIp;
 	CachedLocalIpTime = Now;
 	return CachedLocalIp;
+#endif
 }
 
 void UKWLanSubsystem::SetStatus(const FString& Msg, bool bIsError)
@@ -209,6 +231,10 @@ void UKWLanSubsystem::SetStatus(const FString& Msg, bool bIsError)
 
 void UKWLanSubsystem::HostLanMatch(UObject* WorldContext, FName ClassId, int32 KillLimit, int32 TeamSize, int32 PreferredTeam, bool bOpenRoomLobby, bool bFillBots)
 {
+#if PLATFORM_WASM
+	SetStatus(TEXT("LAN listen hosting is not supported in Web/Wasm builds — use the ONLINE tab to host on a Dedicated Server."), true);
+	return;
+#else
 	UWorld* W = WorldContext ? WorldContext->GetWorld() : nullptr;
 	if (!W)
 	{
@@ -230,10 +256,15 @@ void UKWLanSubsystem::HostLanMatch(UObject* WorldContext, FName ClassId, int32 K
 		*ClassId.ToString(), FMath::Max(1, KillLimit), FMath::Clamp(TeamSize, 1, 5), bFillBots ? 1 : 0, *TeamStr, *SafeName);
 	SetStatus(FString::Printf(TEXT("%s on %s:%d..."), bOpenRoomLobby ? TEXT("Creating LAN Lobby") : TEXT("Hosting LAN"), *GetLocalIPv4(), GamePort));
 	UGameplayStatics::OpenLevel(W, FName(*Level), true, Opts);
+#endif
 }
 
 void UKWLanSubsystem::StartHostBeacon(int32 InTeamSize, int32 InKillLimit, FName InHostClass, const FString& InitialPhase)
 {
+#if PLATFORM_WASM
+	bHostingBeacon = false;
+	return;
+#else
 	HostTeamSize = FMath::Clamp(InTeamSize, 1, 5);
 	HostKillLimit = FMath::Max(1, InKillLimit);
 	HostClassId = InHostClass;
@@ -259,6 +290,7 @@ void UKWLanSubsystem::StartHostBeacon(int32 InTeamSize, int32 InKillLimit, FName
 	SendBeaconOnce();
 	UE_LOG(LogKachiWars, Display, TEXT("KWLAN: host beacon started (%s:%d, %dv%d, kills=%d)"),
 		*CachedLocalIp, GamePort, HostTeamSize, HostTeamSize, HostKillLimit);
+#endif
 }
 
 void UKWLanSubsystem::UpdateHostBeaconStats(int32 InPlayerCount, int32 InMaxPlayers, const FString& InPhase, int32 InTeamSize, int32 InKillLimit)
@@ -278,6 +310,7 @@ void UKWLanSubsystem::StopHostBeacon()
 		FTSTicker::GetCoreTicker().RemoveTicker(BeaconTicker);
 		BeaconTicker.Reset();
 	}
+#if !PLATFORM_WASM
 	if (SendSocket)
 	{
 		if (ISocketSubsystem* SS = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM))
@@ -287,6 +320,7 @@ void UKWLanSubsystem::StopHostBeacon()
 		}
 		SendSocket = nullptr;
 	}
+#endif
 }
 
 bool UKWLanSubsystem::TickHostBeacon(float DeltaTime)
@@ -301,6 +335,7 @@ bool UKWLanSubsystem::TickHostBeacon(float DeltaTime)
 
 void UKWLanSubsystem::SendBeaconOnce()
 {
+#if !PLATFORM_WASM
 	if (!SendSocket)
 	{
 		return;
@@ -357,10 +392,12 @@ void UKWLanSubsystem::SendBeaconOnce()
 			SendSocket->SendTo(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length(), Sent, *Addr);
 		}
 	}
+#endif
 }
 
 void UKWLanSubsystem::StartDiscovery()
 {
+#if !PLATFORM_WASM
 	if (ListenSocket)
 	{
 		return;
@@ -376,10 +413,12 @@ void UKWLanSubsystem::StartDiscovery()
 	{
 		UE_LOG(LogKachiWars, Display, TEXT("KWLAN: listening for LAN rooms on UDP port %d"), DiscoveryPort);
 	}
+#endif
 }
 
 void UKWLanSubsystem::StopDiscovery()
 {
+#if !PLATFORM_WASM
 	if (ListenSocket)
 	{
 		if (ISocketSubsystem* SS = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM))
@@ -389,11 +428,16 @@ void UKWLanSubsystem::StopDiscovery()
 		}
 		ListenSocket = nullptr;
 	}
+#endif
 	DiscoveredServers.Reset();
 }
 
 void UKWLanSubsystem::PollDiscovery()
 {
+#if PLATFORM_WASM
+	DiscoveredServers.Reset();
+	return;
+#else
 	if (!ListenSocket)
 	{
 		StartDiscovery();
@@ -465,10 +509,15 @@ void UKWLanSubsystem::PollDiscovery()
 
 	// Prune hosts that haven't beaconed for 4.5 seconds
 	DiscoveredServers.RemoveAll([Now](const FKWLanServerInfo& S) { return (Now - S.LastSeenTime) > 4.5; });
+#endif
 }
 
 bool UKWLanSubsystem::JoinLanMatch(APlayerController* PC, const FString& AddressOrEndpoint, FName ClassId, int32 PreferredTeam)
 {
+#if PLATFORM_WASM
+	SetStatus(TEXT("Raw UDP LAN join is not supported in Web/Wasm builds — use the ONLINE tab instead."), true);
+	return false;
+#else
 	if (!PC)
 	{
 		return false;
@@ -509,6 +558,7 @@ bool UKWLanSubsystem::JoinLanMatch(APlayerController* PC, const FString& Address
 	SetStatus(FString::Printf(TEXT("%s %s..."), bSpectate ? TEXT("Spectating") : TEXT("Connecting to"), *Addr));
 	PC->ClientTravel(Url, ETravelType::TRAVEL_Absolute);
 	return true;
+#endif
 }
 
 bool UKWLanSubsystem::SpectateLanMatch(APlayerController* PC, const FString& AddressOrEndpoint)

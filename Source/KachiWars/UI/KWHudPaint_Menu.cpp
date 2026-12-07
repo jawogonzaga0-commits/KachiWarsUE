@@ -4,7 +4,9 @@
 #include "UI/KWHUD.h"
 #include "UI/KWHudDraw.h"
 #include "KWPublicApi.h"
+#include "Moba/KWOnlineSubsystem.h"
 #include "Engine/Texture2D.h"
+#include "GameFramework/PlayerState.h"
 
 using namespace KWUI;
 
@@ -118,9 +120,10 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 	const FSlateFontInfo TitleF = Font(TEXT("Black"), 40.f, 2.f, FLinearColor(0, 0, 0, 0.65f));
 	const FVector2f KachiSz = D.Text(TEXT("KACHI "), HeadX - 2.f, RY + 136.f, TitleF, White);
 	D.Text(TEXT("WARS"), HeadX - 2.f + KachiSz.X, RY + 136.f, TitleF, KWUI::Red);
-	D.Text(TEXT("CLASSIC KILL RACE   \u00B7   LOCAL & LAN ARENA"), HeadX, RY + 200.f, Font(TEXT("Bold"), 9.2f), Silver);
+	D.Text(TEXT("CLASSIC KILL RACE   \u00B7   SOLO  \u00B7  LAN  \u00B7  ONLINE"), HeadX, RY + 200.f, Font(TEXT("Bold"), 9.2f), Silver);
 
-	// ---- Mode Switcher Tabs: LOCAL SOLO | LAN | ONLINE (SOON) ----
+	// ---- Mode Switcher Tabs: LOCAL SOLO | LAN LOBBY | ONLINE ----
+	const UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this);
 	const float BtnX = HeadX, BtnW = RW - 52.f;
 	float CurY = RY + 224.f;
 	const float ModeTabGap = 6.f;
@@ -143,13 +146,22 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 		{
 			D.Rect(MX + 10.f, CurY + ModeTabH - 3.f, ModeTabW - 20.f, 3.f, Accent);
 		}
+		if (I == 2 && Online && (Online->HasReconnectSession() || Online->IsServerReachable()))
+		{
+			const FLinearColor DotC = Online->HasReconnectSession() ? Gold : Emerald;
+			D.Disc(FVector2f(MX + 12.f, CurY + 13.f), 3.2f, WithA(DotC, Pulse));
+		}
 		D.L = BaseL + 2;
 		if (I == 2)
 		{
+			const bool bHasRec = Online && Online->HasReconnectSession();
+			const bool bSrvLive = Online && Online->IsServerReachable();
+			const TCHAR* SubLbl = bHasRec ? TEXT("RECONNECT") : (bSrvLive ? TEXT("SERVER LIVE") : TEXT("MULTIPLAYER"));
+			const FLinearColor SubCol = bHasRec ? Gold : (bSrvLive ? Emerald : (bAct ? Cyan : Hex(TEXT("D8B4FE"))));
 			D.TextV(ModeLabels[I], MX + ModeTabW * 0.5f, CurY + 14.f, Font(TEXT("Black"), 8.4f),
-				bAct ? White : Hex(TEXT("B6C7D6")), EAlign::Center);
-			D.TextV(TEXT("COMING SOON"), MX + ModeTabW * 0.5f, CurY + 29.f, Font(TEXT("Bold"), 5.8f),
-				bAct ? Hex(TEXT("D8B4FE")) : Hex(TEXT("7FA6C2")), EAlign::Center);
+				bAct ? White : Hex(TEXT("D4E3F0")), EAlign::Center);
+			D.TextV(SubLbl, MX + ModeTabW * 0.5f, CurY + 29.f, Font(TEXT("Bold"), 5.9f),
+				SubCol, EAlign::Center);
 		}
 		else
 		{
@@ -162,7 +174,17 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 	// Clear mode-specific hit rects before painting active tab
 	MenuPlayRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	MenuSpectateLocalRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
-	MenuOnlineSwitchLanRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	MenuOnlineHostRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	MenuOnlineServerRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	MenuOnlinePingRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	MenuOnlineRefreshRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	MenuOnlineReconnectRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	MenuOnlineDismissReconnectRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	MenuOnlineRoomRects.Reset();
+	MenuOnlineWatchRects.Reset();
+	MenuOnlineRoomEndpoints.Reset();
+	MenuOnlineRoomNames.Reset();
+	MenuOnlineRoomRelays.Reset();
 	MenuLanHostRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	MenuLanRefreshRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	MenuLanIpRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
@@ -170,7 +192,7 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 	MenuLanWatchIpRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	MenuFillBotsRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	for (int32 I = 0; I < 5; ++I) { MenuTeamRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector); }
-	for (int32 I = 0; I < 4; ++I) { MenuLanTeamRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector); MenuDiffRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector); }
+	for (int32 I = 0; I < 4; ++I) { MenuKillRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector); MenuLanTeamRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector); MenuDiffRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector); }
 	for (int32 I = 0; I < 2; ++I) { MenuMapRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector); }
 	MenuLanRoomRects.Reset();
 	MenuLanWatchRects.Reset();
@@ -658,40 +680,413 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 	else
 	{
 		// =====================================================================
-		// TAB 2: ONLINE MULTIPLAYER (Future Roadmap Preview — uses shared Lobby & Hero Select UI)
+		// TAB 2: ONLINE MULTIPLAYER (1-Click Reconnect + Server Endpoint/Ping + Host + Live Rooms)
 		// =====================================================================
-		const float CardH = 318.f;
 		const FLinearColor Purp = Hex(TEXT("A855F7"));
-		D.L = BaseL + 1;
-		D.Chamfer(BtnX, CurY, BtnW, CardH, 12.f, 4.f, 12.f, 4.f, Hex(TEXT("0A1728"), 0.88f));
-		D.ChamferStroke(BtnX, CurY, BtnW, CardH, 12.f, 4.f, 12.f, 4.f, WithA(Purp, 0.72f), 1.4f);
-		D.Rect(BtnX + 12.f, CurY, 124.f, 2.5f, Purp);
-		D.Chamfer(BtnX + 18.f, CurY + 20.f, 166.f, 22.f, 5.f, 2.f, 5.f, 2.f, WithA(Purp, 0.24f));
-		D.ChamferStroke(BtnX + 18.f, CurY + 20.f, 166.f, 22.f, 5.f, 2.f, 5.f, 2.f, Purp, 1.1f);
-		D.L = BaseL + 2;
-		D.TextV(TEXT("COMING IN FUTURE UPDATE"), BtnX + 101.f, CurY + 31.f, Font(TEXT("Black"), 6.6f), Hex(TEXT("E9D5FF")), EAlign::Center);
-		D.Text(TEXT("ONLINE MULTIPLAYER"), BtnX + 18.f, CurY + 52.f, Font(TEXT("Black"), 15.f), White);
-		D.Text(TEXT("Dedicated regional servers, online custom lobbies,"), BtnX + 18.f, CurY + 84.f, Font(TEXT("Medium"), 8.0f), Silver);
-		D.Text(TEXT("party invites & ranked draft pick are coming soon."), BtnX + 18.f, CurY + 102.f, Font(TEXT("Medium"), 8.0f), Silver);
-		D.Text(TEXT("READY TODAY ON LAN:"), BtnX + 18.f, CurY + 136.f, Font(TEXT("Black"), 8.0f), Cyan);
-		D.Text(TEXT("\u2022  Custom Team Lobby (Red vs Blue + Shuffle)"), BtnX + 24.f, CurY + 156.f, Font(TEXT("Bold"), 7.8f), Light);
-		D.Text(TEXT("\u2022  4 Broadcast / Spectator Channels & Live Chat"), BtnX + 24.f, CurY + 176.f, Font(TEXT("Bold"), 7.8f), Light);
-		D.Text(TEXT("\u2022  10-Kachi Hero Selection Draft & Lock-In"), BtnX + 24.f, CurY + 196.f, Font(TEXT("Bold"), 7.8f), Light);
-		D.Text(TEXT("\u2022  Same Lobby UI will power Online automatically"), BtnX + 24.f, CurY + 216.f, Font(TEXT("Bold"), 7.8f), Hex(TEXT("D8B4FE")));
+		const FLinearColor PurpBright = Hex(TEXT("D8B4FE"));
+		const bool bShowReconnect = Online && Online->HasReconnectSession();
 
-		MenuOnlineSwitchLanRect = FBox2f(FVector2f(BtnX + 18.f, CurY + 252.f), FVector2f(BtnX + BtnW - 18.f, CurY + 300.f));
-		const bool bSwHov = MenuOnlineSwitchLanRect.IsInside(MouseRef);
-		D.L = BaseL + 1;
-		D.ChamferGradV(MenuOnlineSwitchLanRect.Min.X, MenuOnlineSwitchLanRect.Min.Y, MenuOnlineSwitchLanRect.GetSize().X, 48.f, 8.f, 3.f, 8.f, 3.f,
-			bSwHov ? Cyan : Blue, bSwHov ? Blue : Hex(TEXT("115A94")));
-		D.ChamferStroke(MenuOnlineSwitchLanRect.Min.X, MenuOnlineSwitchLanRect.Min.Y, MenuOnlineSwitchLanRect.GetSize().X, 48.f, 8.f, 3.f, 8.f, 3.f,
-			bSwHov ? White : WithA(Cyan, 0.7f), 1.3f);
-		D.L = BaseL + 2;
-		D.TextV(TEXT("OPEN LAN LOBBY NOW  \u2192"), MenuOnlineSwitchLanRect.GetCenter().X, MenuOnlineSwitchLanRect.GetCenter().Y, Font(TEXT("Black"), 10.5f), White, EAlign::Center);
+		// 0. Optional 1-Click Reconnect Banner (shown when an active online match session can be reclaimed)
+		if (bShowReconnect)
+		{
+			const float RecH = 66.f;
+			const float DismissS = 20.f;
+			MenuOnlineDismissReconnectRect = FBox2f(
+				FVector2f(BtnX + BtnW - DismissS - 8.f, CurY + 6.f),
+				FVector2f(BtnX + BtnW - 8.f, CurY + 6.f + DismissS));
+			const float RecBtnW = 104.f, RecBtnH = 28.f;
+			MenuOnlineReconnectRect = FBox2f(
+				FVector2f(BtnX + BtnW - RecBtnW - 10.f, CurY + 31.f),
+				FVector2f(BtnX + BtnW - 10.f, CurY + 31.f + RecBtnH));
+			const bool bRecHov = MenuOnlineReconnectRect.IsInside(MouseRef);
+			const bool bDisHov = MenuOnlineDismissReconnectRect.IsInside(MouseRef);
 
-		CurY += CardH + 16.f;
+			D.L = BaseL + 1;
+			D.ChamferGradV(BtnX, CurY, BtnW, RecH, 9.f, 3.f, 9.f, 3.f, Hex(TEXT("24200B"), 0.94f), Hex(TEXT("08221A"), 0.96f));
+			D.Rect(BtnX, CurY + 7.f, 4.f, RecH - 14.f, WithA(Gold, 0.72f + 0.28f * Pulse));
+			D.ChamferStroke(BtnX, CurY, BtnW, RecH, 9.f, 3.f, 9.f, 3.f, WithA(bRecHov ? Emerald : Gold, 0.88f), 1.4f);
+			D.Disc(FVector2f(BtnX + 15.f, CurY + 15.f), 3.6f, WithA(Emerald, Pulse));
+			// Dismiss [X] button
+			D.Chamfer(MenuOnlineDismissReconnectRect.Min.X, MenuOnlineDismissReconnectRect.Min.Y, DismissS, DismissS, 4.f, 2.f, 4.f, 2.f,
+				bDisHov ? WithA(KWUI::Red, 0.75f) : Hex(TEXT("0C1D2A"), 0.9f));
+			D.Line(MenuOnlineDismissReconnectRect.GetCenter() + FVector2f(-4.f, -4.f), MenuOnlineDismissReconnectRect.GetCenter() + FVector2f(4.f, 4.f), bDisHov ? White : Silver, 1.5f);
+			D.Line(MenuOnlineDismissReconnectRect.GetCenter() + FVector2f(4.f, -4.f), MenuOnlineDismissReconnectRect.GetCenter() + FVector2f(-4.f, 4.f), bDisHov ? White : Silver, 1.5f);
+			// [RECONNECT] CTA button
+			D.ChamferGradV(MenuOnlineReconnectRect.Min.X, MenuOnlineReconnectRect.Min.Y, RecBtnW, RecBtnH, 5.f, 2.f, 5.f, 2.f,
+				bRecHov ? Hex(TEXT("34D399")) : Hex(TEXT("10B981")), bRecHov ? Hex(TEXT("059669")) : Hex(TEXT("047857")));
+			D.ChamferStroke(MenuOnlineReconnectRect.Min.X, MenuOnlineReconnectRect.Min.Y, RecBtnW, RecBtnH, 5.f, 2.f, 5.f, 2.f,
+				bRecHov ? White : WithA(Emerald, 0.9f), 1.2f);
+
+			D.L = BaseL + 2;
+			D.TextV(TEXT("ACTIVE MATCH  \u00B7  RECONNECT TO HERO"), BtnX + 25.f, CurY + 15.f, Font(TEXT("Black"), 7.4f), Gold);
+			FString RecSummary = Online->GetReconnectSummary();
+			if (RecSummary.IsEmpty()) { RecSummary = TEXT("Online Arena Match"); }
+			if (RecSummary.Len() > 31) { RecSummary = RecSummary.Left(29) + TEXT(".."); }
+			D.Text(RecSummary, BtnX + 14.f, CurY + 28.f, Font(TEXT("Bold"), 7.9f), White);
+			D.Text(TEXT("Position, skills & build preserved"), BtnX + 14.f, CurY + 46.f, Font(TEXT("Medium"), 6.5f), Hex(TEXT("A7F3D0")));
+			D.TextV(TEXT("RECONNECT"), MenuOnlineReconnectRect.GetCenter().X, MenuOnlineReconnectRect.GetCenter().Y,
+				Font(TEXT("Black"), 7.8f), White, EAlign::Center);
+
+			CurY += RecH + 8.f;
+		}
+
+		// 1. Primary Purple-to-Cyan High-Impact CTA: HOST ONLINE LOBBY
+		const float HostH = 66.f;
+		MenuOnlineHostRect = FBox2f(FVector2f(BtnX, CurY), FVector2f(BtnX + BtnW, CurY + HostH));
+		const bool bHostHov = MenuOnlineHostRect.IsInside(MouseRef);
+		const bool bConnecting = Online && Online->bIsConnecting;
+		D.L = BaseL + 1;
+		D.Chamfer(BtnX + 2.f, CurY + 3.f, BtnW, HostH, 12.f, 4.f, 12.f, 4.f, WithA(Purp, bHostHov ? 0.48f : 0.30f));
+		D.ChamferGradV(BtnX, CurY, BtnW, HostH, 12.f, 4.f, 12.f, 4.f,
+			bHostHov ? Hex(TEXT("9333EA")) : Hex(TEXT("7C3AED")),
+			bHostHov ? Hex(TEXT("1D8FE1")) : Hex(TEXT("3B1764")));
+		D.Rect(BtnX, CurY + 9.f, 4.f, HostH - 18.f, bHostHov ? White : Cyan);
+		D.ChamferStroke(BtnX, CurY, BtnW, HostH, 12.f, 4.f, 12.f, 4.f, bHostHov ? White : WithA(Cyan, 0.65f), 1.5f);
+		D.Chamfer(BtnX + 14.f, CurY + 13.f, 40.f, 40.f, 6.f, 6.f, 6.f, 6.f, FLinearColor(0.f, 0.f, 0.f, 0.26f));
+		DrawPlayTriangle(D, FVector2f(BtnX + 34.f, CurY + 33.f), 9.0f, White);
+		D.L = BaseL + 2;
+		D.Text(bConnecting ? TEXT("CONNECTING TO SERVER...") : TEXT("HOST ONLINE LOBBY"),
+			BtnX + 66.f, CurY + 11.f, Font(TEXT("Black"), 14.0f), White);
+		D.Text(FString::Printf(TEXT("%dv%d  \u00B7  First to %d  \u00B7  %s"),
+			MenuTeamSize, MenuTeamSize, MenuKillLimit,
+			MenuMapIndex == 1 ? TEXT("3-Lane Cyber Rift") : TEXT("Classic Coliseum")),
+			BtnX + 66.f, CurY + 37.f, Font(TEXT("Medium"), 7.8f), Hex(TEXT("EEF2FF")));
+		D.TextV(TEXT("\u25B6"), BtnX + BtnW - 18.f, CurY + HostH * 0.5f, Font(TEXT("Black"), 12.f), White, EAlign::Right);
+
+		// 2. Game Server Endpoint + Live Ping Card
+		CurY += HostH + 8.f;
+		const float SrvCardH = 72.f;
+		const bool bPinging = Online && Online->IsPinging();
+		const bool bReachable = Online && Online->IsServerReachable();
+		const int32 PingMs = Online ? Online->GetServerPingMs() : 0;
+		const bool bDedCapable = Online && Online->IsServerDedicatedCapable();
+		D.L = BaseL + 1;
+		D.Chamfer(BtnX, CurY, BtnW, SrvCardH, 10.f, 4.f, 10.f, 4.f, Hex(TEXT("071A29"), 0.86f));
+		D.ChamferStroke(BtnX, CurY, BtnW, SrvCardH, 10.f, 4.f, 10.f, 4.f,
+			bOnlineServerFocused ? Cyan : WithA(Purp, 0.72f), bOnlineServerFocused ? 1.5f : 1.1f);
+		D.Rect(BtnX + 12.f, CurY, 92.f, 2.f, Purp);
+
+		// Live status pill (top-right of Game Server card)
+		FString SrvPillTxt;
+		FLinearColor SrvPillCol;
+		if (bPinging)
+		{
+			SrvPillTxt = TEXT("CHECKING...");
+			SrvPillCol = Gold;
+		}
+		else if (bReachable)
+		{
+			SrvPillTxt = PingMs > 0 ? FString::Printf(TEXT("ONLINE \u00B7 %dms"), PingMs) : TEXT("ONLINE");
+			SrvPillCol = (PingMs <= 0 || PingMs < 100) ? Emerald : (PingMs < 180 ? Gold : Hex(TEXT("FF6B70")));
+		}
+		else
+		{
+			SrvPillTxt = TEXT("OFFLINE");
+			SrvPillCol = Hex(TEXT("FF6B70"));
+		}
+		const FSlateFontInfo PillFont = Font(TEXT("Black"), 6.7f);
+		const float SrvPillW = D.Measure(SrvPillTxt, PillFont).X + 24.f;
+		const float SrvPillX = BtnX + BtnW - 12.f - SrvPillW;
+		D.Chamfer(SrvPillX, CurY + 5.f, SrvPillW, 18.f, 4.f, 2.f, 4.f, 2.f, WithA(SrvPillCol, 0.16f));
+		D.ChamferStroke(SrvPillX, CurY + 5.f, SrvPillW, 18.f, 4.f, 2.f, 4.f, 2.f, WithA(SrvPillCol, 0.78f), 1.f);
+		D.Disc(FVector2f(SrvPillX + 8.f, CurY + 14.f), 3.0f, WithA(SrvPillCol, (bPinging || bReachable) ? Pulse : 0.9f));
+
+		if (bReachable && bDedCapable)
+		{
+			D.Chamfer(BtnX + 96.f, CurY + 6.f, 64.f, 16.f, 3.f, 2.f, 3.f, 2.f, WithA(Cyan, 0.16f));
+			D.ChamferStroke(BtnX + 96.f, CurY + 6.f, 64.f, 16.f, 3.f, 2.f, 3.f, 2.f, WithA(Cyan, 0.65f), 0.9f);
+		}
+
+		// Editable URL input box + [PING]/[SAVE] button
+		const float PingBtnW = 72.f;
+		const float UrlBoxW = BtnW - 24.f - PingBtnW - 6.f;
+		const float UrlBoxY = CurY + 29.f;
+		const float UrlBoxH = 34.f;
+		MenuOnlineServerRect = FBox2f(FVector2f(BtnX + 12.f, UrlBoxY), FVector2f(BtnX + 12.f + UrlBoxW, UrlBoxY + UrlBoxH));
+		MenuOnlinePingRect = FBox2f(FVector2f(MenuOnlineServerRect.Max.X + 6.f, UrlBoxY), FVector2f(BtnX + BtnW - 12.f, UrlBoxY + UrlBoxH));
+		const bool bPingHov = MenuOnlinePingRect.IsInside(MouseRef);
+		const FString SavedUrl = Online ? Online->GetServerApiUrl() : FString();
+		const FString CurUrlTrim = OnlineServerInput.TrimStartAndEnd();
+		const bool bUrlDirty = !CurUrlTrim.IsEmpty() && !SavedUrl.IsEmpty() && !CurUrlTrim.Equals(SavedUrl, ESearchCase::IgnoreCase);
+
+		D.Chamfer(MenuOnlineServerRect.Min.X, UrlBoxY, UrlBoxW, UrlBoxH, 5.f, 2.f, 5.f, 2.f,
+			bOnlineServerFocused ? Hex(TEXT("0B2840"), 0.96f) : Hex(TEXT("05121D"), 0.92f));
+		D.ChamferStroke(MenuOnlineServerRect.Min.X, UrlBoxY, UrlBoxW, UrlBoxH, 5.f, 2.f, 5.f, 2.f,
+			bOnlineServerFocused ? Cyan : Hex(TEXT("22618A"), 0.75f), bOnlineServerFocused ? 1.6f : 1.1f);
+		D.ChamferGradV(MenuOnlinePingRect.Min.X, UrlBoxY, PingBtnW, UrlBoxH, 5.f, 2.f, 5.f, 2.f,
+			bUrlDirty ? (bPingHov ? Cyan : Hex(TEXT("1D8FE1"))) : (bPingHov ? Purp : Hex(TEXT("5B21B6"))),
+			bUrlDirty ? Hex(TEXT("0F5185")) : Hex(TEXT("2E1065")));
+		D.ChamferStroke(MenuOnlinePingRect.Min.X, UrlBoxY, PingBtnW, UrlBoxH, 5.f, 2.f, 5.f, 2.f,
+			bPingHov ? White : (bUrlDirty ? Cyan : WithA(PurpBright, 0.78f)), 1.2f);
+
+		D.L = BaseL + 2;
+		D.TextV(TEXT("GAME SERVER"), BtnX + 14.f, CurY + 14.f, Font(TEXT("Black"), 7.3f), Hex(TEXT("8FB3CC")));
+		if (bReachable && bDedCapable)
+		{
+			D.TextV(TEXT("DEDICATED"), BtnX + 128.f, CurY + 14.f, Font(TEXT("Black"), 6.0f), Cyan, EAlign::Center);
+		}
+		D.TextV(SrvPillTxt, SrvPillX + 15.f, CurY + 14.f, PillFont, SrvPillCol);
+
+		const bool bUrlCaret = bOnlineServerFocused && FMath::Fmod((float)Now() * 2.2f, 2.f) < 1.f;
+		FString UrlShown = OnlineServerInput;
+		if (UrlShown.IsEmpty() && !bOnlineServerFocused)
+		{
+			UrlShown = TEXT("http://100.67.151.48:8090");
+		}
+		else
+		{
+			if (UrlShown.Len() > 38)
+			{
+				UrlShown = bOnlineServerFocused ? (TEXT("..") + UrlShown.Right(36)) : (UrlShown.Left(36) + TEXT(".."));
+			}
+			if (bUrlCaret) { UrlShown += TEXT("|"); }
+		}
+		D.TextV(UrlShown, MenuOnlineServerRect.Min.X + 8.f, UrlBoxY + UrlBoxH * 0.5f, Font(TEXT("Bold"), 7.8f),
+			OnlineServerInput.IsEmpty() && !bOnlineServerFocused ? Hex(TEXT("5C768A")) : White);
+		D.TextV(bUrlDirty ? TEXT("SAVE") : TEXT("PING"), MenuOnlinePingRect.GetCenter().X, MenuOnlinePingRect.GetCenter().Y,
+			Font(TEXT("Black"), 8.2f), White, EAlign::Center);
+
+		// 3. Compact Match Settings Card (Team Size, Kill Limit, Join Team, Arena Map + AI Bots toggle)
+		CurY += SrvCardH + 8.f;
+		const float OnSetH = 208.f;
+		D.L = BaseL + 1;
+		D.Chamfer(BtnX, CurY, BtnW, OnSetH, 10.f, 4.f, 10.f, 4.f, Hex(TEXT("071A29"), 0.84f));
+		D.ChamferStroke(BtnX, CurY, BtnW, OnSetH, 10.f, 4.f, 10.f, 4.f, Hex(TEXT("22618A"), 0.72f), 1.1f);
+		D.Rect(BtnX + 12.f, CurY, 84.f, 2.f, Cyan);
+
+		// Compact AI BOTS toggle pill in header
+		const float AiW = 108.f, AiH = 18.f;
+		MenuFillBotsRect = FBox2f(FVector2f(BtnX + BtnW - 14.f - AiW, CurY + 5.f), FVector2f(BtnX + BtnW - 14.f, CurY + 5.f + AiH));
+		const bool bOnAiHov = MenuFillBotsRect.IsInside(MouseRef);
+		D.Chamfer(MenuFillBotsRect.Min.X, MenuFillBotsRect.Min.Y, AiW, AiH, 4.f, 2.f, 4.f, 2.f,
+			MenuFillBots ? WithA(Emerald, 0.25f) : WithA(KWUI::Red, 0.28f));
+		D.ChamferStroke(MenuFillBotsRect.Min.X, MenuFillBotsRect.Min.Y, AiW, AiH, 4.f, 2.f, 4.f, 2.f,
+			bOnAiHov ? White : (MenuFillBots ? Emerald : Hex(TEXT("FF6B70"))), 1.1f);
+
+		D.L = BaseL + 2;
+		D.TextV(TEXT("MATCH SETTINGS"), BtnX + 14.f, CurY + 14.f, Font(TEXT("Black"), 7.4f), Cyan);
+		D.TextV(MenuFillBots ? TEXT("AI BOTS: ON") : TEXT("AI BOTS: OFF"), MenuFillBotsRect.GetCenter().X, MenuFillBotsRect.GetCenter().Y,
+			Font(TEXT("Black"), 6.6f), MenuFillBots ? Emerald : Hex(TEXT("FF9A9E")), EAlign::Center);
+
+		const float PillGap = 6.f;
+		const float PillW5 = (BtnW - 28.f - PillGap * 4.f) / 5.f;
+		const float PillW4 = (BtnW - 28.f - PillGap * 3.f) / 4.f;
+		const float PillH = 26.f;
+		D.Text(TEXT("TEAM SIZE"), BtnX + 14.f, CurY + 28.f, Font(TEXT("Bold"), 6.6f), Hex(TEXT("8FB3CC")));
+		for (int32 I = 0; I < 5; ++I)
+		{
+			const float PX = BtnX + 14.f + I * (PillW5 + PillGap);
+			const float PY = CurY + 41.f;
+			MenuTeamRects[I] = FBox2f(FVector2f(PX, PY), FVector2f(PX + PillW5, PY + PillH));
+			const bool bAct = MenuTeamSize == TeamChoices[I];
+			const bool bHov = MenuTeamRects[I].IsInside(MouseRef);
+			D.L = BaseL + 1;
+			D.Chamfer(PX, PY, PillW5, PillH, 5.f, 2.f, 5.f, 2.f,
+				bAct ? Hex(TEXT("1D8FE1"), 0.36f) : (bHov ? Hex(TEXT("22618A"), 0.55f) : Hex(TEXT("0C263B"), 0.85f)));
+			D.ChamferStroke(PX, PY, PillW5, PillH, 5.f, 2.f, 5.f, 2.f,
+				bAct ? Cyan : (bHov ? Light : Hex(TEXT("22618A"), 0.65f)), bAct ? 1.5f : 1.f);
+			D.L = BaseL + 2;
+			D.TextV(FString::Printf(TEXT("%dv%d"), TeamChoices[I], TeamChoices[I]),
+				PX + PillW5 * 0.5f, PY + PillH * 0.5f, Font(TEXT("Black"), 8.0f), bAct ? White : Silver, EAlign::Center);
+		}
+
+		D.L = BaseL + 2;
+		D.Text(TEXT("KILL LIMIT"), BtnX + 14.f, CurY + 72.f, Font(TEXT("Bold"), 6.6f), Hex(TEXT("8FB3CC")));
+		for (int32 I = 0; I < 4; ++I)
+		{
+			const float PX = BtnX + 14.f + I * (PillW4 + PillGap);
+			const float PY = CurY + 85.f;
+			MenuKillRects[I] = FBox2f(FVector2f(PX, PY), FVector2f(PX + PillW4, PY + PillH));
+			const bool bAct = MenuKillLimit == KillChoices[I];
+			const bool bHov = MenuKillRects[I].IsInside(MouseRef);
+			D.L = BaseL + 1;
+			D.Chamfer(PX, PY, PillW4, PillH, 5.f, 2.f, 5.f, 2.f,
+				bAct ? WithA(KWUI::Red, 0.38f) : (bHov ? Hex(TEXT("22618A"), 0.55f) : Hex(TEXT("0C263B"), 0.85f)));
+			D.ChamferStroke(PX, PY, PillW4, PillH, 5.f, 2.f, 5.f, 2.f,
+				bAct ? Hex(TEXT("FF5A5F")) : (bHov ? Light : Hex(TEXT("22618A"), 0.65f)), bAct ? 1.5f : 1.f);
+			D.L = BaseL + 2;
+			D.TextV(FString::Printf(TEXT("%d"), KillChoices[I]),
+				PX + PillW4 * 0.5f, PY + PillH * 0.5f, Font(TEXT("Black"), 8.6f), bAct ? White : Silver, EAlign::Center);
+		}
+
+		D.L = BaseL + 2;
+		D.Text(TEXT("JOIN TEAM"), BtnX + 14.f, CurY + 116.f, Font(TEXT("Bold"), 6.6f), Hex(TEXT("8FB3CC")));
+		static const TCHAR* OnlineTeamNames[4] = { TEXT("AUTO"), TEXT("RED"), TEXT("BLUE"), TEXT("SPECTATE") };
+		static const int32 OnlineTeamVals[4] = { -1, 0, 1, 2 };
+		for (int32 I = 0; I < 4; ++I)
+		{
+			const float PX = BtnX + 14.f + I * (PillW4 + PillGap);
+			const float PY = CurY + 129.f;
+			MenuLanTeamRects[I] = FBox2f(FVector2f(PX, PY), FVector2f(PX + PillW4, PY + PillH));
+			const bool bAct = MenuLanPreferredTeam == OnlineTeamVals[I];
+			const bool bHov = MenuLanTeamRects[I].IsInside(MouseRef);
+			const FLinearColor TC = I == 1 ? KWUI::Red : (I == 2 ? Blue : (I == 3 ? Purp : Cyan));
+			D.L = BaseL + 1;
+			D.Chamfer(PX, PY, PillW4, PillH, 5.f, 2.f, 5.f, 2.f,
+				bAct ? WithA(TC, 0.36f) : (bHov ? Hex(TEXT("22618A"), 0.55f) : Hex(TEXT("0C263B"), 0.85f)));
+			D.ChamferStroke(PX, PY, PillW4, PillH, 5.f, 2.f, 5.f, 2.f,
+				bAct ? TC : (bHov ? Light : Hex(TEXT("22618A"), 0.65f)), bAct ? 1.5f : 1.f);
+			D.L = BaseL + 2;
+			D.TextV(OnlineTeamNames[I], PX + PillW4 * 0.5f, PY + PillH * 0.5f, Font(TEXT("Black"), I == 3 ? 6.9f : 7.8f), bAct ? White : Silver, EAlign::Center);
+		}
+
+		D.L = BaseL + 2;
+		D.Text(TEXT("ARENA MAP"), BtnX + 14.f, CurY + 160.f, Font(TEXT("Bold"), 6.6f), Hex(TEXT("8FB3CC")));
+		const float OnMapW = (BtnW - 28.f - PillGap) * 0.5f;
+		static const TCHAR* OnlineMapNames[2] = { TEXT("CLASSIC COLISEUM"), TEXT("3-LANE CYBER RIFT") };
+		for (int32 I = 0; I < 2; ++I)
+		{
+			const float PX = BtnX + 14.f + I * (OnMapW + PillGap);
+			const float PY = CurY + 173.f;
+			MenuMapRects[I] = FBox2f(FVector2f(PX, PY), FVector2f(PX + OnMapW, PY + PillH));
+			const bool bAct = MenuMapIndex == I;
+			const bool bHov = MenuMapRects[I].IsInside(MouseRef);
+			const FLinearColor MC = I == 1 ? Lerp(Cyan, Purp, 0.38f) : Gold;
+			D.L = BaseL + 1;
+			D.Chamfer(PX, PY, OnMapW, PillH, 5.f, 2.f, 5.f, 2.f,
+				bAct ? WithA(MC, 0.32f) : (bHov ? Hex(TEXT("22618A"), 0.55f) : Hex(TEXT("0C263B"), 0.85f)));
+			D.ChamferStroke(PX, PY, OnMapW, PillH, 5.f, 2.f, 5.f, 2.f,
+				bAct ? MC : (bHov ? Light : Hex(TEXT("22618A"), 0.65f)), bAct ? 1.5f : 1.f);
+			D.L = BaseL + 2;
+			D.TextV(OnlineMapNames[I], PX + OnMapW * 0.5f, PY + PillH * 0.5f, Font(TEXT("Black"), 7.4f), bAct ? White : Silver, EAlign::Center);
+		}
+
+		// 4. Live ONLINE ROOMS (N) List Card (3 rows normal, 2 rows when Reconnect Banner is shown)
+		CurY += OnSetH + 8.f;
+		const int32 MaxRoomsShown = bShowReconnect ? 2 : 3;
+		const float RoomsH = bShowReconnect ? 126.f : 168.f;
+		static const TArray<FKWOnlineRoomInfo> EmptyOnlineRooms;
+		const TArray<FKWOnlineRoomInfo>& Rooms = Online ? Online->GetRooms() : EmptyOnlineRooms;
+		const bool bRefreshing = Online && Online->IsRefreshingRooms();
+
+		D.L = BaseL + 1;
+		D.Chamfer(BtnX, CurY, BtnW, RoomsH, 10.f, 4.f, 10.f, 4.f, Hex(TEXT("071A29"), 0.86f));
+		D.ChamferStroke(BtnX, CurY, BtnW, RoomsH, 10.f, 4.f, 10.f, 4.f, WithA(Purp, 0.72f), 1.1f);
+		D.Disc(FVector2f(BtnX + 18.f, CurY + 17.f), 3.6f, WithA(bReachable ? Emerald : Purp, Pulse));
+
+		MenuOnlineRefreshRect = FBox2f(FVector2f(BtnX + BtnW - 82.f, CurY + 6.f), FVector2f(BtnX + BtnW - 12.f, CurY + 28.f));
+		const bool bRefHov = MenuOnlineRefreshRect.IsInside(MouseRef);
+		D.Chamfer(MenuOnlineRefreshRect.Min.X, MenuOnlineRefreshRect.Min.Y, 70.f, 22.f, 4.f, 2.f, 4.f, 2.f,
+			bRefHov ? WithA(Purp, 0.65f) : Hex(TEXT("0D263A"), 0.92f));
+		D.ChamferStroke(MenuOnlineRefreshRect.Min.X, MenuOnlineRefreshRect.Min.Y, 70.f, 22.f, 4.f, 2.f, 4.f, 2.f,
+			bRefHov ? Cyan : WithA(Purp, 0.75f), 1.f);
+
+		D.L = BaseL + 2;
+		D.TextV(FString::Printf(TEXT("ONLINE ROOMS (%d)"), Rooms.Num()), BtnX + 28.f, CurY + 17.f, Font(TEXT("Black"), 8.2f), PurpBright);
+		D.TextV(bRefreshing ? TEXT("SYNC...") : TEXT("REFRESH"), MenuOnlineRefreshRect.GetCenter().X, MenuOnlineRefreshRect.GetCenter().Y,
+			Font(TEXT("Black"), 6.7f), bRefHov ? White : Silver, EAlign::Center);
+
+		if (Rooms.Num() == 0)
+		{
+			const float EmptyMidY = CurY + 30.f + (RoomsH - 30.f) * 0.5f;
+			D.L = BaseL + 2;
+			D.TextV(bRefreshing ? TEXT("Fetching live online rooms...") : TEXT("No active online rooms yet"),
+				BtnX + BtnW * 0.5f, EmptyMidY - 10.f, Font(TEXT("Bold"), 8.4f), Silver, EAlign::Center);
+			D.TextV((Online && !bReachable && !bPinging)
+				? TEXT("Check GAME SERVER URL above & click PING")
+				: TEXT("Click HOST ONLINE LOBBY above to create one on your server"),
+				BtnX + BtnW * 0.5f, EmptyMidY + 11.f, Font(TEXT("Medium"), 7.0f), Hex(TEXT("7FA6C2")), EAlign::Center);
+		}
+		else
+		{
+			const int32 ShowCount = FMath::Min(MaxRoomsShown, Rooms.Num());
+			for (int32 I = 0; I < ShowCount; ++I)
+			{
+				const FKWOnlineRoomInfo& Rm = Rooms[I];
+				const float RowY = CurY + 32.f + I * 42.f;
+				const float RowH = 38.f;
+				const FBox2f RowR(FVector2f(BtnX + 12.f, RowY), FVector2f(BtnX + BtnW - 12.f, RowY + RowH));
+				const float JoinW = 46.f, WatchW = 52.f;
+				const float Jx = RowR.Max.X - JoinW - 6.f;
+				const float Wx = Jx - WatchW - 5.f;
+				const FBox2f WatchR(FVector2f(Wx, RowY + 7.f), FVector2f(Wx + WatchW, RowY + 31.f));
+				MenuOnlineRoomRects.Add(RowR);
+				MenuOnlineWatchRects.Add(WatchR);
+				MenuOnlineRoomEndpoints.Add(!Rm.ConnectEndpoint.IsEmpty() ? Rm.ConnectEndpoint : Rm.RoomId);
+				const FString RmTitle = !Rm.RoomName.IsEmpty() ? Rm.RoomName : (!Rm.HostName.IsEmpty() ? Rm.HostName : Rm.RoomId);
+				MenuOnlineRoomNames.Add(RmTitle);
+				MenuOnlineRoomRelays.Add(Rm.WsRelayUrl);
+
+				const bool bWatchHov = WatchR.IsInside(MouseRef);
+				const bool bRowHov = RowR.IsInside(MouseRef) && !bWatchHov;
+				const bool bCompat = Rm.IsCompatibleBuild();
+				D.L = BaseL + 1;
+				D.Chamfer(RowR.Min.X, RowR.Min.Y, RowR.GetSize().X, RowH, 6.f, 2.f, 6.f, 2.f,
+					(bRowHov || bWatchHov) ? WithA(Purp, 0.24f) : Hex(TEXT("0B2133"), 0.92f));
+				D.ChamferStroke(RowR.Min.X, RowR.Min.Y, RowR.GetSize().X, RowH, 6.f, 2.f, 6.f, 2.f,
+					bWatchHov ? PurpBright : (bRowHov ? Cyan : Hex(TEXT("22618A"), 0.65f)), 1.1f);
+				// DEDICATED / HOSTED micro-tag pill
+				const FString DisplayTitle = RmTitle.Len() > 16 ? (RmTitle.Left(15) + TEXT("..")) : RmTitle;
+				const FSlateFontInfo TitleRowF = Font(TEXT("Black"), 7.7f);
+				const float TagX = RowR.Min.X + 8.f + D.Measure(DisplayTitle, TitleRowF).X + 6.f;
+				const TCHAR* HostTag = Rm.bIsDedicated ? TEXT("DEDICATED") : TEXT("HOSTED");
+				const float TagW = Rm.bIsDedicated ? 54.f : 42.f;
+				const FLinearColor TagCol = Rm.bIsDedicated ? Cyan : Gold;
+				if (TagX + TagW < Wx - 6.f)
+				{
+					D.Chamfer(TagX, RowY + 4.f, TagW, 13.f, 3.f, 1.f, 3.f, 1.f, WithA(TagCol, 0.18f));
+					D.ChamferStroke(TagX, RowY + 4.f, TagW, 13.f, 3.f, 1.f, 3.f, 1.f, WithA(TagCol, 0.72f), 0.9f);
+				}
+				// WATCH chip
+				D.Chamfer(WatchR.Min.X, WatchR.Min.Y, WatchW, 24.f, 4.f, 2.f, 4.f, 2.f,
+					bWatchHov ? Purp : Hex(TEXT("581C87"), 0.92f));
+				D.ChamferStroke(WatchR.Min.X, WatchR.Min.Y, WatchW, 24.f, 4.f, 2.f, 4.f, 2.f,
+					bWatchHov ? White : WithA(PurpBright, 0.85f), 1.f);
+				// JOIN chip
+				D.Chamfer(Jx, RowY + 7.f, JoinW, 24.f, 4.f, 2.f, 4.f, 2.f,
+					!bCompat ? Hex(TEXT("7F1D1D"), 0.9f) : (bRowHov ? Emerald : Hex(TEXT("1D8FE1"), 0.92f)));
+
+				D.L = BaseL + 2;
+				D.Text(DisplayTitle, RowR.Min.X + 8.f, RowY + 4.f, TitleRowF, White);
+				if (TagX + TagW < Wx - 6.f)
+				{
+					D.TextV(HostTag, TagX + TagW * 0.5f, RowY + 10.5f, Font(TEXT("Black"), 5.5f), TagCol, EAlign::Center);
+				}
+				const FString PhaseBadge = !bCompat ? TEXT("OLD BUILD")
+					: (Rm.Phase.Equals(TEXT("LOBBY"), ESearchCase::IgnoreCase) ? TEXT("IN LOBBY")
+						: ((Rm.Phase.Equals(TEXT("PICKING"), ESearchCase::IgnoreCase) || Rm.Phase.Equals(TEXT("DRAFT"), ESearchCase::IgnoreCase)) ? TEXT("DRAFT") : TEXT("LIVE")));
+				const FLinearColor PhaseCol = !bCompat ? Hex(TEXT("FF6B70"))
+					: (Rm.Phase.Equals(TEXT("LOBBY"), ESearchCase::IgnoreCase) ? Cyan
+						: ((Rm.Phase.Equals(TEXT("PICKING"), ESearchCase::IgnoreCase) || Rm.Phase.Equals(TEXT("DRAFT"), ESearchCase::IgnoreCase)) ? Gold : Emerald));
+				const TCHAR* MapTag = Rm.MapName.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase) ? TEXT("3-Lane") : TEXT("Classic");
+				D.Text(FString::Printf(TEXT("%s \u00B7 %dv%d \u00B7 %d/%dP \u00B7 %s"),
+					*PhaseBadge, Rm.TeamSize, Rm.TeamSize, Rm.PlayerCount, Rm.MaxPlayers, MapTag),
+					RowR.Min.X + 8.f, RowY + 21.f, Font(TEXT("Medium"), 6.7f), PhaseCol);
+				D.TextV(TEXT("WATCH"), WatchR.GetCenter().X, WatchR.GetCenter().Y, Font(TEXT("Black"), 6.9f), White, EAlign::Center);
+				D.TextV(TEXT("JOIN"), Jx + JoinW * 0.5f, RowY + 19.f, Font(TEXT("Black"), 7.1f), White, EAlign::Center);
+			}
+		}
+
+		// 5. Live Status / Error Banner (20s error alert box, 8s info line)
+		CurY += RoomsH + 8.f;
+		const double StatusDuration = (Online && Online->bLastStatusIsError) ? 20.0 : 8.0;
+		const bool bShowStatus = Online && !Online->LastStatusMessage.IsEmpty() && (FPlatformTime::Seconds() - Online->LastStatusTime) < StatusDuration;
+		if (bShowStatus)
+		{
+			if (Online->bLastStatusIsError)
+			{
+				D.L = BaseL + 1;
+				D.Chamfer(BtnX, CurY - 2.f, BtnW, 30.f, 5.f, 2.f, 5.f, 2.f, Hex(TEXT("3B0B10"), 0.94f));
+				D.ChamferStroke(BtnX, CurY - 2.f, BtnW, 30.f, 5.f, 2.f, 5.f, 2.f, Hex(TEXT("FF5A5F"), 0.9f), 1.2f);
+				D.L = BaseL + 2;
+				D.TextV(Online->LastStatusMessage.Left(64), BtnX + 8.f, CurY + 13.f, Font(TEXT("Bold"), 7.0f), Hex(TEXT("FFD0D2")));
+				CurY += 34.f;
+			}
+			else
+			{
+				D.L = BaseL + 2;
+				D.Text(Online->LastStatusMessage.Left(66), BtnX + 4.f, CurY, Font(TEXT("Bold"), 7.4f), Gold);
+				CurY += 20.f;
+			}
+		}
+		else
+		{
+			CurY += 10.f;
+		}
+
+		// 6. Compact Utility Row: OPTIONS | QUIT GAME
 		const float UtilW = (BtnW - 8.f) * 0.5f;
-		const float UtilH = 46.f;
+		const float UtilH = 42.f;
 		MenuControlsRect = FBox2f(FVector2f(BtnX, CurY), FVector2f(BtnX + UtilW, CurY + UtilH));
 		MenuQuitRect = FBox2f(FVector2f(BtnX + UtilW + 8.f, CurY), FVector2f(BtnX + BtnW, CurY + UtilH));
 		const bool bCtrlHov = MenuControlsRect.IsInside(MouseRef);
@@ -1165,16 +1560,18 @@ void AKWHUD::PaintPauseMenu(FKWDraw& D)
 {
 	const int32 BaseL = D.L;
 	const AKWGameState* GS = GetKWGameState();
-	const bool bIsLan = GS && GS->IsLanMatch();
+	const bool bIsOnline = GS && GS->GetSessionTransport() == EKWSessionTransport::Online;
+	const bool bIsLan = GS && GS->IsLanMatch() && !bIsOnline;
+	const bool bIsNet = bIsOnline || bIsLan;
 	const bool bIsHost = GetWorld() && GetWorld()->GetAuthGameMode<AKWGameMode>() != nullptr;
 	const bool bSpec = IsSpectating();
-	const FLinearColor AccentC = bSpec ? Hex(TEXT("A855F7")) : (bIsLan ? Cyan : KWUI::Red);
+	const FLinearColor AccentC = bSpec ? Hex(TEXT("A855F7")) : (bIsOnline ? Lerp(Cyan, Hex(TEXT("A855F7")), 0.45f) : (bIsLan ? Cyan : KWUI::Red));
 
 	D.L = BaseL;
 	D.Rect(0.f, 0.f, D.Size.X, D.Size.Y, FLinearColor(0.01f, 0.03f, 0.06f, 0.52f));
 
 	const float W = 456.f;
-	const float H = bIsLan ? (bIsHost ? 470.f : 408.f) : 434.f;
+	const float H = bIsNet ? (bIsHost ? 470.f : 408.f) : 434.f;
 	const float X = D.Size.X * 0.5f - W * 0.5f;
 	const float Y = D.Size.Y * 0.5f - H * 0.5f;
 
@@ -1189,8 +1586,8 @@ void AKWHUD::PaintPauseMenu(FKWDraw& D)
 		D.Image(BrandBrush, X + 22.f, Y + 20.f, 36.f, 36.f);
 	}
 	D.L = BaseL + 2;
-	D.Text(bSpec ? TEXT("SPECTATING LIVE MATCH  (BROADCAST)") : (bIsLan ? TEXT("LAN MULTIPLAYER  (LIVE MATCH)") : TEXT("SYSTEM MENU  (LIVE MATCH \u00B7 ESC)")), X + 68.f, Y + 18.f, Font(TEXT("Bold"), 7.8f), bSpec ? Hex(TEXT("D8B4FE")) : Cyan);
-	D.Text(bSpec ? TEXT("SPECTATOR MENU") : (bIsLan ? TEXT("LAN MATCH MENU") : TEXT("GAME MENU")), X + 68.f, Y + 34.f, Font(TEXT("Black"), 17.f), White);
+	D.Text(bSpec ? TEXT("SPECTATING LIVE MATCH  (BROADCAST)") : (bIsOnline ? TEXT("ONLINE MULTIPLAYER  (LIVE MATCH)") : (bIsLan ? TEXT("LAN MULTIPLAYER  (LIVE MATCH)") : TEXT("SYSTEM MENU  (LIVE MATCH \u00B7 ESC)"))), X + 68.f, Y + 18.f, Font(TEXT("Bold"), 7.8f), (bSpec || bIsOnline) ? Hex(TEXT("D8B4FE")) : Cyan);
+	D.Text(bSpec ? TEXT("SPECTATOR MENU") : (bIsOnline ? TEXT("ONLINE MATCH MENU") : (bIsLan ? TEXT("LAN MATCH MENU") : TEXT("GAME MENU"))), X + 68.f, Y + 34.f, Font(TEXT("Black"), 17.f), White);
 
 	PauseCloseRect = FBox2f(FVector2f(X + W - 46.f, Y + 18.f), FVector2f(X + W - 18.f, Y + 46.f));
 	const bool bCloseHov = PauseCloseRect.IsInside(MouseRef);
@@ -1201,18 +1598,34 @@ void AKWHUD::PaintPauseMenu(FKWDraw& D)
 	D.Rect(X + 20.f, Y + 72.f, W - 40.f, 1.5f, WithA(Steel, 0.7f));
 
 	float BY = Y + 92.f;
-	if (bIsLan && GS)
+	if (bIsNet && GS)
 	{
-		const FString HostStr = GS->LanHostAddress.IsEmpty() ? TEXT("LOCAL LAN") : GS->LanHostAddress;
+		const FString HostStr = !GS->LanHostAddress.IsEmpty() ? GS->LanHostAddress : (bIsOnline ? TEXT("ONLINE SERVER") : TEXT("LOCAL LAN"));
+		int32 LivePingMs = 0;
+		if (const APlayerController* PC = GetOwningPlayerController())
+		{
+			if (const APlayerState* PS = PC->PlayerState)
+			{
+				LivePingMs = FMath::Max(0, FMath::RoundToInt(PS->GetPingInMilliseconds()));
+			}
+		}
+		if (LivePingMs <= 0 && bIsOnline)
+		{
+			if (const UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this))
+			{
+				LivePingMs = FMath::Max(0, Online->GetServerPingMs());
+			}
+		}
+		const FString PingPart = LivePingMs > 0 ? FString::Printf(TEXT("  \u00B7  %dms"), LivePingMs) : FString();
 		D.L = BaseL + 1;
-		D.Chamfer(X + 24.f, Y + 82.f, W - 48.f, 30.f, 6.f, 2.f, 6.f, 2.f, Hex(TEXT("071A29"), 0.92f));
-		D.ChamferStroke(X + 24.f, Y + 82.f, W - 48.f, 30.f, 6.f, 2.f, 6.f, 2.f, WithA(Cyan, 0.65f), 1.f);
+		D.Chamfer(X + 24.f, Y + 82.f, W - 48.f, 30.f, 6.f, 2.f, 6.f, 2.f, bIsOnline ? Hex(TEXT("141028"), 0.92f) : Hex(TEXT("071A29"), 0.92f));
+		D.ChamferStroke(X + 24.f, Y + 82.f, W - 48.f, 30.f, 6.f, 2.f, 6.f, 2.f, WithA(bIsOnline ? Hex(TEXT("A855F7")) : Cyan, 0.72f), 1.f);
 		D.L = BaseL + 2;
-		D.TextV(FString::Printf(TEXT("%s  %s   \u00B7   %dP%s"),
-			bSpec ? TEXT("SPECTATING") : (bIsHost ? TEXT("HOSTING") : TEXT("CONNECTED")),
-			*HostStr, GS->GetActivePlayerCount(),
+		D.TextV(FString::Printf(TEXT("%s  %s%s   \u00B7   %dP%s"),
+			bSpec ? TEXT("SPECTATING") : (bIsOnline ? TEXT("ONLINE") : (bIsHost ? TEXT("HOSTING") : TEXT("CONNECTED"))),
+			*HostStr, *PingPart, GS->GetActivePlayerCount(),
 			GS->GetSpectatorCount() > 0 ? *FString::Printf(TEXT("  \u00B7  %d SPEC"), GS->GetSpectatorCount()) : TEXT("")),
-			X + W * 0.5f, Y + 97.f, Font(TEXT("Black"), 8.f), bSpec ? Hex(TEXT("D8B4FE")) : Cyan, EAlign::Center);
+			X + W * 0.5f, Y + 97.f, Font(TEXT("Black"), 7.8f), (bSpec || bIsOnline) ? Hex(TEXT("D8B4FE")) : Cyan, EAlign::Center);
 		BY = Y + 124.f;
 	}
 
@@ -1251,7 +1664,7 @@ void AKWHUD::PaintPauseMenu(FKWDraw& D)
 		DrawBtn(PauseRestartRect, BY, 50.f, bSpec ? TEXT("NEW AI MATCH") : TEXT("RESTART MATCH"), false, false); BY += 62.f;
 	}
 	DrawBtn(PauseControlsRect, BY, 50.f, TEXT("OPTIONS / SETTINGS"), false, false); BY += 62.f;
-	DrawBtn(PauseMainMenuRect, BY, 50.f, bIsLan ? (bIsHost ? TEXT("END LAN & MAIN MENU") : TEXT("DISCONNECT TO MENU")) : TEXT("MAIN MENU"), false, false); BY += 62.f;
+	DrawBtn(PauseMainMenuRect, BY, 50.f, bIsOnline ? (bIsHost ? TEXT("END ONLINE & MAIN MENU") : TEXT("LEAVE ONLINE MATCH")) : (bIsLan ? (bIsHost ? TEXT("END LAN & MAIN MENU") : TEXT("DISCONNECT TO MENU")) : TEXT("MAIN MENU")), false, false); BY += 62.f;
 	DrawBtn(PauseQuitRect, BY, 50.f, TEXT("QUIT GAME"), false, true);
 
 	D.L = BaseL;

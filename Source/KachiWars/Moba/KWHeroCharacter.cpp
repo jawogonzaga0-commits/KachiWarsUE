@@ -37,6 +37,10 @@ AKWHeroCharacter::AKWHeroCharacter()
 	Kind = EKWUnitKind::Hero;
 	bRegenEnabled = true;
 	RingRadiusCm = 75.f;
+	SetNetUpdateFrequency(60.f);
+	SetMinNetUpdateFrequency(15.f);
+	NetPriority = 4.0f;
+	bAlwaysRelevant = true;
 	Items = CreateDefaultSubobject<UKWItemComponent>(TEXT("Items"));
 	ClassRing = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ClassRing"));
 	ClassRing->SetupAttachment(GetCapsuleComponent());
@@ -112,6 +116,10 @@ void AKWHeroCharacter::SetPlayerControlledState(bool bInPlayerHero)
 {
 	bPlayerHero = bInPlayerHero;
 	bBot = !bInPlayerHero;
+	if (HasAuthority())
+	{
+		ForceNetUpdate();
+	}
 }
 
 void AKWHeroCharacter::BeginPlay()
@@ -120,13 +128,14 @@ void AKWHeroCharacter::BeginPlay()
 	if (!HasAuthority() && !RepClassId.IsNone())
 	{
 		ApplyClientClassVisuals();
-		OnRep_CombatStats();
+		OnClientItemsReplicated();
 	}
 }
 
 void AKWHeroCharacter::OnRep_ClassId()
 {
 	ApplyClientClassVisuals();
+	OnClientItemsReplicated();
 }
 
 void AKWHeroCharacter::OnRep_TeamId()
@@ -152,6 +161,70 @@ void AKWHeroCharacter::OnRep_CombatStats()
 	if (UCharacterMovementComponent* M = GetCharacterMovement())
 	{
 		M->MaxWalkSpeed = RepMoveSpeed;
+	}
+}
+
+void AKWHeroCharacter::OnRep_SkillRanks()
+{
+	if (!HasAuthority() && !RepClassId.IsNone())
+	{
+		if (AppliedClientClassId != RepClassId)
+		{
+			ApplyClientClassVisuals();
+		}
+		else if (Skills.Num() == 0)
+		{
+			ClassDef = UKWHeroData::GetClassDef(RepClassId);
+			Skills = UKWHeroData::GetClassSkills(ClassDef.Id);
+		}
+	}
+}
+
+void AKWHeroCharacter::OnRep_Cooldowns()
+{
+	if (!HasAuthority() && Skills.Num() == 0 && !RepClassId.IsNone())
+	{
+		ClassDef = UKWHeroData::GetClassDef(RepClassId);
+		Skills = UKWHeroData::GetClassSkills(ClassDef.Id);
+	}
+}
+
+void AKWHeroCharacter::OnClientItemsReplicated()
+{
+	if (HasAuthority())
+	{
+		return;
+	}
+	if (!RepClassId.IsNone())
+	{
+		if (AppliedClientClassId != RepClassId)
+		{
+			ApplyClientClassVisuals();
+		}
+		else if (Skills.Num() == 0)
+		{
+			ClassDef = UKWHeroData::GetClassDef(RepClassId);
+			Skills = UKWHeroData::GetClassSkills(ClassDef.Id);
+		}
+	}
+	OnRep_CombatStats();
+	if (AbilitySystem)
+	{
+		const FKWItemStats It = Items ? Items->GetItemStats() : FKWItemStats();
+		AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetCooldownReductionAttribute(), FMath::Min(0.45f, It.Cdr));
+		AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetCritMultiplierAttribute(), FMath::Max(1.75f, It.CritMult));
+		AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetSpellAmpAttribute(), CurInt * 0.0020f + It.SpellAmp);
+		AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetTenacityAttribute(), FMath::Min(0.25f, CurStr * 0.0012f));
+		if (ClassDef.AttackCD > 0.f)
+		{
+			float AsBonus = CurAgi * 0.012f + It.AttackSpeed;
+			if (OverdriveRemaining > 0.f) AsBonus += 0.35f;
+			if (LimitBreakRemaining > 0.f) AsBonus += 0.20f;
+			if (bLowHpPassive) AsBonus += 0.25f;
+			AsBonus = FMath::Min(AsBonus, 5.f);
+			const float Interval = FMath::Max(0.20f, ClassDef.AttackCD / (1.f + AsBonus));
+			AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetAttackIntervalAttribute(), Interval);
+		}
 	}
 }
 
@@ -292,6 +365,10 @@ void AKWHeroCharacter::SwapPreviewClass(FName ClassId)
 		}
 	}
 	ClassEquipment = UKWClassEquipmentComponent::EquipClass(this, ClassDef.Id, KWTeam::Color(TeamId));
+	if (HasAuthority())
+	{
+		ForceNetUpdate();
+	}
 }
 
 bool AKWHeroCharacter::IsGunHero() const
@@ -398,6 +475,10 @@ bool AKWHeroCharacter::LevelUpSkill(EKWSkillSlot Slot)
 	}
 	SkillRanks[KWSkillIndex(Slot)]++;
 	SkillPoints--;
+	if (HasAuthority())
+	{
+		ForceNetUpdate();
+	}
 	return true;
 }
 
@@ -494,6 +575,10 @@ void AKWHeroCharacter::StartCooldown(EKWSkillSlot Slot, float Seconds)
 	{
 		CooldownEnd[I] = GetSyncedTime() + Seconds;
 		CooldownTotal[I] = Seconds;
+		if (HasAuthority())
+		{
+			ForceNetUpdate();
+		}
 	}
 }
 
@@ -541,9 +626,16 @@ bool AKWHeroCharacter::CastSlot(EKWSkillSlot Slot, FVector TargetLocation, AKWUn
 	PendingTargetLocation = TargetLocation;
 	PendingTargetUnit = TargetUnit;
 	const bool bOk = AbilitySystem->TryActivateAbility(AbilityHandles[(int32)Slot]);
-	if (bOk && Slot != EKWSkillSlot::Recall)
+	if (bOk)
 	{
-		CancelRecall();
+		if (Slot != EKWSkillSlot::Recall)
+		{
+			CancelRecall();
+		}
+		if (HasAuthority())
+		{
+			ForceNetUpdate();
+		}
 	}
 	return bOk;
 }
@@ -971,6 +1063,10 @@ bool AKWHeroCharacter::BlinkTo(const FVector& Target, float MaxDistCm)
 		const FVector End = GetActorLocation() - Feet;
 		Events->SpawnVfx(TEXT("NS_FlashStep"), From - Feet, Dir.Rotation(), KWColors::Hex(TEXT("7EF4FF")), 1.1f, GetUnitRadius() * 2.f, &End);
 	}
+	if (HasAuthority())
+	{
+		ForceNetUpdate();
+	}
 	return true;
 }
 
@@ -1001,6 +1097,10 @@ void AKWHeroCharacter::TeleportViaPad(const FVector& Destination, float Cooldown
 	{
 		Events->SpawnVfx(TEXT("NS_FlashStep"), From, FRotator::ZeroRotator, KWTeam::Color(TeamId), 1.2f, GetUnitRadius() * 2.f, &Destination);
 		Events->SpawnVfx(TEXT("NS_Respawn"), Destination, FRotator::ZeroRotator, KWTeam::Color(TeamId), 0.8f, KW_M(1.5f));
+	}
+	if (HasAuthority())
+	{
+		ForceNetUpdate();
 	}
 }
 
@@ -1109,6 +1209,10 @@ void AKWHeroCharacter::Respawn(const FVector& Location, const FRotator& Rotation
 	if (AKWHeroAIController* C = GetHeroController())
 	{
 		C->OnHeroRespawned();
+	}
+	if (HasAuthority())
+	{
+		ForceNetUpdate();
 	}
 }
 

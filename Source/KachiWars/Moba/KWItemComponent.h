@@ -98,11 +98,13 @@ protected:
 	void InventoryChanged();
 	void Toast(const FText& Message) const;
 
-	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category = "KW|Items") float Gold = 4500.f;
+	UPROPERTY(ReplicatedUsing = OnRep_Gold, VisibleAnywhere, BlueprintReadOnly, Category = "KW|Items") float Gold = 4500.f;
 	UPROPERTY(ReplicatedUsing = OnRep_Slots, VisibleAnywhere, BlueprintReadOnly, Category = "KW|Items") TArray<FName> Slots;
-	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category = "KW|Items") TArray<int32> Charges;
+	UPROPERTY(ReplicatedUsing = OnRep_Charges, VisibleAnywhere, BlueprintReadOnly, Category = "KW|Items") TArray<int32> Charges;
 	UPROPERTY(Replicated) TArray<double> CooldownEnd;
 	UPROPERTY(Replicated) TArray<float> CooldownTotal;
+	UFUNCTION() void OnRep_Gold();
 	UFUNCTION() void OnRep_Slots();
+	UFUNCTION() void OnRep_Charges();
 	FKWItemStats CachedStats;
 };
