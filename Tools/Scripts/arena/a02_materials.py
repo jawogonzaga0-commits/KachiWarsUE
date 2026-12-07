@@ -45,11 +45,18 @@ class G:
         p = self.e('VectorParameter', parameter_name=name, default_value=default, group=group)
         return self.mask(p, 'rgb')
 
-    def tex(self, name, texpath, uv=None, normal=False, out='RGB'):
+    def tex(self, name, texpath, uv=None, normal=False, sampler_type=None, out='RGB'):
         t = self.e('TextureSampleParameter2D', parameter_name=name, group='Textures')
         t.set_editor_property('texture', unreal.load_asset(texpath))
-        if normal:
+        if sampler_type is not None:
+            t.set_editor_property('sampler_type', sampler_type)
+        elif normal:
             t.set_editor_property('sampler_type', unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
+        if hasattr(unreal, 'SamplerSourceMode') and hasattr(unreal.SamplerSourceMode, 'SSM_WRAP_WORLD_GROUP_SETTINGS'):
+            try:
+                t.set_editor_property('sampler_source', unreal.SamplerSourceMode.SSM_WRAP_WORLD_GROUP_SETTINGS)
+            except Exception:
+                pass
         if uv is not None:
             self.c(uv, t, 'UVs')
         return (t, out)
@@ -308,61 +315,177 @@ def build_decal():
 
 
 def build_tac_floor():
-    """Procedural crisp square-tiled slate-navy architectural floor (resolution-independent, WebGPU-safe)."""
-    g = G(MAT + '/M_KW_TacFloor')
+    """World-aligned 420 cm PBR tiled slate-navy architectural floor (T_KW_TacFloor_{D,N,R}, WebGPU-safe)."""
+    g = G(MAT + '/M_KW_TacFloor', tangent_space_normal=False)
+    LIN_GRAY = unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_GRAYSCALE
     tile = g.scalar('TileSize', 420.0, 'Grid')
     wp = g.e('WorldPosition')
     xy = g.mask(wp, 'rg')
     # Shift by +0.5 tile so grid lines align symmetrically around world origin (0, 0)
     uv = g.add(g.div(xy, tile), g.scalar('GridOffset', 0.5, 'Grid'))
-    f = g.un('Frac', uv)
-    inv_f = g.sub(g.const(1.0), f)
-    d2 = g.op('Min', f, inv_f)
-    dx = g.mask(d2, 'r')
-    dy = g.mask(d2, 'g')
-    edge = g.op('Min', dx, dy)
-    gw = g.scalar('GroutHalfWidth', 0.013, 'Grid')
-    gs = g.scalar('GroutSoftness', 0.008, 'Grid')
-    # 0 in grout seam, 1 on tile face
-    mask = g.un('Saturate', g.div(g.sub(edge, gw), gs))
-    # Subtle bevel darkening just beside the grout seam
-    bevel_w = g.scalar('BevelWidth', 0.045, 'Grid')
-    bevel_mask = g.un('Saturate', g.div(g.sub(edge, gw), bevel_w))
-    tile_col = g.vec('TileColor', lin('#2B4364'), 'Color')
-    bevel_col = g.mul(tile_col, g.scalar('BevelShade', 0.88, 'Color'))
-    grout_col = g.vec('GroutColor', lin('#0D182A'), 'Color')
-    # Very gentle large-scale tonal modulation so broad expanses feel tactile
+
+    det = g.tex('DetailTex', TEX + '/T_KW_TacFloor_D', uv)
+    nrm = g.tex('NormalTex', TEX + '/T_KW_TacFloor_N', uv, normal=True)
+    rgh = g.tex('RoughnessTex', TEX + '/T_KW_TacFloor_R', uv, sampler_type=LIN_GRAY, out='R')
+
+    # Subtle large-scale tonal modulation so broad expanses feel tactile
     s1 = g.e('Sine', period=1.0)
     g.c(g.div(g.mask(xy, 'r'), g.const(3360.0)), s1, 'Input')
     s2 = g.e('Sine', period=1.0)
     g.c(g.div(g.mask(xy, 'g'), g.const(3360.0)), s2, 'Input')
-    macro = g.add(g.const(1.0), g.mul(g.mul(s1, s2), g.scalar('MacroAmp', 0.035, 'Color')))
-    surf_col = g.mul(g.lerp(bevel_col, tile_col, bevel_mask), macro)
-    base_col = g.lerp(grout_col, surf_col, mask)
+    macro = g.add(g.const(1.0), g.mul(g.mul(s1, s2), g.scalar('MacroAmp', 0.025, 'Color')))
+
+    tile_col = g.vec('TileColor', lin('#32496A'), 'Color')
+    det_gain = g.scalar('DetailGain', 1.14, 'Color')
+    det_str = g.scalar('DetailStrength', 0.88, 'Color')
+    det_mod = g.lerp(g.const3(1.0, 1.0, 1.0), g.mul(det, det_gain), det_str)
+    base_col = g.mul(g.mul(tile_col, det_mod), macro)
     g.out(base_col, MP.MP_BASE_COLOR)
-    rough = g.lerp(g.scalar('GroutRoughness', 0.82, 'Surface'), g.scalar('TileRoughness', 0.48, 'Surface'), mask)
+
+    # World-space normal (floor faces strictly +Z with U=+X, V=+Y matching DirectX Y-down normal map)
+    up_n = g.const3(0.0, 0.0, 1.0)
+    nrm_blend = g.lerp(up_n, nrm, g.scalar('NormalStrength', 0.85, 'Surface'))
+    nrm_ws = g.un('Normalize', nrm_blend)
+    g.out(nrm_ws, MP.MP_NORMAL)
+
+    # Linear roughness map (0.38..0.60 slab face, ~0.84 matte grout)
+    r_scaled = g.add(g.mul(rgh, g.scalar('RoughnessScale', 1.0, 'Surface')), g.scalar('RoughnessBias', 0.02, 'Surface'))
+    rough = g.e('Clamp', min_default=0.18, max_default=0.95)
+    g.c(r_scaled, rough, 'Input')
     g.out(rough, MP.MP_ROUGHNESS)
-    met = g.lerp(g.const(0.02), g.scalar('Metallic', 0.08, 'Surface'), mask)
+
+    # Subtle metallic on slab face only (reduces toward 0 in matte grout seams)
+    slab_mask = g.un('Saturate', g.sub(g.const(1.55), g.mul(rgh, g.const(1.6))))
+    met = g.mul(g.scalar('Metallic', 0.08, 'Surface'), slab_mask)
     g.out(met, MP.MP_METALLIC)
     g.out(g.scalar('Specular', 0.42, 'Surface'), MP.MP_SPECULAR)
     return g.done()
 
 
 def build_tac_solid():
-    """Clean matte-satin architectural PBR solid (crimson monolith walls, navy plinths, alcoves, turrets, backdrop)."""
-    g = G(MAT + '/M_KW_TacSolid')
-    bc = g.vec('BaseColor', lin('#C83236'), 'Color')
-    g.out(bc, MP.MP_BASE_COLOR)
-    g.out(g.scalar('Roughness', 0.38, 'Surface'), MP.MP_ROUGHNESS)
+    """World-space tri-planar PBR architectural monolith material (walls, plinths, alcoves, turrets, backdrop; WebGPU-safe)."""
+    g = G(MAT + '/M_KW_TacSolid', tangent_space_normal=False)
+    LIN_GRAY = unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_GRAYSCALE
+
+    wp = g.e('WorldPosition')
+    tile = g.scalar('WallTileSize', 360.0, 'Texture')
+    pos = g.div(wp, tile)
+    px = g.mask(pos, 'r')
+    py = g.mask(pos, 'g')
+    pz = g.mask(pos, 'b')
+    neg_pz = g.mul(pz, g.const(-1.0))
+
+    # Three world-aligned planar UVs (V runs -Z downward on walls so DirectX Y-down normals orient top bevels +Z)
+    uv_x = g.op('AppendVector', py, neg_pz)  # +-X walls
+    uv_y = g.op('AppendVector', px, neg_pz)  # +-Y walls
+    uv_z = g.op('AppendVector', px, py)      # +-Z horizontal caps
+
+    # Crisp tri-planar blend weights with slight X-bias so 45-deg chamfer walls avoid 50/50 seam double-vision
+    vn = g.e('VertexNormalWS')
+    an = g.un('Abs', vn)
+    wx_r = g.power(g.mul(g.mask(an, 'r'), g.const(1.35)), g.const(8.0))
+    wy_r = g.power(g.mask(an, 'g'), g.const(8.0))
+    wz_r = g.power(g.mul(g.mask(an, 'b'), g.const(1.15)), g.const(8.0))
+    w_sum = g.add(g.add(wx_r, wy_r), g.add(wz_r, g.const(1e-5)))
+    wx = g.div(wx_r, w_sum)
+    wy = g.div(wy_r, w_sum)
+    wz = g.div(wz_r, w_sum)
+
+    # Tri-planar albedo detail (neutral grayscale centered ~0.91 sRGB -> DetailGain 1.14 preserves exact reference hues)
+    d_x = g.tex('DetailTex', TEX + '/T_KW_TacWall_D', uv_x)
+    d_y = g.tex('DetailTex', TEX + '/T_KW_TacWall_D', uv_y)
+    d_z = g.tex('DetailTex', TEX + '/T_KW_TacWall_D', uv_z)
+    d_tri = g.add(g.add(g.mul(d_x, wx), g.mul(d_y, wy)), g.mul(d_z, wz))
+
+    tex_str = g.scalar('TexStrength', 0.90, 'Texture')
+    det_gain = g.scalar('DetailGain', 1.14, 'Texture')
+    bc = g.vec('BaseColor', lin('#C83B3D'), 'Color')
+    d_mod = g.lerp(g.const3(1.0, 1.0, 1.0), g.mul(d_tri, det_gain), tex_str)
+    g.out(g.mul(bc, d_mod), MP.MP_BASE_COLOR)
+
+    # Tri-planar linear roughness (centered at panel mean 0.45 so each MI's Roughness controls face sheen + matte seams)
+    r_x = g.tex('RoughnessTex', TEX + '/T_KW_TacWall_R', uv_x, sampler_type=LIN_GRAY, out='R')
+    r_y = g.tex('RoughnessTex', TEX + '/T_KW_TacWall_R', uv_y, sampler_type=LIN_GRAY, out='R')
+    r_z = g.tex('RoughnessTex', TEX + '/T_KW_TacWall_R', uv_z, sampler_type=LIN_GRAY, out='R')
+    r_tri = g.add(g.add(g.mul(r_x, wx), g.mul(r_y, wy)), g.mul(r_z, wz))
+
+    base_rough = g.scalar('Roughness', 0.46, 'Surface')
+    r_delta = g.sub(r_tri, g.const(0.45))
+    r_tex = g.add(base_rough, g.mul(r_delta, g.scalar('RoughnessDetail', 0.95, 'Texture')))
+    r_clamped = g.e('Clamp', min_default=0.18, max_default=0.96)
+    g.c(g.lerp(base_rough, r_tex, tex_str), r_clamped, 'Input')
+    g.out(r_clamped, MP.MP_ROUGHNESS)
+
+    # Tri-planar world-space derivative normal perturbation (always outward, top bevels +Z, NormalStrength=0 -> VertexNormalWS)
+    n_x = g.tex('NormalTex', TEX + '/T_KW_TacWall_N', uv_x, normal=True)
+    n_y = g.tex('NormalTex', TEX + '/T_KW_TacWall_N', uv_y, normal=True)
+    n_z = g.tex('NormalTex', TEX + '/T_KW_TacWall_N', uv_z, normal=True)
+    dn_x = g.op('AppendVector', g.op('AppendVector', g.const(0.0), g.mask(n_x, 'r')), g.mul(g.mask(n_x, 'g'), g.const(-1.0)))
+    dn_y = g.op('AppendVector', g.op('AppendVector', g.mask(n_y, 'r'), g.const(0.0)), g.mul(g.mask(n_y, 'g'), g.const(-1.0)))
+    dn_z = g.op('AppendVector', g.op('AppendVector', g.mask(n_z, 'r'), g.mask(n_z, 'g')), g.const(0.0))
+    dn_ws = g.add(g.add(g.mul(dn_x, wx), g.mul(dn_y, wy)), g.mul(dn_z, wz))
+    n_ws = g.un('Normalize', g.add(vn, g.mul(dn_ws, g.scalar('NormalStrength', 0.80, 'Texture'))))
+    g.out(n_ws, MP.MP_NORMAL)
+
     g.out(g.scalar('Metallic', 0.06, 'Surface'), MP.MP_METALLIC)
-    g.out(g.scalar('Specular', 0.42, 'Surface'), MP.MP_SPECULAR)
+    g.out(g.scalar('Specular', 0.40, 'Surface'), MP.MP_SPECULAR)
     em = g.mul(g.vec('EmissiveColor', unreal.LinearColor(0, 0, 0, 1), 'Emissive'), g.scalar('EmissiveStrength', 0.0, 'Emissive'))
     g.out(em, MP.MP_EMISSIVE_COLOR)
     return g.done()
 
 
+def build_tac_pillar():
+    """Full-color armored fluted PBR material for destructible center AKWPillar columns (T_KW_TacPillar_{D,N,R})."""
+    path = MAT + '/M_KW_TacPillar'
+    # AKWPillar CDO holds a ConstructorHelpers reference to MI_KW_TacPillar -> M_KW_TacPillar, rooting its
+    # expressions at startup; calling delete_all_material_expressions on rooted expressions asserts !IsRooted().
+    if eal.does_asset_exist(path):
+        existing = unreal.load_asset(path)
+        if existing is not None and mel.get_num_material_expressions(existing) > 0:
+            log('material (reused CDO-referenced)', path)
+            return existing
+    g = G(path)
+    LIN_GRAY = unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_GRAYSCALE
+
+    tc = g.e('TextureCoordinate')
+    tile_uv = g.op('AppendVector', g.scalar('TileU', 2.0, 'Tiling'), g.scalar('TileV', 1.0, 'Tiling'))
+    uv = g.mul(tc, tile_uv)
+
+    # Cylinder shaft full-color PBR maps (8 fluted ribs around circumference, aligned BandLow/BandHigh channels)
+    shaft_d = g.tex('BaseColorTex', TEX + '/T_KW_TacPillar_D', uv)
+    shaft_n = g.tex('NormalTex', TEX + '/T_KW_TacPillar_N', uv, normal=True)
+    shaft_r = g.tex('RoughnessTex', TEX + '/T_KW_TacPillar_R', uv, sampler_type=LIN_GRAY, out='R')
+
+    # Flat circular top/bottom cap mask (Abs(VertexNormalWS.Z) > 0.7 -> sleek bolted octagonal armored cap)
+    vn = g.e('VertexNormalWS')
+    up_mask = g.un('Saturate', g.mul(g.sub(g.un('Abs', g.mask(vn, 'b')), g.const(0.70)), g.const(5.0)))
+    cap_det = g.tex('CapDetailTex', TEX + '/T_KW_TacFloor_D', tc)
+    cap_nrm = g.tex('CapNormalTex', TEX + '/T_KW_TacFloor_N', tc, normal=True)
+    cap_rgh = g.tex('CapRoughnessTex', TEX + '/T_KW_TacFloor_R', tc, sampler_type=LIN_GRAY, out='R')
+    cap_col = g.mul(g.vec('CapColor', lin('#2B4264'), 'Color'), g.mul(cap_det, g.const(1.14)))
+
+    tint = g.vec('Tint', unreal.LinearColor(1.0, 1.0, 1.0, 1.0), 'Color')
+    base_col = g.mul(g.lerp(shaft_d, cap_col, up_mask), tint)
+    g.out(base_col, MP.MP_BASE_COLOR)
+
+    flat = g.const3(0.0, 0.0, 1.0)
+    n_sel = g.lerp(shaft_n, cap_nrm, up_mask)
+    g.out(g.lerp(flat, n_sel, g.scalar('NormalStrength', 0.95, 'Surface')), MP.MP_NORMAL)
+
+    r_sel = g.lerp(shaft_r, cap_rgh, up_mask)
+    r_scaled = g.add(g.mul(r_sel, g.scalar('RoughnessScale', 1.0, 'Surface')), g.scalar('RoughnessBias', 0.0, 'Surface'))
+    rough = g.e('Clamp', min_default=0.18, max_default=0.92)
+    g.c(r_scaled, rough, 'Input')
+    g.out(rough, MP.MP_ROUGHNESS)
+
+    g.out(g.scalar('Metallic', 0.38, 'Surface'), MP.MP_METALLIC)
+    g.out(g.scalar('Specular', 0.48, 'Surface'), MP.MP_SPECULAR)
+    return g.done()
+
+
 M_TAC_FLOOR = build_tac_floor()
 M_TAC_SOLID = build_tac_solid()
+M_TAC_PILLAR = build_tac_pillar()
 TAC_ONLY = ('tac_only' in sys.argv[1:])
 if TAC_ONLY:
     M_SKY = unreal.load_asset(MAT + '/M_KW_Sky')
@@ -461,28 +584,62 @@ if not TAC_ONLY:
     mi('MI_KW_LogoWide', M_LOGO, {'EmissiveStrength': 1.2 * GLOW, 'PulseAmp': 0.06},
        textures={'LogoTex': TEX + '/T_KW_PCW_Logo'})
 
-# ---------------------------------------------------------------- tactical arena palette (Classic Coliseum v2)
+# ---------------------------------------------------------------- tactical arena palette (Classic Coliseum v4 PBR)
 mi('MI_KW_TacFloor_Navy', M_TAC_FLOOR,
-   {'TileSize': 420.0, 'GridOffset': 0.5, 'GroutHalfWidth': 0.0105, 'GroutSoftness': 0.006, 'BevelWidth': 0.036,
-    'BevelShade': 0.91, 'MacroAmp': 0.02, 'TileRoughness': 0.52, 'GroutRoughness': 0.85, 'Metallic': 0.06, 'Specular': 0.38},
-   {'TileColor': lin('#32496A'), 'GroutColor': lin('#132136')})
+   {'TileSize': 420.0, 'GridOffset': 0.5, 'DetailGain': 1.14, 'DetailStrength': 0.88, 'MacroAmp': 0.02,
+    'NormalStrength': 0.88, 'RoughnessScale': 1.0, 'RoughnessBias': 0.03, 'Metallic': 0.08, 'Specular': 0.42},
+   {'TileColor': lin('#32496A')},
+   {'DetailTex': TEX + '/T_KW_TacFloor_D', 'NormalTex': TEX + '/T_KW_TacFloor_N', 'RoughnessTex': TEX + '/T_KW_TacFloor_R'})
 mi('MI_KW_TacFloor_Alcove', M_TAC_FLOOR,
-   {'TileSize': 420.0, 'GridOffset': 0.5, 'GroutHalfWidth': 0.011, 'GroutSoftness': 0.006, 'BevelWidth': 0.036,
-    'BevelShade': 0.90, 'MacroAmp': 0.015, 'TileRoughness': 0.54, 'GroutRoughness': 0.86, 'Metallic': 0.06, 'Specular': 0.34},
-   {'TileColor': lin('#263B57'), 'GroutColor': lin('#0F1B2E')})
-mi('MI_KW_TacWall_Red', M_TAC_SOLID, {'Roughness': 0.46, 'Metallic': 0.04, 'Specular': 0.36}, {'BaseColor': lin('#C83B3D')})
-mi('MI_KW_TacWall_RedBright', M_TAC_SOLID, {'Roughness': 0.42, 'Metallic': 0.04, 'Specular': 0.38}, {'BaseColor': lin('#D34446')})
-mi('MI_KW_TacWall_RedDark', M_TAC_SOLID, {'Roughness': 0.62, 'Metallic': 0.04, 'Specular': 0.22}, {'BaseColor': lin('#68141A')})
-mi('MI_KW_TacPlinth_Navy', M_TAC_SOLID, {'Roughness': 0.48, 'Metallic': 0.10, 'Specular': 0.36}, {'BaseColor': lin('#1A2B45')})
-mi('MI_KW_TacPlinth_Dark', M_TAC_SOLID, {'Roughness': 0.54, 'Metallic': 0.08, 'Specular': 0.30}, {'BaseColor': lin('#111E33')})
-mi('MI_KW_TacSpawnInner', M_TAC_SOLID, {'Roughness': 0.50, 'Metallic': 0.06, 'Specular': 0.36}, {'BaseColor': lin('#263B58')})
-mi('MI_KW_TacSeam_Navy', M_TAC_SOLID, {'Roughness': 0.65, 'Metallic': 0.05, 'Specular': 0.25}, {'BaseColor': lin('#16263E')})
+   {'TileSize': 420.0, 'GridOffset': 0.5, 'DetailGain': 1.14, 'DetailStrength': 0.88, 'MacroAmp': 0.015,
+    'NormalStrength': 0.88, 'RoughnessScale': 1.0, 'RoughnessBias': 0.05, 'Metallic': 0.07, 'Specular': 0.36},
+   {'TileColor': lin('#263B57')},
+   {'DetailTex': TEX + '/T_KW_TacFloor_D', 'NormalTex': TEX + '/T_KW_TacFloor_N', 'RoughnessTex': TEX + '/T_KW_TacFloor_R'})
+
+WALL_TEX = {'DetailTex': TEX + '/T_KW_TacWall_D', 'NormalTex': TEX + '/T_KW_TacWall_N', 'RoughnessTex': TEX + '/T_KW_TacWall_R'}
+# WallTileSize=420 cm (2x2 grid -> 210 cm panels) locks wall vertical seams mathematically onto every 420 cm floor grid line!
+mi('MI_KW_TacWall_Red', M_TAC_SOLID,
+   {'Roughness': 0.46, 'Metallic': 0.05, 'Specular': 0.38, 'WallTileSize': 420.0, 'TexStrength': 0.74,
+    'DetailGain': 1.13, 'NormalStrength': 0.74, 'RoughnessDetail': 0.90},
+   {'BaseColor': lin('#C83B3D')}, WALL_TEX)
+mi('MI_KW_TacWall_RedBright', M_TAC_SOLID,
+   {'Roughness': 0.42, 'Metallic': 0.05, 'Specular': 0.40, 'WallTileSize': 420.0, 'TexStrength': 0.30,
+    'DetailGain': 1.12, 'NormalStrength': 0.30, 'RoughnessDetail': 0.50},
+   {'BaseColor': lin('#D34446')}, WALL_TEX)
+mi('MI_KW_TacWall_RedDark', M_TAC_SOLID,
+   {'Roughness': 0.62, 'Metallic': 0.04, 'Specular': 0.24, 'WallTileSize': 420.0, 'TexStrength': 0.45,
+    'DetailGain': 1.12, 'NormalStrength': 0.40, 'RoughnessDetail': 0.60},
+   {'BaseColor': lin('#68141A')}, WALL_TEX)
+mi('MI_KW_TacPlinth_Navy', M_TAC_SOLID,
+   {'Roughness': 0.48, 'Metallic': 0.12, 'Specular': 0.38, 'WallTileSize': 420.0, 'TexStrength': 0.85,
+    'DetailGain': 1.16, 'NormalStrength': 0.80, 'RoughnessDetail': 0.90},
+   {'BaseColor': lin('#1A2B45')}, WALL_TEX)
+mi('MI_KW_TacPlinth_Dark', M_TAC_SOLID,
+   {'Roughness': 0.54, 'Metallic': 0.10, 'Specular': 0.32, 'WallTileSize': 420.0, 'TexStrength': 0.78,
+    'DetailGain': 1.15, 'NormalStrength': 0.72, 'RoughnessDetail': 0.82},
+   {'BaseColor': lin('#111E33')}, WALL_TEX)
+mi('MI_KW_TacSpawnInner', M_TAC_SOLID,
+   {'Roughness': 0.50, 'Metallic': 0.08, 'Specular': 0.36, 'WallTileSize': 420.0, 'TexStrength': 0.36,
+    'DetailGain': 1.12, 'NormalStrength': 0.38, 'RoughnessDetail': 0.65},
+   {'BaseColor': lin('#263B58')}, WALL_TEX)
+mi('MI_KW_TacSeam_Navy', M_TAC_SOLID,
+   {'Roughness': 0.65, 'Metallic': 0.05, 'Specular': 0.25, 'TexStrength': 0.0, 'NormalStrength': 0.0},
+   {'BaseColor': lin('#16263E')})
 mi('MI_KW_TacEmblem_White', M_TAC_SOLID,
-   {'Roughness': 0.36, 'Metallic': 0.0, 'Specular': 0.30, 'EmissiveStrength': 0.25},
+   {'Roughness': 0.36, 'Metallic': 0.0, 'Specular': 0.30, 'EmissiveStrength': 0.25, 'TexStrength': 0.0, 'NormalStrength': 0.0},
    {'BaseColor': lin('#F4F7FB'), 'EmissiveColor': lin('#FFFFFF')})
-mi('MI_KW_TacBackdrop', M_TAC_SOLID, {'Roughness': 0.90, 'Metallic': 0.0, 'Specular': 0.12}, {'BaseColor': lin('#8A94A3')})
+mi('MI_KW_TacBackdrop', M_TAC_SOLID,
+   {'Roughness': 0.90, 'Metallic': 0.0, 'Specular': 0.12, 'TexStrength': 0.0, 'NormalStrength': 0.0},
+   {'BaseColor': lin('#8A94A3')})
 mi('MI_KW_TacSky', M_SKY, {'SkyIntensity': 1.0},
    {'HorizonColor': lin('#8E98A6'), 'ZenithColor': lin('#97A1AF'), 'GroundColor': lin('#848E9D')})
+
+# Destructible center AKWPillar armored fluted PBR instance
+mi('MI_KW_TacPillar', M_TAC_PILLAR,
+   {'TileU': 2.0, 'TileV': 1.0, 'Metallic': 0.40, 'NormalStrength': 0.95, 'RoughnessScale': 0.96, 'RoughnessBias': 0.0, 'Specular': 0.50},
+   {'Tint': unreal.LinearColor(1.0, 1.0, 1.0, 1.0), 'CapColor': lin('#2B4264')},
+   {'BaseColorTex': TEX + '/T_KW_TacPillar_D', 'NormalTex': TEX + '/T_KW_TacPillar_N', 'RoughnessTex': TEX + '/T_KW_TacPillar_R',
+    'CapDetailTex': TEX + '/T_KW_TacFloor_D', 'CapNormalTex': TEX + '/T_KW_TacFloor_N', 'CapRoughnessTex': TEX + '/T_KW_TacFloor_R'})
 
 # Whisper-subtle architectural tactical floor inlays (clean up-close readability, zero neon glare from orbit)
 for rname, bhex, ehex, estr in (
@@ -495,16 +652,16 @@ for rname, bhex, ehex, estr in (
     ('Blue',    '#243E5C', '#3A78B8', 0.12),
 ):
     mi('MI_KW_TacRing_' + rname, M_TAC_SOLID,
-       {'Roughness': 0.52, 'Metallic': 0.06, 'Specular': 0.32, 'EmissiveStrength': estr},
+       {'Roughness': 0.52, 'Metallic': 0.06, 'Specular': 0.32, 'EmissiveStrength': estr, 'TexStrength': 0.0, 'NormalStrength': 0.0},
        {'BaseColor': lin(bhex), 'EmissiveColor': lin(ehex)})
 
 # Refined tactical core accents (harmonized with matte architectural red/navy palette)
 mi('MI_KW_TacCore_Red', M_TAC_SOLID,
-   {'Roughness': 0.36, 'Metallic': 0.10, 'Specular': 0.40, 'EmissiveStrength': 0.85},
-   {'BaseColor': lin('#D63A3E'), 'EmissiveColor': lin('#E83C40')})
+   {'Roughness': 0.36, 'Metallic': 0.10, 'Specular': 0.40, 'EmissiveStrength': 0.85, 'TexStrength': 0.25, 'NormalStrength': 0.25},
+   {'BaseColor': lin('#D63A3E'), 'EmissiveColor': lin('#E83C40')}, WALL_TEX)
 mi('MI_KW_TacCore_Blue', M_TAC_SOLID,
-   {'Roughness': 0.36, 'Metallic': 0.10, 'Specular': 0.40, 'EmissiveStrength': 0.85},
-   {'BaseColor': lin('#2A82D4'), 'EmissiveColor': lin('#3898F0')})
+   {'Roughness': 0.36, 'Metallic': 0.10, 'Specular': 0.40, 'EmissiveStrength': 0.85, 'TexStrength': 0.25, 'NormalStrength': 0.25},
+   {'BaseColor': lin('#2A82D4'), 'EmissiveColor': lin('#3898F0')}, WALL_TEX)
 
 # Official PC Worth center arena logo (clean matte-crisp inlay, zero pulse/neon bloom)
 mi('MI_KW_TacPCWLogo', M_LOGO,

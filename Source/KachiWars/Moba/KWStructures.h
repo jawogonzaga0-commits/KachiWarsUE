@@ -10,6 +10,7 @@
 #include "KWStructures.generated.h"
 
 class UStaticMeshComponent;
+class UMaterialInterface;
 
 UCLASS(Abstract)
 class KACHIWARS_API AKWStructureBase : public AKWUnitBase
@@ -60,6 +61,7 @@ protected:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Column;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> BandLow;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> BandHigh;
+	UPROPERTY() TObjectPtr<UMaterialInterface> PillarBodyMaterial;
 	void UpdateBandColor();
 	FTimerHandle RespawnTimer;
 	double RespawnAt = 0.0;

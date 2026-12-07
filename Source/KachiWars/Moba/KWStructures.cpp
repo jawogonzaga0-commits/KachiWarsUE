@@ -152,6 +152,16 @@ AKWPillar::AKWPillar()
 	DisplayName = NSLOCTEXT("KW", "Pillar", "Coliseum Pillar");
 	GetCapsuleComponent()->InitCapsuleSize(115.f, 260.f);
 	Column = MakeShape(TEXT("Column"), TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), FVector::ZeroVector, FVector(2.3f, 2.3f, 5.2f), true);
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> PillarMatFinder(
+		TEXT("/Game/KachiWars/Environment/Materials/Instances/MI_KW_TacPillar.MI_KW_TacPillar"));
+	if (PillarMatFinder.Succeeded())
+	{
+		PillarBodyMaterial = PillarMatFinder.Object;
+		if (Column)
+		{
+			Column->SetMaterial(0, PillarBodyMaterial);
+		}
+	}
 	// Emissive energy bands (cyan when healthy -> red when nearly broken) so the pillars read as gameplay objects.
 	BandLow = MakeShape(TEXT("BandLow"), TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), FVector(0, 0, -150.f), FVector(2.38f, 2.38f, 0.10f), false);
 	BandHigh = MakeShape(TEXT("BandHigh"), TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), FVector(0, 0, 195.f), FVector(2.38f, 2.38f, 0.10f), false);
@@ -166,9 +176,14 @@ void AKWPillar::BeginPlay()
 {
 	Super::BeginPlay();
 	InitStructure(2500.f, 0.f);
-	if (UMaterialInterface* Lit = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")))
+	UMaterialInterface* BodyMat = PillarBodyMaterial.Get();
+	if (!BodyMat)
 	{
-		ShapeMids.Add(Column->CreateDynamicMaterialInstance(0, Lit));
+		BodyMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	}
+	if (BodyMat)
+	{
+		ShapeMids.Add(Column->CreateDynamicMaterialInstance(0, BodyMat));
 	}
 	if (UMaterialInterface* Emissive = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/EmissiveMeshMaterial.EmissiveMeshMaterial")))
 	{
@@ -183,7 +198,14 @@ void AKWPillar::ApplyTint(const FLinearColor& Tint)
 	Super::ApplyTint(Tint);
 	if (ShapeMids.Num() > 0 && ShapeMids[0])
 	{
-		ShapeMids[0]->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.035f, 0.05f, 0.07f)); // dark titanium
+		if (PillarBodyMaterial)
+		{
+			ShapeMids[0]->SetVectorParameterValue(TEXT("Tint"), FLinearColor::White);
+		}
+		else
+		{
+			ShapeMids[0]->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.035f, 0.05f, 0.07f)); // fallback dark titanium
+		}
 	}
 	UpdateBandColor();
 }
