@@ -32,14 +32,32 @@ function Find-UE59Install {
 
   $candidates = @()
 
-  # Check standard Epic Games Launcher install directory
-  $epicBase = 'C:\Program Files\Epic Games'
-  if (Test-Path $epicBase) {
-    $dirs = Get-ChildItem -Path $epicBase -Directory -ErrorAction SilentlyContinue |
-      Where-Object { $_.Name -match '^UE_5\.9' } |
-      Sort-Object Name -Descending
-    foreach ($d in $dirs) {
-      $candidates += $d.FullName
+  # Check standard Epic Games Launcher v1 & v2 install directories
+  $epicBases = @(
+    'C:\Program Files\Epic Games',
+    (Join-Path $env:USERPROFILE 'Epic Games')
+  )
+  foreach ($epicBase in $epicBases) {
+    if (Test-Path $epicBase) {
+      $dirs = Get-ChildItem -Path $epicBase -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '^UE_5\.9' } |
+        Sort-Object Name -Descending
+      foreach ($d in $dirs) {
+        $candidates += $d.FullName
+      }
+    }
+  }
+
+  # Check Epic Games Launcher v2 installations.jsonl
+  $eglv2 = Join-Path $env:LOCALAPPDATA 'com.epicgames.eglv2\installations.jsonl'
+  if (Test-Path $eglv2) {
+    Get-Content $eglv2 -ErrorAction SilentlyContinue | ForEach-Object {
+      try {
+        $row = $_ | ConvertFrom-Json
+        if ($row.artifactId -match '^UE_5\.9' -and $row.complete -eq $true -and $row.dir) {
+          $candidates += $row.dir
+        }
+      } catch {}
     }
   }
 

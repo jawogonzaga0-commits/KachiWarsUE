@@ -1425,6 +1425,8 @@ function tryServeWasmFile(req, res, relPath) {
   const targetPath = resolveSafeWasmFile(relPath);
   if (!targetPath) return false;
 
+  const rangeHeader = req.headers.range;
+  const isRangeReq = typeof rangeHeader === 'string' && rangeHeader.trim().length > 0;
   const acceptEncoding = String(req.headers['accept-encoding'] || '').toLowerCase();
   const wantsBr = /\bbr\b/.test(acceptEncoding);
   const wantsGzip = /\bgzip\b/.test(acceptEncoding);
@@ -1436,8 +1438,9 @@ function tryServeWasmFile(req, res, relPath) {
   const ext = path.extname(targetPath).toLowerCase();
   const alreadyCompressedExt = ext === '.br' ? 'br' : ext === '.gz' ? 'gzip' : null;
 
-  // Prefer pre-compressed .br / .gz sidecar when browser supports it
-  if (!alreadyCompressedExt) {
+  // UE 5.9 Wasm rule (Docs/GettingStarted.md): Range requests MUST serve raw uncompressed bytes (206);
+  // whole-file GETs prefer pre-compressed .br / .gz sidecars.
+  if (!isRangeReq && !alreadyCompressedExt) {
     if (wantsBr) {
       try {
         const s = fs.statSync(targetPath + '.br');
@@ -1480,24 +1483,52 @@ function tryServeWasmFile(req, res, relPath) {
   if (!fileToServe || !stat) return false;
 
   const mimeType = getMimeType(targetPath);
-  const fileName = path.basename(targetPath);
-  const isHtml = ext === '.html' || ext === '.htm';
-  const cacheControl = isHtml
-    ? 'no-cache'
-    : isHashedAsset(fileName)
-      ? 'public, max-age=31536000, immutable'
-      : 'public, max-age=300';
-
   const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
   const headers = {
     ...getCrossOriginIsolationHeaders(),
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Expose-Headers': 'Content-Range, Content-Length',
+    'Accept-Ranges': 'bytes',
     'Content-Type': mimeType,
-    'Content-Length': String(stat.size),
-    'Cache-Control': cacheControl,
+    'Cache-Control': 'no-cache',
     ETag: etag,
     'Last-Modified': stat.mtime.toUTCString(),
     Vary: 'Accept-Encoding',
   };
+
+  if (isRangeReq) {
+    const m = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+    if (!m || (!m[1] && !m[2])) {
+      res.writeHead(416, { ...headers, 'Content-Range': `bytes */${stat.size}` });
+      res.end();
+      return true;
+    }
+    let start = m[1] ? Number(m[1]) : Math.max(0, stat.size - Number(m[2]));
+    let end = m[2] && m[1] ? Number(m[2]) : stat.size - 1;
+    if (end >= stat.size) end = stat.size - 1;
+    if (Number.isNaN(start) || Number.isNaN(end) || start < 0 || start > end || start >= stat.size) {
+      res.writeHead(416, { ...headers, 'Content-Range': `bytes */${stat.size}` });
+      res.end();
+      return true;
+    }
+    const chunkSize = end - start + 1;
+    headers['Content-Range'] = `bytes ${start}-${end}/${stat.size}`;
+    headers['Content-Length'] = String(chunkSize);
+    res.writeHead(206, headers);
+    if ((req.method || 'GET').toUpperCase() === 'HEAD') {
+      res.end();
+      return true;
+    }
+    const rstream = fs.createReadStream(fileToServe, { start, end });
+    rstream.on('error', () => {
+      if (!res.headersSent) res.writeHead(500, getCrossOriginIsolationHeaders());
+      res.end();
+    });
+    rstream.pipe(res);
+    return true;
+  }
+
+  headers['Content-Length'] = String(stat.size);
   if (contentEncoding) {
     headers['Content-Encoding'] = contentEncoding;
   }

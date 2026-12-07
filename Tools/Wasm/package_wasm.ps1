@@ -46,12 +46,28 @@ function Find-UE59Root {
   }
 
   $candidates = @()
-  $epicBase = 'C:\Program Files\Epic Games'
-  if (Test-Path $epicBase) {
-    $dirs = Get-ChildItem -Path $epicBase -Directory -ErrorAction SilentlyContinue |
-      Where-Object { $_.Name -match '^UE_5\.9' } |
-      Sort-Object Name -Descending
-    foreach ($d in $dirs) { $candidates += $d.FullName }
+  $epicBases = @(
+    'C:\Program Files\Epic Games',
+    (Join-Path $env:USERPROFILE 'Epic Games')
+  )
+  foreach ($epicBase in $epicBases) {
+    if (Test-Path $epicBase) {
+      $dirs = Get-ChildItem -Path $epicBase -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '^UE_5\.9' } |
+        Sort-Object Name -Descending
+      foreach ($d in $dirs) { $candidates += $d.FullName }
+    }
+  }
+  $eglv2 = Join-Path $env:LOCALAPPDATA 'com.epicgames.eglv2\installations.jsonl'
+  if (Test-Path $eglv2) {
+    Get-Content $eglv2 -ErrorAction SilentlyContinue | ForEach-Object {
+      try {
+        $row = $_ | ConvertFrom-Json
+        if ($row.artifactId -match '^UE_5\.9' -and $row.complete -eq $true -and $row.dir) {
+          $candidates += $row.dir
+        }
+      } catch {}
+    }
   }
   foreach ($rp in @('HKLM:\SOFTWARE\EpicGames\Unreal Engine\5.9', 'HKCU:\SOFTWARE\EpicGames\Unreal Engine\5.9')) {
     if (Test-Path $rp) {
@@ -134,21 +150,25 @@ if ($Clean -and (Test-Path $ArchiveDir)) {
 }
 New-Item -ItemType Directory -Force -Path $ArchiveDir | Out-Null
 
-# 3. Run RunUAT.bat BuildCookRun for Wasm
+# 3. Run RunUAT.bat BuildCookRun for Wasm (official UE 5.9 web-deploy flags)
 $uatArgs = @(
   'BuildCookRun',
   "-project=$UProject",
   '-noP4',
   '-platform=Wasm',
   "-clientconfig=$Config",
-  '-cook',
+  '-map=/Game/KachiWars/Maps/L_Arena+/Game/KachiWars/Maps/L_Arena_3Lane',
   '-build',
+  '-cook',
   '-stage',
   '-pak',
+  '-iostore',
+  '-package',
   '-archive',
   "-archivedirectory=$ArchiveDir",
   '-utf8output',
-  '-unattended'
+  '-unattended',
+  '-AdditionalCookerOptions=-unattended -nopause -nosplash -nullrhi'
 )
 if ($Clean) {
   $uatArgs += '-clean'
