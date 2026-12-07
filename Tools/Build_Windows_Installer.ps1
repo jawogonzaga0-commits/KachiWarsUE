@@ -142,7 +142,7 @@ $ManifestObj = [ordered]@{
   sha256_mac        = if ($PrevManifest -and $PrevManifest.sha256_mac) { $PrevManifest.sha256_mac } else { '' }
 }
 $ManifestJson = $ManifestObj | ConvertTo-Json -Depth 4
-Set-Content -LiteralPath $ManifestPath -Value $ManifestJson -Encoding UTF8
+[System.IO.File]::WriteAllText($ManifestPath, $ManifestJson + "`n", (New-Object System.Text.UTF8Encoding($false)))
 Write-Host "Updated $ManifestPath (v$Version, SHA-256=$ZipSha)" -ForegroundColor Green
 
 # Step 5: Optional GitHub Release Publish
