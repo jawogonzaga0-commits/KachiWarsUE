@@ -7,7 +7,12 @@ Saved/
 
 # Pixel Streaming 2 downloaded third-party web server & node_modules (rebuilt via Tools/PixelStreaming/setup_pixel_streaming.ps1)
 Tools/PixelStreaming/WebServers/
+Samples/PixelStreaming2/
 node_modules/
+
+# Packaged UE 5.9 Wasm build artifacts (rebuilt via Tools/Wasm/package_wasm.ps1)
+Tools/OnlineServer/wasm-dist/*
+!Tools/OnlineServer/wasm-dist/.gitkeep
 
 # Unrelated starter template folder
 MyProject2/
