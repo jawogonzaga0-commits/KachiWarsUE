@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Build, cook, stage, and package KachiWarsUE for Windows (Win64 Development) and create Builds\KachiWars_Win64.zip.
 .USAGE
@@ -57,13 +57,18 @@ if (Test-Path $SavedInPkg) {
 $ReadmeText = @"
 KACHI WARS (UE 5.8 - Windows 64-bit)
 ====================================
-1. Extract this ENTIRE folder before playing (do not run KachiWars.exe from inside the ZIP).
+1. Extract this ENTIRE folder (or use KachiWars_Setup.exe) before playing.
 2. Double-click KachiWars.exe to launch.
-3. For LAN Multiplayer (Windows <-> Windows or Windows <-> Mac):
-   - Make sure ALL computers are on the same Wi-Fi/LAN and running this SAME build.
+3. AUTOMATIC GITHUB OTA UPDATES:
+   - On launch, Kachi Wars automatically checks GitHub for new versions.
+   - When a new version is pushed to GitHub, it auto-downloads in the background
+     in the top-right corner of the Main Menu.
+   - Click "INSTALL & RESTART" when ready — the game updates itself and relaunches!
+4. LAN Multiplayer (Windows <-> Windows or Windows <-> Mac):
+   - Make sure ALL computers are on the same Wi-Fi/LAN and running the same version.
    - Allow KachiWars.exe through Windows Defender Firewall when prompted (UDP ports 7777 and 17777).
-   - Host: Multiplayer (LAN) -> HOST LAN LOBBY -> share the IP shown in the lobby.
-   - Joiner: Multiplayer (LAN) -> click the discovered room OR type the Host IP and click JOIN.
+   - Host: LAN LOBBY -> HOST LAN LOBBY -> share the IP shown in the lobby.
+   - Joiner: LAN LOBBY -> click the discovered room OR type the Host IP and click JOIN.
 "@
 Set-Content -Path (Join-Path $WinOutDir 'README_LAN.txt') -Value $ReadmeText -Encoding UTF8
 

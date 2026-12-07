@@ -32,7 +32,9 @@ public class KachiWars : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"RenderCore",	// GGameThreadTime / GRenderThreadTime for the KWMatch perf log
-			"RHI"			// RHIGetGPUFrameCycles
+			"RHI",			// RHIGetGPUFrameCycles
+			"HTTP",			// GitHub OTA version check + streaming release auto-download
+			"Json"			// Parse ota-manifest.json & GitHub Releases API JSON
 		});
 
 		PublicIncludePaths.AddRange(new string[] {

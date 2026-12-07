@@ -1038,6 +1038,42 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 			}
 			bLanIpFocused = false;
 
+			// Top-Right GitHub OTA Auto-Update HUD card buttons
+			if (UKWOtaUpdateSubsystem* Ota = UKWOtaUpdateSubsystem::Get(this))
+			{
+				if (MenuOtaActionRect.GetSize().X > 1.f && MenuOtaActionRect.IsInside(P))
+				{
+					if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+					const EKWOtaState OtaSt = Ota->GetState();
+					if (OtaSt == EKWOtaState::ReadyToInstall)
+					{
+						Ota->InstallUpdateAndRestart();
+					}
+					else if (OtaSt == EKWOtaState::UpdateAvailable)
+					{
+						Ota->StartDownload();
+					}
+					else if (OtaSt != EKWOtaState::Checking && OtaSt != EKWOtaState::Downloading && OtaSt != EKWOtaState::Installing)
+					{
+						Ota->CheckForUpdates(true);
+					}
+					return true;
+				}
+				if (MenuOtaSecondaryRect.GetSize().X > 1.f && MenuOtaSecondaryRect.IsInside(P))
+				{
+					if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+					if (Ota->GetState() == EKWOtaState::Downloading)
+					{
+						Ota->CancelDownload();
+					}
+					else
+					{
+						Ota->DismissBanner();
+					}
+					return true;
+				}
+			}
+
 			for (int32 I = 0; I < 3; ++I)
 			{
 				if (MenuModeTabRects[I].IsInside(P))

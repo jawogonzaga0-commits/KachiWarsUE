@@ -380,6 +380,8 @@ protected:
 	TArray<FString> MenuLanRoomEndpoints;
 	FBox2f MenuControlsRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f MenuQuitRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f MenuOtaActionRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f MenuOtaSecondaryRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f MenuFillBotsRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f MenuTeamRects[5];
 	FBox2f MenuKillRects[4];

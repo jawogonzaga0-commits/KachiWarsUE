@@ -95,3 +95,4 @@
 #include "KWLanSubsystem.h"
 #include "KWSettingsSubsystem.h"
 #include "KWAudioSubsystem.h"
+#include "KWOtaUpdateSubsystem.h"

@@ -951,6 +951,179 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 		D.TextV(ShortClassTag(C), TX + TileW * 0.5f, TY + TileH - 9.f, Font(TEXT("Black"), 6.6f),
 			bSel ? Gold : (bHov ? White : WithA(Silver, Dim)), EAlign::Center);
 	}
+
+	// =========================================================================
+	// 3. TOP-RIGHT GITHUB OTA AUTO-UPDATE BADGE / LIVE DOWNLOAD CARD
+	// =========================================================================
+	MenuOtaActionRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	MenuOtaSecondaryRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	if (const UKWOtaUpdateSubsystem* Ota = UKWOtaUpdateSubsystem::Get(this))
+	{
+		const EKWOtaState OtaSt = Ota->GetState();
+		const FKWOtaReleaseInfo& Rel = Ota->GetLatestRelease();
+		const bool bShowExpanded =
+			(OtaSt == EKWOtaState::Downloading || OtaSt == EKWOtaState::ReadyToInstall || OtaSt == EKWOtaState::UpdateAvailable || OtaSt == EKWOtaState::Installing)
+			&& !Ota->IsBannerDismissed();
+
+		if (bShowExpanded)
+		{
+			const float OW = 408.f, OH = 114.f;
+			const float OX = D.Size.X - OW - 28.f;
+			const float OY = 28.f;
+			const FLinearColor Accent = (OtaSt == EKWOtaState::ReadyToInstall || OtaSt == EKWOtaState::Installing) ? Emerald : Cyan;
+
+			D.L = BaseL + 1;
+			DrawPanel(D, OX, OY, OW, OH, 12.f, Accent, true);
+			D.Rect(OX, OY + 12.f, 4.f, OH - 24.f, Accent);
+
+			D.L = BaseL + 2;
+			FString Title;
+			if (OtaSt == EKWOtaState::Downloading)
+			{
+				Title = FString::Printf(TEXT("AUTO-DOWNLOADING UPDATE  v%s"), *Rel.Version);
+			}
+			else if (OtaSt == EKWOtaState::ReadyToInstall)
+			{
+				Title = FString::Printf(TEXT("UPDATE v%s READY TO INSTALL"), *Rel.Version);
+			}
+			else if (OtaSt == EKWOtaState::Installing)
+			{
+				Title = FString::Printf(TEXT("INSTALLING UPDATE v%s..."), *Rel.Version);
+			}
+			else
+			{
+				Title = FString::Printf(TEXT("NEW GITHUB UPDATE  v%s"), *Rel.Version);
+			}
+			D.Text(Title, OX + 16.f, OY + 12.f, Font(TEXT("Black"), 9.4f), Accent);
+			D.Text(FString::Printf(TEXT("CURRENT v%s"), *Ota->GetCurrentVersion()),
+				OX + OW - 14.f, OY + 14.f, Font(TEXT("Bold"), 7.0f), Hex(TEXT("8FB3CC")), EAlign::Right);
+
+			if (OtaSt == EKWOtaState::Downloading)
+			{
+				const float Pct = Ota->GetDownloadProgress();
+				const double RecvMB = static_cast<double>(Ota->GetBytesDownloaded()) / (1024.0 * 1024.0);
+				const double TotalMB = static_cast<double>(Ota->GetTotalBytes()) / (1024.0 * 1024.0);
+				const FString ProgStr = TotalMB > 0.1
+					? FString::Printf(TEXT("%.1f / %.1f MB  (%d%%)"), RecvMB, TotalMB, FMath::RoundToInt(Pct * 100.f))
+					: FString::Printf(TEXT("%.1f MB downloaded..."), RecvMB);
+
+				D.Text(ProgStr, OX + 16.f, OY + 38.f, Font(TEXT("Bold"), 8.0f), Light);
+				D.L = BaseL + 1;
+				D.Bar(OX + 16.f, OY + 58.f, OW - 118.f, 12.f, FMath::Max(0.03f, Pct), Cyan, Blue, Hex(TEXT("061420"), 0.95f), 3.f);
+
+				MenuOtaSecondaryRect = FBox2f(FVector2f(OX + OW - 92.f, OY + 48.f), FVector2f(OX + OW - 14.f, OY + 78.f));
+				const bool bCancelHov = MenuOtaSecondaryRect.IsInside(MouseRef);
+				D.Chamfer(MenuOtaSecondaryRect.Min.X, MenuOtaSecondaryRect.Min.Y, 78.f, 30.f, 6.f, 2.f, 6.f, 2.f,
+					bCancelHov ? WithA(KWUI::Red, 0.35f) : Hex(TEXT("0C2436"), 0.9f));
+				D.ChamferStroke(MenuOtaSecondaryRect.Min.X, MenuOtaSecondaryRect.Min.Y, 78.f, 30.f, 6.f, 2.f, 6.f, 2.f,
+					bCancelHov ? Hex(TEXT("FF6B70")) : Hex(TEXT("3B5163")), 1.1f);
+				D.L = BaseL + 2;
+				D.TextV(TEXT("PAUSE"), MenuOtaSecondaryRect.GetCenter().X, MenuOtaSecondaryRect.GetCenter().Y,
+					Font(TEXT("Black"), 7.6f), bCancelHov ? White : Silver, EAlign::Center);
+				D.Text(TEXT("Downloading from GitHub Releases in background..."), OX + 16.f, OY + 84.f, Font(TEXT("Medium"), 7.0f), Hex(TEXT("8FB3CC")));
+			}
+			else
+			{
+				const FString NotesLine = Rel.ReleaseNotes.IsEmpty()
+					? TEXT("Latest Kachi Wars build pushed on GitHub.")
+					: Rel.ReleaseNotes.Left(54);
+				D.Text(NotesLine, OX + 16.f, OY + 36.f, Font(TEXT("Medium"), 7.6f), Silver);
+
+				const float ActW = OW - 112.f, ActH = 36.f, ActY = OY + 64.f;
+				MenuOtaActionRect = FBox2f(FVector2f(OX + 16.f, ActY), FVector2f(OX + 16.f + ActW, ActY + ActH));
+				MenuOtaSecondaryRect = FBox2f(FVector2f(OX + 24.f + ActW, ActY), FVector2f(OX + OW - 14.f, ActY + ActH));
+				const bool bActHov = MenuOtaActionRect.IsInside(MouseRef);
+				const bool bSecHov = MenuOtaSecondaryRect.IsInside(MouseRef);
+
+				D.L = BaseL + 1;
+				const FLinearColor TopC = (OtaSt == EKWOtaState::ReadyToInstall)
+					? (bActHov ? Hex(TEXT("34D399")) : Emerald)
+					: (bActHov ? Cyan : Blue);
+				const FLinearColor BotC = (OtaSt == EKWOtaState::ReadyToInstall)
+					? Hex(TEXT("059669"))
+					: Hex(TEXT("115A94"));
+				D.ChamferGradV(MenuOtaActionRect.Min.X, ActY, ActW, ActH, 7.f, 3.f, 7.f, 3.f, TopC, BotC);
+				D.ChamferStroke(MenuOtaActionRect.Min.X, ActY, ActW, ActH, 7.f, 3.f, 7.f, 3.f, bActHov ? White : WithA(Accent, 0.8f), 1.3f);
+
+				D.Chamfer(MenuOtaSecondaryRect.Min.X, ActY, MenuOtaSecondaryRect.GetSize().X, ActH, 6.f, 2.f, 6.f, 2.f,
+					bSecHov ? Hex(TEXT("1D4666"), 0.85f) : Hex(TEXT("0B2032"), 0.9f));
+				D.ChamferStroke(MenuOtaSecondaryRect.Min.X, ActY, MenuOtaSecondaryRect.GetSize().X, ActH, 6.f, 2.f, 6.f, 2.f,
+					bSecHov ? Light : Hex(TEXT("22618A"), 0.7f), 1.f);
+
+				D.L = BaseL + 2;
+				const TCHAR* ActLabel = (OtaSt == EKWOtaState::ReadyToInstall)
+					? (Ota->IsPackagedSelfUpdateSupported() ? TEXT("\u25B6  INSTALL & RESTART") : TEXT("OPEN DOWNLOADED UPDATE"))
+					: (OtaSt == EKWOtaState::Installing ? TEXT("LAUNCHING UPDATER...") : TEXT("\u2B07  DOWNLOAD UPDATE"));
+				D.TextV(ActLabel, MenuOtaActionRect.GetCenter().X, MenuOtaActionRect.GetCenter().Y,
+					Font(TEXT("Black"), 8.8f), (OtaSt == EKWOtaState::ReadyToInstall) ? Ink : White, EAlign::Center);
+				D.TextV(TEXT("LATER"), MenuOtaSecondaryRect.GetCenter().X, MenuOtaSecondaryRect.GetCenter().Y,
+					Font(TEXT("Black"), 7.6f), bSecHov ? White : Silver, EAlign::Center);
+			}
+		}
+		else
+		{
+			// Compact sleek version + OTA status pill (top-right corner)
+			const float OW = 296.f, OH = 40.f;
+			const float OX = D.Size.X - OW - 28.f;
+			const float OY = 28.f;
+			const bool bHasPendingUpdate = (OtaSt == EKWOtaState::ReadyToInstall || OtaSt == EKWOtaState::UpdateAvailable);
+			const FLinearColor DotCol = bHasPendingUpdate
+				? Gold
+				: (OtaSt == EKWOtaState::UpToDate ? Emerald : (OtaSt == EKWOtaState::Error ? Hex(TEXT("FF6B70")) : Cyan));
+
+			D.L = BaseL + 1;
+			D.Chamfer(OX, OY, OW, OH, 8.f, 3.f, 8.f, 3.f, Hex(TEXT("071826"), 0.86f));
+			D.ChamferStroke(OX, OY, OW, OH, 8.f, 3.f, 8.f, 3.f, WithA(DotCol, 0.65f), 1.2f);
+			D.Disc(FVector2f(OX + 16.f, OY + OH * 0.5f), 4.f, WithA(DotCol, OtaSt == EKWOtaState::Checking ? Pulse : 1.f));
+
+			FString LabelStr;
+			if (OtaSt == EKWOtaState::Checking)
+			{
+				LabelStr = TEXT("CHECKING GITHUB OTA...");
+			}
+			else if (OtaSt == EKWOtaState::ReadyToInstall)
+			{
+				LabelStr = FString::Printf(TEXT("v%s READY TO INSTALL"), *Rel.Version);
+			}
+			else if (OtaSt == EKWOtaState::UpdateAvailable)
+			{
+				LabelStr = FString::Printf(TEXT("UPDATE v%s AVAILABLE"), *Rel.Version);
+			}
+			else if (OtaSt == EKWOtaState::Error)
+			{
+				LabelStr = FString::Printf(TEXT("v%s  \u00B7  OFFLINE"), *Ota->GetCurrentVersion());
+			}
+			else if (OtaSt == EKWOtaState::UpToDate)
+			{
+				LabelStr = FString::Printf(TEXT("v%s  \u00B7  UP TO DATE"), *Ota->GetCurrentVersion());
+			}
+			else
+			{
+				LabelStr = FString::Printf(TEXT("v%s  \u00B7  GITHUB OTA"), *Ota->GetCurrentVersion());
+			}
+
+			D.L = BaseL + 2;
+			D.TextV(LabelStr, OX + 28.f, OY + OH * 0.5f, Font(TEXT("Black"), 7.6f), bHasPendingUpdate ? Gold : Light);
+
+			if (OtaSt != EKWOtaState::Checking)
+			{
+				const float BtnW2 = 66.f, BtnH2 = 24.f;
+				MenuOtaActionRect = FBox2f(FVector2f(OX + OW - BtnW2 - 8.f, OY + 8.f), FVector2f(OX + OW - 8.f, OY + 8.f + BtnH2));
+				const bool bChkHov = MenuOtaActionRect.IsInside(MouseRef);
+				D.L = BaseL + 1;
+				D.Chamfer(MenuOtaActionRect.Min.X, MenuOtaActionRect.Min.Y, BtnW2, BtnH2, 5.f, 2.f, 5.f, 2.f,
+					bHasPendingUpdate ? WithA(Emerald, bChkHov ? 0.45f : 0.28f) : (bChkHov ? Hex(TEXT("22618A"), 0.85f) : Hex(TEXT("0E2A40"), 0.9f)));
+				D.ChamferStroke(MenuOtaActionRect.Min.X, MenuOtaActionRect.Min.Y, BtnW2, BtnH2, 5.f, 2.f, 5.f, 2.f,
+					bChkHov ? White : WithA(DotCol, 0.78f), 1.f);
+				D.L = BaseL + 2;
+				const TCHAR* BtnLbl = (OtaSt == EKWOtaState::ReadyToInstall)
+					? TEXT("INSTALL")
+					: (OtaSt == EKWOtaState::UpdateAvailable ? TEXT("GET") : (OtaSt == EKWOtaState::Error ? TEXT("RETRY") : TEXT("CHECK")));
+				D.TextV(BtnLbl, MenuOtaActionRect.GetCenter().X, MenuOtaActionRect.GetCenter().Y,
+					Font(TEXT("Black"), 6.8f), bChkHov ? White : (bHasPendingUpdate ? Emerald : Cyan), EAlign::Center);
+			}
+		}
+	}
 	D.L = BaseL;
 }
 

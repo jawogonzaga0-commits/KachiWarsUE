@@ -10,16 +10,20 @@ set -euo pipefail
 
 CONFIG="Development"
 DMG_ONLY=0
+PUBLISH_RELEASE=0
 for arg in "$@"; do
   case "${arg}" in
     --dmg-only)
       DMG_ONLY=1
       ;;
+    --publish-release)
+      PUBLISH_RELEASE=1
+      ;;
     Development|Shipping|DebugGame)
       CONFIG="${arg}"
       ;;
     -h|--help)
-      echo "Usage: $0 [Development|Shipping|DebugGame] [--dmg-only]"
+      echo "Usage: $0 [Development|Shipping|DebugGame] [--dmg-only] [--publish-release]"
       exit 0
       ;;
     *)
@@ -170,6 +174,43 @@ echo ""
 echo "=== DONE ==="
 ls -lh "${DMG_OUT}"
 echo "Double-click ${DMG_OUT} and drag KachiWars.app into Applications to install."
+
+if [[ ${PUBLISH_RELEASE} -eq 1 ]]; then
+  APP_VER="$(grep -E '^AppVersion=' "${PROJECT_DIR}/Config/DefaultGame.ini" | head -n 1 | cut -d'=' -f2 | tr -d '\r ')"
+  APP_VER="${APP_VER:-1.1.0}"
+  TAG="v${APP_VER}"
+  DMG_SHA="$(shasum -a 256 "${DMG_OUT}" | awk '{print tolower($1)}')"
+  DMG_SIZE="$(stat -f%z "${DMG_OUT}")"
+  echo ""
+  echo "=== Publishing macOS OTA asset to GitHub Release ${TAG} ==="
+  if command -v python3 >/dev/null 2>&1 && [[ -f "${PROJECT_DIR}/ota-manifest.json" ]]; then
+    python3 - "${PROJECT_DIR}/ota-manifest.json" "${APP_VER}" "${TAG}" "${DMG_SIZE}" "${DMG_SHA}" <<'PY'
+import json, sys
+p, ver, tag, sz, sha = sys.argv[1:]
+with open(p, 'r', encoding='utf-8') as f:
+    d = json.load(f)
+d['version'] = ver
+d['tag'] = tag
+d['mac_url'] = f'https://github.com/jawogonzaga0-commits/KachiWarsUE/releases/download/{tag}/KachiWars_macOS.dmg'
+d['mac_size'] = int(sz)
+d['sha256_mac'] = sha
+with open(p, 'w', encoding='utf-8') as f:
+    json.dump(d, f, indent=2)
+    f.write('\n')
+PY
+  fi
+  if command -v gh >/dev/null 2>&1; then
+    if gh release view "${TAG}" >/dev/null 2>&1; then
+      gh release upload "${TAG}" "${DMG_OUT}" --clobber
+    else
+      gh release create "${TAG}" "${DMG_OUT}" --title "Kachi Wars ${TAG}" --notes "Kachi Wars ${TAG} (macOS + Windows OTA)" --latest
+    fi
+    echo "Uploaded ${DMG_OUT} to GitHub Release ${TAG} (SHA-256: ${DMG_SHA})"
+  else
+    echo "WARNING: gh CLI not found; install via 'brew install gh' to upload ${DMG_OUT} automatically."
+  fi
+fi
+
 if command -v open >/dev/null 2>&1 && [[ -t 1 ]]; then
   open -R "${DMG_OUT}" 2>/dev/null || true
 fi
