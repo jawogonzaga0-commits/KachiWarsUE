@@ -1,6 +1,7 @@
 import React from 'react';
 import { Cpu, Play, ShieldCheck, Swords } from 'lucide-react';
 import { getHeroById } from '../data/heroes';
+import { formatMapName } from '../data/maps';
 import type { MatchHandoffPayload } from '../types';
 
 interface LaunchHandoffModalProps {
@@ -13,8 +14,7 @@ export const LaunchHandoffModal: React.FC<LaunchHandoffModalProps> = ({
   onLaunchNow,
 }) => {
   const hero = getHeroById(payload.heroId);
-  const mapLabel =
-    payload.mapName === 'L_Arena_3Lane' ? '3-LANE CYBER RIFT' : 'CLASSIC COLISEUM';
+  const mapLabel = formatMapName(payload.mapName, true);
   const isDedicated =
     payload.dedicatedAvailable !== false &&
     Boolean(payload.connectEndpoint) &&

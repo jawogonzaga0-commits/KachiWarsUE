@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Cpu, Lock, Shield, Sparkles, Swords, X } from 'lucide-react';
 import { HEROES, getHeroById, normalizeHeroId } from '../data/heroes';
+import { formatMapName } from '../data/maps';
 import { startEnginePrewarm, type PrewarmStatus } from '../services/prewarm';
 import type { ChampSelectSession, HeroAttr, UserProfile } from '../types';
 
@@ -132,8 +133,7 @@ export const ChampSelectView: React.FC<ChampSelectViewProps> = ({
     onSelectHero(heroId);
   };
 
-  const mapTitle =
-    session.mapName === 'L_Arena_3Lane' ? '3-LANE CYBER RIFT' : 'CLASSIC COLISEUM';
+  const mapTitle = formatMapName(session.mapName, true);
 
   return (
     <div className="kw-champ-select">

@@ -100,6 +100,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|AI") void ApplyDifficulty(EKWAiDifficulty Difficulty);
 	/** Configure 3-lane waypoint path and enemy fountain location for 3-Lane Cyber Rift navigation. */
 	void SetThreeLanePath(const TArray<FVector>& InWaypoints, const FVector& InEnemyFountain);
+	/** Configure single-lane Skybridge ARAM navigation, bridge clamping (±64 m x ±10.8 m) and tower/nexus pushing. */
+	void SetSkybridgeMode(const FVector& InEnemyFountain);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "KW|AI") FKWBotProfile Profile;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "KW|AI") EKWAiDifficulty AiDifficulty = EKWAiDifficulty::Normal;
@@ -140,6 +142,7 @@ protected:
 	bool bRetreating = false;
 	bool bFrozen = false;
 	bool bThreeLaneMode = false;
+	bool bSkybridgeMode = false;
 	TArray<FVector> ThreeLanePath;
 	int32 ThreeLaneWpIdx = 0;
 	FVector EnemyFountainLoc = FVector::ZeroVector;

@@ -199,7 +199,7 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 	MenuFillBotsRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	for (int32 I = 0; I < 5; ++I) { MenuTeamRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector); }
 	for (int32 I = 0; I < 4; ++I) { MenuKillRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector); MenuLanTeamRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector); MenuDiffRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector); }
-	for (int32 I = 0; I < 2; ++I) { MenuMapRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector); }
+	for (int32 I = 0; I < 3; ++I) { MenuMapRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector); }
 	MenuLanRoomRects.Reset();
 	MenuLanWatchRects.Reset();
 	MenuLanRoomEndpoints.Reset();
@@ -227,7 +227,7 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 		D.Text(FString::Printf(TEXT("%dv%d  \u00B7  %dK  \u00B7  %s  \u00B7  %s"),
 			MenuTeamSize, MenuTeamSize, MenuKillLimit,
 			MenuFillBots ? KWAiDifficultyName(MenuAiDifficulty) : TEXT("AI OFF"),
-			MenuMapIndex == 1 ? TEXT("3-Lane Rift") : TEXT("Classic")),
+			MenuMapIndex == 1 ? TEXT("3-Lane Rift") : (MenuMapIndex == 2 ? TEXT("Skybridge ARAM") : TEXT("Classic"))),
 			BtnX + 66.f, CurY + 42.f, Font(TEXT("Medium"), 7.8f), FLinearColor(1.f, 1.f, 1.f, 0.88f));
 		D.TextV(TEXT("\u25B6"), BtnX + BtnW - 18.f, CurY + 37.f, Font(TEXT("Black"), 12.5f), White, EAlign::Right);
 
@@ -250,7 +250,7 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 		D.L = BaseL + 2;
 		D.Text(TEXT("WATCH AI MATCH  (SPECTATE)"), BtnX + 48.f, CurY + 8.f, Font(TEXT("Black"), 10.4f), White);
 		D.Text(FString::Printf(TEXT("Full %dv%d AI Battle  \u00B7  %s  \u00B7  Broadcast HUD"),
-			MenuTeamSize, MenuTeamSize, MenuMapIndex == 1 ? TEXT("3-Lane Cyber Rift") : TEXT("Classic Coliseum")),
+			MenuTeamSize, MenuTeamSize, MenuMapIndex == 1 ? TEXT("3-Lane Cyber Rift") : (MenuMapIndex == 2 ? TEXT("Skybridge ARAM") : TEXT("Classic Coliseum"))),
 			BtnX + 48.f, CurY + 26.f, Font(TEXT("Medium"), 7.3f), Hex(TEXT("D8B4FE")));
 		D.TextV(TEXT("\u25B6"), BtnX + BtnW - 18.f, CurY + SpecH * 0.5f, Font(TEXT("Black"), 10.5f), bSpecHover ? Cyan : SpecCol, EAlign::Right);
 
@@ -343,21 +343,21 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 			D.TextV(DiffLabels[I], PX + PillW * 0.5f, PY + PillH * 0.5f, Font(TEXT("Black"), I == 3 ? 7.6f : 8.2f), bAct ? White : Silver, EAlign::Center);
 		}
 
-		// ---- ARENA MAP selector: CLASSIC COLISEUM (L_Arena) vs 3-LANE CYBER RIFT (L_Arena_3Lane) ----
+		// ---- ARENA MAP selector: CLASSIC COLISEUM (L_Arena) | 3-LANE CYBER RIFT (L_Arena_3Lane) | SKYBRIDGE ARAM (L_Arena_Skybridge) ----
 		D.L = BaseL + 2;
 		D.Text(TEXT("ARENA MAP"), BtnX + 16.f, CurY + 205.f, Font(TEXT("Bold"), 7.2f), Hex(TEXT("8FB3CC")));
-		const float MapPillW = (BtnW - 32.f - PillGap) * 0.5f;
+		const float MapPillW = (BtnW - 32.f - PillGap * 2.f) / 3.f;
 		const float MapPillH = 52.f;
-		static const TCHAR* MapTitles[2] = { TEXT("CLASSIC COLISEUM"), TEXT("3-LANE CYBER RIFT") };
-		static const TCHAR* MapSubs[2] = { TEXT("1-Lane Fast Arena"), TEXT("Fog \u00B7 Towers \u00B7 Jungle") };
-		for (int32 I = 0; I < 2; ++I)
+		static const TCHAR* MapTitles[3] = { TEXT("CLASSIC COLISEUM"), TEXT("3-LANE CYBER RIFT"), TEXT("SKYBRIDGE ARAM") };
+		static const TCHAR* MapSubs[3] = { TEXT("Tactical 5v5 Arena"), TEXT("Fog \u00B7 Towers \u00B7 Jungle"), TEXT("1-Lane Skybridge \u00B7 Towers") };
+		for (int32 I = 0; I < 3; ++I)
 		{
 			const float PX = BtnX + 16.f + I * (MapPillW + PillGap);
 			const float PY = CurY + 223.f;
 			MenuMapRects[I] = FBox2f(FVector2f(PX, PY), FVector2f(PX + MapPillW, PY + MapPillH));
 			const bool bAct = MenuMapIndex == I;
 			const bool bHov = MenuMapRects[I].IsInside(MouseRef);
-			const FLinearColor MapCol = I == 1 ? Lerp(Cyan, Hex(TEXT("A855F7")), 0.35f) : Gold;
+			const FLinearColor MapCol = I == 2 ? Cyan : (I == 1 ? Lerp(Cyan, Hex(TEXT("A855F7")), 0.48f) : Gold);
 			D.L = BaseL + 1;
 			D.Chamfer(PX, PY, MapPillW, MapPillH, 7.f, 2.f, 7.f, 2.f,
 				bAct ? WithA(MapCol, 0.28f) : (bHov ? Hex(TEXT("22618A"), 0.55f) : Hex(TEXT("0C263B"), 0.85f)));
@@ -367,17 +367,17 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 			{
 				D.Rect(PX + 8.f, PY + MapPillH - 3.f, MapPillW - 16.f, 2.5f, MapCol);
 			}
-			if (I == 1)
+			if (I == 2)
 			{
-				D.Chamfer(PX + MapPillW - 34.f, PY + 4.f, 29.f, 12.f, 3.f, 1.f, 3.f, 1.f, Hex(TEXT("A855F7")));
+				D.Chamfer(PX + MapPillW - 28.f, PY + 3.f, 25.f, 11.f, 3.f, 1.f, 3.f, 1.f, Cyan);
 			}
 			D.L = BaseL + 2;
-			if (I == 1)
+			if (I == 2)
 			{
-				D.TextV(TEXT("NEW"), PX + MapPillW - 19.5f, PY + 10.f, Font(TEXT("Black"), 5.6f), White, EAlign::Center);
+				D.TextV(TEXT("NEW"), PX + MapPillW - 15.5f, PY + 8.5f, Font(TEXT("Black"), 5.3f), Ink, EAlign::Center);
 			}
-			D.Text(MapTitles[I], PX + 10.f, PY + 10.f, Font(TEXT("Black"), 8.3f), bAct ? White : Silver);
-			D.Text(MapSubs[I], PX + 10.f, PY + 29.f, Font(TEXT("Medium"), 6.8f), bAct ? MapCol : Hex(TEXT("7FA6C2")));
+			D.TextV(MapTitles[I], PX + MapPillW * 0.5f, PY + 21.f, Font(TEXT("BoldCondensed"), 7.4f), bAct ? White : Silver, EAlign::Center);
+			D.TextV(MapSubs[I], PX + MapPillW * 0.5f, PY + 37.f, Font(TEXT("BoldCondensed"), 5.8f), bAct ? MapCol : Hex(TEXT("7FA6C2")), EAlign::Center);
 		}
 
 		// ---- Secondary Buttons: CONTROLS & QUIT GAME ----
@@ -429,7 +429,7 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 		D.Text(TEXT("CREATE LAN LOBBY"), BtnX + 66.f, CurY + 15.f, Font(TEXT("Black"), 15.f), White);
 		D.Text(FString::Printf(TEXT("%dv%d  \u00B7  First to %d  \u00B7  %s"),
 			MenuTeamSize, MenuTeamSize, MenuKillLimit,
-			MenuMapIndex == 1 ? TEXT("3-Lane Cyber Rift") : TEXT("Classic Coliseum")),
+			MenuMapIndex == 1 ? TEXT("3-Lane Cyber Rift") : (MenuMapIndex == 2 ? TEXT("Skybridge ARAM") : TEXT("Classic Coliseum"))),
 			BtnX + 66.f, CurY + 42.f, Font(TEXT("Medium"), 8.1f), FLinearColor(1.f, 1.f, 1.f, 0.88f));
 		D.TextV(TEXT("\u25B6"), BtnX + BtnW - 18.f, CurY + HostH * 0.5f, Font(TEXT("Black"), 12.5f), White, EAlign::Right);
 
@@ -510,23 +510,23 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 
 		D.L = BaseL + 2;
 		D.Text(TEXT("ARENA MAP"), BtnX + 14.f, CurY + 189.f, Font(TEXT("Bold"), 7.f), Hex(TEXT("8FB3CC")));
-		const float LanMapW = (BtnW - 28.f - PillGap) * 0.5f;
-		static const TCHAR* LanMapNames[2] = { TEXT("CLASSIC COLISEUM"), TEXT("3-LANE CYBER RIFT") };
-		for (int32 I = 0; I < 2; ++I)
+		const float LanMapW = (BtnW - 28.f - PillGap * 2.f) / 3.f;
+		static const TCHAR* LanMapNames[3] = { TEXT("CLASSIC COLISEUM"), TEXT("3-LANE CYBER RIFT"), TEXT("SKYBRIDGE ARAM") };
+		for (int32 I = 0; I < 3; ++I)
 		{
 			const float PX = BtnX + 14.f + I * (LanMapW + PillGap);
 			const float PY = CurY + 203.f;
 			MenuMapRects[I] = FBox2f(FVector2f(PX, PY), FVector2f(PX + LanMapW, PY + PillH));
 			const bool bAct = MenuMapIndex == I;
 			const bool bHov = MenuMapRects[I].IsInside(MouseRef);
-			const FLinearColor MC = I == 1 ? Lerp(Cyan, Hex(TEXT("A855F7")), 0.35f) : Gold;
+			const FLinearColor MC = I == 2 ? Cyan : (I == 1 ? Lerp(Cyan, Hex(TEXT("A855F7")), 0.48f) : Gold);
 			D.L = BaseL + 1;
 			D.Chamfer(PX, PY, LanMapW, PillH, 5.f, 2.f, 5.f, 2.f,
 				bAct ? WithA(MC, 0.32f) : (bHov ? Hex(TEXT("22618A"), 0.55f) : Hex(TEXT("0C263B"), 0.85f)));
 			D.ChamferStroke(PX, PY, LanMapW, PillH, 5.f, 2.f, 5.f, 2.f,
 				bAct ? MC : (bHov ? Light : Hex(TEXT("22618A"), 0.65f)), bAct ? 1.5f : 1.f);
 			D.L = BaseL + 2;
-			D.TextV(LanMapNames[I], PX + LanMapW * 0.5f, PY + PillH * 0.5f, Font(TEXT("Black"), 7.6f), bAct ? White : Silver, EAlign::Center);
+			D.TextV(LanMapNames[I], PX + LanMapW * 0.5f, PY + PillH * 0.5f, Font(TEXT("BoldCondensed"), 7.3f), bAct ? White : Silver, EAlign::Center);
 		}
 
 		// 3. Auto-Discovered LAN Rooms Card
@@ -705,7 +705,9 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 		const bool bShowReconnect = Online && Online->HasReconnectSession();
 		const bool bInQueue = Online && Online->IsInMatchmakingQueue();
 		const bool bConnecting = Online && Online->bIsConnecting;
-		const TCHAR* MapDisplayShort = (MenuMapIndex == 1) ? TEXT("3-Lane Rift") : TEXT("Classic");
+		const TCHAR* MapDisplayShort = (MenuMapIndex == 1)
+			? TEXT("3-Lane Rift")
+			: (MenuMapIndex == 2 ? TEXT("Skybridge ARAM") : TEXT("Classic"));
 
 		// 0. Optional 1-Click Reconnect Banner (shown when an active online match session can be reclaimed)
 		if (bShowReconnect)
@@ -1052,23 +1054,23 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 
 		D.L = BaseL + 2;
 		D.Text(TEXT("ARENA MAP"), BtnX + 14.f, CurY + 148.f, Font(TEXT("Bold"), 6.4f), Hex(TEXT("8FB3CC")));
-		const float OnMapW = (BtnW - 28.f - PillGap) * 0.5f;
-		static const TCHAR* OnlineMapNames[2] = { TEXT("CLASSIC COLISEUM"), TEXT("3-LANE CYBER RIFT") };
-		for (int32 I = 0; I < 2; ++I)
+		const float OnMapW = (BtnW - 28.f - PillGap * 2.f) / 3.f;
+		static const TCHAR* OnlineMapNames[3] = { TEXT("CLASSIC COLISEUM"), TEXT("3-LANE CYBER RIFT"), TEXT("SKYBRIDGE ARAM") };
+		for (int32 I = 0; I < 3; ++I)
 		{
 			const float PX = BtnX + 14.f + I * (OnMapW + PillGap);
 			const float PY = CurY + 160.f;
 			MenuMapRects[I] = FBox2f(FVector2f(PX, PY), FVector2f(PX + OnMapW, PY + PillH));
 			const bool bAct = MenuMapIndex == I;
 			const bool bHov = MenuMapRects[I].IsInside(MouseRef);
-			const FLinearColor MC = I == 1 ? Lerp(Cyan, Purp, 0.38f) : Gold;
+			const FLinearColor MC = I == 2 ? Cyan : (I == 1 ? Lerp(Cyan, Purp, 0.48f) : Gold);
 			D.L = BaseL + 1;
 			D.Chamfer(PX, PY, OnMapW, PillH, 5.f, 2.f, 5.f, 2.f,
 				bAct ? WithA(MC, 0.32f) : (bHov ? Hex(TEXT("22618A"), 0.55f) : Hex(TEXT("0C263B"), 0.85f)));
 			D.ChamferStroke(PX, PY, OnMapW, PillH, 5.f, 2.f, 5.f, 2.f,
 				bAct ? MC : (bHov ? Light : Hex(TEXT("22618A"), 0.65f)), bAct ? 1.5f : 1.f);
 			D.L = BaseL + 2;
-			D.TextV(OnlineMapNames[I], PX + OnMapW * 0.5f, PY + PillH * 0.5f, Font(TEXT("Black"), 7.3f), bAct ? White : Silver, EAlign::Center);
+			D.TextV(OnlineMapNames[I], PX + OnMapW * 0.5f, PY + PillH * 0.5f, Font(TEXT("BoldCondensed"), 7.1f), bAct ? White : Silver, EAlign::Center);
 		}
 
 		// 5. Live ONLINE ROOMS (N) List Card (3 rows normal, 2 rows when Reconnect Banner is shown)
@@ -1168,7 +1170,9 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 				const FLinearColor PhaseCol = !bCompat ? Hex(TEXT("FF6B70"))
 					: (Rm.Phase.Equals(TEXT("LOBBY"), ESearchCase::IgnoreCase) ? Cyan
 						: ((Rm.Phase.Equals(TEXT("PICKING"), ESearchCase::IgnoreCase) || Rm.Phase.Equals(TEXT("DRAFT"), ESearchCase::IgnoreCase)) ? Gold : Emerald));
-				const TCHAR* MapTag = Rm.MapName.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase) ? TEXT("3-Lane") : TEXT("Classic");
+				const TCHAR* MapTag = Rm.MapName.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase)
+					? TEXT("3-Lane")
+					: (Rm.MapName.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase) ? TEXT("Skybridge") : TEXT("Classic"));
 				D.Text(FString::Printf(TEXT("%s \u00B7 %dv%d \u00B7 %d/%dP \u00B7 %s"),
 					*PhaseBadge, Rm.TeamSize, Rm.TeamSize, Rm.PlayerCount, Rm.MaxPlayers, MapTag),
 					RowR.Min.X + 8.f, RowY + 21.f, Font(TEXT("Medium"), 6.7f), PhaseCol);

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Swords, X } from 'lucide-react';
+import { formatMapName } from '../data/maps';
 
 interface ReadyCheckModalProps {
   mapName: string;
@@ -30,8 +31,7 @@ export const ReadyCheckModal: React.FC<ReadyCheckModalProps> = ({
     return () => window.clearInterval(id);
   }, [deadlineMs]);
 
-  const mapLabel =
-    mapName === 'L_Arena_3Lane' ? '3-LANE CYBER RIFT' : 'CLASSIC COLISEUM';
+  const mapLabel = formatMapName(mapName, true);
 
   return (
     <div className="kw-modal-backdrop" role="dialog" aria-modal="true" aria-label="Match Found">

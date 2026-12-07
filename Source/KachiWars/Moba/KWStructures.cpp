@@ -10,6 +10,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
 #include "TimerManager.h"
 
@@ -84,6 +85,12 @@ AKWCore::AKWCore()
 	PrimaryActorTick.TickInterval = 0.f;
 }
 
+void AKWCore::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AKWCore, bFallbackHidden);
+}
+
 void AKWCore::BeginPlay()
 {
 	Super::BeginPlay();
@@ -97,12 +104,30 @@ void AKWCore::BeginPlay()
 		ShapeMids.Add(Orb->CreateDynamicMaterialInstance(0, Emissive));
 	}
 	ApplyTint(KWTeam::Color(TeamId));
+	if (bFallbackHidden)
+	{
+		ApplyFallbackHiddenState();
+	}
 }
 
 void AKWCore::HideFallbackMeshes()
 {
-	if (Base) Base->SetVisibility(false);
-	if (Orb) Orb->SetVisibility(false);
+	bFallbackHidden = true;
+	ApplyFallbackHiddenState();
+}
+
+void AKWCore::OnRep_FallbackHidden()
+{
+	if (bFallbackHidden)
+	{
+		ApplyFallbackHiddenState();
+	}
+}
+
+void AKWCore::ApplyFallbackHiddenState()
+{
+	if (Base) { Base->SetVisibility(false, true); Base->SetHiddenInGame(true, true); }
+	if (Orb) { Orb->SetVisibility(false, true); Orb->SetHiddenInGame(true, true); }
 	if (UCapsuleComponent* Cap = GetCapsuleComponent())
 	{
 		Cap->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);

@@ -22,8 +22,14 @@ void AKWHUD::GatherArena()
 	M.Gather(GetWorld());
 	const FString LvlName = UGameplayStatics::GetCurrentLevelName(this, true);
 	bIsThreeLaneMap = M.Points.Contains(TEXT("KW.Map.ThreeLane")) || LvlName.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase);
+	bIsSkybridgeMap = !bIsThreeLaneMap && (M.Points.Contains(TEXT("KW.Map.Skybridge")) || LvlName.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase));
 	FVector Min = FVector::ZeroVector, Max = FVector::ZeroVector;
-	if (M.Get(TEXT("KW.CameraBounds.Min"), Min) && M.Get(TEXT("KW.CameraBounds.Max"), Max))
+	if (bIsSkybridgeMap)
+	{
+		// Exact ±70 m × ±50.9 m keeps 1:1 isotropic aspect inside the 308×224 minimap so the 132 m × 24 m floating skybridge runs sleekly across the sky-cloud backdrop!
+		ArenaBounds = FBox2D(FVector2D(-7000.0, -5090.0), FVector2D(7000.0, 5090.0));
+	}
+	else if (M.Get(TEXT("KW.CameraBounds.Min"), Min) && M.Get(TEXT("KW.CameraBounds.Max"), Max))
 	{
 		// camera bounds are ±54 x ±38 m on L_Arena (minimap ±55 x ±40 m = exact 308:224 isotropic aspect) or ±76 x ±76 m on L_Arena_3Lane
 		const double PadX = bIsThreeLaneMap ? 200.0 : 100.0;
@@ -119,7 +125,7 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 	MinimapRect = FBox2f(FVector2f(PX + 10.f, PY + 30.f), FVector2f(PX + 10.f + MW, PY + 30.f + MH));
 	auto M = [&](float Xm, float Ym) { return WorldToMinimap(FVector(Xm * 100.f, Ym * 100.f, 0.f)); };
 
-	// ---- deck outline (3-Lane Cyber Rift OR Classic Coliseum) ----
+	// ---- deck outline (3-Lane Cyber Rift, Skybridge ARAM, OR Classic Coliseum) ----
 	if (bIsThreeLaneMap)
 	{
 		const float Hx = (float)ArenaBounds.Max.X / 100.f, Hy = (float)ArenaBounds.Max.Y / 100.f;
@@ -158,6 +164,147 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 			D.ChamferStroke(FMath::Min(BA.X, BB.X), FMath::Min(BA.Y, BB.Y), FMath::Abs(BB.X - BA.X), FMath::Abs(BB.Y - BA.Y), 4.f, 4.f, 4.f, 4.f, WithA(Blue, 0.90f), 1.3f);
 		}
 		D.ChamferStroke(MinimapRect.Min.X, MinimapRect.Min.Y, MW, MH, 2.f, 2.f, 2.f, 2.f, Hex(TEXT("5C768A"), 0.9f), 1.4f);
+	}
+	else if (bIsSkybridgeMap)
+	{
+		// Skybridge ARAM — high-altitude floating cyber skybridge running horizontally across sunlit silver-blue sky clouds!
+		const float MinX = MinimapRect.Min.X, MinY = MinimapRect.Min.Y;
+		// 1) Bright silver-blue high-altitude sky-cloud backdrop gradient
+		D.RectGradV(MinX, MinY, MW, MH * 0.52f, Hex(TEXT("3E6082")), Hex(TEXT("6D93B5")));
+		D.RectGradV(MinX, MinY + MH * 0.52f, MW, MH * 0.48f, Hex(TEXT("6D93B5")), Hex(TEXT("446688")));
+
+		// Subtle sunlit cumulus cloud puffs above & below the floating bridge
+		static const FVector3f CloudPuffs[] = {
+			{ -50.f, -34.f, 22.f }, { -32.f, -38.f, 26.f }, { -14.f, -30.f, 20.f },
+			{  18.f, -36.f, 24.f }, {  42.f, -31.f, 22.f }, {  56.f, -38.f, 18.f },
+			{ -52.f,  34.f, 24.f }, { -26.f,  38.f, 27.f }, {   4.f,  32.f, 22.f },
+			{  30.f,  37.f, 25.f }, {  52.f,  33.f, 21.f }
+		};
+		for (const FVector3f& CP : CloudPuffs)
+		{
+			const FVector2f CPos = M(CP.X, CP.Y);
+			D.Disc(CPos, CP.Z, Hex(TEXT("DCEBF8"), 0.20f), 16);
+			D.Disc(CPos + FVector2f(4.f, -3.f), CP.Z * 0.65f, Hex(TEXT("F0F7FF"), 0.16f), 14);
+		}
+		// Subtle floating Aerial Relay Citadel beacon at (+32 m, +44 m)
+		{
+			const FVector2f RelayP = M(32.f, 44.f);
+			D.Disc(RelayP, 7.f, WithA(Cyan, 0.18f), 14);
+			D.Ring(RelayP, 4.f, 5.5f, Hex(TEXT("243B55"), 0.72f), 0.f, 2.f * PI, 14);
+			D.Disc(RelayP, 2.2f, WithA(Cyan, 0.85f), 10);
+		}
+
+		// 2) Cascading holographic cyan data-waterfalls pouring off North & South bridge edges
+		static const float NorthWF[3] = { -34.f, 2.f, 38.f };
+		static const float SouthWF[3] = { -38.f, -2.f, 34.f };
+		for (int32 I = 0; I < 3; ++I)
+		{
+			const FVector2f NA = M(NorthWF[I] - 2.6f, -25.f), NB = M(NorthWF[I] + 2.6f, -12.f);
+			D.RectGradV(NA.X, NA.Y, NB.X - NA.X, NB.Y - NA.Y, WithA(Cyan, 0.0f), WithA(Cyan, 0.50f));
+			const FVector2f SA = M(SouthWF[I] - 2.6f, 12.f), SB = M(SouthWF[I] + 2.6f, 25.f);
+			D.RectGradV(SA.X, SA.Y, SB.X - SA.X, SB.Y - SA.Y, WithA(Cyan, 0.50f), WithA(Cyan, 0.0f));
+		}
+
+		// 3) Floating bridge drop shadow over the cloud sea
+		{
+			const FVector2f SA = M(-65.5f, -12.f), SB = M(65.5f, 12.f);
+			D.Chamfer(SA.X + 2.f, SA.Y + 4.f, SB.X - SA.X, SB.Y - SA.Y, 6.f, 6.f, 6.f, 6.f, Hex(TEXT("0B1726"), 0.44f));
+		}
+
+		// 4) Chamfered dark-steel Skybridge deck (-65..+65 x -12..+12) + widened Nexus plazas (|X| in [48..65], ±13.2) + center brush alcoves
+		const FLinearColor DeckDark = Hex(TEXT("182230"));
+		const FLinearColor DeckMid = Hex(TEXT("223042"));
+		const FLinearColor RailSteel = Hex(TEXT("7C97B2"));
+		{
+			const FVector2f DA = M(-65.f, -12.f), DB = M(65.f, 12.f);
+			D.ChamferGradV(DA.X, DA.Y, DB.X - DA.X, DB.Y - DA.Y, 5.f, 5.f, 5.f, 5.f, DeckMid, DeckDark);
+			// Widened center bush alcoves (X in [-16..+16], Y in [-13..+13])
+			const FVector2f CA = M(-16.f, -13.f), CB = M(16.f, 13.f);
+			D.Chamfer(CA.X, CA.Y, CB.X - CA.X, CB.Y - CA.Y, 4.f, 4.f, 4.f, 4.f, DeckMid);
+			// Widened Red (West) & Blue (East) chamfered Nexus plazas (|X| in [48..65.5], ±13.2)
+			const FVector2f RPA = M(-65.5f, -13.2f), RPB = M(-48.f, 13.2f);
+			D.Chamfer(RPA.X, RPA.Y, RPB.X - RPA.X, RPB.Y - RPA.Y, 8.f, 3.f, 3.f, 8.f, DeckDark);
+			D.Chamfer(RPA.X, RPA.Y, RPB.X - RPA.X, RPB.Y - RPA.Y, 8.f, 3.f, 3.f, 8.f, WithA(Red, 0.22f));
+			const FVector2f BPA = M(48.f, -13.2f), BPB = M(65.5f, 13.2f);
+			D.Chamfer(BPA.X, BPA.Y, BPB.X - BPA.X, BPB.Y - BPA.Y, 3.f, 8.f, 8.f, 3.f, DeckDark);
+			D.Chamfer(BPA.X, BPA.Y, BPB.X - BPA.X, BPB.Y - BPA.Y, 3.f, 8.f, 8.f, 3.f, WithA(Cyan, 0.22f));
+
+			// Subtle Red -> neutral -> Cyan deck energy wash
+			const FVector2f WRA = M(-48.f, -11.5f), WRB = M(-14.f, 11.5f);
+			D.RectGradH(WRA.X, WRA.Y, WRB.X - WRA.X, WRB.Y - WRA.Y, WithA(Hex(TEXT("FF4D2E")), 0.16f), WithA(Hex(TEXT("FF4D2E")), 0.0f));
+			const FVector2f WBA = M(14.f, -11.5f), WBB = M(48.f, 11.5f);
+			D.RectGradH(WBA.X, WBA.Y, WBB.X - WBA.X, WBB.Y - WBA.Y, WithA(Cyan, 0.0f), WithA(Cyan, 0.18f));
+
+			// Subtle bridge expansion seams
+			for (float Gx = -48.f; Gx <= 48.f; Gx += 12.f)
+			{
+				D.Line(M(Gx, -11.5f), M(Gx, 11.5f), Hex(TEXT("0A121D"), 0.55f), 0.8f);
+			}
+
+			// Metallic side parapet outline
+			D.ChamferStroke(DA.X, DA.Y, DB.X - DA.X, DB.Y - DA.Y, 5.f, 5.f, 5.f, 5.f, WithA(RailSteel, 0.88f), 1.5f);
+			D.ChamferStroke(RPA.X, RPA.Y, RPB.X - RPA.X, RPB.Y - RPA.Y, 8.f, 3.f, 3.f, 8.f, WithA(Hex(TEXT("FF5A45")), 0.88f), 1.4f);
+			D.ChamferStroke(BPA.X, BPA.Y, BPB.X - BPA.X, BPB.Y - BPA.Y, 3.f, 8.f, 8.f, 3.f, WithA(Cyan, 0.90f), 1.4f);
+		}
+
+		// 5) Glowing crimson-to-cyan circuit center rail + parallel lane trim lines
+		{
+			const FVector2f LRed = M(-52.f, 0.f), LMid = M(0.f, 0.f), LBlu = M(52.f, 0.f);
+			D.RectGradH(LRed.X, LMid.Y - 1.3f, LMid.X - LRed.X, 2.6f, Hex(TEXT("FF4A2B"), 0.92f), Hex(TEXT("CBD5E1"), 0.72f));
+			D.RectGradH(LMid.X, LMid.Y - 1.3f, LBlu.X - LMid.X, 2.6f, Hex(TEXT("CBD5E1"), 0.72f), Hex(TEXT("00E5FF"), 0.94f));
+			D.Line(M(-46.f, -5.2f), M(46.f, -5.2f), Hex(TEXT("64748B"), 0.35f), 0.8f);
+			D.Line(M(-46.f, 5.2f), M(46.f, 5.2f), Hex(TEXT("64748B"), 0.35f), 0.8f);
+		}
+
+		// 6) 4 Luminous Cyber-Crystal Stealth Bush teal/violet bars along mid rails
+		{
+			const FLinearColor NorthBush = Hex(TEXT("14B8A6"), 0.94f);
+			const FLinearColor SouthBush = Hex(TEXT("38BDF8"), 0.92f);
+			const FLinearColor SouthBushGlow = Hex(TEXT("A78BFA"), 0.80f);
+			for (float Bx : { -11.5f, 11.5f })
+			{
+				const FVector2f NA = M(Bx - 3.6f, -12.3f), NB = M(Bx + 3.6f, -9.2f);
+				D.Chamfer(NA.X, NA.Y, NB.X - NA.X, NB.Y - NA.Y, 2.f, 2.f, 2.f, 2.f, NorthBush);
+				const FVector2f SA = M(Bx - 3.6f, 9.2f), SB = M(Bx + 3.6f, 12.3f);
+				D.Chamfer(SA.X, SA.Y, SB.X - SA.X, SB.Y - SA.Y, 2.f, 2.f, 2.f, 2.f, SouthBush);
+				D.Rect(SA.X + 2.f, SA.Y + 1.5f, (SB.X - SA.X) * 0.45f, (SB.Y - SA.Y) - 3.f, SouthBushGlow);
+			}
+		}
+
+		// 7) Glowing Center Relic Pad ring at (0, 0)
+		{
+			const FVector2f MidP = M(0.f, 0.f);
+			D.Disc(MidP, 7.5f, Hex(TEXT("0E1B2B"), 0.90f), 18);
+			D.Ring(MidP, 5.5f, 7.5f, WithA(Cyan, 0.88f), 0.f, 2.f * PI, 18);
+			D.Disc(MidP, 2.8f, WithA(Hex(TEXT("7EF4FF")), 0.72f), 12);
+		}
+
+		// 8) Red & Blue Nexus crystal diamonds (with glowing crimson shield ring on Red) + 5 spawn dots per arc
+		{
+			const FVector2f RedNex = M(-56.5f, 0.f);
+			D.Disc(RedNex, 8.5f, Hex(TEXT("1F141A"), 0.85f), 18);
+			D.Ring(RedNex, 7.6f, 9.4f, Hex(TEXT("FF3B30"), 0.92f), 0.f, 2.f * PI, 20);
+			D.Ring(RedNex, 5.0f, 6.2f, WithA(Gold, 0.78f), 0.f, 2.f * PI, 16);
+			D.Diamond(RedNex, 5.2f, Hex(TEXT("FF453A")));
+			D.Diamond(RedNex, 2.6f, Hex(TEXT("FFD2C8")));
+
+			const FVector2f BlueNex = M(56.5f, 0.f);
+			D.Disc(BlueNex, 8.0f, Hex(TEXT("0E1D2C"), 0.85f), 18);
+			D.Ring(BlueNex, 5.5f, 6.8f, WithA(Gold, 0.82f), 0.f, 2.f * PI, 18);
+			D.Diamond(BlueNex, 5.4f, Cyan);
+			D.Diamond(BlueNex, 2.6f, White);
+
+			static const FVector2f SpawnOffsets[5] = {
+				{ 62.5f, 0.f }, { 61.2f, -4.8f }, { 61.2f, 4.8f }, { 57.0f, -8.6f }, { 57.0f, 8.6f }
+			};
+			for (const FVector2f& Off : SpawnOffsets)
+			{
+				D.Disc(M(-Off.X, Off.Y), 2.1f, Hex(TEXT("FF7849"), 0.95f), 10);
+				D.Disc(M(Off.X, Off.Y), 2.1f, Hex(TEXT("38BDF8"), 0.95f), 10);
+			}
+		}
+
+		D.ChamferStroke(MinX, MinY, MW, MH, 2.f, 2.f, 2.f, 2.f, Hex(TEXT("7AA2C4"), 0.85f), 1.4f);
 	}
 	else
 	{
@@ -334,10 +481,10 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 		case 2: D.Ring(P, 5.f, 7.f, Mk.Color); D.Disc(P, 2.5f, Mk.Color); break;         // boss pit
 		case 3: D.Diamond(P, 4.f, WithA(Mk.Color, 0.4f)); break;                          // rune shrine
 		case 4: D.Diamond(P, 4.5f, Mk.Color); D.Diamond(P, 2.f, Ink); break;             // secret shop
-		case 5: D.Rect(P.X - 2.5f, P.Y - 2.5f, 5.f, 5.f, Mk.Color); break;              // turret
-		case 6: D.Ring(P, 4.f, 5.2f, WithA(Mk.Color, 0.8f)); break;                     // fountain
+		case 5: if (!bIsSkybridgeMap) { D.Rect(P.X - 2.5f, P.Y - 2.5f, 5.f, 5.f, Mk.Color); } break; // turret (live actors draw on Skybridge)
+		case 6: if (!bIsSkybridgeMap) { D.Ring(P, 4.f, 5.2f, WithA(Mk.Color, 0.8f)); } break;        // fountain
 		case 7: D.Ring(P, 1.8f, 2.8f, WithA(Mk.Color, 0.7f)); break;                    // teleport pad
-		case 8: D.Diamond(P, 3.f, WithA(Mk.Color, 0.8f)); break;                         // base shop
+		case 8: if (!bIsSkybridgeMap) { D.Diamond(P, 3.f, WithA(Mk.Color, 0.8f)); } break;           // base shop
 		default: break;
 		}
 	}
@@ -428,7 +575,19 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 			switch (U->GetKind())
 			{
 			case EKWUnitKind::Minion: D.Disc(P, 2.4f, TC, 8); break;
-			case EKWUnitKind::Structure: D.Rect(P.X - 5.5f, P.Y - 5.5f, 11.f, 11.f, Ink); D.Rect(P.X - 4.f, P.Y - 4.f, 8.f, 8.f, TC); break;
+			case EKWUnitKind::Structure:
+				if (bIsSkybridgeMap && Cast<AKWCore>(U))
+				{
+					// Skybridge Nexus crystal diamonds & Red crimson shield ring are painted cleanly on the deck layer; keep a subtle live-health diamond highlight.
+					D.Diamond(P, 5.4f, TC);
+					D.Diamond(P, 2.5f, White);
+				}
+				else
+				{
+					D.Rect(P.X - 5.5f, P.Y - 5.5f, 11.f, 11.f, Ink);
+					D.Rect(P.X - 4.f, P.Y - 4.f, 8.f, 8.f, TC);
+				}
+				break;
 			case EKWUnitKind::Pillar: D.Disc(P, 3.2f, Hex(TEXT("94A3B8"))); D.Ring(P, 3.2f, 4.2f, WithA(Cyan, 0.8f)); break;
 			case EKWUnitKind::Neutral:
 				if (const AKWNeutralUnit* NU = Cast<AKWNeutralUnit>(U); NU && NU->IsBoss())

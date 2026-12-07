@@ -1,6 +1,7 @@
 import React from 'react';
 import { Award, Coins, RotateCcw, Shield, Swords, Trophy } from 'lucide-react';
 import { getHeroById } from '../data/heroes';
+import { formatMapName } from '../data/maps';
 import type { PostGameSummary, UserProfile } from '../types';
 
 interface PostGameViewProps {
@@ -154,7 +155,7 @@ export const PostGameView: React.FC<PostGameViewProps> = ({
                 color: won ? '#34d399' : '#fb7185',
               }}
             >
-              POST-GAME SCOREBOARD · {summary.mapName === 'L_Arena_3Lane' ? '3-LANE CYBER RIFT' : 'CLASSIC COLISEUM'}
+              POST-GAME SCOREBOARD · {formatMapName(summary.mapName, true)}
             </div>
             <h1
               style={{

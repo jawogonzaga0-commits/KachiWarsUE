@@ -546,6 +546,18 @@ AKWWaveManager::AKWWaveManager()
 void AKWWaveManager::Configure(float InRedSpawnX, float InBlueSpawnX, float InRedGoalX, float InBlueGoalX, float InGroundZ)
 {
 	bThreeLaneMode = false;
+	bSkybridgeMode = false;
+	RedSpawnX = InRedSpawnX;
+	BlueSpawnX = InBlueSpawnX;
+	RedGoalX = InRedGoalX;
+	BlueGoalX = InBlueGoalX;
+	GroundZ = InGroundZ;
+}
+
+void AKWWaveManager::ConfigureSkybridge(float InRedSpawnX, float InBlueSpawnX, float InRedGoalX, float InBlueGoalX, float InGroundZ)
+{
+	bThreeLaneMode = false;
+	bSkybridgeMode = true;
 	RedSpawnX = InRedSpawnX;
 	BlueSpawnX = InBlueSpawnX;
 	RedGoalX = InRedGoalX;
@@ -556,6 +568,7 @@ void AKWWaveManager::Configure(float InRedSpawnX, float InBlueSpawnX, float InRe
 void AKWWaveManager::ConfigureThreeLanes(const TArray<FVector>& TopPts, const TArray<FVector>& MidPts, const TArray<FVector>& BotPts, float InGroundZ)
 {
 	bThreeLaneMode = true;
+	bSkybridgeMode = false;
 	ThreeLanes[0] = TopPts;
 	ThreeLanes[1] = MidPts;
 	ThreeLanes[2] = BotPts;
@@ -723,20 +736,28 @@ void AKWWaveManager::SpawnWave()
 	for (uint8 Team = 0; Team < 2; ++Team)
 	{
 		const float Side = Team == KWTeam::Red ? -1.f : 1.f;
-		// Initial wave spawns in the open approach court (x = +-20.5 m), clear of the central bunker hooks (+-17.64 m) and base bulkheads (+-31.0 m).
-		const float BaseX = bInitial ? Side * KW_M(20.5f) : (Team == KWTeam::Red ? RedSpawnX : BlueSpawnX);
+		// Skybridge ARAM: Wave 1 spawns cleanly in front of Outer Towers (±17.5 m) at ±11.5 m, tight around Y = 0;
+		// Classic Coliseum: Wave 1 spawns at ±20.5 m clear of central bunker hooks (±17.64 m) and base bulkheads (±31.0 m).
+		const float BaseX = bInitial
+			? (Side * KW_M(bSkybridgeMode ? 11.5f : 20.5f))
+			: (Team == KWTeam::Red ? RedSpawnX : BlueSpawnX);
 		const float GoalX = Team == KWTeam::Red ? RedGoalX : BlueGoalX;
+		static const float SkyInitRowZ[] = { -1.5f, -0.5f, 0.5f, 1.5f, -2.2f, 2.2f, 0.f };
+		static const float SkyRowZ[] = { -2.4f, -0.8f, 0.8f, 2.4f, -3.2f, 3.2f, 0.f };
+		static const float SkyGpuRowZ[] = { -1.6f, 1.6f, -2.8f, 2.8f };
+		const float LaneYScale = bSkybridgeMode ? 0.4f : 0.5f;
 		for (int32 i = 0; i < Robots; ++i)
 		{
 			if (GetActiveCount(Team) >= MaxActivePerTeam)
 			{
 				break;
 			}
-			const float Y = KW_M(RowZ[i % 7]);
-			const float X = BaseX + Side * (i % 2) * 90.f;
+			const float RowVal = bSkybridgeMode ? (bInitial ? SkyInitRowZ[i % 7] : SkyRowZ[i % 7]) : RowZ[i % 7];
+			const float Y = KW_M(RowVal);
+			const float X = BaseX + Side * (i % 2) * (bSkybridgeMode ? 85.f : 90.f);
 			if (AKWMinion* M = Acquire(false))
 			{
-				M->Activate(Team, GroundSpawnAt(X, Y, 100.f), Y * 0.5f, GoalX, WaveCount);
+				M->Activate(Team, GroundSpawnAt(X, Y, 100.f), Y * LaneYScale, GoalX, WaveCount);
 			}
 		}
 		for (int32 g = 0; g < Gpus; ++g)
@@ -745,11 +766,11 @@ void AKWWaveManager::SpawnWave()
 			{
 				break;
 			}
-			const float Y = bInitial ? 0.f : KW_M(GpuRowZ[g % 4]);
-			const float X = BaseX + Side * (240.f + (g / 2) * 260.f);
+			const float Y = bInitial ? 0.f : KW_M(bSkybridgeMode ? SkyGpuRowZ[g % 4] : GpuRowZ[g % 4]);
+			const float X = BaseX + Side * ((bSkybridgeMode && bInitial ? 180.f : 240.f) + (g / 2) * 240.f);
 			if (AKWMinion* M = Acquire(true))
 			{
-				M->Activate(Team, GroundSpawnAt(X, Y, 110.f), Y * 0.5f, GoalX, WaveCount);
+				M->Activate(Team, GroundSpawnAt(X, Y, 110.f), Y * LaneYScale, GoalX, WaveCount);
 			}
 		}
 	}

@@ -623,6 +623,10 @@ namespace
 		{
 			return TEXT("/Game/KachiWars/Maps/L_Arena_3Lane");
 		}
+		if (Clean.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase))
+		{
+			return TEXT("/Game/KachiWars/Maps/L_Arena_Skybridge");
+		}
 		return FString::Printf(TEXT("/Game/KachiWars/Maps/%s"), *Clean);
 	}
 
@@ -2025,7 +2029,9 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 			const FString SafePlayerId = SanitizeUrlOptionValue(Self->PersistentPlayerId);
 			const FString SafeRoomId = SanitizeUrlOptionValue(RoomId);
 			const FString MapPath = ResolveArenaMapPath(CleanMap);
-			const FString MapTag = CleanMap.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase) ? TEXT("3Lane") : TEXT("Classic");
+			const FString MapTag = CleanMap.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase)
+				? TEXT("3Lane")
+				: (CleanMap.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase) ? TEXT("Skybridge") : TEXT("Classic"));
 
 			const FString Opts = FString::Printf(
 				TEXT("listen?KWNoMenu=1?KWLan=1?KWOnline=1?KWLobby=1?KWRoomId=%s?KWMap=%s?KWPlayerId=%s?KWPlayerClass=%s?KWKillLimit=%d?KWTeamSize=%d?KWFillBots=%d?KWTeam=%s?KWName=%s"),
@@ -2372,9 +2378,13 @@ bool UKWOnlineSubsystem::TryAutoJoinFromWebLobby(APlayerController* PC)
 	}
 
 	const FString CurrentLevel = UGameplayStatics::GetCurrentLevelName(W, true);
-	const bool bWant3Lane = MapName.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase);
-	const bool bCurrent3Lane = CurrentLevel.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase);
-	const bool bSameMap = MapName.IsEmpty() || (bWant3Lane == bCurrent3Lane);
+	auto ClassifyMap = [](const FString& Name) -> int32
+	{
+		if (Name.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase)) return 1;
+		if (Name.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase)) return 2;
+		return 0;
+	};
+	const bool bSameMap = MapName.IsEmpty() || (ClassifyMap(MapName) == ClassifyMap(CurrentLevel));
 
 	if (bSameMap)
 	{

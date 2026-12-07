@@ -13,6 +13,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "NiagaraComponent.h"
@@ -194,12 +195,14 @@ void AKWArenaDirector::StartDirector(const FKWArenaMarkers& Markers, float InGro
 	StartTime = GetWorld()->GetTimeSeconds();
 	LastThink = StartTime;
 
-	FVector ThreeLaneMarker;
-	bThreeLaneMode = Markers.Get(TEXT("KW.Map.ThreeLane"), ThreeLaneMarker);
+	FVector ThreeLaneMarker, SkybridgeMarker;
+	const FString LvlName = GetWorld() ? UGameplayStatics::GetCurrentLevelName(GetWorld(), true) : FString();
+	bThreeLaneMode = Markers.Get(TEXT("KW.Map.ThreeLane"), ThreeLaneMarker) || LvlName.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase);
+	bSkybridgeMode = !bThreeLaneMode && (Markers.Get(TEXT("KW.Map.Skybridge"), SkybridgeMarker) || LvlName.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase));
 
-	// Tier-1 classic camps (skipped on 3-Lane Cyber Rift, which uses 8 stackable AKWNeutralCampSpawner BP_NeutralCamp actors!).
+	// Tier-1 classic camps (skipped on 3-Lane Cyber Rift, which uses 8 stackable AKWNeutralCampSpawner actors, and on Skybridge ARAM).
 	Camps.Reset();
-	if (!bThreeLaneMode)
+	if (!bThreeLaneMode && !bSkybridgeMode)
 	{
 		Camps.Add(MakeCamp(TEXT("NWScouts"), TEXT("NW Husk Scouts"), TEXT("Husk Scout"), -24.8f, -19.2f, 600, 36, 6, 3.8f, 2.3f, 280, 160, TEXT("A78BFA"), 150.f));
 		Camps.Add(MakeCamp(TEXT("SWSpiders"), TEXT("SW Forest Spiders"), TEXT("Forest Spider"), -22.0f, 16.5f, 650, 38, 5, 4.1f, 2.2f, 300, 175, TEXT("22C55E"), 140.f));
@@ -216,31 +219,48 @@ void AKWArenaDirector::StartDirector(const FKWArenaMarkers& Markers, float InGro
 		}
 	}
 
-	// Separated North & South Final Bosses: Boss Lisa in North Pit, Boss Jensen in South Pit!
-	FVector BossP;
-	bHasBoss = true;
-	if (Markers.Get(TEXT("KW.Boss.SouthWarlord"), BossP))
-	{
-		BossSouthHome = BossP;
-	}
-	if (Markers.Get(TEXT("KW.Boss.NorthTitan"), BossP))
-	{
-		BossNorthHome = BossP;
-	}
+	// Separated North & South Final Bosses: Boss Lisa in North Pit, Boss Jensen in South Pit (skipped on Skybridge ARAM).
 	BossSouthTier = 0;
 	BossNorthTier = 0;
-	SpawnBoss(false);
-	SpawnBossSecondary(false);
-	if (AKWGameMode* GM = GetWorld()->GetAuthGameMode<AKWGameMode>())
+	if (bSkybridgeMode)
 	{
-		GM->AnnounceObjective(TEXT("boss_spawn"), NSLOCTEXT("KW", "NorthSouthBossSpawn", "NORTH & SOUTH BOSSES AWAKENED!"),
-			NSLOCTEXT("KW", "NorthSouthBossSpawnSub", "Boss Lisa guards the North Pit  \u00B7  Boss Jensen guards the South Pit"), KWColors::Hex(TEXT("22C55E")), KWTeam::Neutral, 8);
+		bHasBoss = false;
+	}
+	else
+	{
+		FVector BossP;
+		bHasBoss = true;
+		if (Markers.Get(TEXT("KW.Boss.SouthWarlord"), BossP))
+		{
+			BossSouthHome = BossP;
+		}
+		if (Markers.Get(TEXT("KW.Boss.NorthTitan"), BossP))
+		{
+			BossNorthHome = BossP;
+		}
+		SpawnBoss(false);
+		SpawnBossSecondary(false);
+		if (AKWGameMode* GM = GetWorld()->GetAuthGameMode<AKWGameMode>())
+		{
+			GM->AnnounceObjective(TEXT("boss_spawn"), NSLOCTEXT("KW", "NorthSouthBossSpawn", "NORTH & SOUTH BOSSES AWAKENED!"),
+				NSLOCTEXT("KW", "NorthSouthBossSpawnSub", "Boss Lisa guards the North Pit  \u00B7  Boss Jensen guards the South Pit"), KWColors::Hex(TEXT("22C55E")), KWTeam::Neutral, 8);
+		}
 	}
 
 	// Rune shrines + pads.
-	RuneShrines.Add(TEXT("North"), Markers.GetOr(TEXT("KW.Rune.North"), FVector(950.f, -2500.f, GroundZ)));
-	RuneShrines.Add(TEXT("South"), Markers.GetOr(TEXT("KW.Rune.South"), FVector(-950.f, 2500.f, GroundZ)));
-	NextRuneTime = StartTime + RuneInterval;
+	RuneShrines.Reset();
+	if (bSkybridgeMode)
+	{
+		// Single contested Center Relic Rune at KW.Rune.North (0, 0) on Skybridge ARAM
+		RuneShrines.Add(TEXT("Center"), Markers.GetOr(TEXT("KW.Rune.North"), FVector(0.f, 0.f, GroundZ)));
+		NextRuneTime = StartTime + 45.f;
+	}
+	else
+	{
+		RuneShrines.Add(TEXT("North"), Markers.GetOr(TEXT("KW.Rune.North"), FVector(950.f, -2500.f, GroundZ)));
+		RuneShrines.Add(TEXT("South"), Markers.GetOr(TEXT("KW.Rune.South"), FVector(-950.f, 2500.f, GroundZ)));
+		NextRuneTime = StartTime + RuneInterval;
+	}
 	for (uint8 T = 0; T < 2; ++T)
 	{
 		const FString Team = KWTeam::Name(T);
@@ -257,11 +277,14 @@ void AKWArenaDirector::StartDirector(const FKWArenaMarkers& Markers, float InGro
 
 	FTimerManager& TM = GetWorldTimerManager();
 	TM.SetTimer(ThinkTimer, this, &AKWArenaDirector::Think, 0.2f, true);
-	TM.SetTimer(EscalationTimer, this, &AKWArenaDirector::EscalateCamps, 60.f, true);
+	if (Camps.Num() > 0)
+	{
+		TM.SetTimer(EscalationTimer, this, &AKWArenaDirector::EscalateCamps, 60.f, true);
+	}
 	TM.SetTimer(StatusTimer, this, &AKWArenaDirector::LogStatus, 10.f, true, 5.f);
 	bRunning = true;
-	UE_LOG(LogKachiWars, Display, TEXT("KWCamp: director started — %d camps (%d creeps), south boss %s at (%.1f, %.1f) m, north boss %s at (%.1f, %.1f) m, runes every %.0f s, pads red=%d/%d blue=%d/%d"),
-		Camps.Num(), GetCreepCount(), *BossId.ToString(), BossSouthHome.X / 100.f, BossSouthHome.Y / 100.f, *BossSecondaryId.ToString(), BossNorthHome.X / 100.f, BossNorthHome.Y / 100.f, RuneInterval, bPad[0][0], bPad[0][1], bPad[1][0], bPad[1][1]);
+	UE_LOG(LogKachiWars, Display, TEXT("KWCamp: director started (skybridge=%d 3lane=%d) — %d camps (%d creeps), bosses=%d, runes=%d every %.0f s, pads red=%d/%d blue=%d/%d"),
+		bSkybridgeMode ? 1 : 0, bThreeLaneMode ? 1 : 0, Camps.Num(), GetCreepCount(), bHasBoss ? 2 : 0, RuneShrines.Num(), RuneInterval, bPad[0][0], bPad[0][1], bPad[1][0], bPad[1][1]);
 }
 
 void AKWArenaDirector::StopDirector()
@@ -639,8 +662,16 @@ void AKWArenaDirector::SpawnRunes()
 	}
 	if (AKWGameMode* GM = GetWorld()->GetAuthGameMode<AKWGameMode>())
 	{
-		GM->AnnounceObjective(TEXT("runes"), NSLOCTEXT("KW", "RunesSpawned", "POWER RUNES SPAWNED!"),
-			NSLOCTEXT("KW", "RunesSub", "Contest the North & South shrines"), KWColors::Hex(TEXT("FACC15")), KWTeam::Neutral, 6);
+		if (bSkybridgeMode)
+		{
+			GM->AnnounceObjective(TEXT("runes"), NSLOCTEXT("KW", "SkyRelicSpawned", "CENTER RELIC SPAWNED!"),
+				NSLOCTEXT("KW", "SkyRelicSub", "Contest the glowing Skybridge Center Relic"), KWColors::Hex(TEXT("00E5FF")), KWTeam::Neutral, 6);
+		}
+		else
+		{
+			GM->AnnounceObjective(TEXT("runes"), NSLOCTEXT("KW", "RunesSpawned", "POWER RUNES SPAWNED!"),
+				NSLOCTEXT("KW", "RunesSub", "Contest the North & South shrines"), KWColors::Hex(TEXT("FACC15")), KWTeam::Neutral, 6);
+		}
 	}
 	UE_LOG(LogKachiWars, Display, TEXT("KWRune: spawned %s"), *Names);
 }

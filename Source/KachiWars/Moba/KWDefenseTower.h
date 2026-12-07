@@ -41,6 +41,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|Tower")
 	void InitTower(uint8 InTeam, int32 InTier, FName InLane);
 
+	/** Hide procedural engine-primitive tower meshes when the level provides a sculpted 3D tower mesh (e.g. SM_KW_SkyTower), keeping range ring, fire, targeting, HP bar and VFX active. */
+	UFUNCTION(BlueprintCallable, Category = "KW|Tower")
+	void HideVisualMeshes();
+
 	/**
 	 * True Dota 2 hero-aggro hook (called from KWCombat / AKWHeroCharacter::OnDamaged).
 	 * Any enemy AKWDefenseTower within AttackRangeCm of both Attacker and Victim immediately
@@ -91,12 +95,14 @@ protected:
 
 	UFUNCTION() void OnRep_TowerConfig();
 	UFUNCTION() void OnRep_HeroAggro();
+	UFUNCTION() void OnRep_UseAuthoredVisuals();
 
 	bool IsUnitInAttackRange(const AKWUnitBase* Unit) const;
 	AKWUnitBase* AcquireTarget(double Now);
 	void FirePlasmaBolt(AKWUnitBase* Target);
 	void UpdateTrueSightScan();
 	void ApplyTierScaleAndMaterials();
+	void ApplyAuthoredVisualState();
 	void UpdateRangeRingVisual(float DeltaSeconds);
 	void ApplyDestroyedVisualState();
 
@@ -133,6 +139,9 @@ protected:
 
 	UPROPERTY(Replicated)
 	bool bTargetingHero = false;
+
+	UPROPERTY(ReplicatedUsing = OnRep_UseAuthoredVisuals)
+	bool bUseAuthoredVisuals = false;
 
 	float TeamGoldBounty = 600.f;
 	float TeamXpBounty = 200.f;

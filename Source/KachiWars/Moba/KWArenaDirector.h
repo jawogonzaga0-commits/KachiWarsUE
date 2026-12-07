@@ -152,6 +152,7 @@ protected:
 	FName BossSecondaryId = TEXT("BossLisa");
 	bool bHasBoss = false;
 	bool bThreeLaneMode = false;
+	bool bSkybridgeMode = false;
 	int32 BossSouthTier = 0; // increments each time Boss Jensen resurrects (MK.I -> MK.II -> MK.III...)
 	int32 BossNorthTier = 0; // increments each time Boss Lisa resurrects (MK.I -> MK.II -> MK.III...)
 	double BossRespawnAt = -1.0;

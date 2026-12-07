@@ -274,7 +274,7 @@ protected:
 	int32 MenuAttrFilter = 0; // 0 = All, 1 = STR, 2 = AGI, 3 = INT
 	int32 MenuKillLimit = 50;
 	int32 MenuTeamSize = 4;
-	int32 MenuMapIndex = 0; // 0 = Classic Coliseum (L_Arena), 1 = 3-Lane Cyber Rift (L_Arena_3Lane)
+	int32 MenuMapIndex = 0; // 0 = Classic Coliseum (L_Arena), 1 = 3-Lane Cyber Rift (L_Arena_3Lane), 2 = Skybridge ARAM (L_Arena_Skybridge)
 	EKWAiDifficulty MenuAiDifficulty = EKWAiDifficulty::Normal;
 	bool MenuFillBots = true;
 	int32 MenuModeTab = 0; // 0 = Local Solo, 1 = LAN Multiplayer, 2 = Online Multiplayer
@@ -412,7 +412,7 @@ protected:
 	FBox2f MenuTeamRects[5];
 	FBox2f MenuKillRects[4];
 	FBox2f MenuDiffRects[4];
-	FBox2f MenuMapRects[2];
+	FBox2f MenuMapRects[3];
 	FBox2f MenuAttrFilterRects[4];
 	TArray<FBox2f> MenuClassRects;
 	TArray<FName> MenuClassIds;
@@ -467,6 +467,7 @@ protected:
 	// ---- arena (minimap) ----
 	bool bArenaGathered = false;
 	bool bIsThreeLaneMap = false;
+	bool bIsSkybridgeMap = false;
 	FBox2D ArenaBounds = FBox2D(FVector2D(-5500.0, -4000.0), FVector2D(5500.0, 4000.0));
 	struct FMapMarker { FVector2D P; uint8 Type = 0; FLinearColor Color; };
 	TArray<FMapMarker> MapMarkers;

@@ -15,7 +15,8 @@ import {
   X,
 } from 'lucide-react';
 import { getHeroById, getRankDisplay } from '../data/heroes';
-import type { CustomRoom, MapId, MatchConfig, ServerHealth, UserProfile } from '../types';
+import { formatMapName, MAPS } from '../data/maps';
+import type { CustomRoom, MatchConfig, ServerHealth, UserProfile } from '../types';
 
 interface PlayViewProps {
   user: UserProfile;
@@ -42,29 +43,6 @@ function formatTimer(sec: number): string {
   const s = sec % 60;
   return `${m}:${s < 10 ? '0' : ''}${s}`;
 }
-
-const MAPS: {
-  id: MapId;
-  name: string;
-  subtitle: string;
-  tag: string;
-  pacing: string;
-}[] = [
-  {
-    id: 'L_Arena',
-    name: 'CLASSIC COLISEUM',
-    subtitle: 'High-tempo cyber coliseum with central rune drops, secret shop, and rapid teamfights.',
-    tag: 'FAST BRAWL',
-    pacing: '8–14 MIN',
-  },
-  {
-    id: 'L_Arena_3Lane',
-    name: '3-LANE CYBER RIFT',
-    subtitle: 'Full 3-lane strategic MOBA with defense towers, minion waves, jungle camps, and nexus core.',
-    tag: 'COMPETITIVE',
-    pacing: '15–25 MIN',
-  },
-];
 
 const TEAM_SIZES = [1, 2, 3, 4, 5];
 const KILL_LIMITS = [15, 30, 50, 100];
@@ -177,7 +155,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
                   color: '#fff',
                 }}
               >
-                SEARCHING FOR MATCH · {config.mapName === 'L_Arena_3Lane' ? '3-LANE CYBER RIFT' : 'CLASSIC COLISEUM'}
+                SEARCHING FOR MATCH · {formatMapName(config.mapName, true)}
               </div>
               <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>
                 {config.teamSize}v{config.teamSize} · First to {config.killLimit} Kills ·{' '}
@@ -216,8 +194,8 @@ export const PlayView: React.FC<PlayViewProps> = ({
                   onClick={() => onConfigChange({ ...config, mapName: m.id })}
                   className={`kw-map-card ${selected ? 'selected' : ''}`}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-                    <span className={`kw-tag ${selected ? 'int' : ''}`}>{m.tag}</span>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6, gap: 6 }}>
+                    <span className={`kw-tag ${selected || m.isNew ? 'int' : ''}`}>{m.tag}</span>
                     <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10.5, color: 'var(--text-muted)' }}>
                       {m.pacing}
                     </span>
@@ -400,7 +378,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
 
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--text-secondary)' }}>
                     <span>
-                      {room.mapName === 'L_Arena_3Lane' ? '3-Lane Cyber Rift' : 'Classic Coliseum'} ·{' '}
+                      {formatMapName(room.mapName, false)} ·{' '}
                       {room.teamSize ?? 5}v{room.teamSize ?? 5}
                     </span>
                     <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10.5, color: 'var(--cyan)' }}>

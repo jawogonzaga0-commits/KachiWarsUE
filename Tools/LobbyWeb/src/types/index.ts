@@ -107,7 +107,7 @@ export interface ChatMessage {
   system?: boolean;
 }
 
-export type MapId = 'L_Arena' | 'L_Arena_3Lane';
+export type MapId = 'L_Arena' | 'L_Arena_3Lane' | 'L_Arena_Skybridge';
 
 export interface MatchConfig {
   mapName: MapId;

@@ -883,11 +883,11 @@ bool AKWGameMode::IsInShopZone(uint8 Team, FVector Location) const
 {
 	const float X = Location.X;
 	const float Y = Location.Y;
-	if (FMath::Abs(Y) <= KW_M(20.f) && ((Team == KWTeam::Red && X <= -KW_M(24.f)) || (Team == KWTeam::Blue && X >= KW_M(24.f))))
+	if (!bThreeLaneMap && !bSkybridgeMap && FMath::Abs(Y) <= KW_M(20.f) && ((Team == KWTeam::Red && X <= -KW_M(24.f)) || (Team == KWTeam::Blue && X >= KW_M(24.f))))
 	{
 		return true;
 	}
-	// 3-Lane Cyber Rift & corner citadel base shop proximity
+	// 3-Lane Cyber Rift, Skybridge ARAM & base shop proximity
 	const FVector BaseShop = Markers.GetOr(Team == KWTeam::Red ? TEXT("KW.Shop.Red") : TEXT("KW.Shop.Blue"), GetFountainLocation(Team));
 	if (FVector::Dist2D(BaseShop, Location) <= KW_M(16.f))
 	{
@@ -2550,9 +2550,12 @@ void AKWGameMode::SetupMatch()
 	AKWGameState* GS = GetGameState<AKWGameState>();
 	DisconnectedHeroesByPlayerId.Reset();
 	CancelDedicatedReset();
-	FVector ThreeLaneMarker;
-	bThreeLaneMap = Markers.Get(TEXT("KW.Map.ThreeLane"), ThreeLaneMarker);
-	UE_LOG(LogKachiWars, Display, TEXT("KWMatch: setting up %s from %d markers"), bThreeLaneMap ? TEXT("3-Lane Cyber Rift") : TEXT("Classic Kill Race"), Markers.Num());
+	FVector ThreeLaneMarker, SkybridgeMarker;
+	const FString CurrentLevelName = UGameplayStatics::GetCurrentLevelName(this, true);
+	bThreeLaneMap = Markers.Get(TEXT("KW.Map.ThreeLane"), ThreeLaneMarker) || CurrentLevelName.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase);
+	bSkybridgeMap = !bThreeLaneMap && (Markers.Get(TEXT("KW.Map.Skybridge"), SkybridgeMarker) || CurrentLevelName.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase));
+	const TCHAR* ModeLogName = bThreeLaneMap ? TEXT("3-Lane Cyber Rift") : (bSkybridgeMap ? TEXT("Skybridge ARAM") : TEXT("Classic Kill Race"));
+	UE_LOG(LogKachiWars, Display, TEXT("KWMatch: setting up %s from %d markers"), ModeLogName, Markers.Num());
 
 	SpawnStructures();
 	SpawnHeroes();
@@ -2578,6 +2581,11 @@ void AKWGameMode::SetupMatch()
 		Markers.GetPrefixed(TEXT("KW.Lane.Mid."), MidPts);
 		Markers.GetPrefixed(TEXT("KW.Lane.Bot."), BotPts);
 		WaveManager->ConfigureThreeLanes(TopPts, MidPts, BotPts, GroundZ);
+	}
+	else if (bSkybridgeMap)
+	{
+		WaveManager->ConfigureSkybridge(AvgX(TEXT("KW.MinionSpawn.Red."), -4850.f), AvgX(TEXT("KW.MinionSpawn.Blue."), 4850.f),
+			Markers.GetOr(TEXT("KW.MinionGoal.Red"), FVector(5150.f, 0, 0)).X, Markers.GetOr(TEXT("KW.MinionGoal.Blue"), FVector(-5150.f, 0, 0)).X, GroundZ);
 	}
 	else
 	{
@@ -2657,7 +2665,9 @@ void AKWGameMode::SetupMatch()
 
 	if (GS)
 	{
-		GS->ModeName = bThreeLaneMap ? NSLOCTEXT("KW", "CyberRift3L", "3-Lane Cyber Rift") : NSLOCTEXT("KW", "KillRace", "Classic Kill Race");
+		GS->ModeName = bThreeLaneMap
+			? NSLOCTEXT("KW", "CyberRift3L", "3-Lane Cyber Rift")
+			: (bSkybridgeMap ? NSLOCTEXT("KW", "SkybridgeAram", "Skybridge ARAM") : NSLOCTEXT("KW", "KillRace", "Classic Kill Race"));
 		GS->KillLimit = KillLimit;
 		GS->TeamSize = TeamSize;
 		GS->AiDifficulty = AiDifficulty;
@@ -2785,7 +2795,10 @@ void AKWGameMode::SetupMatch()
 	World->GetTimerManager().SetTimer(EconomyTimer, this, &AKWGameMode::EconomyTick, 0.25f, true);
 	World->GetTimerManager().SetTimer(PerfTimer, this, &AKWGameMode::PerfLog, 10.f, true);
 	Announce(TEXT("match_start"), FText::Format(NSLOCTEXT("KW", "MatchStart", "{0} — FIGHT!"), GS ? GS->ModeName : FText::GetEmpty()),
-		FText::Format(NSLOCTEXT("KW", "MatchStartSub", "First team to {0} kills wins"), FText::AsNumber(KillLimit)), KWColors::Hex(TEXT("00E5FF")), KWTeam::Red, 8);
+		bSkybridgeMap
+			? FText::Format(NSLOCTEXT("KW", "MatchStartSkySub", "Destroy the enemy Nexus or reach {0} kills"), FText::AsNumber(KillLimit))
+			: FText::Format(NSLOCTEXT("KW", "MatchStartSub", "First team to {0} kills wins"), FText::AsNumber(KillLimit)),
+		KWColors::Hex(TEXT("00E5FF")), KWTeam::Red, 8);
 	UE_LOG(LogKachiWars, Display, TEXT("KWMatch: started — %d heroes, kill limit %d, autoPlay=%d, spectate=%d, lan=%d"), Heroes.Num(), KillLimit, bAutoPlay ? 1 : 0, bSpectateOption ? 1 : 0, (GS && GS->bIsLanMatch) ? 1 : 0);
 }
 
@@ -2956,7 +2969,10 @@ void AKWGameMode::FinishPreMatchAndStartActive()
 	World->GetTimerManager().SetTimer(PreMatchFightClearTimer, this, &AKWGameMode::ClearFightOverlayStage, 0.90f, false);
 
 	Announce(TEXT("match_start"), FText::Format(NSLOCTEXT("KW", "MatchStart", "{0} — FIGHT!"), GS->ModeName),
-		FText::Format(NSLOCTEXT("KW", "MatchStartSub", "First team to {0} kills wins"), FText::AsNumber(KillLimit)), KWColors::Hex(TEXT("00E5FF")), KWTeam::Red, 8);
+		bSkybridgeMap
+			? FText::Format(NSLOCTEXT("KW", "MatchStartSkySub", "Destroy the enemy Nexus or reach {0} kills"), FText::AsNumber(KillLimit))
+			: FText::Format(NSLOCTEXT("KW", "MatchStartSub", "First team to {0} kills wins"), FText::AsNumber(KillLimit)),
+		KWColors::Hex(TEXT("00E5FF")), KWTeam::Red, 8);
 	UE_LOG(LogKachiWars, Display, TEXT("KWMatch: ACTIVE after PreMatch — %d heroes, kill limit %d, fillBots=%d"),
 		Heroes.Num(), KillLimit, bFillWithBots ? 1 : 0);
 }
@@ -2991,7 +3007,7 @@ void AKWGameMode::SpawnStructures()
 			if (Mesh)
 			{
 				const FString MeshName = Mesh->GetName();
-				if (MeshName.Contains(TEXT("Core")) || MeshName.Contains(TEXT("Reactor")))
+				if (MeshName.Contains(TEXT("Core")) || MeshName.Contains(TEXT("Reactor")) || MeshName.Contains(TEXT("Nexus")) || MeshName.Contains(TEXT("CrystalCluster")))
 				{
 					return true;
 				}
@@ -3004,7 +3020,7 @@ void AKWGameMode::SpawnStructures()
 		const FVector Def(Team == KWTeam::Red ? -4320.f : 4320.f, 0.f, 0.f);
 		FVector RawCore = Def;
 		const bool bHasMarker = Markers.Get(Team == KWTeam::Red ? TEXT("KW.Core.Red") : TEXT("KW.Core.Blue"), RawCore);
-		const bool bUseAuthoredCore = bThreeLaneMap || (bHasMarker && HasAuthoredCoreMeshNear(RawCore));
+		const bool bUseAuthoredCore = bThreeLaneMap || bSkybridgeMap || (bHasMarker && HasAuthoredCoreMeshNear(RawCore));
 		// When an authored 3D Core mesh + Block_Core blocker sits at KW.Core.*, anchor directly to marker Z so SnapToGround doesn't stack on top of the blocker.
 		const FVector P = bUseAuthoredCore ? (RawCore + FVector(0.f, 0.f, 300.f)) : SnapToGround(RawCore, 300.f);
 		if (AKWCore* Core = World->SpawnActor<AKWCore>(AKWCore::StaticClass(), P, FRotator::ZeroRotator, SP))
@@ -3015,6 +3031,34 @@ void AKWGameMode::SpawnStructures()
 				Core->HideFallbackMeshes();
 			}
 		}
+	}
+	if (bSkybridgeMap)
+	{
+		// Spawn 4 mid-lane Defense Towers anchored cleanly at KW.Tower.{Red|Blue}.Mid.{1|2} without stacking on Block_Tower_*,
+		// hiding placeholder primitive tower meshes so the level's sculpted SM_KW_SkyTower spires own the visuals!
+		static const TCHAR* TeamNames[2] = { TEXT("Red"), TEXT("Blue") };
+		int32 TowersSpawned = 0;
+		for (uint8 Team = 0; Team < 2; ++Team)
+		{
+			for (int32 Tier = 1; Tier <= 2; ++Tier)
+			{
+				FVector TP;
+				const FString Tag = FString::Printf(TEXT("KW.Tower.%s.Mid.%d"), TeamNames[Team], Tier);
+				if (Markers.Get(Tag, TP))
+				{
+					// Anchor directly to TP.Z + capsule half-height (240 cm) so feet & RangeRing sit flush on the Z=0 skybridge deck.
+					const FVector TowerPos = TP + FVector(0.f, 0.f, 240.f);
+					if (AKWDefenseTower* T = World->SpawnActor<AKWDefenseTower>(AKWDefenseTower::StaticClass(), TowerPos, FRotator::ZeroRotator, SP))
+					{
+						T->InitTower(Team, Tier, TEXT("Mid"));
+						T->HideVisualMeshes();
+						++TowersSpawned;
+					}
+				}
+			}
+		}
+		UE_LOG(LogKachiWars, Display, TEXT("KWSkybridge: spawned %d crystal spire defense towers (authored visuals)"), TowersSpawned);
+		return;
 	}
 	if (bThreeLaneMap)
 	{
@@ -3101,7 +3145,8 @@ AKWHeroCharacter* AKWGameMode::SpawnHero(FName ClassId, uint8 Team, int32 Index,
 	if (AKWHeroAIController* C = Hero->GetHeroController())
 	{
 		static const float Lanes[] = { 0.f, -700.f, 700.f, -1400.f, 1400.f };
-		C->LaneY = Lanes[Index % 5];
+		static const float SkyLanes[] = { 0.f, -350.f, 350.f, -680.f, 680.f };
+		C->LaneY = bSkybridgeMap ? SkyLanes[Index % 5] : Lanes[Index % 5];
 		if (bThreeLaneMap)
 		{
 			static const TCHAR* LanePrefixes[3] = { TEXT("KW.Lane.Mid."), TEXT("KW.Lane.Top."), TEXT("KW.Lane.Bot.") };
@@ -3112,6 +3157,10 @@ AKWHeroCharacter* AKWGameMode::SpawnHero(FName ClassId, uint8 Team, int32 Index,
 				Algo::Reverse(Path);
 			}
 			C->SetThreeLanePath(Path, GetFountainLocation((uint8)(1 - Team)));
+		}
+		else if (bSkybridgeMap)
+		{
+			C->SetSkybridgeMode(GetFountainLocation((uint8)(1 - Team)));
 		}
 		C->ApplyDifficulty(AiDifficulty);
 		C->SetBrainEnabled(!bPlayer || bAutoPlay);

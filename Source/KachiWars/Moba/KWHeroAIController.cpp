@@ -9,6 +9,7 @@
 #include "KWItems.h"
 #include "KWNeutralUnit.h"
 #include "KWDefenseTower.h"
+#include "KWStructures.h"
 #include "NavigationSystem.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "TimerManager.h"
@@ -136,7 +137,17 @@ void AKWHeroAIController::SetFrozen(bool bInFrozen)
 void AKWHeroAIController::SetThreeLanePath(const TArray<FVector>& InWaypoints, const FVector& InEnemyFountain)
 {
 	bThreeLaneMode = InWaypoints.Num() >= 2;
+	bSkybridgeMode = false;
 	ThreeLanePath = InWaypoints;
+	ThreeLaneWpIdx = 0;
+	EnemyFountainLoc = InEnemyFountain;
+}
+
+void AKWHeroAIController::SetSkybridgeMode(const FVector& InEnemyFountain)
+{
+	bSkybridgeMode = true;
+	bThreeLaneMode = false;
+	ThreeLanePath.Reset();
 	ThreeLaneWpIdx = 0;
 	EnemyFountainLoc = InEnemyFountain;
 }
@@ -211,10 +222,15 @@ void AKWHeroAIController::MoveTowards(const FVector& Dest, float Acceptance)
 	LastMoveDest = Dest;
 	LastMoveTime = Now;
 	FVector NavDest = Dest;
+	if (bSkybridgeMode)
+	{
+		NavDest.X = FMath::Clamp(NavDest.X, -KW_M(64.f), KW_M(64.f));
+		NavDest.Y = FMath::Clamp(NavDest.Y, -KW_M(10.8f), KW_M(10.8f));
+	}
 	if (UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()))
 	{
 		FNavLocation Projected;
-		if (NavSys->ProjectPointToNavigation(Dest, Projected, FVector(650.f, 650.f, 1600.f)))
+		if (NavSys->ProjectPointToNavigation(NavDest, Projected, FVector(650.f, 650.f, 1600.f)))
 		{
 			NavDest = Projected.Location;
 		}
@@ -319,6 +335,11 @@ bool AKWHeroAIController::IsInEnemyBase(uint8 MyTeam, const FVector& Location) c
 	if (bThreeLaneMode)
 	{
 		return FVector::Dist2D(Location, EnemyFountainLoc) < 1750.f;
+	}
+	if (bSkybridgeMode)
+	{
+		// Keep bots out of the enemy fountain heal arc behind the Core (|X| > 58.5 m) while allowing full tower & Core sieging.
+		return Location.X * KWTeam::MarchSign(MyTeam) > KW_M(58.5f);
 	}
 	return Location.X * KWTeam::MarchSign(MyTeam) > KWEnemyBaseDepthCm && FMath::Abs(Location.Y) < KW_M(15.f);
 }
@@ -693,9 +714,18 @@ bool AKWHeroAIController::TryEscape(const FVector& AwayFrom)
 	const FVector Fountain = Hero->GetFountainLocation();
 	FVector Dir = (Fountain - Loc).GetSafeNormal2D() * 0.7f + (Loc - AwayFrom).GetSafeNormal2D() * 0.3f;
 	Dir = Dir.GetSafeNormal2D();
+	auto ClampSkyDest = [this](FVector P) -> FVector
+	{
+		if (bSkybridgeMode)
+		{
+			P.X = FMath::Clamp(P.X, -KW_M(64.f), KW_M(64.f));
+			P.Y = FMath::Clamp(P.Y, -KW_M(10.5f), KW_M(10.5f));
+		}
+		return P;
+	};
 	if (Hero->IsSlotReady(EKWSkillSlot::FlashStep) && FMath::FRand() < Profile.FlashDodgeChance)
 	{
-		if (Hero->CastSlot(EKWSkillSlot::FlashStep, Loc + Dir * KW_M(6.2f)))
+		if (Hero->CastSlot(EKWSkillSlot::FlashStep, ClampSkyDest(Loc + Dir * KW_M(6.2f))))
 		{
 			UE_LOG(LogKachiWars, Verbose, TEXT("KWBot: %s Flash Step escape"), *Hero->GetDisplayName().ToString());
 			return true;
@@ -704,7 +734,7 @@ bool AKWHeroAIController::TryEscape(const FVector& AwayFrom)
 	if (UKWItemComponent* Items = Hero->GetItems())
 	{
 		const int32 BlinkSlot = Items->FindActiveSlot(TEXT("blink"));
-		if (BlinkSlot != INDEX_NONE && Items->UseItemSlotAt(BlinkSlot, Loc + Dir * KW_M(14.f)))
+		if (BlinkSlot != INDEX_NONE && Items->UseItemSlotAt(BlinkSlot, ClampSkyDest(Loc + Dir * KW_M(14.f))))
 		{
 			return true;
 		}
@@ -835,7 +865,7 @@ void AKWHeroAIController::Think()
 	if (IsInEnemyBase(Team, Loc))
 	{
 		ClaimedCamp = INDEX_NONE;
-		const FVector OutPt = bThreeLaneMode
+		const FVector OutPt = (bThreeLaneMode || bSkybridgeMode)
 			? Loc + (Fountain - Loc).GetSafeNormal2D() * KW_M(12.f)
 			: FVector(KWTeam::MarchSign(Team) * KW_M(22.f), FMath::Clamp(Loc.Y, -KW_M(8.f), KW_M(8.f)), Loc.Z);
 		MoveGoal(OutPt, EKWBotGoal::Advance);
@@ -864,7 +894,7 @@ void AKWHeroAIController::Think()
 	}
 
 	// Leaving the base (Classic 1-lane arena): if a stronger enemy group waits in front of it, hold at fountain.
-	if (!bThreeLaneMode)
+	if (!bThreeLaneMode && !bSkybridgeMode)
 	{
 		const float S = KWTeam::MarchSign(Team);
 		if (Loc.X * S < -KW_M(26.f) && !Threat && !bRetreating)
@@ -1036,7 +1066,7 @@ void AKWHeroAIController::Think()
 	{
 		AKWHeroCharacter* Prey = PickHeroTarget(KW_M(26.f));
 		// Do not hunt deep into the enemy half (their mid pad / base approach) unless the prey is nearly dead.
-		if (!bThreeLaneMode && Prey && Prey->GetActorLocation().X * KWTeam::MarchSign(Team) > KW_M(16.f) && Prey->GetHealthPct() > 0.35f)
+		if (!bThreeLaneMode && !bSkybridgeMode && Prey && Prey->GetActorLocation().X * KWTeam::MarchSign(Team) > KW_M(16.f) && Prey->GetHealthPct() > 0.35f)
 		{
 			Prey = nullptr;
 		}
@@ -1073,27 +1103,29 @@ void AKWHeroAIController::Think()
 		return;
 	}
 
-	// 7b. On 3-Lane Cyber Rift: siege enemy Defense Towers when minions are tanking or hero is healthy.
-	if (bThreeLaneMode)
+	// 7b. On 3-Lane Cyber Rift & Skybridge ARAM: siege enemy Defense Towers (and enemy Core on Skybridge) when minions are tanking or hero is healthy.
+	if (bThreeLaneMode || bSkybridgeMode)
 	{
-		if (AKWUnitBase* Tower = Events->FindNearestEnemy(Team, Loc, KW_M(11.5f), EKWUnitKind::Structure))
+		if (AKWUnitBase* Struct = Events->FindNearestEnemy(Team, Loc, KW_M(13.5f), EKWUnitKind::Structure))
 		{
-			if (Cast<AKWDefenseTower>(Tower) != nullptr)
+			const bool bIsTower = Cast<AKWDefenseTower>(Struct) != nullptr;
+			const bool bIsCore = bSkybridgeMode && Cast<AKWCore>(Struct) != nullptr;
+			if (bIsTower || bIsCore)
 			{
 				bool bAlliedCreepNear = false;
 				for (AKWUnitBase* U : Events->GetUnits())
 				{
 					if (U && U->GetTeam() == Team && U->GetKind() == EKWUnitKind::Minion && U->IsTargetable()
-						&& FVector::Dist2D(U->GetActorLocation(), Tower->GetActorLocation()) < 950.f)
+						&& FVector::Dist2D(U->GetActorLocation(), Struct->GetActorLocation()) < 980.f)
 					{
 						bAlliedCreepNear = true;
 						break;
 					}
 				}
-				if (bAlliedCreepNear || Hp > 0.7f)
+				if (bAlliedCreepNear || Hp > (bIsCore ? 0.55f : 0.70f))
 				{
 					Goal = EKWBotGoal::Advance;
-					IssueAttack(Tower);
+					IssueAttack(Struct);
 					return;
 				}
 			}
@@ -1103,13 +1135,13 @@ void AKWHeroAIController::Think()
 	// 8. Leave the base through the teleport pad (Classic arena base pad -> mid outpost).
 	const float Sign = KWTeam::MarchSign(Team);
 	FVector Pad;
-	if (!bThreeLaneMode && Director && Hero->GetTeleportCooldownRemaining() <= 0.f && Director->GetPad(Team, true, Pad) && Loc.X * Sign < -KW_M(30.f))
+	if (!bThreeLaneMode && !bSkybridgeMode && Director && Hero->GetTeleportCooldownRemaining() <= 0.f && Director->GetPad(Team, true, Pad) && Loc.X * Sign < -KW_M(30.f))
 	{
 		MoveGoal(Pad, EKWBotGoal::Teleport);
 		return;
 	}
 
-	// 9. Advance along assigned lane (3-lane waypoints on Cyber Rift; centre patrol on Classic Coliseum).
+	// 9. Advance along assigned lane (3-lane waypoints on Cyber Rift; single-lane siege on Skybridge ARAM; centre patrol on Classic Coliseum).
 	if (bThreeLaneMode && ThreeLanePath.Num() >= 2)
 	{
 		// Advance waypoint index as we pass points along our Top/Mid/Bot lane; stop near river/mid-lane enemy front.
@@ -1122,6 +1154,52 @@ void AKWHeroAIController::Think()
 		if (FVector::Dist2D(Loc, DestPt) > 260.f)
 		{
 			MoveGoal(DestPt, EKWBotGoal::Advance);
+		}
+		else
+		{
+			Goal = EKWBotGoal::Idle;
+		}
+		return;
+	}
+	if (bSkybridgeMode)
+	{
+		int32 AlliesAlive = 0, AlliesNear = 0;
+		for (AKWUnitBase* U : Events->GetUnits())
+		{
+			const AKWHeroCharacter* H = Cast<AKWHeroCharacter>(U);
+			if (H && H != Hero && H->GetTeam() == Team && !H->IsDead())
+			{
+				++AlliesAlive;
+				AlliesNear += FVector::DistSquared2D(H->GetActorLocation(), Loc) < FMath::Square(KW_M(14.f)) ? 1 : 0;
+			}
+		}
+		const bool bAlone = AlliesAlive > 0 && AlliesNear == 0;
+		const float SafeLaneY = FMath::Clamp(LaneY, -KW_M(8.5f), KW_M(8.5f));
+		// Push smoothly down the skybridge toward the nearest alive enemy Tower or Nexus, staging cleanly outside tower range if alone.
+		float TargetX = Sign * (bAlone ? -KW_M(10.f) : KW_M(4.f));
+		if (!bAlone)
+		{
+			if (AKWUnitBase* NextStruct = Events->FindNearestEnemy(Team, Loc, KW_M(140.f), EKWUnitKind::Structure))
+			{
+				const bool bIsTower = Cast<AKWDefenseTower>(NextStruct) != nullptr;
+				bool bCreepTanking = false;
+				for (AKWUnitBase* U : Events->GetUnits())
+				{
+					if (U && U->GetTeam() == Team && U->GetKind() == EKWUnitKind::Minion && U->IsTargetable()
+						&& FVector::Dist2D(U->GetActorLocation(), NextStruct->GetActorLocation()) < 980.f)
+					{
+						bCreepTanking = true;
+						break;
+					}
+				}
+				const float StandOff = (bIsTower && !bCreepTanking) ? KW_M(10.5f) : KW_M(4.5f);
+				TargetX = FMath::Clamp(NextStruct->GetActorLocation().X - Sign * StandOff, -KW_M(54.f), KW_M(54.f));
+			}
+		}
+		const FVector Front(TargetX, SafeLaneY, Loc.Z);
+		if (FVector::Dist2D(Loc, Front) > KW_M(3.f))
+		{
+			MoveGoal(Front, EKWBotGoal::Advance);
 		}
 		else
 		{

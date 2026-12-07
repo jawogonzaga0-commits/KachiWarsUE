@@ -81,6 +81,8 @@ public:
 
 	/** Spawn positions / goals come from Contracts §4 markers (defaults from spec §5). */
 	void Configure(float InRedSpawnX, float InBlueSpawnX, float InRedGoalX, float InBlueGoalX, float InGroundZ);
+	/** Skybridge ARAM mode: single straight lane with initial wave safely in front of Outer Towers (±17.5 m) and tight centerline routing. */
+	void ConfigureSkybridge(float InRedSpawnX, float InBlueSpawnX, float InRedGoalX, float InBlueGoalX, float InGroundZ);
 	/** 3-Lane Cyber Rift mode: spawns waves down Top, Mid, and Bot waypoint paths simultaneously. */
 	void ConfigureThreeLanes(const TArray<FVector>& TopPts, const TArray<FVector>& MidPts, const TArray<FVector>& BotPts, float InGroundZ);
 	void StartWaves();
@@ -113,5 +115,6 @@ protected:
 	double NextWaveTime = 0.0;
 	float RedSpawnX = -3250.f, BlueSpawnX = 3250.f, RedGoalX = 3750.f, BlueGoalX = -3750.f, GroundZ = 0.f;
 	bool bThreeLaneMode = false;
+	bool bSkybridgeMode = false;
 	TArray<FVector> ThreeLanes[3];
 };

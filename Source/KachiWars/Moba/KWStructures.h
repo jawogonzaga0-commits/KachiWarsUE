@@ -32,6 +32,7 @@ class KACHIWARS_API AKWCore : public AKWStructureBase
 public:
 	AKWCore();
 	virtual void BeginPlay() override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual bool CanBeDamagedBy(EKWDamageType Type) const override { return Type == EKWDamageType::Siege; }
 	virtual void Die(AKWUnitBase* Killer) override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -39,6 +40,9 @@ public:
 	void HideFallbackMeshes();
 protected:
 	virtual void ApplyTint(const FLinearColor& Tint) override;
+	UFUNCTION() void OnRep_FallbackHidden();
+	void ApplyFallbackHiddenState();
+	UPROPERTY(ReplicatedUsing = OnRep_FallbackHidden) bool bFallbackHidden = false;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Base;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Orb;
 	float Phase = 0.f;

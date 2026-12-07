@@ -15,6 +15,7 @@
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -167,6 +168,7 @@ void AKWDefenseTower::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(AKWDefenseTower, ReplicatedTarget);
 	DOREPLIFETIME(AKWDefenseTower, bHeroAggroActive);
 	DOREPLIFETIME(AKWDefenseTower, bTargetingHero);
+	DOREPLIFETIME(AKWDefenseTower, bUseAuthoredVisuals);
 }
 
 void AKWDefenseTower::BeginPlay()
@@ -182,6 +184,11 @@ void AKWDefenseTower::BeginPlay()
 	else
 	{
 		ApplyTint(KWTeam::Color(TeamId));
+	}
+
+	if (bUseAuthoredVisuals)
+	{
+		ApplyAuthoredVisualState();
 	}
 
 	if (bDead)
@@ -227,6 +234,56 @@ void AKWDefenseTower::InitTower(uint8 InTeam, int32 InTier, FName InLane)
 
 	UE_LOG(LogKachiWars, Display, TEXT("KWTower: Init %s (Tier %d, Lane %s, Mult %.2fx, HP %.0f, ATK %.0f, ARM %.0f, Bounty %.0fg)"),
 		*DisplayName.ToString(), TowerTier, *LaneId.ToString(), TierStatMultiplier, Stats.MaxHP, Stats.ATK, Stats.Armor, TeamGoldBounty);
+}
+
+void AKWDefenseTower::HideVisualMeshes()
+{
+	bUseAuthoredVisuals = true;
+	ApplyAuthoredVisualState();
+}
+
+void AKWDefenseTower::OnRep_UseAuthoredVisuals()
+{
+	if (bUseAuthoredVisuals)
+	{
+		ApplyAuthoredVisualState();
+	}
+}
+
+void AKWDefenseTower::ApplyAuthoredVisualState()
+{
+	if (!bUseAuthoredVisuals)
+	{
+		return;
+	}
+	for (UStaticMeshComponent* Comp : { BasePedestal.Get(), PedestalTrim.Get(), PylonColumn.Get(), TierEnergyCore.Get(), TierRingLow.Get(), TierRingHigh.Get(), TurretHead.Get(), TurretBarrel.Get(), MuzzleCrystal.Get() })
+	{
+		if (Comp)
+		{
+			Comp->SetVisibility(false, true);
+			Comp->SetHiddenInGame(true, true);
+		}
+	}
+	// Fire plasma bolts and emit crown light from the sculpted crystal spire summit (~7.1 m above deck) while keeping RangeRing flush on the deck.
+	if (TurretPivot)
+	{
+		TurretPivot->SetRelativeLocation(FVector(0.f, 0.f, 470.f));
+	}
+	if (MuzzleCrystal)
+	{
+		MuzzleCrystal->SetRelativeLocation(FVector::ZeroVector);
+	}
+	if (TowerLight)
+	{
+		TowerLight->SetRelativeLocation(FVector(0.f, 0.f, 480.f));
+		TowerLight->SetIntensity(8500.f);
+		TowerLight->SetAttenuationRadius(900.f);
+	}
+	if (UCapsuleComponent* Cap = GetCapsuleComponent())
+	{
+		Cap->SetCapsuleRadius(170.f, false);
+		Cap->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+	}
 }
 
 void AKWDefenseTower::OnRep_TowerConfig()
@@ -784,6 +841,32 @@ void AKWDefenseTower::ApplyDestroyedVisualState()
 	{
 		BasePedestal->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		BasePedestal->SetRelativeScale3D(FVector(3.10f, 3.10f, 0.28f));
+		if (bUseAuthoredVisuals)
+		{
+			BasePedestal->SetVisibility(false, true);
+			BasePedestal->SetHiddenInGame(true, true);
+		}
+	}
+	if (bUseAuthoredVisuals)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			const FVector MyLoc = GetActorLocation();
+			for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
+			{
+				AStaticMeshActor* SMA = *It;
+				if (!SMA || FVector::DistSquared2D(SMA->GetActorLocation(), MyLoc) > FMath::Square(260.f))
+				{
+					continue;
+				}
+				const UStaticMeshComponent* Comp = SMA->GetStaticMeshComponent();
+				const UStaticMesh* TowerMesh = Comp ? Comp->GetStaticMesh() : nullptr;
+				if (TowerMesh && TowerMesh->GetName().Contains(TEXT("SkyTower"), ESearchCase::IgnoreCase))
+				{
+					SMA->SetActorHiddenInGame(true);
+				}
+			}
+		}
 	}
 	if (TowerLight)
 	{

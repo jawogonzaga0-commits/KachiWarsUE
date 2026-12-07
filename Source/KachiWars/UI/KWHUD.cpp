@@ -325,7 +325,9 @@ void AKWHUD::Tick(float DeltaSeconds)
 			MenuAiDifficulty = GM->GetAiDifficulty();
 			MenuFillBots = GM->GetFillWithBots();
 			const FString CurLvl = UGameplayStatics::GetCurrentLevelName(this, true);
-			MenuMapIndex = CurLvl.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase) ? 1 : 0;
+			MenuMapIndex = CurLvl.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase)
+				? 1
+				: (CurLvl.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase) ? 2 : 0);
 			bMenuSynced = true;
 		}
 	}
@@ -1182,13 +1184,17 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 				if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("hero_lock_in")); }
 				if (GM) { GM->SetAiDifficulty(MenuAiDifficulty); }
 				const FString CurLvl = UGameplayStatics::GetCurrentLevelName(this, true);
-				const bool bCurIs3Lane = CurLvl.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase);
-				const bool bWant3Lane = (MenuMapIndex == 1);
-				if (bWant3Lane != bCurIs3Lane)
+				const int32 CurMapIdx = CurLvl.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase)
+					? 1
+					: (CurLvl.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase) ? 2 : 0);
+				if (MenuMapIndex != CurMapIdx)
 				{
-					const FName TargetMap = bWant3Lane ? FName(TEXT("/Game/KachiWars/Maps/L_Arena_3Lane")) : FName(TEXT("/Game/KachiWars/Maps/L_Arena"));
+					const FName TargetMap = MenuMapIndex == 1
+						? FName(TEXT("/Game/KachiWars/Maps/L_Arena_3Lane"))
+						: (MenuMapIndex == 2 ? FName(TEXT("/Game/KachiWars/Maps/L_Arena_Skybridge")) : FName(TEXT("/Game/KachiWars/Maps/L_Arena")));
+					const TCHAR* MapTag = MenuMapIndex == 1 ? TEXT("3Lane") : (MenuMapIndex == 2 ? TEXT("Skybridge") : TEXT("Classic"));
 					const FString Opts = FString::Printf(TEXT("KWNoMenu=1?KWMap=%s?KWPlayerClass=%s?KWKillLimit=%d?KWTeamSize=%d?KWAiDiff=%d?KWFillBots=%d"),
-						bWant3Lane ? TEXT("3Lane") : TEXT("Classic"), *MenuSelectedClass.ToString(), MenuKillLimit, MenuTeamSize, (int32)MenuAiDifficulty, MenuFillBots ? 1 : 0);
+						MapTag, *MenuSelectedClass.ToString(), MenuKillLimit, MenuTeamSize, (int32)MenuAiDifficulty, MenuFillBots ? 1 : 0);
 					UGameplayStatics::OpenLevel(this, TargetMap, true, Opts);
 				}
 				else if (GM)
@@ -1207,13 +1213,17 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 				if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("lobby_join")); }
 				if (GM) { GM->SetAiDifficulty(MenuAiDifficulty); }
 				const FString CurLvl = UGameplayStatics::GetCurrentLevelName(this, true);
-				const bool bCurIs3Lane = CurLvl.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase);
-				const bool bWant3Lane = (MenuMapIndex == 1);
-				if (bWant3Lane != bCurIs3Lane)
+				const int32 CurMapIdx = CurLvl.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase)
+					? 1
+					: (CurLvl.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase) ? 2 : 0);
+				if (MenuMapIndex != CurMapIdx)
 				{
-					const FName TargetMap = bWant3Lane ? FName(TEXT("/Game/KachiWars/Maps/L_Arena_3Lane")) : FName(TEXT("/Game/KachiWars/Maps/L_Arena"));
+					const FName TargetMap = MenuMapIndex == 1
+						? FName(TEXT("/Game/KachiWars/Maps/L_Arena_3Lane"))
+						: (MenuMapIndex == 2 ? FName(TEXT("/Game/KachiWars/Maps/L_Arena_Skybridge")) : FName(TEXT("/Game/KachiWars/Maps/L_Arena")));
+					const TCHAR* MapTag = MenuMapIndex == 1 ? TEXT("3Lane") : (MenuMapIndex == 2 ? TEXT("Skybridge") : TEXT("Classic"));
 					const FString Opts = FString::Printf(TEXT("KWNoMenu=1?KWSpectator=1?KWMap=%s?KWKillLimit=%d?KWTeamSize=%d?KWAiDiff=%d"),
-						bWant3Lane ? TEXT("3Lane") : TEXT("Classic"), MenuKillLimit, MenuTeamSize, (int32)MenuAiDifficulty);
+						MapTag, MenuKillLimit, MenuTeamSize, (int32)MenuAiDifficulty);
 					UGameplayStatics::OpenLevel(this, TargetMap, true, Opts);
 				}
 				else if (GM)
@@ -1232,10 +1242,11 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 					}
 					bMenuForced = false;
 					const FString CurLvl = UGameplayStatics::GetCurrentLevelName(this, true);
-					const bool bCurIs3Lane = CurLvl.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase);
-					const bool bWant3Lane = (MenuMapIndex == 1);
+					const int32 CurMapIdx = CurLvl.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase)
+						? 1
+						: (CurLvl.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase) ? 2 : 0);
 					const int32 PrefTeam = MenuLanPreferredTeam == 2 ? -1 : MenuLanPreferredTeam;
-					if (bWant3Lane != bCurIs3Lane)
+					if (MenuMapIndex != CurMapIdx)
 					{
 						Lan->StopDiscovery();
 						Lan->PendingClassId = MenuSelectedClass;
@@ -1246,10 +1257,14 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 						FString SafeName = Lan->GetLocalPlayerName();
 						SafeName.ReplaceInline(TEXT("?"), TEXT(""));
 						SafeName.ReplaceInline(TEXT(" "), TEXT("_"));
-						const FName TargetMap = bWant3Lane ? FName(TEXT("/Game/KachiWars/Maps/L_Arena_3Lane")) : FName(TEXT("/Game/KachiWars/Maps/L_Arena"));
+						const FName TargetMap = MenuMapIndex == 1
+							? FName(TEXT("/Game/KachiWars/Maps/L_Arena_3Lane"))
+							: (MenuMapIndex == 2 ? FName(TEXT("/Game/KachiWars/Maps/L_Arena_Skybridge")) : FName(TEXT("/Game/KachiWars/Maps/L_Arena")));
+						const TCHAR* MapTag = MenuMapIndex == 1 ? TEXT("3Lane") : (MenuMapIndex == 2 ? TEXT("Skybridge") : TEXT("Classic"));
+						const TCHAR* MapFriendly = MenuMapIndex == 1 ? TEXT("3-Lane") : (MenuMapIndex == 2 ? TEXT("Skybridge") : TEXT("Classic"));
 						const FString Opts = FString::Printf(TEXT("listen?KWNoMenu=1?KWLan=1?KWLobby=1?KWMap=%s?KWPlayerClass=%s?KWKillLimit=%d?KWTeamSize=%d?KWAiDiff=%d?KWFillBots=%d?KWTeam=%s?KWName=%s"),
-							bWant3Lane ? TEXT("3Lane") : TEXT("Classic"), *MenuSelectedClass.ToString(), FMath::Max(1, MenuKillLimit), FMath::Clamp(MenuTeamSize, 1, 5), (int32)MenuAiDifficulty, MenuFillBots ? 1 : 0, *TeamStr, *SafeName);
-						Lan->SetStatus(FString::Printf(TEXT("Creating %s LAN Lobby on %s:%d..."), bWant3Lane ? TEXT("3-Lane") : TEXT("Classic"), *Lan->GetLocalIPv4(), UKWLanSubsystem::GamePort));
+							MapTag, *MenuSelectedClass.ToString(), FMath::Max(1, MenuKillLimit), FMath::Clamp(MenuTeamSize, 1, 5), (int32)MenuAiDifficulty, MenuFillBots ? 1 : 0, *TeamStr, *SafeName);
+						Lan->SetStatus(FString::Printf(TEXT("Creating %s LAN Lobby on %s:%d..."), MapFriendly, *Lan->GetLocalIPv4(), UKWLanSubsystem::GamePort));
 						UGameplayStatics::OpenLevel(this, TargetMap, true, Opts);
 					}
 					else
@@ -1362,7 +1377,9 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 							OnlineServerInput = Online->GetServerApiUrl();
 						}
 						Online->PendingPreferredTeam = (MenuLanPreferredTeam == 2) ? -1 : MenuLanPreferredTeam;
-						const FString FindMapShort = (MenuMapIndex == 1) ? TEXT("L_Arena_3Lane") : TEXT("L_Arena");
+						const FString FindMapShort = (MenuMapIndex == 1)
+							? TEXT("L_Arena_3Lane")
+							: (MenuMapIndex == 2 ? TEXT("L_Arena_Skybridge") : TEXT("L_Arena"));
 						Online->JoinMatchmakingQueue(GetWorld(), MenuSelectedClass, MenuTeamSize, MenuKillLimit, MenuFillBots, FindMapShort);
 					}
 					return true;
@@ -1382,7 +1399,9 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 					}
 					bMenuForced = false;
 					const int32 PrefTeam = MenuLanPreferredTeam == 2 ? -1 : MenuLanPreferredTeam;
-					const FString MapShort = (MenuMapIndex == 1) ? TEXT("L_Arena_3Lane") : TEXT("L_Arena");
+					const FString MapShort = (MenuMapIndex == 1)
+						? TEXT("L_Arena_3Lane")
+						: (MenuMapIndex == 2 ? TEXT("L_Arena_Skybridge") : TEXT("L_Arena"));
 					Online->HostOnlineMatch(this, MenuSelectedClass, MenuKillLimit, MenuTeamSize, PrefTeam, MenuFillBots, MapShort);
 					return true;
 				}
@@ -1511,7 +1530,7 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 					return true;
 				}
 			}
-			for (int32 I = 0; I < 2; ++I)
+			for (int32 I = 0; I < 3; ++I)
 			{
 				if (MenuMapRects[I].GetSize().X > 1.f && MenuMapRects[I].IsInside(P))
 				{

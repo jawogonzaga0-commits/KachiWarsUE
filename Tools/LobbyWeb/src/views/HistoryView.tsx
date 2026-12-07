@@ -1,6 +1,7 @@
 import React from 'react';
 import { Award, Clock, Coins, History, RefreshCw, Swords, Trophy } from 'lucide-react';
 import { getHeroById, getRankDisplay } from '../data/heroes';
+import { formatMapName } from '../data/maps';
 import type { MatchHistoryEntry, UserProfile } from '../types';
 
 interface HistoryViewProps {
@@ -175,7 +176,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: 14, fontWeight: 700, color: '#fff' }}>{hero.name}</div>
                     <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                      {m.mapName === 'L_Arena_3Lane' ? '3-Lane Cyber Rift' : 'Classic Coliseum'} ·{' '}
+                      {formatMapName(m.mapName, false)} ·{' '}
                       <Clock size={10} style={{ verticalAlign: '-1px' }} /> {formatDuration(m.durationSec)}
                     </div>
                   </div>
