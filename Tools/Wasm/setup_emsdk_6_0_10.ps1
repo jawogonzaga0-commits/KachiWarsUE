@@ -84,7 +84,7 @@ if (-not (Test-Path $EmsdkBat)) {
   if ($parentDir -and -not (Test-Path $parentDir)) {
     New-Item -ItemType Directory -Force -Path $parentDir | Out-Null
   }
-  & git clone https://github.com/emscripten-core/emsdk.git $EmsdkDir
+  & git -c http.sslBackend=openssl clone https://github.com/emscripten-core/emsdk.git $EmsdkDir
   if ($LASTEXITCODE -ne 0) {
     throw "git clone emsdk failed with exit code $LASTEXITCODE"
   }
@@ -92,7 +92,7 @@ if (-not (Test-Path $EmsdkBat)) {
   Write-Host "`n[1/4] Existing emsdk detected at $EmsdkDir; updating repository..." -ForegroundColor Cyan
   Push-Location $EmsdkDir
   try {
-    & git pull --ff-only
+    & git -c http.sslBackend=openssl pull --ff-only
     if ($LASTEXITCODE -ne 0) {
       Write-Host "Warning: git pull returned $LASTEXITCODE; continuing with existing emsdk checkout." -ForegroundColor Yellow
     }
@@ -110,7 +110,7 @@ try {
     throw "emsdk install $EmsdkVersion failed with exit code $LASTEXITCODE"
   }
 
-  & $EmsdkBat activate $EmsdkVersion
+  & $EmsdkBat activate $EmsdkVersion --permanent
   if ($LASTEXITCODE -ne 0) {
     throw "emsdk activate $EmsdkVersion failed with exit code $LASTEXITCODE"
   }
@@ -118,16 +118,19 @@ try {
   Pop-Location
 }
 
-# Verify emcc reports 6.0.10
-$EmccBat = Join-Path $EmsdkDir 'upstream\emscripten\emcc.bat'
-if (Test-Path $EmccBat) {
-  $emccVer = (& $EmccBat --version 2>&1 | Select-Object -First 1)
+# Verify emcc reports 6.0.10 (Emscripten 6.x ships emcc.exe on Windows; older builds use emcc.bat)
+$EmccBin = @(
+  (Join-Path $EmsdkDir 'upstream\emscripten\emcc.exe'),
+  (Join-Path $EmsdkDir 'upstream\emscripten\emcc.bat')
+) | Where-Object { Test-Path $_ } | Select-Object -First 1
+if ($EmccBin) {
+  $emccVer = (& $EmccBin --version 2>&1 | Select-Object -First 1)
   Write-Host "  Verified emcc: $emccVer" -ForegroundColor Green
   if ($emccVer -notmatch [regex]::Escape($EmsdkVersion)) {
     Write-Host "  Warning: Expected Emscripten $EmsdkVersion in emcc --version output." -ForegroundColor Yellow
   }
 } else {
-  Write-Host "  Warning: Could not locate $EmccBat after activation; check emsdk output above." -ForegroundColor Yellow
+  Write-Host "  Warning: Could not locate emcc.exe or emcc.bat under $EmsdkDir\upstream\emscripten." -ForegroundColor Yellow
 }
 
 # 4. Set both WASM_EMSDK_ROOT and Wasm_EMSDK_ROOT user environment variables

@@ -101,14 +101,17 @@ if (-not $EmsdkDir -or -not (Test-Path (Join-Path $EmsdkDir 'emsdk.bat'))) {
 $env:WASM_EMSDK_ROOT = $EmsdkDir
 $env:Wasm_EMSDK_ROOT = $EmsdkDir
 
-$EmccBat = Join-Path $EmsdkDir 'upstream\emscripten\emcc.bat'
-if (-not (Test-Path $EmccBat)) {
-  Write-Host "ERROR: emcc.bat not found at $EmccBat." -ForegroundColor Red
+$EmccBin = @(
+  (Join-Path $EmsdkDir 'upstream\emscripten\emcc.exe'),
+  (Join-Path $EmsdkDir 'upstream\emscripten\emcc.bat')
+) | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $EmccBin) {
+  Write-Host "ERROR: emcc.exe / emcc.bat not found under $EmsdkDir\upstream\emscripten." -ForegroundColor Red
   Write-Host "Run Tools\Wasm\setup_emsdk_6_0_10.ps1 to install & activate Emscripten 6.0.10." -ForegroundColor Yellow
   exit 1
 }
 
-$emccVer = (& $EmccBat --version 2>&1 | Select-Object -First 1)
+$emccVer = (& $EmccBin --version 2>&1 | Select-Object -First 1)
 if ($emccVer -notmatch '6\.0\.10') {
   Write-Host "WARNING: Detected emcc version does not report 6.0.10: $emccVer" -ForegroundColor Yellow
   Write-Host "UE 5.9 requires exact Emscripten 6.0.10. Run Tools\Wasm\setup_emsdk_6_0_10.ps1 if build fails." -ForegroundColor Yellow
