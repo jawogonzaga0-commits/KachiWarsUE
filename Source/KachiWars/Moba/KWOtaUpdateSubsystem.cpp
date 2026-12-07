@@ -1,5 +1,9 @@
 #include "KWOtaUpdateSubsystem.h"
 
+#if !defined(PLATFORM_WASM)
+#define PLATFORM_WASM 0
+#endif
+
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "HttpModule.h"
@@ -65,15 +69,19 @@ namespace
 		return Out.IsEmpty() ? TEXT("latest") : Out;
 	}
 
+#if PLATFORM_WINDOWS
 	FString EscapeForPowerShellSingleQuoted(const FString& In)
 	{
 		return In.Replace(TEXT("'"), TEXT("''"));
 	}
+#endif
 
+#if PLATFORM_MAC
 	FString EscapeForPosixSingleQuoted(const FString& In)
 	{
 		return In.Replace(TEXT("'"), TEXT("'\\''"));
 	}
+#endif
 }
 
 UKWOtaUpdateSubsystem::FDownloadContext::~FDownloadContext()
@@ -159,6 +167,16 @@ void UKWOtaUpdateSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Super::Initialize(Collection);
 	LoadConfig();
 
+#if PLATFORM_WASM
+	bAutoCheckOnStartup = false;
+	bAutoDownloadUpdate = false;
+	bStartupCheckQueued = false;
+	State = EKWOtaState::UpToDate;
+	StatusText = FString::Printf(TEXT("v%s · WEB"), *CurrentVersion);
+	ErrorText.Reset();
+	UE_LOG(LogKWOta, Log, TEXT("KWOtaUpdateSubsystem: Wasm web build (v%s) — desktop GitHub OTA disabled."), *CurrentVersion);
+	return;
+#else
 	StatusText = FString::Printf(TEXT("v%s"), *CurrentVersion);
 
 	// Periodic lightweight ticker (fires startup check 1.5s after launch, then re-checks every CheckIntervalSeconds)
@@ -173,6 +191,7 @@ void UKWOtaUpdateSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	UE_LOG(LogKWOta, Log, TEXT("KWOtaUpdateSubsystem initialized: Repo=%s Branch=%s Version=v%s AutoCheck=%d AutoDownload=%d PackagedSelfUpdate=%d"),
 		*GitHubRepo, *GitHubBranch, *CurrentVersion, bAutoCheckOnStartup ? 1 : 0, bAutoDownloadUpdate ? 1 : 0,
 		IsPackagedSelfUpdateSupported() ? 1 : 0);
+#endif
 }
 
 void UKWOtaUpdateSubsystem::Deinitialize()
@@ -311,6 +330,13 @@ bool UKWOtaUpdateSubsystem::IsPackagedSelfUpdateSupported() const
 
 void UKWOtaUpdateSubsystem::CheckForUpdates(bool bUserInitiated)
 {
+#if PLATFORM_WASM
+	(void)bUserInitiated;
+	State = EKWOtaState::UpToDate;
+	StatusText = FString::Printf(TEXT("v%s · WEB"), *CurrentVersion);
+	ErrorText.Reset();
+	return;
+#else
 	if (State == EKWOtaState::Checking || State == EKWOtaState::Downloading || State == EKWOtaState::Installing)
 	{
 		return;
@@ -341,6 +367,7 @@ void UKWOtaUpdateSubsystem::CheckForUpdates(bool bUserInitiated)
 		FetchManifestJson();
 		FetchLatestGitHubRelease();
 	}
+#endif
 }
 
 void UKWOtaUpdateSubsystem::FetchManifestJson()
@@ -630,6 +657,9 @@ void UKWOtaUpdateSubsystem::FinishCheckIfDone()
 
 void UKWOtaUpdateSubsystem::StartDownload()
 {
+#if PLATFORM_WASM
+	return;
+#else
 	if (!LatestRelease.IsValid())
 	{
 		return;
@@ -819,6 +849,7 @@ void UKWOtaUpdateSubsystem::StartDownload()
 	DownloadRequest = Req;
 	UE_LOG(LogKWOta, Log, TEXT("OTA starting streaming download: %s -> %s"), *LatestRelease.DownloadUrl, *TempPath);
 	Req->ProcessRequest();
+#endif
 }
 
 void UKWOtaUpdateSubsystem::CancelDownload()
@@ -1042,6 +1073,9 @@ bool UKWOtaUpdateSubsystem::LaunchMacUpdaterScript(const FString& DmgPath, const
 
 bool UKWOtaUpdateSubsystem::InstallUpdateAndRestart()
 {
+#if PLATFORM_WASM
+	return false;
+#else
 	if (State != EKWOtaState::ReadyToInstall || DownloadedFilePath.IsEmpty() || !FPaths::FileExists(DownloadedFilePath))
 	{
 		return false;
@@ -1081,4 +1115,5 @@ bool UKWOtaUpdateSubsystem::InstallUpdateAndRestart()
 	UE_LOG(LogKWOta, Log, TEXT("OTA updater launched for %s — exiting game cleanly for atomic swap..."), *InstallRoot);
 	FPlatformMisc::RequestExit(false);
 	return true;
+#endif
 }

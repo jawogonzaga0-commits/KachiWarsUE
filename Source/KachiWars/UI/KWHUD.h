@@ -381,6 +381,7 @@ protected:
 
 	// ---- menu / pause / end-screen hit rects ----
 	FBox2f MenuModeTabRects[3];
+	FBox2f MenuOnlineFindMatchRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f MenuOnlineHostRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f MenuOnlineServerRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f MenuOnlinePingRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);

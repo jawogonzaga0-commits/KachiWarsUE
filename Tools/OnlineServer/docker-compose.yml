@@ -1,14 +1,32 @@
-# Kachi Wars Online Lobby Registry + WebSocket-to-UDP Relay + UE 5.9 Wasm Host
-# Ready for simso-main deployment.
+# Kachi Wars — Production Public-IP Multiplayer + UE 5.9 Wasm Docker Stack
+# Production Public URL: https://www.pcworth.com/kachiwar
 #
-# Quick start:
-#   PUBLIC_HOST=kachiwars.simsotech.com docker compose up -d --build
+# Services:
+#   - kachiwars-online : Zero-dependency Node.js server mounted under BASE_PATH=/kachiwar
+#                        (Lobby API, Matchmaking Queue, UE 5.9 /kachiwar/udp + /udp Relay, Wasm Host)
+#   - caddy (optional) : Automatic Let's Encrypt HTTPS + WSS reverse proxy (--profile tls)
 #
-# To point browser & native clients at a running dedicated UE server on port 7777:
-#   PUBLIC_HOST=kachiwars.simsotech.com \
-#   DEFAULT_DEDICATED_ENDPOINT=kachiwars.simsotech.com:7777 \
+# Quick Start 1 — Behind www.pcworth.com Nginx/Cloudflare subpath proxy (/kachiwar/*):
+#   PUBLIC_HOST=203.0.113.10 \
+#   PUBLIC_ORIGIN=https://www.pcworth.com/kachiwar \
+#   BASE_PATH=/kachiwar \
+#   DEFAULT_DEDICATED_ENDPOINT=203.0.113.10:7777 \
 #   WS_RELAY_TARGET_HOST=host.docker.internal \
 #   docker compose up -d --build
+#
+# Quick Start 2 — Standalone HTTPS + WSS with built-in Caddy TLS (--profile tls):
+#   PUBLIC_HOST=203.0.113.10 \
+#   KACHIWARS_DOMAIN=www.pcworth.com \
+#   PUBLIC_ORIGIN=https://www.pcworth.com/kachiwar \
+#   BASE_PATH=/kachiwar \
+#   DEFAULT_DEDICATED_ENDPOINT=203.0.113.10:7777 \
+#   WS_RELAY_TARGET_HOST=host.docker.internal \
+#   docker compose --profile tls up -d --build
+#
+# Note on Cloudflare + Native UDP (7777-7800/udp):
+#   Browser traffic flows through orange-cloud `wss://www.pcworth.com/kachiwar/udp`.
+#   Set PUBLIC_HOST to your server's direct Public IPv4 (or grey-cloud DNS-only IP)
+#   so native Windows/Mac clients connect via direct UDP `<PUBLIC_HOST>:7777-7800`.
 
 services:
   kachiwars-online:
@@ -19,19 +37,25 @@ services:
     restart: unless-stopped
     ports:
       - "${PORT:-8090}:8090/tcp"
-      - "7777-7799:7777-7799/udp"
+      - "7777-7800:7777-7800/udp"
     environment:
       HOST: "0.0.0.0"
       PORT: "${PORT:-8090}"
-      PUBLIC_HOST: "${PUBLIC_HOST:-kachiwars.simsotech.com}"
-      PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:-}"
+      # Subpath mount for https://www.pcworth.com/kachiwar (also keeps /play/, /api/*, /udp live)
+      BASE_PATH: "${BASE_PATH:-/kachiwar}"
+      # Set PUBLIC_HOST to your server's public IPv4 (UE 5.9 Wasm SocketSubsystemWasm uses IPv4 literals)
+      PUBLIC_HOST: "${PUBLIC_HOST:-127.0.0.1}"
+      # Set PUBLIC_ORIGIN to your full public URL (e.g. https://www.pcworth.com/kachiwar)
+      PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:-https://www.pcworth.com/kachiwar}"
       DEFAULT_DEDICATED_ENDPOINT: "${DEFAULT_DEDICATED_ENDPOINT:-}"
       DEDICATED_SERVER_BIN: "${DEDICATED_SERVER_BIN:-}"
       DEDICATED_SERVER_EXTRA_ARGS: "${DEDICATED_SERVER_EXTRA_ARGS:-}"
       DEDICATED_PORT_MIN: "${DEDICATED_PORT_MIN:-7777}"
-      DEDICATED_PORT_MAX: "${DEDICATED_PORT_MAX:-7799}"
+      DEDICATED_PORT_MAX: "${DEDICATED_PORT_MAX:-7800}"
+      MATCHMAKING_AUTO_START_SEC: "${MATCHMAKING_AUTO_START_SEC:-6}"
       WS_RELAY_TARGET_HOST: "${WS_RELAY_TARGET_HOST:-}"
-      WS_RELAY_ALLOWED_HOSTS: "${WS_RELAY_ALLOWED_HOSTS:-127.0.0.1,localhost,host.docker.internal}"
+      ALLOWED_RELAY_HOSTS: "${ALLOWED_RELAY_HOSTS:-127.0.0.1,localhost,::1,host.docker.internal}"
+      WS_RELAY_ALLOWED_HOSTS: "${WS_RELAY_ALLOWED_HOSTS:-127.0.0.1,localhost,::1,host.docker.internal}"
       WS_RELAY_IDLE_MS: "${WS_RELAY_IDLE_MS:-60000}"
       ROOM_STALE_MS: "${ROOM_STALE_MS:-25000}"
       WASM_DIST_DIR: "/app/wasm-dist"
@@ -39,5 +63,31 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       - ./wasm-dist:/app/wasm-dist:ro
-      # Uncomment if running Mode 1 (auto-spawning Linux UE Dedicated Server inside container):
-      # - /opt/kachiwars-server:/opt/kachiwars-server:ro
+      # Uncomment for Mode 1 (auto-spawning Linux UE Dedicated Server inside container):
+      # - /opt/kachiwars/dedicated:/opt/kachiwars/dedicated:ro
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: kachiwars-caddy
+    profiles: ["tls"]
+    restart: unless-stopped
+    depends_on:
+      - kachiwars-online
+    ports:
+      - "80:80/tcp"
+      - "443:443/tcp"
+      - "443:443/udp"
+    environment:
+      KACHIWARS_DOMAIN: "${KACHIWARS_DOMAIN:-localhost}"
+      KACHIWARS_ACME_EMAIL: "${KACHIWARS_ACME_EMAIL:-}"
+      KACHIWARS_UPSTREAM: "kachiwars-online:8090"
+      KACHIWARS_BASE_PATH: "${BASE_PATH:-/kachiwar}"
+      PUBLIC_IP: "${PUBLIC_HOST:-127.0.0.1}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -368,11 +368,11 @@ void AKWHUD::Tick(float DeltaSeconds)
 				}
 				bOnlineMenuNotified = true;
 			}
-			if (MenuModeTab == 2 && !Online->bIsConnecting)
+			if ((MenuModeTab == 2 || Online->IsInMatchmakingQueue()) && !Online->bIsConnecting)
 			{
 				Online->PollOnlineMenu(DeltaSeconds);
 			}
-			else
+			if (MenuModeTab != 2 || Online->bIsConnecting)
 			{
 				bOnlineServerFocused = false;
 			}
@@ -590,7 +590,12 @@ void AKWHUD::TogglePause()
 
 void AKWHUD::QuitApplication()
 {
+#if defined(PLATFORM_WASM) && PLATFORM_WASM
+	// Browser builds cannot exit the tab process cleanly; ignore quit requests on Wasm.
+	return;
+#else
 	UKismetSystemLibrary::QuitGame(this, GetOwningPlayerController(), EQuitPreference::Quit, false);
+#endif
 }
 
 void AKWHUD::ToggleShop()
@@ -1105,6 +1110,7 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 			bLanIpFocused = false;
 			bOnlineServerFocused = false;
 
+#if !(defined(PLATFORM_WASM) && PLATFORM_WASM)
 			// Top-Right GitHub OTA Auto-Update HUD card buttons
 			if (UKWOtaUpdateSubsystem* Ota = UKWOtaUpdateSubsystem::Get(this))
 			{
@@ -1140,6 +1146,7 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 					return true;
 				}
 			}
+#endif
 
 			for (int32 I = 0; I < 3; ++I)
 			{
@@ -1167,6 +1174,10 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 			}
 			if (MenuModeTab == 0 && MenuPlayRect.IsInside(P))
 			{
+				if (Online && Online->IsInMatchmakingQueue())
+				{
+					Online->CancelMatchmakingQueue();
+				}
 				bMenuForced = false;
 				if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("hero_lock_in")); }
 				if (GM) { GM->SetAiDifficulty(MenuAiDifficulty); }
@@ -1188,6 +1199,10 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 			}
 			if (MenuModeTab == 0 && MenuSpectateLocalRect.IsInside(P))
 			{
+				if (Online && Online->IsInMatchmakingQueue())
+				{
+					Online->CancelMatchmakingQueue();
+				}
 				bMenuForced = false;
 				if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("lobby_join")); }
 				if (GM) { GM->SetAiDifficulty(MenuAiDifficulty); }
@@ -1211,6 +1226,10 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 			{
 				if (MenuLanHostRect.IsInside(P) && Lan)
 				{
+					if (Online && Online->IsInMatchmakingQueue())
+					{
+						Online->CancelMatchmakingQueue();
+					}
 					bMenuForced = false;
 					const FString CurLvl = UGameplayStatics::GetCurrentLevelName(this, true);
 					const bool bCurIs3Lane = CurLvl.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase);
@@ -1262,6 +1281,10 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 				{
 					if (MenuLanWatchRects[I].IsInside(P) && MenuLanRoomEndpoints.IsValidIndex(I) && Lan)
 					{
+						if (Online && Online->IsInMatchmakingQueue())
+						{
+							Online->CancelMatchmakingQueue();
+						}
 						bMenuForced = false;
 						Lan->SpectateLanMatch(GetOwningPlayerController(), MenuLanRoomEndpoints[I]);
 						return true;
@@ -1271,6 +1294,10 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 				{
 					if (MenuLanRoomRects[I].IsInside(P) && MenuLanRoomEndpoints.IsValidIndex(I) && Lan)
 					{
+						if (Online && Online->IsInMatchmakingQueue())
+						{
+							Online->CancelMatchmakingQueue();
+						}
 						bMenuForced = false;
 						Lan->JoinLanMatch(GetOwningPlayerController(), MenuLanRoomEndpoints[I], MenuSelectedClass, MenuLanPreferredTeam);
 						return true;
@@ -1278,6 +1305,10 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 				}
 				if (MenuLanWatchIpRect.IsInside(P) && Lan)
 				{
+					if (Online && Online->IsInMatchmakingQueue())
+					{
+						Online->CancelMatchmakingQueue();
+					}
 					bLanIpFocused = false;
 					bMenuForced = false;
 					Lan->SpectateLanMatch(GetOwningPlayerController(), LanIpInput);
@@ -1285,6 +1316,10 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 				}
 				if (MenuLanJoinIpRect.IsInside(P) && Lan)
 				{
+					if (Online && Online->IsInMatchmakingQueue())
+					{
+						Online->CancelMatchmakingQueue();
+					}
 					bLanIpFocused = false;
 					bMenuForced = false;
 					Lan->JoinLanMatch(GetOwningPlayerController(), LanIpInput, MenuSelectedClass, MenuLanPreferredTeam);
@@ -1302,13 +1337,43 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 				if (MenuOnlineReconnectRect.GetSize().X > 1.f && MenuOnlineReconnectRect.IsInside(P) && Online)
 				{
 					if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("hero_lock_in")); }
+					if (Online->IsInMatchmakingQueue())
+					{
+						Online->CancelMatchmakingQueue();
+					}
 					bMenuForced = false;
 					Online->ReconnectToLastMatch(GetOwningPlayerController());
+					return true;
+				}
+				if (MenuOnlineFindMatchRect.GetSize().X > 1.f && MenuOnlineFindMatchRect.IsInside(P) && Online)
+				{
+					if (Online->IsInMatchmakingQueue())
+					{
+						if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+						Online->CancelMatchmakingQueue();
+					}
+					else if (!Online->bIsConnecting)
+					{
+						if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("hero_lock_in")); }
+						const FString FindTrimmedUrl = OnlineServerInput.TrimStartAndEnd();
+						if (!FindTrimmedUrl.IsEmpty() && !FindTrimmedUrl.Equals(Online->GetServerApiUrl(), ESearchCase::IgnoreCase))
+						{
+							Online->SetServerApiUrl(FindTrimmedUrl, true);
+							OnlineServerInput = Online->GetServerApiUrl();
+						}
+						Online->PendingPreferredTeam = (MenuLanPreferredTeam == 2) ? -1 : MenuLanPreferredTeam;
+						const FString FindMapShort = (MenuMapIndex == 1) ? TEXT("L_Arena_3Lane") : TEXT("L_Arena");
+						Online->JoinMatchmakingQueue(GetWorld(), MenuSelectedClass, MenuTeamSize, MenuKillLimit, MenuFillBots, FindMapShort);
+					}
 					return true;
 				}
 				if (MenuOnlineHostRect.GetSize().X > 1.f && MenuOnlineHostRect.IsInside(P) && Online)
 				{
 					if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("hero_lock_in")); }
+					if (Online->IsInMatchmakingQueue())
+					{
+						Online->CancelMatchmakingQueue();
+					}
 					const FString TrimmedUrl = OnlineServerInput.TrimStartAndEnd();
 					if (!TrimmedUrl.IsEmpty() && !TrimmedUrl.Equals(Online->GetServerApiUrl(), ESearchCase::IgnoreCase))
 					{
@@ -1344,6 +1409,7 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 					{
 						MenuLanPreferredTeam = OnlineTeams[I];
 						if (Lan) { Lan->PendingPreferredTeam = MenuLanPreferredTeam; }
+						if (Online) { Online->PendingPreferredTeam = (MenuLanPreferredTeam == 2) ? -1 : MenuLanPreferredTeam; }
 						if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
 						return true;
 					}
@@ -1360,6 +1426,10 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 					if (MenuOnlineWatchRects[I].IsInside(P) && MenuOnlineRoomEndpoints.IsValidIndex(I) && Online)
 					{
 						if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("lobby_join")); }
+						if (Online->IsInMatchmakingQueue())
+						{
+							Online->CancelMatchmakingQueue();
+						}
 						bMenuForced = false;
 						const FString RoomName = MenuOnlineRoomNames.IsValidIndex(I) ? MenuOnlineRoomNames[I] : FString();
 						const FString RelayUrl = MenuOnlineRoomRelays.IsValidIndex(I) ? MenuOnlineRoomRelays[I] : FString();
@@ -1372,6 +1442,10 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 					if (MenuOnlineRoomRects[I].IsInside(P) && MenuOnlineRoomEndpoints.IsValidIndex(I) && Online)
 					{
 						if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("lobby_join")); }
+						if (Online->IsInMatchmakingQueue())
+						{
+							Online->CancelMatchmakingQueue();
+						}
 						bMenuForced = false;
 						const FString RoomName = MenuOnlineRoomNames.IsValidIndex(I) ? MenuOnlineRoomNames[I] : FString();
 						const FString RelayUrl = MenuOnlineRoomRelays.IsValidIndex(I) ? MenuOnlineRoomRelays[I] : FString();
@@ -1387,18 +1461,20 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 					}
 				}
 			}
-			if (MenuControlsRect.IsInside(P))
+			if (MenuControlsRect.GetSize().X > 1.f && MenuControlsRect.IsInside(P))
 			{
 				if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
 				OpenOptions(0);
 				return true;
 			}
-			if (MenuQuitRect.IsInside(P))
+#if !(defined(PLATFORM_WASM) && PLATFORM_WASM)
+			if (MenuQuitRect.GetSize().X > 1.f && MenuQuitRect.IsInside(P))
 			{
 				if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
 				QuitApplication();
 				return true;
 			}
+#endif
 			if (MenuFillBotsRect.GetSize().X > 1.f && MenuFillBotsRect.IsInside(P))
 			{
 				MenuFillBots = !MenuFillBots;
@@ -1537,11 +1613,13 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 				}
 				return true;
 			}
-			if (PauseQuitRect.IsInside(P))
+#if !(defined(PLATFORM_WASM) && PLATFORM_WASM)
+			if (PauseQuitRect.GetSize().X > 1.f && PauseQuitRect.IsInside(P))
 			{
 				QuitApplication();
 				return true;
 			}
+#endif
 		}
 		return true;
 	}
@@ -2205,6 +2283,13 @@ bool AKWHUD::HandleKeyDown(const FKey& Key)
 		if (Key == EKeys::Enter || Key == EKeys::Virtual_Accept)
 		{
 			bLanIpFocused = false;
+			if (UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this))
+			{
+				if (Online->IsInMatchmakingQueue())
+				{
+					Online->CancelMatchmakingQueue();
+				}
+			}
 			if (UKWLanSubsystem* Lan = UKWLanSubsystem::Get(this))
 			{
 				bMenuForced = false;

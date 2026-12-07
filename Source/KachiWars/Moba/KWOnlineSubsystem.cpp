@@ -6,6 +6,13 @@
 #define PLATFORM_WASM 0
 #endif
 
+#if PLATFORM_WASM
+#include <emscripten.h>
+#include <emscripten/em_js.h>
+#include <emscripten/proxying.h>
+#include <emscripten/threading.h>
+#endif
+
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/NetDriver.h"
@@ -30,11 +37,387 @@
 #include "HAL/PlatformTime.h"
 #include "Modules/ModuleManager.h"
 
+#if PLATFORM_WASM
+/*
+ * UE 5.9 Wasm HTTP + Origin + localStorage EM_JS Bridge.
+ * Follows Epic's SocketSubsystemWasm.cpp / WasmStartup.cpp conventions:
+ *  - Every pointer argument is passed as double(UPTRINT(ptr)) for Memory64 safety (Number, never BigInt).
+ *  - Invoked on the browser main thread via emscripten_proxy_sync so window, fetch(), location.origin,
+ *    and localStorage work reliably under -sPROXY_TO_PTHREAD.
+ */
+EM_JS(int, WasmHttp_Start, (double UrlPtr, double MethodPtr, double BodyPtr), {
+	try {
+		var Root = (typeof window !== "undefined") ? window : globalThis;
+		if (!Root.__kwHttpReqs) { Root.__kwHttpReqs = Object.create(null); }
+		if (!Root.__kwHttpNextId || Root.__kwHttpNextId > 1000000000) { Root.__kwHttpNextId = 1; }
+		var Id = Root.__kwHttpNextId++;
+		var Url = UrlPtr ? UTF8ToString(UrlPtr) : "";
+		var Method = MethodPtr ? UTF8ToString(MethodPtr) : "GET";
+		var BodyStr = BodyPtr ? UTF8ToString(BodyPtr) : "";
+		var HasBody = (BodyStr.length > 0 && Method !== "GET" && Method !== "HEAD");
+		var Headers = { "Accept": "application/json" };
+		if (HasBody) { Headers["Content-Type"] = "application/json"; }
+		var Controller = (typeof AbortController !== "undefined") ? new AbortController() : null;
+		var Entry = { done: false, ok: false, status: 0, text: "", bytes: null, controller: Controller };
+		Root.__kwHttpReqs[Id] = Entry;
+		var Opts = {
+			method: Method,
+			headers: Headers,
+			mode: "cors",
+			cache: "no-store"
+		};
+		if (HasBody) { Opts.body = BodyStr; }
+		if (Controller) { Opts.signal = Controller.signal; }
+		fetch(Url, Opts).then(function(Resp) {
+			Entry.status = Resp.status | 0;
+			Entry.ok = !!Resp.ok;
+			return Resp.text();
+		}).then(function(Text) {
+			Entry.text = Text || "";
+			Entry.bytes = (typeof TextEncoder !== "undefined") ? new TextEncoder().encode(Entry.text) : null;
+			Entry.done = true;
+		}).catch(function() {
+			Entry.ok = false;
+			Entry.status = 0;
+			Entry.text = "";
+			Entry.bytes = new Uint8Array(0);
+			Entry.done = true;
+		});
+		return Id;
+	} catch (Err) {
+		return -1;
+	}
+});
+
+EM_JS(int, WasmHttp_Poll, (int Id, double OutStatusPtr, double OutLenPtr), {
+	var Root = (typeof window !== "undefined") ? window : globalThis;
+	var ReqMap = Root.__kwHttpReqs;
+	if (!ReqMap || !ReqMap[Id]) { return -1; }
+	var Entry = ReqMap[Id];
+	if (!Entry.done) { return 0; }
+	if (OutStatusPtr) {
+		new Int32Array(HEAP8.buffer, OutStatusPtr, 1)[0] = Entry.status | 0;
+	}
+	if (OutLenPtr) {
+		var ByteLen = Entry.bytes ? Entry.bytes.length : (Entry.text ? Entry.text.length : 0);
+		new Int32Array(HEAP8.buffer, OutLenPtr, 1)[0] = ByteLen | 0;
+	}
+	return 1;
+});
+
+EM_JS(int, WasmHttp_ReadBody, (int Id, double BufPtr, int BufLen), {
+	var Root = (typeof window !== "undefined") ? window : globalThis;
+	var ReqMap = Root.__kwHttpReqs;
+	if (!ReqMap || !ReqMap[Id]) { return 0; }
+	var Entry = ReqMap[Id];
+	delete ReqMap[Id];
+	if (!BufPtr || BufLen <= 0) { return 0; }
+	if (Entry.bytes && Entry.bytes.length > 0) {
+		var CopyLen = Math.min(Entry.bytes.length, BufLen - 1);
+		var Dst = new Uint8Array(HEAP8.buffer, BufPtr, CopyLen + 1);
+		if (CopyLen > 0) {
+			Dst.set(Entry.bytes.subarray(0, CopyLen), 0);
+		}
+		Dst[CopyLen] = 0;
+		return CopyLen;
+	}
+	if (Entry.text && Entry.text.length > 0) {
+		stringToUTF8(Entry.text, BufPtr, BufLen);
+		return Math.min(Entry.text.length, BufLen - 1);
+	}
+	new Uint8Array(HEAP8.buffer, BufPtr, 1)[0] = 0;
+	return 0;
+});
+
+EM_JS(void, WasmHttp_Cancel, (int Id), {
+	var Root = (typeof window !== "undefined") ? window : globalThis;
+	var ReqMap = Root.__kwHttpReqs;
+	if (!ReqMap || !ReqMap[Id]) { return; }
+	var Entry = ReqMap[Id];
+	delete ReqMap[Id];
+	if (Entry && Entry.controller) {
+		try { Entry.controller.abort(); } catch (Err) {}
+	}
+});
+
+EM_JS(int, WasmHttp_GetBaseApiUrl, (double BufPtr, int BufLen), {
+	try {
+		if (!BufPtr || BufLen <= 0) { return 0; }
+		var Root = (typeof window !== "undefined") ? window : globalThis;
+		var BaseUrl = "";
+		if (Root.__kwBaseApiUrl && typeof Root.__kwBaseApiUrl === "string") {
+			BaseUrl = Root.__kwBaseApiUrl;
+		} else {
+			var Origin = (Root.location && Root.location.origin) ? String(Root.location.origin) : "";
+			if (!Origin || Origin === "null") { return 0; }
+			var Path = (Root.location && Root.location.pathname) ? String(Root.location.pathname) : "";
+			if (Path.length >= 11 && Path.slice(Path.length - 11).toLowerCase() === "/index.html") {
+				Path = Path.slice(0, Path.length - 11);
+			}
+			while (Path.length > 0 && Path.charAt(Path.length - 1) === "/") {
+				Path = Path.slice(0, Path.length - 1);
+			}
+			var MountPrefix = (Path && Path !== "/play") ? Path : "";
+			BaseUrl = Origin + MountPrefix;
+		}
+		while (BaseUrl.length > 0 && BaseUrl.charAt(BaseUrl.length - 1) === "/") {
+			BaseUrl = BaseUrl.slice(0, BaseUrl.length - 1);
+		}
+		if (!BaseUrl || BaseUrl === "null") { return 0; }
+		var Bytes = (typeof TextEncoder !== "undefined") ? new TextEncoder().encode(BaseUrl) : null;
+		if (Bytes) {
+			var CopyLen = Math.min(Bytes.length, BufLen - 1);
+			var Dst = new Uint8Array(HEAP8.buffer, BufPtr, CopyLen + 1);
+			if (CopyLen > 0) { Dst.set(Bytes.subarray(0, CopyLen), 0); }
+			Dst[CopyLen] = 0;
+			return CopyLen;
+		}
+		stringToUTF8(BaseUrl, BufPtr, BufLen);
+		return Math.min(BaseUrl.length, BufLen - 1);
+	} catch (Err) {
+		return 0;
+	}
+});
+
+EM_JS(int, WasmStorage_Get, (double KeyPtr, double BufPtr, int BufLen), {
+	try {
+		if (!KeyPtr || !BufPtr || BufLen <= 0) { return 0; }
+		var Root = (typeof window !== "undefined") ? window : globalThis;
+		if (!Root.localStorage) { return 0; }
+		var Key = UTF8ToString(KeyPtr);
+		var Val = Root.localStorage.getItem(Key);
+		if (Val === null || Val === undefined || Val === "") { return 0; }
+		var Str = String(Val);
+		var Bytes = (typeof TextEncoder !== "undefined") ? new TextEncoder().encode(Str) : null;
+		if (Bytes) {
+			var CopyLen = Math.min(Bytes.length, BufLen - 1);
+			var Dst = new Uint8Array(HEAP8.buffer, BufPtr, CopyLen + 1);
+			if (CopyLen > 0) { Dst.set(Bytes.subarray(0, CopyLen), 0); }
+			Dst[CopyLen] = 0;
+			return CopyLen;
+		}
+		stringToUTF8(Str, BufPtr, BufLen);
+		return Math.min(Str.length, BufLen - 1);
+	} catch (Err) {
+		return 0;
+	}
+});
+
+EM_JS(void, WasmStorage_Set, (double KeyPtr, double ValPtr), {
+	try {
+		if (!KeyPtr) { return; }
+		var Root = (typeof window !== "undefined") ? window : globalThis;
+		if (!Root.localStorage) { return; }
+		var Key = UTF8ToString(KeyPtr);
+		var Val = ValPtr ? UTF8ToString(ValPtr) : "";
+		Root.localStorage.setItem(Key, Val);
+	} catch (Err) {
+	}
+});
+#endif // PLATFORM_WASM
+
 namespace
 {
+#if !PLATFORM_WASM
 	const TCHAR* OnlineConfigSection = TEXT("/Script/KachiWars.KWOnlineSettings");
+#endif
 	constexpr float MenuPollIntervalSeconds = 4.0f;
 	constexpr float RoomHeartbeatIntervalSeconds = 8.0f;
+	constexpr float MatchmakingPollIntervalSeconds = 1.5f;
+	constexpr float MatchmakingTickerStepSeconds = 0.25f;
+
+#if PLATFORM_WASM
+	constexpr float WasmHttpPollIntervalSeconds = 0.05f;
+	constexpr int32 WasmHttpMaxBodyBytes = 4 * 1024 * 1024;
+	const char* WasmKeyServerUrl = "kw_online_server_url";
+	const char* WasmKeyPlayerId = "kw_persistent_player_id";
+
+	template <typename TFunc>
+	void RunOnBrowserMainThread(TFunc&& Func)
+	{
+		if (emscripten_is_main_runtime_thread())
+		{
+			Func();
+			return;
+		}
+		TFunc* FuncPtr = &Func;
+		emscripten_proxy_sync(
+			emscripten_proxy_get_system_queue(),
+			emscripten_main_runtime_thread_id(),
+			[](void* Arg)
+			{
+				(*static_cast<TFunc*>(Arg))();
+			},
+			FuncPtr);
+	}
+
+	FString ReadBrowserBaseApiUrlOnMainThread()
+	{
+		char Buf[512];
+		Buf[0] = '\0';
+		int32 Len = 0;
+		RunOnBrowserMainThread([&]()
+		{
+			Len = WasmHttp_GetBaseApiUrl(double(UPTRINT(Buf)), static_cast<int>(sizeof(Buf)));
+		});
+		if (Len <= 0)
+		{
+			return FString();
+		}
+		const FUTF8ToTCHAR Conv(Buf, FMath::Clamp(Len, 0, static_cast<int32>(sizeof(Buf)) - 1));
+		FString BaseUrl = FString::ConstructFromPtrSize(Conv.Get(), Conv.Length());
+		BaseUrl.TrimStartAndEndInline();
+		while (BaseUrl.EndsWith(TEXT("/")))
+		{
+			BaseUrl.LeftChopInline(1);
+		}
+		if (!BaseUrl.StartsWith(TEXT("http://"), ESearchCase::IgnoreCase) &&
+			!BaseUrl.StartsWith(TEXT("https://"), ESearchCase::IgnoreCase))
+		{
+			return FString();
+		}
+		return BaseUrl;
+	}
+
+	FString ExtractOriginFromUrl(const FString& FullUrl)
+	{
+		const int32 SchemeIdx = FullUrl.Find(TEXT("://"));
+		if (SchemeIdx == INDEX_NONE)
+		{
+			return FullUrl;
+		}
+		const int32 PathStart = FullUrl.Find(TEXT("/"), ESearchCase::CaseSensitive, ESearchDir::FromStart, SchemeIdx + 3);
+		return (PathStart == INDEX_NONE) ? FullUrl : FullUrl.Left(PathStart);
+	}
+
+	FString ReadBrowserStorageOnMainThread(const char* Key)
+	{
+		if (!Key || Key[0] == '\0')
+		{
+			return FString();
+		}
+		char Buf[1024];
+		Buf[0] = '\0';
+		int32 Len = 0;
+		RunOnBrowserMainThread([&]()
+		{
+			Len = WasmStorage_Get(double(UPTRINT(Key)), double(UPTRINT(Buf)), static_cast<int>(sizeof(Buf)));
+		});
+		if (Len <= 0)
+		{
+			return FString();
+		}
+		const FUTF8ToTCHAR Conv(Buf, FMath::Clamp(Len, 0, static_cast<int32>(sizeof(Buf)) - 1));
+		return FString::ConstructFromPtrSize(Conv.Get(), Conv.Length()).TrimStartAndEnd();
+	}
+
+	void WriteBrowserStorageOnMainThread(const char* Key, const FString& Value)
+	{
+		if (!Key || Key[0] == '\0')
+		{
+			return;
+		}
+		const FTCHARToUTF8 Utf8Val(*Value);
+		RunOnBrowserMainThread([&]()
+		{
+			WasmStorage_Set(
+				double(UPTRINT(Key)),
+				Utf8Val.Length() > 0 ? double(UPTRINT(Utf8Val.Get())) : 0.0);
+		});
+	}
+
+	bool IsNumericIPv4Host(const FString& Host)
+	{
+		TArray<FString> Parts;
+		Host.ParseIntoArray(Parts, TEXT("."), false);
+		if (Parts.Num() != 4)
+		{
+			return false;
+		}
+		for (const FString& Part : Parts)
+		{
+			if (Part.IsEmpty() || !Part.IsNumeric())
+			{
+				return false;
+			}
+			const int32 ByteVal = FCString::Atoi(*Part);
+			if (ByteVal < 0 || ByteVal > 255)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	FString SimplePercentDecode(const FString& Raw)
+	{
+		FString Out;
+		Out.Reserve(Raw.Len());
+		auto HexDigit = [](TCHAR C) -> int32
+		{
+			if (C >= TEXT('0') && C <= TEXT('9')) { return C - TEXT('0'); }
+			if (C >= TEXT('a') && C <= TEXT('f')) { return 10 + (C - TEXT('a')); }
+			if (C >= TEXT('A') && C <= TEXT('F')) { return 10 + (C - TEXT('A')); }
+			return -1;
+		};
+		for (int32 Idx = 0; Idx < Raw.Len(); ++Idx)
+		{
+			if (Raw[Idx] == TEXT('%') && Idx + 2 < Raw.Len())
+			{
+				const int32 Hi = HexDigit(Raw[Idx + 1]);
+				const int32 Lo = HexDigit(Raw[Idx + 2]);
+				if (Hi >= 0 && Lo >= 0)
+				{
+					Out.AppendChar(static_cast<TCHAR>((Hi << 4) | Lo));
+					Idx += 2;
+					continue;
+				}
+			}
+			Out.AppendChar(Raw[Idx]);
+		}
+		return Out;
+	}
+
+	bool TryExtractRelayTargetEndpoint(const FString& RelayUrl, FString& OutEndpoint)
+	{
+		int32 QueryIdx = INDEX_NONE;
+		if (!RelayUrl.FindChar(TEXT('?'), QueryIdx))
+		{
+			return false;
+		}
+		const FString Query = RelayUrl.Mid(QueryIdx + 1);
+		TArray<FString> Pairs;
+		Query.ParseIntoArray(Pairs, TEXT("&"), true);
+		for (const FString& Pair : Pairs)
+		{
+			FString ParamKey;
+			FString ParamVal;
+			if (!Pair.Split(TEXT("="), &ParamKey, &ParamVal))
+			{
+				continue;
+			}
+			if (ParamKey.Equals(TEXT("target"), ESearchCase::IgnoreCase) ||
+				ParamKey.Equals(TEXT("to"), ESearchCase::IgnoreCase))
+			{
+				FString Decoded = SimplePercentDecode(ParamVal).TrimStartAndEnd();
+				if (Decoded.StartsWith(TEXT("localhost:"), ESearchCase::IgnoreCase))
+				{
+					Decoded = TEXT("127.0.0.1") + Decoded.RightChop(9);
+				}
+				FString RelayHost;
+				FString RelayPort;
+				if (Decoded.Split(TEXT(":"), &RelayHost, &RelayPort) &&
+					IsNumericIPv4Host(RelayHost) &&
+					RelayPort.IsNumeric())
+				{
+					OutEndpoint = FString::Printf(TEXT("%s:%s"), *RelayHost, *RelayPort);
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+#endif // PLATFORM_WASM
 
 	FString SerializeJsonObject(const TSharedRef<FJsonObject>& Obj)
 	{
@@ -54,6 +437,20 @@ namespace
 		if (Obj->TryGetNumberField(FieldName, Val))
 		{
 			return FMath::RoundToInt(Val);
+		}
+		return DefaultValue;
+	}
+
+	float ReadJsonFloat(const TSharedPtr<FJsonObject>& Obj, const TCHAR* FieldName, float DefaultValue)
+	{
+		if (!Obj.IsValid())
+		{
+			return DefaultValue;
+		}
+		double Val = 0.0;
+		if (Obj->TryGetNumberField(FieldName, Val))
+		{
+			return static_cast<float>(Val);
 		}
 		return DefaultValue;
 	}
@@ -78,6 +475,42 @@ namespace
 		return Obj->TryGetStringField(FieldName, Val) ? Val : DefaultValue;
 	}
 
+	bool ParseRoomObjectFromJson(const TSharedPtr<FJsonObject>& Obj, int32 DefaultProtocolVersion, FKWOnlineRoomInfo& OutInfo)
+	{
+		if (!Obj.IsValid())
+		{
+			return false;
+		}
+
+		OutInfo = FKWOnlineRoomInfo();
+		OutInfo.RoomId = ReadJsonString(Obj, TEXT("roomId"));
+		OutInfo.RoomName = ReadJsonString(Obj, TEXT("roomName"));
+		OutInfo.HostName = ReadJsonString(Obj, TEXT("hostName"));
+		OutInfo.ConnectEndpoint = ReadJsonString(Obj, TEXT("connectEndpoint"));
+		OutInfo.WsRelayUrl = ReadJsonString(Obj, TEXT("wsRelayUrl"));
+		OutInfo.MapName = ReadJsonString(Obj, TEXT("mapName"), TEXT("L_Arena"));
+		OutInfo.Phase = ReadJsonString(Obj, TEXT("phase"), TEXT("LOBBY")).ToUpper();
+		const FString HostClassStr = ReadJsonString(Obj, TEXT("hostClassId"), TEXT("kachi"));
+		OutInfo.HostClassId = HostClassStr.IsEmpty() ? FName(TEXT("kachi")) : FName(*HostClassStr);
+		OutInfo.TeamSize = FMath::Clamp(ReadJsonInt(Obj, TEXT("teamSize"), 4), 1, 5);
+		OutInfo.KillLimit = FMath::Max(1, ReadJsonInt(Obj, TEXT("killLimit"), 50));
+		OutInfo.PlayerCount = FMath::Max(0, ReadJsonInt(Obj, TEXT("playerCount"), 1));
+		OutInfo.MaxPlayers = FMath::Max(2, ReadJsonInt(Obj, TEXT("maxPlayers"), OutInfo.TeamSize * 2));
+		OutInfo.ProtocolVersion = ReadJsonInt(Obj, TEXT("protocolVersion"), DefaultProtocolVersion);
+		OutInfo.bIsDedicated = ReadJsonBool(Obj, TEXT("isDedicated"), true);
+		OutInfo.bFillBots = ReadJsonBool(Obj, TEXT("fillBots"), true);
+
+		if (OutInfo.RoomName.IsEmpty())
+		{
+			OutInfo.RoomName = !OutInfo.HostName.IsEmpty()
+				? FString::Printf(TEXT("%s's Arena"), *OutInfo.HostName)
+				: OutInfo.ConnectEndpoint;
+		}
+
+		return !OutInfo.RoomId.IsEmpty() || !OutInfo.ConnectEndpoint.IsEmpty();
+	}
+
+#if !PLATFORM_WASM
 	FString ResolveArenaMapPath(const FString& MapShortName)
 	{
 		FString Clean = MapShortName.TrimStartAndEnd();
@@ -95,6 +528,7 @@ namespace
 		}
 		return FString::Printf(TEXT("/Game/KachiWars/Maps/%s"), *Clean);
 	}
+#endif
 
 	FString ExtractJsonErrorMessage(const FString& Body)
 	{
@@ -139,6 +573,16 @@ void UKWOnlineSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		LocalPlayerName = CliName.TrimStartAndEnd();
 	}
+#if PLATFORM_WASM
+	if (LocalPlayerName.IsEmpty() ||
+		LocalPlayerName.Equals(TEXT("Wasm"), ESearchCase::IgnoreCase) ||
+		LocalPlayerName.Equals(TEXT("Unknown"), ESearchCase::IgnoreCase) ||
+		LocalPlayerName.Equals(TEXT("localhost"), ESearchCase::IgnoreCase))
+	{
+		const FString Suffix = PersistentPlayerId.Len() >= 4 ? PersistentPlayerId.Left(4).ToUpper() : TEXT("0001");
+		LocalPlayerName = FString::Printf(TEXT("Web_%s"), *Suffix);
+	}
+#endif
 	if (LocalPlayerName.IsEmpty())
 	{
 		const FString Suffix = PersistentPlayerId.Len() >= 4 ? PersistentPlayerId.Left(4).ToUpper() : TEXT("0001");
@@ -176,22 +620,283 @@ void UKWOnlineSubsystem::Deinitialize()
 		}
 	}
 
+	CancelMatchmakingQueueInternal(false);
 	CancelPendingMenuRequests();
-	if (HostRequest.IsValid())
-	{
-		HostRequest->OnProcessRequestComplete().Unbind();
-		HostRequest->CancelRequest();
-		HostRequest.Reset();
-	}
-	if (HeartbeatRequest.IsValid())
-	{
-		HeartbeatRequest->OnProcessRequestComplete().Unbind();
-		HeartbeatRequest->CancelRequest();
-		HeartbeatRequest.Reset();
-	}
+	CancelHttpRequest(HostRequest);
+	CancelHttpRequest(HeartbeatRequest);
 	StopRoomHeartbeat();
 
+	if (WasmHttpTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(WasmHttpTickerHandle);
+		WasmHttpTickerHandle.Reset();
+	}
+
+#if PLATFORM_WASM
+	if (!IsEngineExitRequested() && PendingWasmRequests.Num() > 0)
+	{
+		TArray<int32> RemainingIds;
+		RemainingIds.Reserve(PendingWasmRequests.Num());
+		for (const FKWPendingWasmHttpRequest& Req : PendingWasmRequests)
+		{
+			if (Req.Id > 0)
+			{
+				RemainingIds.Add(Req.Id);
+			}
+		}
+		RunOnBrowserMainThread([&]()
+		{
+			for (int32 ReqId : RemainingIds)
+			{
+				WasmHttp_Cancel(ReqId);
+			}
+		});
+	}
+#endif
+	PendingWasmRequests.Reset();
+
 	Super::Deinitialize();
+}
+
+UKWOnlineSubsystem::FKWHttpRequestHandle UKWOnlineSubsystem::SendJsonHttpRequest(
+	const FString& Verb,
+	const FString& FullUrl,
+	const FString& JsonBody,
+	float TimeoutSec,
+	FKWHttpCallback Callback)
+{
+	FKWHttpRequestHandle Handle;
+
+#if PLATFORM_WASM
+	if (IsEngineExitRequested())
+	{
+		return Handle;
+	}
+
+	const FTCHARToUTF8 Utf8Url(*FullUrl);
+	const FTCHARToUTF8 Utf8Verb(*Verb);
+	const FTCHARToUTF8 Utf8Body(*JsonBody);
+
+	int32 ReqId = -1;
+	RunOnBrowserMainThread([&]()
+	{
+		ReqId = WasmHttp_Start(
+			double(UPTRINT(Utf8Url.Get())),
+			double(UPTRINT(Utf8Verb.Get())),
+			Utf8Body.Length() > 0 ? double(UPTRINT(Utf8Body.Get())) : 0.0);
+	});
+
+	if (ReqId <= 0)
+	{
+		return Handle;
+	}
+
+	FKWPendingWasmHttpRequest Pending;
+	Pending.Id = ReqId;
+	Pending.DeadlineSeconds = FPlatformTime::Seconds() + static_cast<double>(FMath::Max(1.0f, TimeoutSec));
+	Pending.Callback = MoveTemp(Callback);
+	PendingWasmRequests.Add(MoveTemp(Pending));
+
+	if (!WasmHttpTickerHandle.IsValid())
+	{
+		WasmHttpTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+			FTickerDelegate::CreateUObject(this, &UKWOnlineSubsystem::TickWasmHttpRequests),
+			WasmHttpPollIntervalSeconds);
+	}
+
+	Handle.WasmRequestId = ReqId;
+	return Handle;
+#else
+	FHttpModule& Http = FHttpModule::Get();
+	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Req = Http.CreateRequest();
+	Req->SetURL(FullUrl);
+	Req->SetVerb(Verb);
+	Req->SetHeader(TEXT("Accept"), TEXT("application/json"));
+	Req->SetHeader(TEXT("Cache-Control"), TEXT("no-cache"));
+	Req->SetHeader(TEXT("User-Agent"), FString::Printf(TEXT("KachiWars-Online/%d"), OnlineProtocolVersion));
+	if (!JsonBody.IsEmpty())
+	{
+		Req->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+		Req->SetContentAsString(JsonBody);
+	}
+	Req->SetTimeout(TimeoutSec);
+
+	if (Callback)
+	{
+		TWeakObjectPtr<UKWOnlineSubsystem> WeakThis(this);
+		Req->OnProcessRequestComplete().BindLambda(
+			[WeakThis, Cb = MoveTemp(Callback)](FHttpRequestPtr Request, FHttpResponsePtr Response, bool bSucceeded)
+			{
+				if (!WeakThis.IsValid())
+				{
+					return;
+				}
+				const bool bHasResponse = bSucceeded && Response.IsValid();
+				const int32 Code = Response.IsValid() ? Response->GetResponseCode() : 0;
+				const FString Body = Response.IsValid() ? Response->GetContentAsString() : FString();
+				Cb(bHasResponse, Code, Body);
+			});
+	}
+
+	if (!Req->ProcessRequest())
+	{
+		return Handle;
+	}
+
+	Handle.NativeRequest = Req;
+	return Handle;
+#endif
+}
+
+void UKWOnlineSubsystem::CancelHttpRequest(FKWHttpRequestHandle& Handle)
+{
+	if (Handle.NativeRequest.IsValid())
+	{
+		Handle.NativeRequest->OnProcessRequestComplete().Unbind();
+		Handle.NativeRequest->CancelRequest();
+		Handle.NativeRequest.Reset();
+	}
+
+	if (Handle.WasmRequestId > 0)
+	{
+		const int32 CancelId = Handle.WasmRequestId;
+		Handle.WasmRequestId = 0;
+
+		for (int32 Idx = PendingWasmRequests.Num() - 1; Idx >= 0; --Idx)
+		{
+			if (PendingWasmRequests[Idx].Id == CancelId)
+			{
+				PendingWasmRequests.RemoveAtSwap(Idx);
+				break;
+			}
+		}
+
+#if PLATFORM_WASM
+		if (!IsEngineExitRequested())
+		{
+			RunOnBrowserMainThread([CancelId]()
+			{
+				WasmHttp_Cancel(CancelId);
+			});
+		}
+#endif
+	}
+}
+
+bool UKWOnlineSubsystem::TickWasmHttpRequests(float DeltaTime)
+{
+#if PLATFORM_WASM
+	if (PendingWasmRequests.IsEmpty() || IsEngineExitRequested())
+	{
+		WasmHttpTickerHandle.Reset();
+		return false;
+	}
+
+	struct FCompletedWasmHttp
+	{
+		bool bSucceeded = false;
+		int32 StatusCode = 0;
+		FString Body;
+		FKWHttpCallback Callback;
+	};
+
+	const double NowSec = FPlatformTime::Seconds();
+	TArray<FCompletedWasmHttp> Completed;
+	TArray<int32> IndicesToRemove;
+
+	// Batch-poll all active requests in a single browser main-thread hop
+	RunOnBrowserMainThread([&]()
+	{
+		for (int32 Idx = 0; Idx < PendingWasmRequests.Num(); ++Idx)
+		{
+			FKWPendingWasmHttpRequest& Pending = PendingWasmRequests[Idx];
+			int32 StatusCode = 0;
+			int32 BodyByteLen = 0;
+			const int32 PollState = WasmHttp_Poll(
+				Pending.Id,
+				double(UPTRINT(&StatusCode)),
+				double(UPTRINT(&BodyByteLen)));
+
+			if (PollState == 1)
+			{
+				FString BodyStr;
+				if (BodyByteLen > 0)
+				{
+					const int32 ClampedLen = FMath::Min(BodyByteLen, WasmHttpMaxBodyBytes);
+					TArray<char> Utf8Buf;
+					Utf8Buf.SetNumUninitialized(ClampedLen + 1);
+					const int32 Copied = WasmHttp_ReadBody(
+						Pending.Id,
+						double(UPTRINT(Utf8Buf.GetData())),
+						ClampedLen + 1);
+					const int32 SafeCopied = FMath::Clamp(Copied, 0, ClampedLen);
+					Utf8Buf[SafeCopied] = '\0';
+					if (SafeCopied > 0)
+					{
+						const FUTF8ToTCHAR Conv(Utf8Buf.GetData(), SafeCopied);
+						BodyStr = FString::ConstructFromPtrSize(Conv.Get(), Conv.Length());
+					}
+				}
+				else
+				{
+					// Still read/delete entry from window.__kwHttpReqs so nothing leaks
+					WasmHttp_ReadBody(Pending.Id, 0.0, 0);
+				}
+
+				FCompletedWasmHttp Done;
+				Done.bSucceeded = (StatusCode > 0);
+				Done.StatusCode = StatusCode;
+				Done.Body = MoveTemp(BodyStr);
+				Done.Callback = MoveTemp(Pending.Callback);
+				Completed.Add(MoveTemp(Done));
+				IndicesToRemove.Add(Idx);
+			}
+			else if (PollState < 0 || NowSec >= Pending.DeadlineSeconds)
+			{
+				WasmHttp_Cancel(Pending.Id);
+
+				FCompletedWasmHttp TimedOut;
+				TimedOut.bSucceeded = false;
+				TimedOut.StatusCode = 0;
+				TimedOut.Callback = MoveTemp(Pending.Callback);
+				Completed.Add(MoveTemp(TimedOut));
+				IndicesToRemove.Add(Idx);
+			}
+		}
+	});
+
+	for (int32 RemoveIdx = IndicesToRemove.Num() - 1; RemoveIdx >= 0; --RemoveIdx)
+	{
+		PendingWasmRequests.RemoveAtSwap(IndicesToRemove[RemoveIdx]);
+	}
+
+	// Invoke callbacks on the GameThread AFTER PendingWasmRequests has been updated (re-entrancy safe)
+	TWeakObjectPtr<UKWOnlineSubsystem> WeakThis(this);
+	for (FCompletedWasmHttp& Done : Completed)
+	{
+		if (!WeakThis.IsValid())
+		{
+			break;
+		}
+		if (Done.Callback)
+		{
+			Done.Callback(Done.bSucceeded, Done.StatusCode, Done.Body);
+		}
+	}
+
+	if (!WeakThis.IsValid() || PendingWasmRequests.IsEmpty())
+	{
+		if (WeakThis.IsValid())
+		{
+			WasmHttpTickerHandle.Reset();
+		}
+		return false;
+	}
+	return true;
+#else
+	WasmHttpTickerHandle.Reset();
+	return false;
+#endif
 }
 
 FString UKWOnlineSubsystem::GetIniPath() const
@@ -199,13 +904,25 @@ FString UKWOnlineSubsystem::GetIniPath() const
 	return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Config"), TEXT("KachiWarsOnline.ini"));
 }
 
-FString UKWOnlineSubsystem::NormalizeApiUrl(const FString& RawUrl)
+FString UKWOnlineSubsystem::GetEffectiveDefaultServerApiUrl() const
 {
+#if PLATFORM_WASM
+	if (!BrowserOriginApiUrl.IsEmpty())
+	{
+		return BrowserOriginApiUrl;
+	}
+#endif
+	return DefaultServerApiUrl;
+}
+
+FString UKWOnlineSubsystem::NormalizeApiUrl(const FString& RawUrl, const FString& FallbackUrl)
+{
+	const FString EffectiveFallback = !FallbackUrl.IsEmpty() ? FallbackUrl : FString(DefaultServerApiUrl);
 	FString Clean = RawUrl.TrimStartAndEnd();
 	Clean.ReplaceInline(TEXT(" "), TEXT(""));
 	if (Clean.IsEmpty())
 	{
-		return DefaultServerApiUrl;
+		return EffectiveFallback;
 	}
 	if (!Clean.StartsWith(TEXT("http://"), ESearchCase::IgnoreCase) &&
 		!Clean.StartsWith(TEXT("https://"), ESearchCase::IgnoreCase))
@@ -216,7 +933,7 @@ FString UKWOnlineSubsystem::NormalizeApiUrl(const FString& RawUrl)
 	{
 		Clean.LeftChopInline(1);
 	}
-	return Clean.IsEmpty() ? FString(DefaultServerApiUrl) : Clean;
+	return Clean.IsEmpty() ? EffectiveFallback : Clean;
 }
 
 FString UKWOnlineSubsystem::SanitizeUrlOptionValue(const FString& Raw)
@@ -224,6 +941,7 @@ FString UKWOnlineSubsystem::SanitizeUrlOptionValue(const FString& Raw)
 	FString Out = Raw.TrimStartAndEnd();
 	Out.ReplaceInline(TEXT("?"), TEXT("%3F"));
 	Out.ReplaceInline(TEXT("#"), TEXT("%23"));
+	Out.ReplaceInline(TEXT("&"), TEXT("%26"));
 	Out.ReplaceInline(TEXT(" "), TEXT("_"));
 	Out.ReplaceInline(TEXT("\n"), TEXT(""));
 	Out.ReplaceInline(TEXT("\r"), TEXT(""));
@@ -257,6 +975,23 @@ FString UKWOnlineSubsystem::ResolveWsRelayUrl(const FString& RawRelayUrl) const
 		{
 			Base = TEXT("ws://") + Base;
 		}
+		// Avoid duplicating mount subpath (e.g. Base="wss://www.pcworth.com/kachiwar" + Relay="/kachiwar/udp?...")
+		const int32 SchemeIdx = Base.Find(TEXT("://"));
+		if (SchemeIdx != INDEX_NONE)
+		{
+			const int32 PathStart = Base.Find(TEXT("/"), ESearchCase::CaseSensitive, ESearchDir::FromStart, SchemeIdx + 3);
+			if (PathStart != INDEX_NONE)
+			{
+				const FString BaseOrigin = Base.Left(PathStart);
+				const FString BasePath = Base.Mid(PathStart);
+				if (Relay.Equals(BasePath, ESearchCase::IgnoreCase) ||
+					Relay.StartsWith(BasePath + TEXT("/"), ESearchCase::IgnoreCase) ||
+					Relay.StartsWith(BasePath + TEXT("?"), ESearchCase::IgnoreCase))
+				{
+					return BaseOrigin + Relay;
+				}
+			}
+		}
 		return Base + Relay;
 	}
 	return Relay;
@@ -264,9 +999,49 @@ FString UKWOnlineSubsystem::ResolveWsRelayUrl(const FString& RawRelayUrl) const
 
 void UKWOnlineSubsystem::LoadConfigFromDisk()
 {
-	ServerApiUrl = DefaultServerApiUrl;
 	PersistentPlayerId.Reset();
 
+#if PLATFORM_WASM
+	BrowserOriginApiUrl = ReadBrowserBaseApiUrlOnMainThread();
+	const FString BrowserOriginOnly = ExtractOriginFromUrl(BrowserOriginApiUrl);
+	ServerApiUrl = GetEffectiveDefaultServerApiUrl();
+
+	const FString SavedBrowserUrl = ReadBrowserStorageOnMainThread(WasmKeyServerUrl);
+	if (!SavedBrowserUrl.IsEmpty())
+	{
+		const FString NormalizedSaved = NormalizeApiUrl(SavedBrowserUrl, GetEffectiveDefaultServerApiUrl());
+		const bool bLegacyStaleUrl = NormalizedSaved.Equals(TEXT("http://100.67.151.48:8090"), ESearchCase::IgnoreCase);
+		const bool bBareOriginUnderSubpath =
+			!BrowserOriginApiUrl.IsEmpty() &&
+			!BrowserOriginOnly.IsEmpty() &&
+			!BrowserOriginApiUrl.Equals(BrowserOriginOnly, ESearchCase::IgnoreCase) &&
+			NormalizedSaved.Equals(BrowserOriginOnly, ESearchCase::IgnoreCase);
+
+		if (bLegacyStaleUrl || bBareOriginUnderSubpath)
+		{
+			ServerApiUrl = GetEffectiveDefaultServerApiUrl();
+			WriteBrowserStorageOnMainThread(WasmKeyServerUrl, ServerApiUrl);
+			UE_LOG(LogKachiWars, Display, TEXT("KWONLINE (Wasm): Auto-upgraded saved ServerApiUrl %s -> %s"),
+				*NormalizedSaved, *ServerApiUrl);
+		}
+		else
+		{
+			ServerApiUrl = NormalizedSaved;
+		}
+	}
+
+	const FString SavedBrowserId = ReadBrowserStorageOnMainThread(WasmKeyPlayerId);
+	if (!SavedBrowserId.IsEmpty())
+	{
+		PersistentPlayerId = SavedBrowserId;
+	}
+	else
+	{
+		PersistentPlayerId = FGuid::NewGuid().ToString(EGuidFormats::DigitsLower);
+		WriteBrowserStorageOnMainThread(WasmKeyPlayerId, PersistentPlayerId);
+	}
+#else
+	ServerApiUrl = DefaultServerApiUrl;
 	bool bNeedsSave = false;
 	const FString IniPath = GetIniPath();
 	if (FPaths::FileExists(IniPath))
@@ -297,16 +1072,17 @@ void UKWOnlineSubsystem::LoadConfigFromDisk()
 	{
 		SaveConfigToDisk();
 	}
+#endif
 
-	// Command-line overrides (applied after SaveConfigToDisk so CLI overrides do not clobber saved user config)
+	// Command-line overrides (applied after persistence so CLI overrides do not clobber saved user config)
 	FString CliApiUrl;
 	if (FParse::Value(FCommandLine::Get(), TEXT("KWOnlineApi="), CliApiUrl) && !CliApiUrl.TrimStartAndEnd().IsEmpty())
 	{
-		ServerApiUrl = NormalizeApiUrl(CliApiUrl);
+		ServerApiUrl = NormalizeApiUrl(CliApiUrl, GetEffectiveDefaultServerApiUrl());
 	}
 	else if (FParse::Value(FCommandLine::Get(), TEXT("KWApiUrl="), CliApiUrl) && !CliApiUrl.TrimStartAndEnd().IsEmpty())
 	{
-		ServerApiUrl = NormalizeApiUrl(CliApiUrl);
+		ServerApiUrl = NormalizeApiUrl(CliApiUrl, GetEffectiveDefaultServerApiUrl());
 	}
 
 	FString CliPlayerId;
@@ -318,6 +1094,13 @@ void UKWOnlineSubsystem::LoadConfigFromDisk()
 
 void UKWOnlineSubsystem::SaveConfigToDisk() const
 {
+#if PLATFORM_WASM
+	if (!IsEngineExitRequested())
+	{
+		WriteBrowserStorageOnMainThread(WasmKeyServerUrl, ServerApiUrl);
+		WriteBrowserStorageOnMainThread(WasmKeyPlayerId, PersistentPlayerId);
+	}
+#else
 	const FString IniPath = GetIniPath();
 	const FString Dir = FPaths::GetPath(IniPath);
 	if (!Dir.IsEmpty())
@@ -330,30 +1113,25 @@ void UKWOnlineSubsystem::SaveConfigToDisk() const
 	Cfg.SetString(OnlineConfigSection, TEXT("PersistentPlayerId"), *PersistentPlayerId);
 	Cfg.Dirty = true;
 	Cfg.Write(IniPath);
+#endif
 }
 
 void UKWOnlineSubsystem::CancelPendingMenuRequests()
 {
-	if (PingRequest.IsValid())
-	{
-		PingRequest->OnProcessRequestComplete().Unbind();
-		PingRequest->CancelRequest();
-		PingRequest.Reset();
-	}
+	CancelHttpRequest(PingRequest);
 	bIsPinging = false;
 
-	if (RoomsRequest.IsValid())
-	{
-		RoomsRequest->OnProcessRequestComplete().Unbind();
-		RoomsRequest->CancelRequest();
-		RoomsRequest.Reset();
-	}
+	CancelHttpRequest(RoomsRequest);
 	bIsRefreshingRooms = false;
 }
 
 void UKWOnlineSubsystem::SetServerApiUrl(const FString& InUrl, bool bSaveToDisk)
 {
-	const FString Normalized = NormalizeApiUrl(InUrl);
+	const FString Normalized = NormalizeApiUrl(InUrl, GetEffectiveDefaultServerApiUrl());
+	if (bInMatchmakingQueue && !Normalized.Equals(ServerApiUrl, ESearchCase::IgnoreCase))
+	{
+		CancelMatchmakingQueueInternal(false);
+	}
 	ServerApiUrl = Normalized;
 
 	if (bSaveToDisk)
@@ -399,72 +1177,62 @@ void UKWOnlineSubsystem::PingServer()
 		return;
 	}
 
-	FHttpModule& Http = FHttpModule::Get();
-	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Req = Http.CreateRequest();
-	Req->SetURL(FString::Printf(TEXT("%s/api/health"), *ServerApiUrl));
-	Req->SetVerb(TEXT("GET"));
-	Req->SetHeader(TEXT("Accept"), TEXT("application/json"));
-	Req->SetHeader(TEXT("Cache-Control"), TEXT("no-cache"));
-	Req->SetHeader(TEXT("User-Agent"), FString::Printf(TEXT("KachiWars-Online/%d"), OnlineProtocolVersion));
-	Req->SetTimeout(5.0f);
-
 	bIsPinging = true;
 	const double StartSec = FPlatformTime::Seconds();
 	TWeakObjectPtr<UKWOnlineSubsystem> WeakThis(this);
+	const FString Url = FString::Printf(TEXT("%s/api/health"), *ServerApiUrl);
 
-	Req->OnProcessRequestComplete().BindLambda([WeakThis, StartSec](FHttpRequestPtr Request, FHttpResponsePtr Response, bool bSucceeded)
-	{
-		UKWOnlineSubsystem* Self = WeakThis.Get();
-		if (!Self)
+	PingRequest = SendJsonHttpRequest(TEXT("GET"), Url, FString(), 5.0f,
+		[WeakThis, StartSec](bool bSucceeded, int32 Code, const FString& Body)
 		{
-			return;
-		}
-		Self->PingRequest.Reset();
-		Self->bIsPinging = false;
-
-		const int32 Code = Response.IsValid() ? Response->GetResponseCode() : 0;
-		if (bSucceeded && Response.IsValid() && Code >= 200 && Code < 300)
-		{
-			const int32 RttMs = FMath::Max(1, FMath::RoundToInt((FPlatformTime::Seconds() - StartSec) * 1000.0));
-			bool bOk = true;
-			bool bDedCapable = false;
-			bool bWasm = false;
-			FString RelayPath;
-			FString PubHost;
-
-			TSharedPtr<FJsonObject> Root;
-			const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Response->GetContentAsString());
-			if (FJsonSerializer::Deserialize(Reader, Root) && Root.IsValid())
+			UKWOnlineSubsystem* Self = WeakThis.Get();
+			if (!Self)
 			{
-				bOk = ReadJsonBool(Root, TEXT("ok"), true);
-				bDedCapable = ReadJsonBool(Root, TEXT("dedicatedCapable"), false);
-				bWasm = ReadJsonBool(Root, TEXT("wasmReady"), false);
-				RelayPath = ReadJsonString(Root, TEXT("wsRelayPath"));
-				PubHost = ReadJsonString(Root, TEXT("publicHost"));
-			}
-
-			if (bOk)
-			{
-				Self->bServerReachable = true;
-				Self->ServerPingMs = RttMs;
-				Self->bServerDedicatedCapable = bDedCapable;
-				Self->bServerWasmReady = bWasm;
-				Self->ServerWsRelayPath = RelayPath;
-				Self->ServerPublicHost = PubHost;
 				return;
 			}
-		}
+			Self->PingRequest.Reset();
+			Self->bIsPinging = false;
 
-		Self->bServerReachable = false;
-		Self->ServerPingMs = -1;
-		Self->bServerDedicatedCapable = false;
-		Self->bServerWasmReady = false;
-	});
+			if (bSucceeded && Code >= 200 && Code < 300)
+			{
+				const int32 RttMs = FMath::Max(1, FMath::RoundToInt((FPlatformTime::Seconds() - StartSec) * 1000.0));
+				bool bOk = true;
+				bool bDedCapable = false;
+				bool bWasm = false;
+				FString RelayPath;
+				FString PubHost;
 
-	PingRequest = Req;
-	if (!Req->ProcessRequest())
+				TSharedPtr<FJsonObject> Root;
+				const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Body);
+				if (FJsonSerializer::Deserialize(Reader, Root) && Root.IsValid())
+				{
+					bOk = ReadJsonBool(Root, TEXT("ok"), true);
+					bDedCapable = ReadJsonBool(Root, TEXT("dedicatedCapable"), false);
+					bWasm = ReadJsonBool(Root, TEXT("wasmReady"), false);
+					RelayPath = ReadJsonString(Root, TEXT("wsRelayPath"));
+					PubHost = ReadJsonString(Root, TEXT("publicHost"));
+				}
+
+				if (bOk)
+				{
+					Self->bServerReachable = true;
+					Self->ServerPingMs = RttMs;
+					Self->bServerDedicatedCapable = bDedCapable;
+					Self->bServerWasmReady = bWasm;
+					Self->ServerWsRelayPath = RelayPath;
+					Self->ServerPublicHost = PubHost;
+					return;
+				}
+			}
+
+			Self->bServerReachable = false;
+			Self->ServerPingMs = -1;
+			Self->bServerDedicatedCapable = false;
+			Self->bServerWasmReady = false;
+		});
+
+	if (!PingRequest.IsValid())
 	{
-		PingRequest.Reset();
 		bIsPinging = false;
 		bServerReachable = false;
 		ServerPingMs = -1;
@@ -478,116 +1246,78 @@ void UKWOnlineSubsystem::RefreshRooms()
 		return;
 	}
 
-	FHttpModule& Http = FHttpModule::Get();
-	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Req = Http.CreateRequest();
-	Req->SetURL(FString::Printf(TEXT("%s/api/rooms"), *ServerApiUrl));
-	Req->SetVerb(TEXT("GET"));
-	Req->SetHeader(TEXT("Accept"), TEXT("application/json"));
-	Req->SetHeader(TEXT("Cache-Control"), TEXT("no-cache"));
-	Req->SetHeader(TEXT("User-Agent"), FString::Printf(TEXT("KachiWars-Online/%d"), OnlineProtocolVersion));
-	Req->SetTimeout(6.0f);
-
 	bIsRefreshingRooms = true;
 	TWeakObjectPtr<UKWOnlineSubsystem> WeakThis(this);
+	const FString Url = FString::Printf(TEXT("%s/api/rooms"), *ServerApiUrl);
 
-	Req->OnProcessRequestComplete().BindLambda([WeakThis](FHttpRequestPtr Request, FHttpResponsePtr Response, bool bSucceeded)
+	RoomsRequest = SendJsonHttpRequest(TEXT("GET"), Url, FString(), 6.0f,
+		[WeakThis](bool bSucceeded, int32 Code, const FString& Body)
+		{
+			UKWOnlineSubsystem* Self = WeakThis.Get();
+			if (!Self)
+			{
+				return;
+			}
+			Self->RoomsRequest.Reset();
+			Self->bIsRefreshingRooms = false;
+
+			if (!bSucceeded || Code < 200 || Code >= 300)
+			{
+				if (Code == 0)
+				{
+					Self->Rooms.Reset();
+					Self->bServerReachable = false;
+					Self->ServerPingMs = -1;
+				}
+				return;
+			}
+
+			TSharedPtr<FJsonValue> ParsedVal;
+			const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Body);
+			if (!FJsonSerializer::Deserialize(Reader, ParsedVal) || !ParsedVal.IsValid())
+			{
+				return;
+			}
+
+			const TArray<TSharedPtr<FJsonValue>>* RoomsArr = nullptr;
+			if (ParsedVal->Type == EJson::Object)
+			{
+				const TSharedPtr<FJsonObject> RootObj = ParsedVal->AsObject();
+				if (RootObj.IsValid())
+				{
+					RootObj->TryGetArrayField(TEXT("rooms"), RoomsArr);
+				}
+			}
+			else if (ParsedVal->Type == EJson::Array)
+			{
+				RoomsArr = &ParsedVal->AsArray();
+			}
+
+			if (!RoomsArr)
+			{
+				return;
+			}
+
+			TArray<FKWOnlineRoomInfo> ParsedRooms;
+			ParsedRooms.Reserve(RoomsArr->Num());
+
+			for (const TSharedPtr<FJsonValue>& Entry : *RoomsArr)
+			{
+				const TSharedPtr<FJsonObject> Obj = Entry.IsValid() ? Entry->AsObject() : nullptr;
+				FKWOnlineRoomInfo Info;
+				if (ParseRoomObjectFromJson(Obj, OnlineProtocolVersion, Info))
+				{
+					Info.WsRelayUrl = Self->ResolveWsRelayUrl(Info.WsRelayUrl);
+					ParsedRooms.Add(MoveTemp(Info));
+				}
+			}
+
+			Self->Rooms = MoveTemp(ParsedRooms);
+			Self->bServerReachable = true;
+		});
+
+	if (!RoomsRequest.IsValid())
 	{
-		UKWOnlineSubsystem* Self = WeakThis.Get();
-		if (!Self)
-		{
-			return;
-		}
-		Self->RoomsRequest.Reset();
-		Self->bIsRefreshingRooms = false;
-
-		const int32 Code = Response.IsValid() ? Response->GetResponseCode() : 0;
-		if (!bSucceeded || !Response.IsValid() || Code < 200 || Code >= 300)
-		{
-			if (Code == 0)
-			{
-				Self->Rooms.Reset();
-				Self->bServerReachable = false;
-				Self->ServerPingMs = -1;
-			}
-			return;
-		}
-
-		TSharedPtr<FJsonValue> ParsedVal;
-		const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Response->GetContentAsString());
-		if (!FJsonSerializer::Deserialize(Reader, ParsedVal) || !ParsedVal.IsValid())
-		{
-			return;
-		}
-
-		const TArray<TSharedPtr<FJsonValue>>* RoomsArr = nullptr;
-		if (ParsedVal->Type == EJson::Object)
-		{
-			const TSharedPtr<FJsonObject> RootObj = ParsedVal->AsObject();
-			if (RootObj.IsValid())
-			{
-				RootObj->TryGetArrayField(TEXT("rooms"), RoomsArr);
-			}
-		}
-		else if (ParsedVal->Type == EJson::Array)
-		{
-			RoomsArr = &ParsedVal->AsArray();
-		}
-
-		if (!RoomsArr)
-		{
-			return;
-		}
-
-		TArray<FKWOnlineRoomInfo> ParsedRooms;
-		ParsedRooms.Reserve(RoomsArr->Num());
-
-		for (const TSharedPtr<FJsonValue>& Entry : *RoomsArr)
-		{
-			const TSharedPtr<FJsonObject> Obj = Entry.IsValid() ? Entry->AsObject() : nullptr;
-			if (!Obj.IsValid())
-			{
-				continue;
-			}
-
-			FKWOnlineRoomInfo Info;
-			Info.RoomId = ReadJsonString(Obj, TEXT("roomId"));
-			Info.RoomName = ReadJsonString(Obj, TEXT("roomName"));
-			Info.HostName = ReadJsonString(Obj, TEXT("hostName"));
-			Info.ConnectEndpoint = ReadJsonString(Obj, TEXT("connectEndpoint"));
-			Info.WsRelayUrl = Self->ResolveWsRelayUrl(ReadJsonString(Obj, TEXT("wsRelayUrl")));
-			Info.MapName = ReadJsonString(Obj, TEXT("mapName"), TEXT("L_Arena"));
-			Info.Phase = ReadJsonString(Obj, TEXT("phase"), TEXT("LOBBY")).ToUpper();
-			const FString HostClassStr = ReadJsonString(Obj, TEXT("hostClassId"), TEXT("kachi"));
-			Info.HostClassId = HostClassStr.IsEmpty() ? FName(TEXT("kachi")) : FName(*HostClassStr);
-			Info.TeamSize = FMath::Clamp(ReadJsonInt(Obj, TEXT("teamSize"), 4), 1, 5);
-			Info.KillLimit = FMath::Max(1, ReadJsonInt(Obj, TEXT("killLimit"), 50));
-			Info.PlayerCount = FMath::Max(0, ReadJsonInt(Obj, TEXT("playerCount"), 1));
-			Info.MaxPlayers = FMath::Max(2, ReadJsonInt(Obj, TEXT("maxPlayers"), Info.TeamSize * 2));
-			Info.ProtocolVersion = ReadJsonInt(Obj, TEXT("protocolVersion"), OnlineProtocolVersion);
-			Info.bIsDedicated = ReadJsonBool(Obj, TEXT("isDedicated"), true);
-			Info.bFillBots = ReadJsonBool(Obj, TEXT("fillBots"), true);
-
-			if (Info.RoomName.IsEmpty())
-			{
-				Info.RoomName = !Info.HostName.IsEmpty()
-					? FString::Printf(TEXT("%s's Arena"), *Info.HostName)
-					: Info.ConnectEndpoint;
-			}
-
-			if (!Info.RoomId.IsEmpty() || !Info.ConnectEndpoint.IsEmpty())
-			{
-				ParsedRooms.Add(MoveTemp(Info));
-			}
-		}
-
-		Self->Rooms = MoveTemp(ParsedRooms);
-		Self->bServerReachable = true;
-	});
-
-	RoomsRequest = Req;
-	if (!Req->ProcessRequest())
-	{
-		RoomsRequest.Reset();
 		bIsRefreshingRooms = false;
 	}
 }
@@ -617,6 +1347,348 @@ void UKWOnlineSubsystem::PollOnlineMenu(float DeltaSeconds)
 	}
 }
 
+void UKWOnlineSubsystem::JoinMatchmakingQueue(UObject* WorldContext, FName ClassId, int32 TeamSize, int32 KillLimit, bool bFillBots, const FString& MapShortName)
+{
+	if (bIsConnecting || bIsCreatingRoom)
+	{
+		SetStatus(TEXT("Already creating or joining an online match..."));
+		return;
+	}
+
+	if (bInMatchmakingQueue)
+	{
+		return;
+	}
+
+	UWorld* W = WorldContext ? WorldContext->GetWorld() : nullptr;
+	if (!W && GetGameInstance())
+	{
+		W = GetGameInstance()->GetWorld();
+	}
+	if (!W)
+	{
+		SetStatus(TEXT("Cannot enter matchmaking — world context is invalid."), true);
+		return;
+	}
+
+	const int32 ClampedTeamSize = FMath::Clamp(TeamSize, 1, 5);
+	const int32 ClampedKillLimit = FMath::Max(1, KillLimit);
+	const FString CleanMap = MapShortName.TrimStartAndEnd().IsEmpty() ? TEXT("L_Arena") : MapShortName.TrimStartAndEnd();
+
+	PendingClassId = ClassId;
+	if (PendingPreferredTeam == 2)
+	{
+		// Quick Play matchmaking always enters as a player, not a spectator
+		PendingPreferredTeam = -1;
+	}
+
+	MatchmakingWorld = W;
+	MatchmakingClassId = ClassId;
+	MatchmakingTeamSize = ClampedTeamSize;
+	MatchmakingKillLimit = ClampedKillLimit;
+	bMatchmakingFillBots = bFillBots;
+	MatchmakingMapName = CleanMap;
+
+	bInMatchmakingQueue = true;
+	bIsPollingMatchmaking = true;
+	MatchmakingQueueCount = 1;
+	MatchmakingTargetCount = FMath::Min(2, ClampedTeamSize * 2);
+	MatchmakingElapsedSec = 0.f;
+	MatchmakingQueueStartWallTime = FPlatformTime::Seconds();
+	MatchmakingPollAccumulator = 0.f;
+	MatchmakingConsecutiveFailures = 0;
+	MatchmakingStatusText = TEXT("Entering matchmaking queue...");
+
+	SetStatus(FString::Printf(TEXT("Searching for %dv%d match on %s..."), ClampedTeamSize, ClampedTeamSize, *CleanMap));
+
+	if (!MatchmakingTickerHandle.IsValid())
+	{
+		MatchmakingTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+			FTickerDelegate::CreateUObject(this, &UKWOnlineSubsystem::TickMatchmakingQueue),
+			MatchmakingTickerStepSeconds);
+	}
+
+	TSharedRef<FJsonObject> BodyObj = MakeShared<FJsonObject>();
+	BodyObj->SetStringField(TEXT("playerId"), PersistentPlayerId);
+	BodyObj->SetStringField(TEXT("playerName"), LocalPlayerName);
+	BodyObj->SetStringField(TEXT("classId"), ClassId.ToString());
+	BodyObj->SetNumberField(TEXT("teamSize"), ClampedTeamSize);
+	BodyObj->SetNumberField(TEXT("killLimit"), ClampedKillLimit);
+	BodyObj->SetBoolField(TEXT("fillBots"), bFillBots);
+	BodyObj->SetStringField(TEXT("mapName"), CleanMap);
+
+	CancelHttpRequest(MatchmakingRequest);
+	TWeakObjectPtr<UKWOnlineSubsystem> WeakThis(this);
+	const FString Url = FString::Printf(TEXT("%s/api/matchmaking/join"), *ServerApiUrl);
+
+	MatchmakingRequest = SendJsonHttpRequest(TEXT("POST"), Url, SerializeJsonObject(BodyObj), 10.0f,
+		[WeakThis](bool bSucceeded, int32 Code, const FString& Body)
+		{
+			UKWOnlineSubsystem* Self = WeakThis.Get();
+			if (!Self)
+			{
+				return;
+			}
+			Self->MatchmakingRequest.Reset();
+			Self->bIsPollingMatchmaking = false;
+
+			if (!Self->bInMatchmakingQueue)
+			{
+				// User cancelled while /join was in flight — ensure server removes them from queue
+				if (bSucceeded && Code >= 200 && Code < 300 && !IsEngineExitRequested())
+				{
+					TSharedRef<FJsonObject> LeaveObj = MakeShared<FJsonObject>();
+					LeaveObj->SetStringField(TEXT("playerId"), Self->PersistentPlayerId);
+					const FString LeaveUrl = FString::Printf(TEXT("%s/api/matchmaking/leave"), *Self->ServerApiUrl);
+					Self->SendJsonHttpRequest(TEXT("POST"), LeaveUrl, SerializeJsonObject(LeaveObj), 4.0f, FKWHttpCallback());
+				}
+				return;
+			}
+
+			if (!bSucceeded || Code < 200 || Code >= 300)
+			{
+				Self->StopMatchmakingLocalState();
+				const FString ServerErr = ExtractJsonErrorMessage(Body);
+				if (Code == 0 || ServerErr.IsEmpty())
+				{
+					Self->bServerReachable = false;
+					Self->ServerPingMs = -1;
+					Self->SetStatus(FString::Printf(
+						TEXT("Matchmaking server unreachable (%s) — check Server URL"),
+						*Self->ServerApiUrl), true);
+				}
+				else
+				{
+					Self->SetStatus(FString::Printf(TEXT("Matchmaking error (%d): %s"), Code, *ServerErr), true);
+				}
+				return;
+			}
+
+			Self->MatchmakingConsecutiveFailures = 0;
+			Self->bServerReachable = true;
+			Self->HandleMatchmakingResponse(Body, true);
+		});
+
+	if (!MatchmakingRequest.IsValid())
+	{
+		StopMatchmakingLocalState();
+		SetStatus(FString::Printf(TEXT("Failed to send matchmaking request to %s."), *ServerApiUrl), true);
+	}
+}
+
+void UKWOnlineSubsystem::CancelMatchmakingQueue()
+{
+	CancelMatchmakingQueueInternal(true);
+}
+
+void UKWOnlineSubsystem::CancelMatchmakingQueueInternal(bool bSetCancelledStatus)
+{
+	const bool bWasQueued = bInMatchmakingQueue;
+	StopMatchmakingLocalState();
+
+	if (bWasQueued && !IsEngineExitRequested())
+	{
+		TSharedRef<FJsonObject> BodyObj = MakeShared<FJsonObject>();
+		BodyObj->SetStringField(TEXT("playerId"), PersistentPlayerId);
+		const FString Url = FString::Printf(TEXT("%s/api/matchmaking/leave"), *ServerApiUrl);
+		SendJsonHttpRequest(TEXT("POST"), Url, SerializeJsonObject(BodyObj), 4.0f, FKWHttpCallback());
+
+		if (bSetCancelledStatus)
+		{
+			SetStatus(TEXT("Matchmaking cancelled."));
+		}
+	}
+}
+
+void UKWOnlineSubsystem::StopMatchmakingLocalState()
+{
+	bInMatchmakingQueue = false;
+	bIsPollingMatchmaking = false;
+	MatchmakingQueueCount = 0;
+	MatchmakingElapsedSec = 0.f;
+	MatchmakingPollAccumulator = 0.f;
+	MatchmakingConsecutiveFailures = 0;
+	MatchmakingStatusText.Reset();
+	MatchmakingWorld.Reset();
+
+	if (MatchmakingTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(MatchmakingTickerHandle);
+		MatchmakingTickerHandle.Reset();
+	}
+
+	CancelHttpRequest(MatchmakingRequest);
+}
+
+bool UKWOnlineSubsystem::TickMatchmakingQueue(float DeltaTime)
+{
+	if (!bInMatchmakingQueue || bIsConnecting)
+	{
+		MatchmakingTickerHandle.Reset();
+		return false;
+	}
+
+	const float LocalElapsed = static_cast<float>(FMath::Max(0.0, FPlatformTime::Seconds() - MatchmakingQueueStartWallTime));
+	if (LocalElapsed > MatchmakingElapsedSec)
+	{
+		MatchmakingElapsedSec = LocalElapsed;
+	}
+
+	MatchmakingPollAccumulator += FMath::Max(0.f, DeltaTime);
+	if (MatchmakingPollAccumulator >= MatchmakingPollIntervalSeconds && !bIsPollingMatchmaking)
+	{
+		MatchmakingPollAccumulator = 0.f;
+		PollMatchmakingStatus();
+	}
+
+	return bInMatchmakingQueue;
+}
+
+void UKWOnlineSubsystem::PollMatchmakingStatus()
+{
+	if (!bInMatchmakingQueue || bIsPollingMatchmaking || bIsConnecting)
+	{
+		return;
+	}
+
+	bIsPollingMatchmaking = true;
+	TWeakObjectPtr<UKWOnlineSubsystem> WeakThis(this);
+	const FString SafeId = SanitizeUrlOptionValue(PersistentPlayerId);
+	const FString Url = FString::Printf(TEXT("%s/api/matchmaking/status?playerId=%s"), *ServerApiUrl, *SafeId);
+
+	MatchmakingRequest = SendJsonHttpRequest(TEXT("GET"), Url, FString(), 6.0f,
+		[WeakThis](bool bSucceeded, int32 Code, const FString& Body)
+		{
+			UKWOnlineSubsystem* Self = WeakThis.Get();
+			if (!Self)
+			{
+				return;
+			}
+			Self->MatchmakingRequest.Reset();
+			Self->bIsPollingMatchmaking = false;
+
+			if (!Self->bInMatchmakingQueue)
+			{
+				return;
+			}
+
+			if (!bSucceeded || Code < 200 || Code >= 300)
+			{
+				Self->MatchmakingConsecutiveFailures++;
+				if (Self->MatchmakingConsecutiveFailures >= 4)
+				{
+					Self->StopMatchmakingLocalState();
+					Self->bServerReachable = false;
+					Self->ServerPingMs = -1;
+					Self->SetStatus(FString::Printf(
+						TEXT("Lost connection to matchmaking server (%s)."),
+						*Self->ServerApiUrl), true);
+				}
+				return;
+			}
+
+			Self->MatchmakingConsecutiveFailures = 0;
+			Self->bServerReachable = true;
+			Self->HandleMatchmakingResponse(Body, false);
+		});
+
+	if (!MatchmakingRequest.IsValid())
+	{
+		bIsPollingMatchmaking = false;
+	}
+}
+
+void UKWOnlineSubsystem::HandleMatchmakingResponse(const FString& ResponseBody, bool bFromJoin)
+{
+	TSharedPtr<FJsonObject> Root;
+	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(ResponseBody);
+	if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid())
+	{
+		if (bFromJoin)
+		{
+			StopMatchmakingLocalState();
+			SetStatus(FString::Printf(
+				TEXT("Invalid matchmaking response from %s."),
+				*ServerApiUrl), true);
+		}
+		return;
+	}
+
+	if (!ReadJsonBool(Root, TEXT("ok"), true))
+	{
+		const FString Err = ReadJsonString(Root, TEXT("error"), TEXT("Matchmaking request declined"));
+		StopMatchmakingLocalState();
+		SetStatus(Err, true);
+		return;
+	}
+
+	const FString QueueStatus = ReadJsonString(Root, TEXT("status"), TEXT("queued")).ToLower();
+	MatchmakingQueueCount = FMath::Max(0, ReadJsonInt(Root, TEXT("queueCount"), MatchmakingQueueCount));
+	MatchmakingTargetCount = FMath::Max(1, ReadJsonInt(Root, TEXT("targetPlayers"), MatchmakingTargetCount));
+	const float ServerElapsed = ReadJsonFloat(Root, TEXT("elapsedSec"), -1.f);
+	if (ServerElapsed > MatchmakingElapsedSec)
+	{
+		MatchmakingElapsedSec = ServerElapsed;
+	}
+	const FString ServerMsg = ReadJsonString(Root, TEXT("message"));
+	if (!ServerMsg.IsEmpty())
+	{
+		MatchmakingStatusText = ServerMsg;
+	}
+
+	if (QueueStatus == TEXT("matched"))
+	{
+		const TSharedPtr<FJsonObject>* RoomObjPtr = nullptr;
+		FKWOnlineRoomInfo MatchedRoom;
+		const bool bHasRoom = Root->TryGetObjectField(TEXT("room"), RoomObjPtr) &&
+			RoomObjPtr &&
+			ParseRoomObjectFromJson(*RoomObjPtr, OnlineProtocolVersion, MatchedRoom);
+
+		if (bHasRoom && !MatchedRoom.ConnectEndpoint.IsEmpty())
+		{
+			MatchedRoom.WsRelayUrl = ResolveWsRelayUrl(MatchedRoom.WsRelayUrl);
+			UWorld* TargetWorld = MatchmakingWorld.Get();
+			if (!TargetWorld && GetGameInstance())
+			{
+				TargetWorld = GetGameInstance()->GetWorld();
+			}
+
+			StopMatchmakingLocalState();
+
+			const FString FoundMsg = FString::Printf(TEXT("Match found! Connecting to %s..."), *MatchedRoom.RoomName);
+			MatchmakingStatusText = FoundMsg;
+			SetStatus(FoundMsg);
+
+			APlayerController* PC = TargetWorld ? TargetWorld->GetFirstPlayerController() : nullptr;
+			if (!PC && GetGameInstance())
+			{
+				PC = GetGameInstance()->GetFirstLocalPlayerController();
+			}
+			if (PC)
+			{
+				JoinOnlineMatch(PC, MatchedRoom.ConnectEndpoint, PendingClassId, PendingPreferredTeam, MatchedRoom.RoomName, MatchedRoom.WsRelayUrl);
+			}
+			else
+			{
+				SetStatus(TEXT("Match found, but no local PlayerController found to connect."), true);
+			}
+			return;
+		}
+	}
+
+	if (QueueStatus == TEXT("idle") && !bFromJoin)
+	{
+		StopMatchmakingLocalState();
+		SetStatus(TEXT("Matchmaking queue ended — click FIND MATCH to queue again."));
+		return;
+	}
+
+	if (MatchmakingStatusText.IsEmpty())
+	{
+		MatchmakingStatusText = FString::Printf(TEXT("Searching for players (%d/%d)..."), MatchmakingQueueCount, MatchmakingTargetCount);
+	}
+}
+
 void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, int32 KillLimit, int32 TeamSize, int32 PreferredTeam, bool bFillBots, const FString& MapShortName)
 {
 	if (bIsConnecting || bIsCreatingRoom)
@@ -624,6 +1696,19 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 		SetStatus(TEXT("Already creating or joining an online match..."));
 		return;
 	}
+
+	if (bInMatchmakingQueue)
+	{
+		CancelMatchmakingQueueInternal(false);
+	}
+
+#if PLATFORM_WASM
+	if (bServerReachable && !bServerDedicatedCapable)
+	{
+		SetStatus(TEXT("Browser play requires a Dedicated Server to host — join a room or start the server with DEDICATED_SERVER_BIN"), true);
+		return;
+	}
+#endif
 
 	UWorld* W = WorldContext ? WorldContext->GetWorld() : nullptr;
 	if (!W)
@@ -653,25 +1738,16 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 	BodyObj->SetStringField(TEXT("playerId"), PersistentPlayerId);
 	BodyObj->SetNumberField(TEXT("protocolVersion"), OnlineProtocolVersion);
 
-	FHttpModule& Http = FHttpModule::Get();
-	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Req = Http.CreateRequest();
-	Req->SetURL(FString::Printf(TEXT("%s/api/rooms"), *ServerApiUrl));
-	Req->SetVerb(TEXT("POST"));
-	Req->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
-	Req->SetHeader(TEXT("Accept"), TEXT("application/json"));
-	Req->SetHeader(TEXT("User-Agent"), FString::Printf(TEXT("KachiWars-Online/%d"), OnlineProtocolVersion));
-	Req->SetContentAsString(SerializeJsonObject(BodyObj));
-	Req->SetTimeout(12.0f);
-
 	SetStatus(FString::Printf(TEXT("Requesting Online Room from %s..."), *ServerApiUrl));
 
 	TWeakObjectPtr<UKWOnlineSubsystem> WeakThis(this);
 	TWeakObjectPtr<UWorld> WeakWorld(W);
 	TWeakObjectPtr<APlayerController> WeakPC(W->GetFirstPlayerController());
+	const FString Url = FString::Printf(TEXT("%s/api/rooms"), *ServerApiUrl);
 
-	Req->OnProcessRequestComplete().BindLambda(
+	HostRequest = SendJsonHttpRequest(TEXT("POST"), Url, SerializeJsonObject(BodyObj), 12.0f,
 		[WeakThis, WeakWorld, WeakPC, ClassId, ClampedKillLimit, ClampedTeamSize, PreferredTeam, bFillBots, CleanMap, DefaultRoomName]
-		(FHttpRequestPtr Request, FHttpResponsePtr Response, bool bSucceeded)
+		(bool bSucceeded, int32 Code, const FString& Body)
 		{
 			UKWOnlineSubsystem* Self = WeakThis.Get();
 			if (!Self)
@@ -681,10 +1757,7 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 			Self->HostRequest.Reset();
 			Self->bIsCreatingRoom = false;
 
-			const int32 Code = Response.IsValid() ? Response->GetResponseCode() : 0;
-			const FString Body = Response.IsValid() ? Response->GetContentAsString() : FString();
-
-			if (!bSucceeded || !Response.IsValid() || Code < 200 || Code >= 300)
+			if (!bSucceeded || Code < 200 || Code >= 300)
 			{
 				Self->bIsConnecting = false;
 				const FString ServerErr = ExtractJsonErrorMessage(Body);
@@ -722,19 +1795,25 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 				return;
 			}
 
+			const TSharedPtr<FJsonObject>* NestedRoomPtr = nullptr;
+			const TSharedPtr<FJsonObject> NestedRoom =
+				(Root->TryGetObjectField(TEXT("room"), NestedRoomPtr) && NestedRoomPtr) ? *NestedRoomPtr : nullptr;
+
 			const FString Mode = ReadJsonString(Root, TEXT("mode"), TEXT("listen")).ToLower();
-			FString RoomId = ReadJsonString(Root, TEXT("roomId"));
+			FString RoomId = ReadJsonString(Root, TEXT("roomId"), ReadJsonString(NestedRoom, TEXT("roomId")));
 			if (RoomId.IsEmpty())
 			{
 				RoomId = FGuid::NewGuid().ToString(EGuidFormats::DigitsLower).Left(12);
 			}
-			const FString RoomName = ReadJsonString(Root, TEXT("roomName"), DefaultRoomName);
-			const FString ConnectEndpoint = ReadJsonString(Root, TEXT("connectEndpoint"));
-			const FString WsRelayUrl = Self->ResolveWsRelayUrl(ReadJsonString(Root, TEXT("wsRelayUrl")));
+			const FString RoomName = ReadJsonString(Root, TEXT("roomName"), ReadJsonString(NestedRoom, TEXT("roomName"), DefaultRoomName));
+			const FString ConnectEndpoint = ReadJsonString(Root, TEXT("connectEndpoint"), ReadJsonString(NestedRoom, TEXT("connectEndpoint")));
+			const FString RawRelay = ReadJsonString(Root, TEXT("wsRelayUrl"), ReadJsonString(NestedRoom, TEXT("wsRelayUrl")));
+			const FString WsRelayUrl = Self->ResolveWsRelayUrl(RawRelay);
 
 			if (Mode == TEXT("dedicated") && !ConnectEndpoint.IsEmpty())
 			{
 				Self->bIsConnecting = false;
+				Self->bServerDedicatedCapable = true;
 				APlayerController* PC = WeakPC.Get();
 				if (!PC && WeakWorld.IsValid())
 				{
@@ -752,7 +1831,12 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 			// Registry / Listen Server fallback mode
 #if PLATFORM_WASM
 			Self->bIsConnecting = false;
-			Self->SetStatus(TEXT("Web/Wasm browser clients require a Dedicated Server slot — configure DEDICATED_SERVER_BIN or DEFAULT_DEDICATED_ENDPOINT on the Online Server."), true);
+			Self->bServerDedicatedCapable = false;
+			if (!RoomId.IsEmpty())
+			{
+				Self->SendRoomDelete(RoomId);
+			}
+			Self->SetStatus(TEXT("Browser play requires a Dedicated Server to host — join a room or start the server with DEDICATED_SERVER_BIN"), true);
 #else
 			UWorld* World = WeakWorld.Get();
 			if (!World)
@@ -810,10 +1894,8 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 #endif
 		});
 
-	HostRequest = Req;
-	if (!Req->ProcessRequest())
+	if (!HostRequest.IsValid())
 	{
-		HostRequest.Reset();
 		bIsCreatingRoom = false;
 		bIsConnecting = false;
 		SetStatus(FString::Printf(TEXT("Failed to send online room request to %s."), *ServerApiUrl), true);
@@ -825,6 +1907,11 @@ bool UKWOnlineSubsystem::JoinOnlineMatch(APlayerController* PC, const FString& E
 	if (!PC)
 	{
 		return false;
+	}
+
+	if (bInMatchmakingQueue)
+	{
+		CancelMatchmakingQueueInternal(false);
 	}
 
 	FString Target = EndpointOrRoomId.TrimStartAndEnd();
@@ -878,6 +1965,30 @@ bool UKWOnlineSubsystem::JoinOnlineMatch(APlayerController* PC, const FString& E
 	{
 		Target = FString::Printf(TEXT("%s:%d"), *Target, UKWLanSubsystem::GamePort);
 	}
+
+#if PLATFORM_WASM
+	// UE 5.9 SocketSubsystemWasm::GetAddressInfo only parses numeric IPv4 ("A.B.C.D") or "localhost",
+	// and sends datagrams via -WebRelay (/udp?to=ip:port). If connectEndpoint uses a DNS hostname
+	// (e.g. play.kachiwars.com:7777), resolve it to the numeric IPv4 relay target or 127.0.0.1:<port>.
+	FString TargetHostPart;
+	FString TargetPortPart;
+	if (Target.Split(TEXT(":"), &TargetHostPart, &TargetPortPart) && !IsNumericIPv4Host(TargetHostPart))
+	{
+		const FString OriginalTarget = Target;
+		FString RelayIpEndpoint;
+		if (TryExtractRelayTargetEndpoint(ResolvedRelay, RelayIpEndpoint))
+		{
+			Target = RelayIpEndpoint;
+		}
+		else
+		{
+			const int32 ParsedPort = TargetPortPart.IsNumeric() ? FCString::Atoi(*TargetPortPart) : UKWLanSubsystem::GamePort;
+			Target = FString::Printf(TEXT("127.0.0.1:%d"), FMath::Clamp(ParsedPort, 1, 65535));
+		}
+		UE_LOG(LogKachiWars, Display, TEXT("KWONLINE (Wasm): Mapped domain endpoint %s -> %s for -WebRelay UDP tunnel"),
+			*OriginalTarget, *Target);
+	}
+#endif
 
 	StopRoomHeartbeat();
 	if (UKWLanSubsystem* Lan = UKWLanSubsystem::Get(PC))
@@ -1124,37 +2235,25 @@ void UKWOnlineSubsystem::SendRoomRegister()
 	BodyObj->SetBoolField(TEXT("isDedicated"), bActiveDedicated);
 	BodyObj->SetBoolField(TEXT("fillBots"), bActiveFillBots);
 
-	FHttpModule& Http = FHttpModule::Get();
-	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Req = Http.CreateRequest();
-	Req->SetURL(FString::Printf(TEXT("%s/api/rooms/register"), *ServerApiUrl));
-	Req->SetVerb(TEXT("POST"));
-	Req->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
-	Req->SetHeader(TEXT("Accept"), TEXT("application/json"));
-	Req->SetContentAsString(SerializeJsonObject(BodyObj));
-	Req->SetTimeout(6.0f);
-
+	CancelHttpRequest(HeartbeatRequest);
 	LastHeartbeatSentTime = FPlatformTime::Seconds();
 	TWeakObjectPtr<UKWOnlineSubsystem> WeakThis(this);
-	Req->OnProcessRequestComplete().BindLambda([WeakThis](FHttpRequestPtr Request, FHttpResponsePtr Response, bool bSucceeded)
-	{
-		UKWOnlineSubsystem* Self = WeakThis.Get();
-		if (!Self)
-		{
-			return;
-		}
-		if (Self->HeartbeatRequest == Request)
-		{
-			Self->HeartbeatRequest.Reset();
-		}
-		const int32 Code = Response.IsValid() ? Response->GetResponseCode() : 0;
-		if (!bSucceeded || Code < 200 || Code >= 300)
-		{
-			UE_LOG(LogKachiWars, Verbose, TEXT("KWONLINE: room register HTTP %d"), Code);
-		}
-	});
+	const FString Url = FString::Printf(TEXT("%s/api/rooms/register"), *ServerApiUrl);
 
-	HeartbeatRequest = Req;
-	Req->ProcessRequest();
+	HeartbeatRequest = SendJsonHttpRequest(TEXT("POST"), Url, SerializeJsonObject(BodyObj), 6.0f,
+		[WeakThis](bool bSucceeded, int32 Code, const FString& Body)
+		{
+			UKWOnlineSubsystem* Self = WeakThis.Get();
+			if (!Self)
+			{
+				return;
+			}
+			Self->HeartbeatRequest.Reset();
+			if (!bSucceeded || Code < 200 || Code >= 300)
+			{
+				UE_LOG(LogKachiWars, Verbose, TEXT("KWONLINE: room register HTTP %d"), Code);
+			}
+		});
 }
 
 void UKWOnlineSubsystem::SendRoomHeartbeatOnce()
@@ -1179,54 +2278,48 @@ void UKWOnlineSubsystem::SendRoomHeartbeatOnce()
 	BodyObj->SetBoolField(TEXT("fillBots"), bActiveFillBots);
 	BodyObj->SetNumberField(TEXT("protocolVersion"), OnlineProtocolVersion);
 
-	FHttpModule& Http = FHttpModule::Get();
-	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Req = Http.CreateRequest();
-	Req->SetURL(FString::Printf(TEXT("%s/api/rooms/%s/heartbeat"), *ServerApiUrl, *ActiveRoomId));
-	Req->SetVerb(TEXT("PUT"));
-	Req->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
-	Req->SetHeader(TEXT("Accept"), TEXT("application/json"));
-	Req->SetContentAsString(SerializeJsonObject(BodyObj));
-	Req->SetTimeout(6.0f);
-
+	CancelHttpRequest(HeartbeatRequest);
 	LastHeartbeatSentTime = FPlatformTime::Seconds();
 	TWeakObjectPtr<UKWOnlineSubsystem> WeakThis(this);
-	Req->OnProcessRequestComplete().BindLambda([WeakThis](FHttpRequestPtr Request, FHttpResponsePtr Response, bool bSucceeded)
-	{
-		UKWOnlineSubsystem* Self = WeakThis.Get();
-		if (!Self)
-		{
-			return;
-		}
-		if (Self->HeartbeatRequest == Request)
-		{
-			Self->HeartbeatRequest.Reset();
-		}
-		const int32 Code = Response.IsValid() ? Response->GetResponseCode() : 0;
-		if (bSucceeded && Code == 404 && Self->bHeartbeatActive)
-		{
-			// Registry server restarted or pruned the room — re-register automatically
-			Self->SendRoomRegister();
-		}
-	});
+	const FString Url = FString::Printf(TEXT("%s/api/rooms/%s/heartbeat"), *ServerApiUrl, *ActiveRoomId);
 
-	HeartbeatRequest = Req;
-	Req->ProcessRequest();
+	HeartbeatRequest = SendJsonHttpRequest(TEXT("PUT"), Url, SerializeJsonObject(BodyObj), 6.0f,
+		[WeakThis](bool bSucceeded, int32 Code, const FString& Body)
+		{
+			UKWOnlineSubsystem* Self = WeakThis.Get();
+			if (!Self)
+			{
+				return;
+			}
+			Self->HeartbeatRequest.Reset();
+			if (bSucceeded && Code == 404 && Self->bHeartbeatActive)
+			{
+				// Registry server restarted or pruned the room — re-register automatically
+				Self->SendRoomRegister();
+			}
+		});
 }
 
 void UKWOnlineSubsystem::SendRoomDelete(const FString& RoomIdToDelete)
 {
-	if (RoomIdToDelete.IsEmpty() || (IsEngineExitRequested() && !FModuleManager::Get().IsModuleLoaded(TEXT("HTTP"))))
+	if (RoomIdToDelete.IsEmpty())
 	{
 		return;
 	}
+#if PLATFORM_WASM
+	if (IsEngineExitRequested())
+	{
+		return;
+	}
+#else
+	if (IsEngineExitRequested() && !FModuleManager::Get().IsModuleLoaded(TEXT("HTTP")))
+	{
+		return;
+	}
+#endif
 
-	FHttpModule& Http = FHttpModule::Get();
-	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Req = Http.CreateRequest();
-	Req->SetURL(FString::Printf(TEXT("%s/api/rooms/%s"), *ServerApiUrl, *RoomIdToDelete));
-	Req->SetVerb(TEXT("DELETE"));
-	Req->SetHeader(TEXT("Accept"), TEXT("application/json"));
-	Req->SetTimeout(4.0f);
-	Req->ProcessRequest();
+	const FString Url = FString::Printf(TEXT("%s/api/rooms/%s"), *ServerApiUrl, *RoomIdToDelete);
+	SendJsonHttpRequest(TEXT("DELETE"), Url, FString(), 4.0f, FKWHttpCallback());
 }
 
 void UKWOnlineSubsystem::HandleNetworkFailure(UWorld* World, UNetDriver* NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString)

@@ -1,0 +1,206 @@
+# ==============================================================================
+# Kachi Wars — Production Caddy Reverse Proxy (HTTPS + WSS + /kachiwar Subpath)
+# ==============================================================================
+#
+# Production URL: https://www.pcworth.com/kachiwar
+#
+# Why HTTPS is MANDATORY for public browser play:
+#   Chrome/Edge/Firefox require a Secure Context (HTTPS) for SharedArrayBuffer,
+#   WebGPU, and Service Workers on any public IP or domain. (Only http://127.0.0.1
+#   is exempt on local loopback.)
+#
+# ------------------------------------------------------------------------------
+# REQUIRED CLOUDFLARE SETTINGS for https://www.pcworth.com/kachiwar/*
+# ------------------------------------------------------------------------------
+# 1. Response Header Transform Rule (strictly scoped to /kachiwar/* ONLY —
+#    do NOT apply COEP to PC Worth's root storefront pages!):
+#      When: starts_with(http.request.uri.path, "/kachiwar/")
+#      Set static headers:
+#        Cross-Origin-Opener-Policy   = same-origin
+#        Cross-Origin-Embedder-Policy = require-corp
+#        Cross-Origin-Resource-Policy = cross-origin
+#
+# 2. Cache & Compression Rules (UE 5.9 IoStore 206 Byte Range compliance):
+#      - Bypass Cloudflare cache for `/kachiwar/api/*`, `/kachiwar/udp`, `/kachiwar/ws-relay`
+#      - Disable Rocket Loader, Auto Minify, Email Obfuscation, Polish on `/kachiwar/*`
+#      - Bypass Cloudflare edge compression on `/kachiwar/*.utoc`, `*.ucas`, `*.pak`, `*.data`
+#        so HTTP 206 Partial Content requests return raw uncompressed bytes.
+#
+# 3. WebSockets (Cloudflare Network -> WebSockets: ON):
+#      Browser traffic tunnels through `wss://www.pcworth.com/kachiwar/udp?to=<IP>:<PORT>`
+#      over Cloudflare orange-cloud HTTPS (port 443).
+#
+# 4. Native Windows/Mac UDP (`7777-7800/udp`):
+#      Cloudflare orange-cloud does NOT proxy raw UDP. Add a GREY-CLOUD (DNS-only)
+#      A-record (e.g. `game.pcworth.com` -> <PUBLIC_IP>) or direct `<PUBLIC_IP>`
+#      in `PUBLIC_HOST` so native clients connect via direct UDP `<PUBLIC_IP>:7777-7800`.
+#
+# Notes on UE 5.9 Wasm compliance (webdoctor.py):
+#   - Compression (`encode`) is INTENTIONALLY omitted here because server.mjs
+#     serves pre-compressed .br/.gz sidecars for whole-file GETs AND raw
+#     uncompressed 206 Partial Content byte ranges for IoStore (.utoc/.ucas).
+#   - `flush_interval -1` disables proxy buffering so 206 byte ranges and
+#     WebSocket UDP datagrams stream with zero added latency.
+# ==============================================================================
+
+{
+	# Optional: set KACHIWARS_ACME_EMAIL for Let's Encrypt renewal notices
+	email {$KACHIWARS_ACME_EMAIL:}
+}
+
+# ==============================================================================
+# OPTION A (COPY-PASTE SNIPPET for existing www.pcworth.com Caddyfile):
+# Scoped STRICTLY to /kachiwar — NEVER touches PC Worth's `/` store or `/api/*`!
+# ==============================================================================
+#
+# www.pcworth.com {
+# 	# Redirect /kachiwar -> /kachiwar/ so relative UE 5.9 Wasm asset paths resolve cleanly
+# 	redir /kachiwar /kachiwar/ 301
+#
+# 	# 1. Native UE 5.9 Wasm WS-to-UDP Relay (/kachiwar/udp & /kachiwar/ws-relay)
+# 	@kachiwar_ws path /kachiwar/udp /kachiwar/udp/ /kachiwar/ws-relay /kachiwar/ws-relay/
+# 	handle @kachiwar_ws {
+# 		reverse_proxy {$KACHIWARS_UPSTREAM:127.0.0.1:8090} {
+# 			flush_interval -1
+# 			header_up X-Forwarded-Host {host}
+# 			header_up X-Forwarded-Proto {scheme}
+# 		}
+# 	}
+#
+# 	# 2. Kachi Wars Online Lobby & Matchmaking API (/kachiwar/api/*)
+# 	handle /kachiwar/api/* {
+# 		reverse_proxy {$KACHIWARS_UPSTREAM:127.0.0.1:8090} {
+# 			flush_interval -1
+# 			header_up X-Forwarded-Host {host}
+# 			header_up X-Forwarded-Proto {scheme}
+# 		}
+# 	}
+#
+# 	# 3. Kachi Wars UE 5.9 Wasm Static Web Host (/kachiwar/*)
+# 	#    COOP/COEP/CORP strictly scoped to /kachiwar/* only!
+# 	handle /kachiwar/* {
+# 		header Cross-Origin-Opener-Policy "same-origin"
+# 		header Cross-Origin-Embedder-Policy "require-corp"
+# 		header Cross-Origin-Resource-Policy "cross-origin"
+# 		reverse_proxy {$KACHIWARS_UPSTREAM:127.0.0.1:8090} {
+# 			flush_interval -1
+# 			header_up X-Forwarded-Host {host}
+# 			header_up X-Forwarded-Proto {scheme}
+# 		}
+# 	}
+#
+# 	# 4. Existing PC Worth storefront (untouched!)
+# 	handle {
+# 		reverse_proxy 127.0.0.1:3000
+# 	}
+# }
+
+# ==============================================================================
+# OPTION B (ACTIVE DEFAULT): Standalone Kachi Wars Caddy Server
+# Serves BOTH /kachiwar/* subpath (production layout) AND legacy /play/, /api/, /udp
+#
+# Quick Start:
+#   KACHIWARS_DOMAIN=www.pcworth.com caddy run --config Caddyfile
+#   # Or free sslip.io trusted HTTPS for a bare Public IP (203.0.113.10):
+#   KACHIWARS_DOMAIN=203-0-113-10.sslip.io caddy run --config Caddyfile
+# ==============================================================================
+{$KACHIWARS_DOMAIN:localhost} {
+	# Canonical trailing slash for /kachiwar subpath
+	redir /kachiwar /kachiwar/ 301
+
+	# 1. Native UE 5.9 Wasm WebSocket-to-UDP Relay (/kachiwar/udp, /udp, /kachiwar/ws-relay, /ws-relay)
+	@ws_relay path /kachiwar/udp /kachiwar/udp/ /kachiwar/ws-relay /kachiwar/ws-relay/ /udp /udp/ /ws-relay /ws-relay/
+	handle @ws_relay {
+		reverse_proxy {$KACHIWARS_UPSTREAM:127.0.0.1:8090} {
+			flush_interval -1
+			header_up X-Forwarded-Host {host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	# 2. Online Lobby, Dedicated Room Orchestrator & Matchmaking API (/kachiwar/api/* & /api/*)
+	@api path /kachiwar/api/* /api/*
+	handle @api {
+		reverse_proxy {$KACHIWARS_UPSTREAM:127.0.0.1:8090} {
+			flush_interval -1
+			header_up X-Forwarded-Host {host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	# 3. UE 5.9 Wasm Static Web Host (/kachiwar/*, /play/*, and /)
+	#    Single-value COOP/COEP/CORP headers for SharedArrayBuffer + WebGPU pthreads.
+	handle /kachiwar/* {
+		header Cross-Origin-Opener-Policy "same-origin"
+		header Cross-Origin-Embedder-Policy "require-corp"
+		header Cross-Origin-Resource-Policy "cross-origin"
+		reverse_proxy {$KACHIWARS_UPSTREAM:127.0.0.1:8090} {
+			flush_interval -1
+			header_up X-Forwarded-Host {host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	handle /play* {
+		header Cross-Origin-Opener-Policy "same-origin"
+		header Cross-Origin-Embedder-Policy "require-corp"
+		header Cross-Origin-Resource-Policy "cross-origin"
+		reverse_proxy {$KACHIWARS_UPSTREAM:127.0.0.1:8090} {
+			flush_interval -1
+			header_up X-Forwarded-Host {host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	handle {
+		header Cross-Origin-Opener-Policy "same-origin"
+		header Cross-Origin-Embedder-Policy "require-corp"
+		header Cross-Origin-Resource-Policy "cross-origin"
+		reverse_proxy {$KACHIWARS_UPSTREAM:127.0.0.1:8090} {
+			flush_interval -1
+			header_up X-Forwarded-Host {host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+}
+
+# ==============================================================================
+# Alternative: Bare Public IP HTTPS (without a domain name)
+# ==============================================================================
+# Uncomment if serving directly on https://<PUBLIC_IP>/kachiwar/ without DNS.
+# Use `tls internal` (self-signed CA) or Caddy 2.10+ ACME `profile shortlived`.
+# RECOMMENDED for zero browser warnings: use `www.pcworth.com/kachiwar` or `<ip-dashes>.sslip.io`.
+#
+# https://{$PUBLIC_IP} {
+# 	tls internal
+# 	redir /kachiwar /kachiwar/ 301
+#
+# 	@ws_relay path /kachiwar/udp /kachiwar/udp/ /kachiwar/ws-relay /kachiwar/ws-relay/ /udp /udp/ /ws-relay /ws-relay/
+# 	handle @ws_relay {
+# 		reverse_proxy {$KACHIWARS_UPSTREAM:127.0.0.1:8090} {
+# 			flush_interval -1
+# 			header_up X-Forwarded-Host {host}
+# 			header_up X-Forwarded-Proto {scheme}
+# 		}
+# 	}
+#
+# 	@api path /kachiwar/api/* /api/*
+# 	handle @api {
+# 		reverse_proxy {$KACHIWARS_UPSTREAM:127.0.0.1:8090} {
+# 			flush_interval -1
+# 			header_up X-Forwarded-Host {host}
+# 			header_up X-Forwarded-Proto {scheme}
+# 		}
+# 	}
+#
+# 	handle {
+# 		header Cross-Origin-Opener-Policy "same-origin"
+# 		header Cross-Origin-Embedder-Policy "require-corp"
+# 		header Cross-Origin-Resource-Policy "cross-origin"
+# 		reverse_proxy {$KACHIWARS_UPSTREAM:127.0.0.1:8090} {
+# 			flush_interval -1
+# 			header_up X-Forwarded-Host {host}
+# 			header_up X-Forwarded-Proto {scheme}
+# 		}
+# 	}
+# }

@@ -2,10 +2,12 @@
 /**
  * Kachi Wars — Self-Hosted Online Server, WebSocket-to-UDP Relay & UE 5.9 Wasm Web Host
  *
- * Zero-dependency Node.js 20+ server providing three services on a single port:
- *   1. HTTP Online Lobby Registry & Dedicated Room Orchestrator API (/api/*)
- *   2. Built-in RFC-6455 WebSocket-to-UDP Relay (/ws-relay?target=127.0.0.1:7777)
- *   3. UE 5.9 Wasm Static Web Host with mandatory COOP/COEP headers (/play/ and /)
+ * Zero-dependency Node.js 20+ server providing four services on a single port
+ * (simultaneously mounted under configurable BASE_PATH, default /kachiwar, AND legacy root paths):
+ *   1. HTTP Online Lobby Registry & Dedicated Room Orchestrator API (/kachiwar/api/rooms* & /api/rooms*)
+ *   2. League-of-Legends-Style Matchmaking Queue API (/kachiwar/api/matchmaking/* & /api/matchmaking/*)
+ *   3. Built-in RFC-6455 WebSocket-to-UDP Relay (/kachiwar/udp, /udp, /kachiwar/ws-relay, /ws-relay)
+ *   4. UE 5.9 Wasm Static Web Host with mandatory COOP/COEP headers (/kachiwar/, /play/, and /)
  */
 
 import http from 'node:http';
@@ -23,12 +25,22 @@ const __dirname = path.dirname(__filename);
 // Configuration
 // ============================================================================
 
-const SERVER_VERSION = '1.0.0';
+const SERVER_VERSION = '1.2.0';
 const PROTOCOL_VERSION = 3;
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
+function normalizeBasePath(raw) {
+  if (raw === undefined || raw === null) return '/kachiwar';
+  const trimmed = String(raw).trim();
+  if (!trimmed || trimmed === '/') return '';
+  const collapsed = trimmed.replace(/\/{2,}/g, '/').replace(/\/+$/, '');
+  if (!collapsed || collapsed === '/') return '';
+  return collapsed.startsWith('/') ? collapsed : '/' + collapsed;
+}
+
 const HOST = process.env.HOST || '0.0.0.0';
 const PORT = clampInt(process.env.PORT, 8090, 1, 65535);
+const BASE_PATH = normalizeBasePath(process.env.BASE_PATH);
 const PUBLIC_HOST_ENV = (process.env.PUBLIC_HOST || '').trim();
 const PUBLIC_ORIGIN_ENV = (process.env.PUBLIC_ORIGIN || '').trim().replace(/\/+$/, '');
 
@@ -37,7 +49,7 @@ const DEDICATED_SERVER_EXTRA_ARGS = splitArgString(process.env.DEDICATED_SERVER_
 const DEDICATED_PORT_MIN = clampInt(process.env.DEDICATED_PORT_MIN, 7777, 1024, 65535);
 const DEDICATED_PORT_MAX = clampInt(
   process.env.DEDICATED_PORT_MAX,
-  Math.max(DEDICATED_PORT_MIN, 7799),
+  Math.max(DEDICATED_PORT_MIN, 7800),
   DEDICATED_PORT_MIN,
   65535
 );
@@ -61,6 +73,9 @@ const DEDICATED_BOOT_GRACE_MS = clampInt(
   10_000,
   300_000
 );
+const MATCHMAKING_AUTO_START_SEC = clampInt(process.env.MATCHMAKING_AUTO_START_SEC, 6, 1, 300);
+const MATCHMAKING_STALE_MS = clampInt(process.env.MATCHMAKING_STALE_MS, 90_000, 15_000, 600_000);
+const MATCHMAKING_MATCHED_TTL_MS = 45_000;
 const MAX_BODY_BYTES = 65_536;
 
 const WASM_DIST_DIR = path.resolve(
@@ -72,15 +87,19 @@ const MAP_SHORT_TO_UE_PATH = new Map([
   ['L_Arena_3Lane', '/Game/KachiWars/Maps/L_Arena_3Lane'],
 ]);
 
-// Build SSRF-safe WebSocket relay allowlist (loopback + explicitly configured dedicated hosts/ports)
+// Build SSRF-safe WebSocket relay allowlist (loopback + PUBLIC_HOST + explicitly configured hosts/ports)
 const ALLOWED_RELAY_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
 const ALLOWED_RELAY_PORTS = new Set();
 
+if (PUBLIC_HOST_ENV) {
+  ALLOWED_RELAY_HOSTS.add(PUBLIC_HOST_ENV.toLowerCase());
+}
 if (WS_RELAY_TARGET_HOST_ENV) {
   ALLOWED_RELAY_HOSTS.add(WS_RELAY_TARGET_HOST_ENV.toLowerCase());
 }
-if (process.env.WS_RELAY_ALLOWED_HOSTS) {
-  for (const raw of process.env.WS_RELAY_ALLOWED_HOSTS.split(',')) {
+for (const envVar of [process.env.ALLOWED_RELAY_HOSTS, process.env.WS_RELAY_ALLOWED_HOSTS]) {
+  if (!envVar) continue;
+  for (const raw of envVar.split(',')) {
     const h = raw.trim().toLowerCase();
     if (h) ALLOWED_RELAY_HOSTS.add(h);
   }
@@ -108,6 +127,16 @@ const reservedPorts = new Set();
 
 /** Set of active WS-to-UDP relay sessions for cleanup and telemetry */
 const activeRelays = new Set();
+
+/**
+ * Matchmaking queue state:
+ * - matchmakingQueue: Map<playerId, QueueEntry>
+ * - matchmakingMatches: Map<playerId, MatchedEntry> (kept for 45s so every polling client gets the match)
+ * - allocatingBuckets: Set<bucketKey> (prevents duplicate dedicated spawns on concurrent polls)
+ */
+const matchmakingQueue = new Map();
+const matchmakingMatches = new Map();
+const allocatingBuckets = new Set();
 
 // ============================================================================
 // Utility Helpers
@@ -232,6 +261,26 @@ function isRelayTargetAllowed(host, port) {
   return inRange || ALLOWED_RELAY_PORTS.has(port);
 }
 
+/**
+ * Resolve the actual local UDP destination for an already-allowlisted relay target.
+ * When a browser client connects to our own PUBLIC_HOST on a dedicated server port,
+ * transparently route to 127.0.0.1 (or WS_RELAY_TARGET_HOST in Docker) to avoid
+ * cloud/VPS hairpin NAT failures.
+ */
+function resolveLocalUdpDestination(targetHost, targetPort) {
+  const lower = targetHost.toLowerCase();
+  if (lower === 'localhost' || targetHost === '::1' || targetHost === '127.0.0.1') {
+    return '127.0.0.1';
+  }
+  const inDedicatedRange =
+    (targetPort >= DEDICATED_PORT_MIN && targetPort <= DEDICATED_PORT_MAX) ||
+    ALLOWED_RELAY_PORTS.has(targetPort);
+  if (PUBLIC_HOST_ENV && lower === PUBLIC_HOST_ENV.toLowerCase() && inDedicatedRange) {
+    return WS_RELAY_TARGET_HOST_ENV || '127.0.0.1';
+  }
+  return targetHost;
+}
+
 function computeRelayTargetForEndpoint(connectEndpoint, isLocalDedicated = false) {
   const parsed = parseHostPort(connectEndpoint, DEDICATED_PORT_MIN);
   if (!parsed) return null;
@@ -245,7 +294,7 @@ function computeRelayTargetForEndpoint(connectEndpoint, isLocalDedicated = false
     PUBLIC_HOST_ENV &&
     parsed.host.toLowerCase() === PUBLIC_HOST_ENV.toLowerCase()
   ) {
-    targetHost = '127.0.0.1';
+    targetHost = WS_RELAY_TARGET_HOST_ENV || '127.0.0.1';
   }
 
   if (!isRelayTargetAllowed(targetHost, parsed.port)) {
@@ -257,10 +306,35 @@ function computeRelayTargetForEndpoint(connectEndpoint, isLocalDedicated = false
   return `${normalizedHost}:${parsed.port}`;
 }
 
+function getEffectiveWsBaseUrl(req) {
+  if (PUBLIC_ORIGIN_ENV) {
+    let wsBase = PUBLIC_ORIGIN_ENV;
+    if (wsBase.startsWith('https://')) {
+      wsBase = 'wss://' + wsBase.slice('https://'.length);
+    } else if (wsBase.startsWith('http://')) {
+      wsBase = 'ws://' + wsBase.slice('http://'.length);
+    }
+    if (BASE_PATH) {
+      try {
+        const parsed = new URL(PUBLIC_ORIGIN_ENV);
+        const existingPath = (parsed.pathname || '/').replace(/\/+$/, '');
+        if (!existingPath || existingPath === '/') {
+          return `${wsBase}${BASE_PATH}`;
+        }
+      } catch {
+        // non-standard PUBLIC_ORIGIN_ENV; use as-is
+      }
+    }
+    return wsBase;
+  }
+  const wsOrigin = getEffectiveWsOrigin(req);
+  return BASE_PATH ? `${wsOrigin}${BASE_PATH}` : wsOrigin;
+}
+
 function buildWsRelayUrl(req, relayTarget) {
   if (!relayTarget) return '';
-  const wsOrigin = getEffectiveWsOrigin(req);
-  return `${wsOrigin}/ws-relay?target=${encodeURIComponent(relayTarget)}`;
+  const wsBase = getEffectiveWsBaseUrl(req);
+  return `${wsBase}/udp?to=${encodeURIComponent(relayTarget)}`;
 }
 
 function resolveUeMapPath(mapName) {
@@ -493,8 +567,327 @@ function spawnDedicatedServerProcess({
   return child;
 }
 
-// Periodic background stale-room sweep
-const pruneInterval = setInterval(pruneStaleRooms, 5_000);
+// ============================================================================
+// Dedicated Room Allocation & League-of-Legends-Style Matchmaking Engine
+// ============================================================================
+
+async function createDedicatedRoom({
+  req,
+  roomName,
+  hostName,
+  mapName,
+  teamSize,
+  killLimit,
+  maxPlayers,
+  fillBots,
+  hostClassId,
+  protocolVersion,
+}) {
+  const now = Date.now();
+  const safeHostName = sanitizeSingleLine(hostName || 'Dedicated Server', 32) || 'Dedicated Server';
+  const safeRoomName =
+    sanitizeSingleLine(roomName || `${safeHostName}'s Arena`, 48) || `${safeHostName}'s Arena`;
+  const safeMapName = extractShortMapName(mapName || 'L_Arena');
+  const safeTeamSize = clampInt(teamSize, 4, 1, 5);
+  const safeKillLimit = clampInt(killLimit, 50, 5, 500);
+  const safeMaxPlayers = clampInt(maxPlayers, safeTeamSize * 2, 2, 10);
+  const safeFillBots = fillBots !== undefined ? Boolean(fillBots) : true;
+  const safeHostClassId = sanitizeSingleLine(hostClassId || 'kachi', 32) || 'kachi';
+  const safeProtocol = clampInt(protocolVersion, PROTOCOL_VERSION, 1, 999);
+
+  // Mode 1: Spawn headless UE Dedicated Server binary
+  if (DEDICATED_SERVER_BIN) {
+    const port = await allocateDedicatedPort();
+    if (!port) {
+      return {
+        ok: false,
+        statusCode: 503,
+        error: `All dedicated server ports (${DEDICATED_PORT_MIN}-${DEDICATED_PORT_MAX}) are currently in use.`,
+      };
+    }
+
+    const roomId = generateRoomId();
+    const publicHost = getEffectivePublicHost(req);
+    const connectEndpoint = `${publicHost}:${port}`;
+    const relayTarget = computeRelayTargetForEndpoint(connectEndpoint, true);
+    const wsRelayUrl = buildWsRelayUrl(req, relayTarget);
+
+    let child;
+    try {
+      child = spawnDedicatedServerProcess({
+        roomId,
+        roomName: safeRoomName,
+        mapName: safeMapName,
+        port,
+        teamSize: safeTeamSize,
+        killLimit: safeKillLimit,
+        fillBots: safeFillBots,
+        connectEndpoint,
+      });
+    } catch (err) {
+      reservedPorts.delete(port);
+      return {
+        ok: false,
+        statusCode: 500,
+        error: `Failed to launch dedicated server: ${err.message}`,
+      };
+    }
+
+    const room = {
+      roomId,
+      roomName: safeRoomName,
+      hostName: safeHostName,
+      connectEndpoint,
+      wsRelayUrl,
+      mapName: safeMapName,
+      teamSize: safeTeamSize,
+      killLimit: safeKillLimit,
+      playerCount: 0,
+      maxPlayers: safeMaxPlayers,
+      phase: 'LOBBY',
+      hostClassId: safeHostClassId,
+      protocolVersion: safeProtocol,
+      isDedicated: true,
+      fillBots: safeFillBots,
+      updatedAt: now,
+      _proc: child,
+      _spawnedPort: port,
+      _bootGraceUntil: now + DEDICATED_BOOT_GRACE_MS,
+      _relayTarget: relayTarget,
+    };
+    rooms.set(roomId, room);
+    return { ok: true, room };
+  }
+
+  // Mode 2: Pre-running Default Dedicated Endpoint
+  if (DEFAULT_DEDICATED_ENDPOINT) {
+    let existingRoom = null;
+    for (const r of rooms.values()) {
+      if (r.isDedicated && r.connectEndpoint === DEFAULT_DEDICATED_ENDPOINT) {
+        existingRoom = r;
+        break;
+      }
+    }
+
+    const roomId = existingRoom ? existingRoom.roomId : generateRoomId();
+    const relayTarget = computeRelayTargetForEndpoint(DEFAULT_DEDICATED_ENDPOINT, false);
+    const wsRelayUrl = buildWsRelayUrl(req, relayTarget);
+
+    const room = {
+      roomId,
+      roomName: safeRoomName,
+      hostName: safeHostName,
+      connectEndpoint: DEFAULT_DEDICATED_ENDPOINT,
+      wsRelayUrl,
+      mapName: safeMapName,
+      teamSize: safeTeamSize,
+      killLimit: safeKillLimit,
+      playerCount: existingRoom ? existingRoom.playerCount : 0,
+      maxPlayers: safeMaxPlayers,
+      phase: existingRoom ? existingRoom.phase : 'LOBBY',
+      hostClassId: safeHostClassId,
+      protocolVersion: safeProtocol,
+      isDedicated: true,
+      fillBots: safeFillBots,
+      updatedAt: now,
+      _proc: null,
+      _spawnedPort: null,
+      _bootGraceUntil: 0,
+      _relayTarget: relayTarget,
+    };
+    rooms.set(roomId, room);
+    return { ok: true, room };
+  }
+
+  return {
+    ok: false,
+    statusCode: 503,
+    error: 'Server is not configured for Dedicated Server hosting.',
+  };
+}
+
+function getBucketPlayers(bucketKey) {
+  const list = [];
+  for (const entry of matchmakingQueue.values()) {
+    if (entry.bucketKey === bucketKey) {
+      list.push(entry);
+    }
+  }
+  list.sort((a, b) => a.joinedAt - b.joinedAt);
+  return list;
+}
+
+function findCompatibleLobbyRoom({ mapName, teamSize }) {
+  const cleanMap = extractShortMapName(mapName || 'L_Arena');
+  const candidates = [];
+  for (const room of rooms.values()) {
+    if (String(room.phase || '').toUpperCase() !== 'LOBBY') continue;
+    if (room.mapName !== cleanMap) continue;
+    if (room.teamSize !== teamSize) continue;
+    if (room.playerCount >= room.maxPlayers) continue;
+    candidates.push(room);
+  }
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => {
+    if (a.isDedicated !== b.isDedicated) return a.isDedicated ? -1 : 1;
+    if (a.playerCount !== b.playerCount) return b.playerCount - a.playerCount;
+    return b.updatedAt - a.updatedAt;
+  });
+  return candidates[0];
+}
+
+function assignMatchedPlayers(entries, room, message) {
+  if (!entries || entries.length === 0 || !room) return 0;
+  const now = Date.now();
+  const matchedCount = entries.length;
+  for (const entry of entries) {
+    matchmakingQueue.delete(entry.playerId);
+    const elapsedSec = Math.max(0, Math.round(((now - entry.joinedAt) / 1000) * 10) / 10);
+    matchmakingMatches.set(entry.playerId, {
+      playerId: entry.playerId,
+      roomId: room.roomId,
+      roomSnapshot: room,
+      queueCount: Math.max(matchedCount, Math.min(room.maxPlayers, room.playerCount + matchedCount)),
+      targetPlayers: entry.targetPlayers,
+      elapsedSec,
+      message,
+      matchedAt: now,
+      expiresAt: now + MATCHMAKING_MATCHED_TTL_MS,
+    });
+  }
+  console.log(
+    `[matchmaking] Matched ${matchedCount} player(s) -> room=${room.roomId} (${room.roomName}, ${room.connectEndpoint})`
+  );
+  return matchedCount;
+}
+
+function matchQueuedPlayersToRoom(room, excludePlayerId = '') {
+  if (excludePlayerId) {
+    matchmakingQueue.delete(excludePlayerId);
+  }
+  if (!room) return 0;
+  if (String(room.phase || '').toUpperCase() !== 'LOBBY') return 0;
+  const freeSlots = Math.max(0, room.maxPlayers - room.playerCount);
+  if (freeSlots <= 0) return 0;
+
+  const compatible = [];
+  for (const entry of matchmakingQueue.values()) {
+    if (entry.mapName === room.mapName && entry.teamSize === room.teamSize) {
+      compatible.push(entry);
+    }
+  }
+  if (compatible.length === 0) return 0;
+
+  compatible.sort((a, b) => a.joinedAt - b.joinedAt);
+  const picked = compatible.slice(0, freeSlots);
+  return assignMatchedPlayers(picked, room, 'Match found! Joining open match lobby...');
+}
+
+async function evaluateMatchmakingBucket(bucketKey, req) {
+  const bucket = getBucketPlayers(bucketKey);
+  if (bucket.length === 0) return null;
+
+  const leader = bucket[0];
+  const openRoom = findCompatibleLobbyRoom({
+    mapName: leader.mapName,
+    teamSize: leader.teamSize,
+  });
+  if (openRoom) {
+    const freeSlots = Math.max(1, openRoom.maxPlayers - openRoom.playerCount);
+    const picked = bucket.slice(0, freeSlots);
+    assignMatchedPlayers(picked, openRoom, 'Joined open match lobby!');
+    return { room: openRoom, matchedCount: picked.length };
+  }
+
+  if (!isDedicatedCapable() || allocatingBuckets.has(bucketKey)) {
+    return null;
+  }
+
+  const targetPlayers = Math.min(2, leader.teamSize * 2);
+  const oldestElapsedSec = (Date.now() - leader.joinedAt) / 1000;
+  const hasEnoughPlayers = bucket.length >= targetPlayers;
+  const autoStartReady =
+    bucket.some((e) => e.fillBots !== false) && oldestElapsedSec >= MATCHMAKING_AUTO_START_SEC;
+
+  if (!hasEnoughPlayers && !autoStartReady) {
+    return null;
+  }
+
+  allocatingBuckets.add(bucketKey);
+  try {
+    const alloc = await createDedicatedRoom({
+      req: req || { headers: {} },
+      roomName: `Quick Match ${leader.teamSize}v${leader.teamSize}`,
+      hostName: 'Matchmaker',
+      mapName: leader.mapName,
+      teamSize: leader.teamSize,
+      killLimit: leader.killLimit,
+      maxPlayers: leader.teamSize * 2,
+      fillBots: bucket.some((e) => e.fillBots !== false),
+      hostClassId: leader.classId,
+      protocolVersion: PROTOCOL_VERSION,
+    });
+    if (!alloc.ok) {
+      console.warn(`[matchmaking] Dedicated allocation failed for ${bucketKey}: ${alloc.error}`);
+      return null;
+    }
+
+    const freshBucket = getBucketPlayers(bucketKey);
+    const picked = freshBucket.slice(0, alloc.room.maxPlayers);
+    const msg = hasEnoughPlayers
+      ? 'Match found! Dedicated arena ready.'
+      : 'Match found! Starting Dedicated Arena with AI bots.';
+    assignMatchedPlayers(picked, alloc.room, msg);
+    return { room: alloc.room, matchedCount: picked.length };
+  } finally {
+    allocatingBuckets.delete(bucketKey);
+  }
+}
+
+function pruneMatchmaking() {
+  const now = Date.now();
+  for (const [playerId, match] of matchmakingMatches.entries()) {
+    if (now >= match.expiresAt) {
+      matchmakingMatches.delete(playerId);
+    }
+  }
+  for (const [playerId, entry] of matchmakingQueue.entries()) {
+    if (now - entry.lastSeenAt > MATCHMAKING_STALE_MS) {
+      matchmakingQueue.delete(playerId);
+    }
+  }
+}
+
+function formatQueuedMessage(entry, queueCount, elapsedSec) {
+  if (!isDedicatedCapable()) {
+    return 'Waiting for an open lobby or Dedicated Server...';
+  }
+  if (entry.fillBots !== false) {
+    const remaining = Math.max(0, Math.ceil(MATCHMAKING_AUTO_START_SEC - elapsedSec));
+    if (remaining > 0) {
+      return `Searching for players (${queueCount}/${entry.targetPlayers}) — auto-starting in ${remaining}s...`;
+    }
+    return `Allocating Dedicated Arena (${queueCount}/${entry.targetPlayers})...`;
+  }
+  return `Searching for players (${queueCount}/${entry.targetPlayers})...`;
+}
+
+// Periodic background stale-room & matchmaking sweep
+const pruneInterval = setInterval(() => {
+  pruneStaleRooms();
+  pruneMatchmaking();
+  if (isDedicatedCapable() && matchmakingQueue.size > 0) {
+    const bucketKeys = new Set();
+    for (const entry of matchmakingQueue.values()) {
+      bucketKeys.add(entry.bucketKey);
+    }
+    for (const key of bucketKeys) {
+      evaluateMatchmakingBucket(key, { headers: {} }).catch((err) => {
+        console.error(`[matchmaking] Background bucket sweep error (${key}):`, err);
+      });
+    }
+  }
+}, 5_000);
 pruneInterval.unref();
 
 // ============================================================================
@@ -592,16 +985,23 @@ async function handleApiRequest(req, res, urlObj) {
   // GET /api/health
   if ((method === 'GET' || method === 'HEAD') && pathname === '/api/health') {
     pruneStaleRooms();
+    pruneMatchmaking();
     const payload = {
       ok: true,
       serverTime: Date.now(),
       uptimeSec: Math.floor((Date.now() - serverStartMs) / 1000),
       version: SERVER_VERSION,
+      basePath: BASE_PATH,
       rooms: rooms.size,
+      matchmakingQueued: matchmakingQueue.size,
+      matchmakingAutoStartSec: MATCHMAKING_AUTO_START_SEC,
       dedicatedCapable: isDedicatedCapable(),
       dedicatedMode: getDedicatedMode(),
       wasmReady: isWasmReady(),
-      wsRelayPath: '/ws-relay',
+      wsRelayPath: BASE_PATH ? `${BASE_PATH}/udp` : '/udp',
+      wsRelayPaths: BASE_PATH
+        ? [`${BASE_PATH}/udp`, `${BASE_PATH}/ws-relay`, '/udp', '/ws-relay']
+        : ['/udp', '/ws-relay'],
       activeWsRelays: activeRelays.size,
       publicHost: getEffectivePublicHost(req),
       protocolVersion: PROTOCOL_VERSION,
@@ -616,6 +1016,194 @@ async function handleApiRequest(req, res, urlObj) {
       return;
     }
     sendJson(res, 200, payload);
+    return;
+  }
+
+  // POST /api/matchmaking/join
+  if (method === 'POST' && pathname === '/api/matchmaking/join') {
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      sendJson(res, err.statusCode || 400, { ok: false, error: err.message });
+      return;
+    }
+
+    pruneStaleRooms();
+    pruneMatchmaking();
+
+    const playerId =
+      sanitizeSingleLine(body.playerId || '', 64) || `p-${crypto.randomBytes(4).toString('hex')}`;
+    const playerName = sanitizeSingleLine(body.playerName || 'Player', 32) || 'Player';
+    const classId = sanitizeSingleLine(body.classId || 'kachi', 32) || 'kachi';
+    const teamSize = clampInt(body.teamSize, 4, 1, 5);
+    const killLimit = clampInt(body.killLimit, 50, 5, 500);
+    const fillBots = body.fillBots !== false;
+    const mapName = extractShortMapName(body.mapName || 'L_Arena');
+    const targetPlayers = Math.min(2, teamSize * 2);
+    const bucketKey = `${mapName}:${teamSize}:${killLimit}`;
+
+    // Clear any stale prior queue/match entry for this player before joining anew
+    matchmakingQueue.delete(playerId);
+    matchmakingMatches.delete(playerId);
+
+    // 1. Immediately join an existing open compatible LOBBY room if one exists
+    const openRoom = findCompatibleLobbyRoom({ mapName, teamSize });
+    if (openRoom) {
+      const queueCount = Math.min(openRoom.maxPlayers, Math.max(1, openRoom.playerCount + 1));
+      sendJson(res, 200, {
+        ok: true,
+        status: 'matched',
+        queueCount,
+        targetPlayers,
+        elapsedSec: 0,
+        message: 'Joined open match lobby!',
+        room: serializeRoom(openRoom, req),
+      });
+      return;
+    }
+
+    // 2. Otherwise enqueue player into their matchmaking bucket
+    const now = Date.now();
+    const entry = {
+      playerId,
+      playerName,
+      classId,
+      mapName,
+      teamSize,
+      killLimit,
+      fillBots,
+      bucketKey,
+      targetPlayers,
+      joinedAt: now,
+      lastSeenAt: now,
+    };
+    matchmakingQueue.set(playerId, entry);
+
+    // 3. Evaluate immediately (e.g., if bucket reached targetPlayers and server is dedicated-capable)
+    await evaluateMatchmakingBucket(bucketKey, req);
+
+    const matched = matchmakingMatches.get(playerId);
+    if (matched) {
+      const liveRoom = rooms.get(matched.roomId) || matched.roomSnapshot;
+      sendJson(res, 200, {
+        ok: true,
+        status: 'matched',
+        queueCount: matched.queueCount,
+        targetPlayers: matched.targetPlayers,
+        elapsedSec: matched.elapsedSec,
+        message: matched.message,
+        room: serializeRoom(liveRoom, req),
+      });
+      return;
+    }
+
+    const bucketCount = getBucketPlayers(bucketKey).length;
+    sendJson(res, 200, {
+      ok: true,
+      status: 'queued',
+      queueCount: bucketCount,
+      targetPlayers,
+      elapsedSec: 0,
+      message: formatQueuedMessage(entry, bucketCount, 0),
+      room: null,
+    });
+    return;
+  }
+
+  // GET /api/matchmaking/status?playerId=<id>
+  if (method === 'GET' && pathname === '/api/matchmaking/status') {
+    pruneStaleRooms();
+    pruneMatchmaking();
+
+    const playerId = sanitizeSingleLine(urlObj.searchParams.get('playerId') || '', 64);
+    if (!playerId) {
+      sendJson(res, 400, { ok: false, error: 'Missing playerId query parameter' });
+      return;
+    }
+
+    const matched = matchmakingMatches.get(playerId);
+    if (matched) {
+      const liveRoom = rooms.get(matched.roomId) || matched.roomSnapshot;
+      sendJson(res, 200, {
+        ok: true,
+        status: 'matched',
+        queueCount: matched.queueCount,
+        targetPlayers: matched.targetPlayers,
+        elapsedSec: matched.elapsedSec,
+        message: matched.message,
+        room: serializeRoom(liveRoom, req),
+      });
+      return;
+    }
+
+    const entry = matchmakingQueue.get(playerId);
+    if (entry) {
+      entry.lastSeenAt = Date.now();
+      await evaluateMatchmakingBucket(entry.bucketKey, req);
+
+      const nowMatched = matchmakingMatches.get(playerId);
+      if (nowMatched) {
+        const liveRoom = rooms.get(nowMatched.roomId) || nowMatched.roomSnapshot;
+        sendJson(res, 200, {
+          ok: true,
+          status: 'matched',
+          queueCount: nowMatched.queueCount,
+          targetPlayers: nowMatched.targetPlayers,
+          elapsedSec: nowMatched.elapsedSec,
+          message: nowMatched.message,
+          room: serializeRoom(liveRoom, req),
+        });
+        return;
+      }
+
+      const elapsedSec = Math.max(0, Math.round(((Date.now() - entry.joinedAt) / 1000) * 10) / 10);
+      const bucketCount = getBucketPlayers(entry.bucketKey).length;
+      sendJson(res, 200, {
+        ok: true,
+        status: 'queued',
+        queueCount: bucketCount,
+        targetPlayers: entry.targetPlayers,
+        elapsedSec,
+        message: formatQueuedMessage(entry, bucketCount, elapsedSec),
+        room: null,
+      });
+      return;
+    }
+
+    sendJson(res, 200, {
+      ok: true,
+      status: 'idle',
+      queueCount: 0,
+      targetPlayers: 0,
+      elapsedSec: 0,
+      message: 'Not in matchmaking queue.',
+      room: null,
+    });
+    return;
+  }
+
+  // POST /api/matchmaking/leave
+  if (method === 'POST' && pathname === '/api/matchmaking/leave') {
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      sendJson(res, err.statusCode || 400, { ok: false, error: err.message });
+      return;
+    }
+
+    const playerId = sanitizeSingleLine(
+      body.playerId || urlObj.searchParams.get('playerId') || '',
+      64
+    );
+    const removedQueue = playerId ? matchmakingQueue.delete(playerId) : false;
+    const removedMatch = playerId ? matchmakingMatches.delete(playerId) : false;
+
+    sendJson(res, 200, {
+      ok: true,
+      removed: Boolean(removedQueue || removedMatch),
+    });
     return;
   }
 
@@ -641,8 +1229,8 @@ async function handleApiRequest(req, res, urlObj) {
     return;
   }
 
-  // POST /api/rooms
-  if (method === 'POST' && pathname === '/api/rooms') {
+  // POST /api/rooms or POST /api/rooms/create
+  if (method === 'POST' && (pathname === '/api/rooms' || pathname === '/api/rooms/create')) {
     let body;
     try {
       body = await readJsonBody(req);
@@ -652,6 +1240,7 @@ async function handleApiRequest(req, res, urlObj) {
     }
 
     pruneStaleRooms();
+    pruneMatchmaking();
 
     const hostName = sanitizeSingleLine(body.hostName || 'Player', 32) || 'Player';
     const roomName =
@@ -663,126 +1252,37 @@ async function handleApiRequest(req, res, urlObj) {
     const fillBots = body.fillBots !== undefined ? Boolean(body.fillBots) : true;
     const hostClassId = sanitizeSingleLine(body.classId || body.hostClassId || 'kachi', 32) || 'kachi';
     const protocolVersion = clampInt(body.protocolVersion, PROTOCOL_VERSION, 1, 999);
+    const hostPlayerId = sanitizeSingleLine(body.playerId || '', 64);
     const now = Date.now();
 
-    // Mode 1: Spawn headless UE Dedicated Server binary
-    if (DEDICATED_SERVER_BIN) {
-      const port = await allocateDedicatedPort();
-      if (!port) {
-        sendJson(res, 503, {
-          ok: false,
-          error: `All dedicated server ports (${DEDICATED_PORT_MIN}-${DEDICATED_PORT_MAX}) are currently in use.`,
-        });
-        return;
-      }
-
-      const roomId = generateRoomId();
-      const publicHost = getEffectivePublicHost(req);
-      const connectEndpoint = `${publicHost}:${port}`;
-      const relayTarget = computeRelayTargetForEndpoint(connectEndpoint, true);
-      const wsRelayUrl = buildWsRelayUrl(req, relayTarget);
-
-      let child;
-      try {
-        child = spawnDedicatedServerProcess({
-          roomId,
-          roomName,
-          mapName,
-          port,
-          teamSize,
-          killLimit,
-          fillBots,
-          connectEndpoint,
-        });
-      } catch (err) {
-        reservedPorts.delete(port);
-        sendJson(res, 500, {
-          ok: false,
-          error: `Failed to launch dedicated server: ${err.message}`,
-        });
-        return;
-      }
-
-      const room = {
-        roomId,
+    // Mode 1 (DEDICATED_SERVER_BIN) or Mode 2 (DEFAULT_DEDICATED_ENDPOINT)
+    if (isDedicatedCapable()) {
+      const alloc = await createDedicatedRoom({
+        req,
         roomName,
         hostName,
-        connectEndpoint,
-        wsRelayUrl,
         mapName,
         teamSize,
         killLimit,
-        playerCount: 0,
         maxPlayers,
-        phase: 'LOBBY',
+        fillBots,
         hostClassId,
         protocolVersion,
-        isDedicated: true,
-        fillBots,
-        updatedAt: now,
-        _proc: child,
-        _spawnedPort: port,
-        _bootGraceUntil: now + DEDICATED_BOOT_GRACE_MS,
-        _relayTarget: relayTarget,
-      };
-      rooms.set(roomId, room);
-
-      sendJson(res, 201, {
-        ok: true,
-        mode: 'dedicated',
-        roomId,
-        connectEndpoint,
-        wsRelayUrl,
-        room: serializeRoom(room, req),
       });
-      return;
-    }
-
-    // Mode 2: Pre-running Default Dedicated Endpoint
-    if (DEFAULT_DEDICATED_ENDPOINT) {
-      // Reuse existing room bound to DEFAULT_DEDICATED_ENDPOINT if present, or create one
-      let existingRoom = null;
-      for (const r of rooms.values()) {
-        if (r.isDedicated && r.connectEndpoint === DEFAULT_DEDICATED_ENDPOINT) {
-          existingRoom = r;
-          break;
-        }
+      if (!alloc.ok) {
+        sendJson(res, alloc.statusCode || 503, { ok: false, error: alloc.error });
+        return;
       }
 
-      const roomId = existingRoom ? existingRoom.roomId : generateRoomId();
-      const relayTarget = computeRelayTargetForEndpoint(DEFAULT_DEDICATED_ENDPOINT, false);
-      const wsRelayUrl = buildWsRelayUrl(req, relayTarget);
-
-      const room = {
-        roomId,
-        roomName,
-        hostName,
-        connectEndpoint: DEFAULT_DEDICATED_ENDPOINT,
-        wsRelayUrl,
-        mapName,
-        teamSize,
-        killLimit,
-        playerCount: existingRoom ? existingRoom.playerCount : 1,
-        maxPlayers,
-        phase: existingRoom ? existingRoom.phase : 'LOBBY',
-        hostClassId,
-        protocolVersion,
-        isDedicated: true,
-        fillBots,
-        updatedAt: now,
-        _proc: null,
-        _spawnedPort: null,
-        _bootGraceUntil: 0,
-        _relayTarget: relayTarget,
-      };
-      rooms.set(roomId, room);
+      const room = alloc.room;
+      matchQueuedPlayersToRoom(room, hostPlayerId);
 
       sendJson(res, 201, {
         ok: true,
         mode: 'dedicated',
-        roomId,
-        connectEndpoint: DEFAULT_DEDICATED_ENDPOINT,
-        wsRelayUrl,
+        roomId: room.roomId,
+        connectEndpoint: room.connectEndpoint,
+        wsRelayUrl: serializeRoom(room, req).wsRelayUrl,
         room: serializeRoom(room, req),
       });
       return;
@@ -821,6 +1321,7 @@ async function handleApiRequest(req, res, urlObj) {
       _relayTarget: relayTarget,
     };
     rooms.set(roomId, room);
+    matchQueuedPlayersToRoom(room, hostPlayerId);
 
     sendJson(res, 201, {
       ok: true,
@@ -898,6 +1399,8 @@ async function handleApiRequest(req, res, urlObj) {
     };
 
     rooms.set(roomId, room);
+    pruneMatchmaking();
+    matchQueuedPlayersToRoom(room);
     sendJson(res, 200, {
       ok: true,
       roomId,
@@ -1002,6 +1505,9 @@ async function handleApiRequest(req, res, urlObj) {
       room.updatedAt = now;
     }
 
+    pruneMatchmaking();
+    matchQueuedPlayersToRoom(room);
+
     sendJson(res, 200, {
       ok: true,
       roomId,
@@ -1038,7 +1544,7 @@ async function handleApiRequest(req, res, urlObj) {
 }
 
 // ============================================================================
-// RFC-6455 WebSocket-to-UDP Relay (/ws-relay)
+// RFC-6455 WebSocket-to-UDP Relay (/udp?to=<ip>:<port> & /ws-relay?target=<ip>:<port>)
 // ============================================================================
 
 function encodeWsFrame(opcode, payloadBuffer) {
@@ -1102,8 +1608,20 @@ function handleWsRelayUpgrade(req, socket, head) {
     return;
   }
 
-  if (urlObj.pathname !== '/ws-relay' && urlObj.pathname !== '/ws-relay/') {
-    rejectUpgrade(socket, '404 Not Found', 'WebSocket endpoint is /ws-relay');
+  // Support both subpath-mounted (/kachiwar/udp, /kachiwar/ws-relay) and root (/udp, /ws-relay)
+  const normWsPath = (urlObj.pathname || '/').replace(/\/{2,}/g, '/');
+  const effectiveWsPath =
+    BASE_PATH && normWsPath.startsWith(BASE_PATH + '/')
+      ? normWsPath.slice(BASE_PATH.length)
+      : normWsPath;
+
+  const isNativeUdpPath = effectiveWsPath === '/udp' || effectiveWsPath === '/udp/';
+  const isLegacyRelayPath = effectiveWsPath === '/ws-relay' || effectiveWsPath === '/ws-relay/';
+  if (!isNativeUdpPath && !isLegacyRelayPath) {
+    const supported = BASE_PATH
+      ? `${BASE_PATH}/udp, ${BASE_PATH}/ws-relay, /udp, /ws-relay`
+      : '/udp, /ws-relay';
+    rejectUpgrade(socket, '404 Not Found', `WebSocket endpoints are: ${supported}`);
     return;
   }
 
@@ -1114,23 +1632,31 @@ function handleWsRelayUpgrade(req, socket, head) {
     return;
   }
 
-  // Determine UDP relay target with strict SSRF allowlist
+  // Determine UDP relay target with strict SSRF allowlist.
+  // - UE 5.9 Wasm SocketSubsystemWasm.cpp uses /udp?to=<ipv4>:<port>
+  // - Legacy/custom clients use /ws-relay?target=<ip>:<port> or ?host=<ip>&port=<port>
   let targetHost = WS_RELAY_DEFAULT_HOST;
   let targetPort = WS_RELAY_DEFAULT_PORT;
 
+  const toParam = urlObj.searchParams.get('to');
   const targetParam = urlObj.searchParams.get('target');
   const hostParam = urlObj.searchParams.get('host');
   const portParam = urlObj.searchParams.get('port');
+  const combinedParam = isNativeUdpPath ? (toParam || targetParam) : (targetParam || toParam);
 
-  if (targetParam) {
-    const parsed = parseHostPort(targetParam, WS_RELAY_DEFAULT_PORT);
+  if (combinedParam) {
+    if (isNativeUdpPath && !combinedParam.includes(':')) {
+      rejectUpgrade(socket, '400 Bad Request', 'Invalid to parameter (expected <ip>:<port>)');
+      return;
+    }
+    const parsed = parseHostPort(combinedParam, WS_RELAY_DEFAULT_PORT);
     if (!parsed) {
-      rejectUpgrade(socket, '400 Bad Request', 'Invalid target parameter');
+      rejectUpgrade(socket, '400 Bad Request', 'Invalid relay destination parameter');
       return;
     }
     targetHost = parsed.host;
     targetPort = parsed.port;
-  } else {
+  } else if (hostParam || portParam) {
     if (hostParam) targetHost = hostParam.trim();
     if (portParam) {
       const p = Number.parseInt(portParam, 10);
@@ -1140,10 +1666,13 @@ function handleWsRelayUpgrade(req, socket, head) {
       }
       targetPort = p;
     }
+  } else if (isNativeUdpPath) {
+    rejectUpgrade(socket, '400 Bad Request', 'Missing required ?to=<ip>:<port> parameter');
+    return;
   }
 
   if (!isRelayTargetAllowed(targetHost, targetPort)) {
-    console.warn(`[ws-relay] Blocked disallowed target ${targetHost}:${targetPort}`);
+    console.warn(`[ws-relay:${urlObj.pathname}] Blocked disallowed target ${targetHost}:${targetPort}`);
     rejectUpgrade(
       socket,
       '403 Forbidden',
@@ -1152,8 +1681,9 @@ function handleWsRelayUpgrade(req, socket, head) {
     return;
   }
 
-  const udpTargetIp =
-    targetHost.toLowerCase() === 'localhost' || targetHost === '::1' ? '127.0.0.1' : targetHost;
+  // Transparently route PUBLIC_HOST on dedicated ports to local 127.0.0.1 (or WS_RELAY_TARGET_HOST)
+  // so browser clients connecting via public IP never fail due to cloud/VPS hairpin NAT restrictions.
+  const udpTargetIp = resolveLocalUdpDestination(targetHost, targetPort);
 
   // Complete RFC-6455 handshake
   const acceptKey = crypto.createHash('sha1').update(wsKey.trim() + WS_GUID).digest('base64');
@@ -1219,8 +1749,11 @@ function handleWsRelayUpgrade(req, socket, head) {
 
   udpSocket.on('message', (msg) => {
     if (closed || socket.destroyed || !socket.writable) return;
+    // Match Epic UE 5.9 ws_relay.py UDP backpressure semantics: drop datagram rather than buffering unboundedly
+    if (socket.writableLength > WS_MAX_FRAME_BYTES) return;
     lastActivity = Date.now();
     try {
+      // Zero extra framing bytes: 1 UDP datagram === 1 RFC-6455 binary (0x2) WebSocket message
       socket.write(encodeWsFrame(0x2, msg));
     } catch {
       session.close(1011, 'Write failed');
@@ -1376,6 +1909,8 @@ const MIME_TYPES = {
   '.wasm': 'application/wasm',
   '.data': 'application/octet-stream',
   '.pak': 'application/octet-stream',
+  '.utoc': 'application/octet-stream',
+  '.ucas': 'application/octet-stream',
   '.bin': 'application/octet-stream',
   '.symbols': 'text/plain; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
@@ -1412,8 +1947,9 @@ function resolveSafeWasmFile(relUrlPath) {
   } catch {
     return null;
   }
-  const stripped = decoded.replace(/^\/+/, '');
-  const candidate = path.resolve(WASM_DIST_DIR, stripped || 'index.html');
+  // Normalize double-slash segments (<dir>//<name>) per UE 5.9 webdoctor.py compliance
+  const normalized = decoded.replace(/\/{2,}/g, '/').replace(/^\/+/, '');
+  const candidate = path.resolve(WASM_DIST_DIR, normalized || 'index.html');
   const rootWithSep = WASM_DIST_DIR.endsWith(path.sep) ? WASM_DIST_DIR : WASM_DIST_DIR + path.sep;
   if (candidate !== WASM_DIST_DIR && !candidate.startsWith(rootWithSep)) {
     return null;
@@ -1558,10 +2094,12 @@ function tryServeWasmFile(req, res, relPath) {
 
 function renderStatusLandingHtml(req) {
   pruneStaleRooms();
+  pruneMatchmaking();
   const uptimeSec = Math.floor((Date.now() - serverStartMs) / 1000);
   const publicHost = getEffectivePublicHost(req);
   const dedicatedMode = getDedicatedMode();
   const roomCount = rooms.size;
+  const queuedCount = matchmakingQueue.size;
   const wasmReady = isWasmReady();
 
   return `<!DOCTYPE html>
@@ -1643,12 +2181,16 @@ function renderStatusLandingHtml(req) {
         <div class="val accent" id="roomCount">${roomCount}</div>
       </div>
       <div class="card">
+        <div class="label">Matchmaking Queue</div>
+        <div class="val accent" id="matchmakingQueued">${queuedCount}</div>
+      </div>
+      <div class="card">
         <div class="label">Dedicated Mode</div>
         <div class="val">${dedicatedMode.toUpperCase()}</div>
       </div>
       <div class="card">
         <div class="label">UE 5.9 Wasm Build</div>
-        <div class="val ${wasmReady ? 'ok' : 'warn'}">${wasmReady ? 'READY (/play/)' : 'NOT DEPLOYED'}</div>
+        <div class="val ${wasmReady ? 'ok' : 'warn'}">${wasmReady ? `READY (${escapeHtml(BASE_PATH || '/play')}/)` : 'NOT DEPLOYED'}</div>
       </div>
     </div>
 
@@ -1661,8 +2203,11 @@ function renderStatusLandingHtml(req) {
       </div>
       <div style="color:var(--muted);font-size:13px;margin-top:6px;">
         Host: <code>${escapeHtml(publicHost)}</code> &middot;
-        API: <code>/api/health</code> &middot;
-        Relay: <code>/ws-relay</code> &middot;
+        Public URL: <code>${escapeHtml(PUBLIC_ORIGIN_ENV ? (PUBLIC_ORIGIN_ENV.endsWith(BASE_PATH) ? PUBLIC_ORIGIN_ENV + '/' : PUBLIC_ORIGIN_ENV + BASE_PATH + '/') : `https://www.pcworth.com${BASE_PATH || '/kachiwar'}/`)}</code> &middot;
+        Local: <code>http://127.0.0.1:${PORT}${escapeHtml(BASE_PATH || '/play')}/</code> &middot;
+        API: <code>./api/health</code> &middot;
+        Matchmaking: <code>./api/matchmaking/*</code> &middot;
+        Relay: ${BASE_PATH ? `<code>${escapeHtml(BASE_PATH)}/udp</code> &amp; ` : ''}<code>/udp</code> &middot;
         Uptime: <code id="uptimeSec">${uptimeSec}s</code>
       </div>
     </div>
@@ -1676,7 +2221,7 @@ function renderStatusLandingHtml(req) {
       <div class="label">Deploy UE 5.9 Wasm Build</div>
       <p style="margin:6px 0 12px;color:var(--muted);font-size:14px;">
         Drop your packaged UE 5.9 Wasm files (<code>index.html</code>, <code>*.wasm</code>, <code>*.js</code>, <code>*.data</code>) into
-        <code>Tools/OnlineServer/wasm-dist/</code> and refresh <code>/play/</code>.
+        <code>Tools/OnlineServer/wasm-dist/</code> and refresh <code>${escapeHtml(BASE_PATH || '/play')}/</code>.
       </p>
       <pre># 1. Install Emscripten 6.0.10 &amp; verify UE 5.9 Wasm SDK (Windows PowerShell)
 powershell -ExecutionPolicy Bypass -File Tools\\Wasm\\setup_emsdk_6_0_10.ps1
@@ -1685,7 +2230,8 @@ powershell -ExecutionPolicy Bypass -File Tools\\Wasm\\setup_emsdk_6_0_10.ps1
 powershell -ExecutionPolicy Bypass -File Tools\\Wasm\\package_wasm.ps1
 
 # 3. Play directly in a WebGPU-capable browser
-http://127.0.0.1:${PORT}/play/</pre>
+https://www.pcworth.com${escapeHtml(BASE_PATH || '/kachiwar')}/
+http://127.0.0.1:${PORT}${escapeHtml(BASE_PATH || '/kachiwar')}/</pre>
     </div>
   </div>
   <script>
@@ -1697,12 +2243,15 @@ http://127.0.0.1:${PORT}/play/</pre>
       document.getElementById('sabBadge').textContent = 'SharedArrayBuffer: ' + (sab ? 'AVAILABLE' : 'BLOCKED');
       document.getElementById('webgpuBadge').textContent = 'WebGPU: ' + (gpu ? 'AVAILABLE' : 'UNAVAILABLE');
 
+      const apiBase = /^\\/play(\\/|$)/.test(window.location.pathname) ? '/api' : './api';
+
       async function refresh() {
         try {
-          const [hRes, rRes] = await Promise.all([fetch('/api/health'), fetch('/api/rooms')]);
+          const [hRes, rRes] = await Promise.all([fetch(apiBase + '/health'), fetch(apiBase + '/rooms')]);
           const h = await hRes.json();
           const r = await rRes.json();
           document.getElementById('roomCount').textContent = String(h.rooms ?? 0);
+          document.getElementById('matchmakingQueued').textContent = String(h.matchmakingQueued ?? 0);
           document.getElementById('uptimeSec').textContent = (h.uptimeSec ?? 0) + 's';
           const list = r.rooms || [];
           const wrap = document.getElementById('roomsWrap');
@@ -1742,7 +2291,8 @@ function escapeHtml(str) {
 }
 
 function handleStaticRequest(req, res, urlObj) {
-  const { pathname } = urlObj;
+  // Collapse consecutive slashes (<dir>//<name>) per UE 5.9 webdoctor.py compliance
+  const pathname = (urlObj.pathname || '/').replace(/\/{2,}/g, '/');
   const method = (req.method || 'GET').toUpperCase();
 
   if (method !== 'GET' && method !== 'HEAD') {
@@ -1751,6 +2301,41 @@ function handleStaticRequest(req, res, urlObj) {
       'Content-Type': 'text/plain; charset=utf-8',
     });
     res.end('Method Not Allowed');
+    return;
+  }
+
+  // Redirect BASE_PATH -> BASE_PATH/ (e.g. /kachiwar -> /kachiwar/) so relative UE assets resolve cleanly
+  if (BASE_PATH && pathname === BASE_PATH) {
+    res.writeHead(302, {
+      ...getCrossOriginIsolationHeaders(),
+      Location: `${BASE_PATH}/${urlObj.search || ''}`,
+    });
+    res.end();
+    return;
+  }
+
+  // Serve BASE_PATH/* (e.g. /kachiwar/*) from wasm-dist/
+  if (BASE_PATH && pathname.startsWith(BASE_PATH + '/')) {
+    const rel = pathname.slice(BASE_PATH.length + 1) || 'index.html';
+    if (tryServeWasmFile(req, res, rel)) return;
+
+    if (rel === 'index.html') {
+      const html = Buffer.from(renderStatusLandingHtml(req), 'utf8');
+      res.writeHead(200, {
+        ...getCrossOriginIsolationHeaders(),
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Length': String(html.length),
+        'Cache-Control': 'no-cache',
+      });
+      res.end(method === 'HEAD' ? undefined : html);
+      return;
+    }
+
+    res.writeHead(404, {
+      ...getCrossOriginIsolationHeaders(),
+      'Content-Type': 'text/plain; charset=utf-8',
+    });
+    res.end('Wasm asset not found');
     return;
   }
 
@@ -1831,8 +2416,17 @@ const server = http.createServer(async (req, res) => {
   }
 
   try {
-    if (urlObj.pathname.startsWith('/api/')) {
-      await handleApiRequest(req, res, urlObj);
+    const normPath = (urlObj.pathname || '/').replace(/\/{2,}/g, '/');
+    if (BASE_PATH && normPath.startsWith(BASE_PATH + '/api/')) {
+      const strippedUrl = new URL(urlObj.href);
+      strippedUrl.pathname = normPath.slice(BASE_PATH.length);
+      await handleApiRequest(req, res, strippedUrl);
+      return;
+    }
+    if (normPath.startsWith('/api/')) {
+      const normUrl = new URL(urlObj.href);
+      normUrl.pathname = normPath;
+      await handleApiRequest(req, res, normUrl);
       return;
     }
     handleStaticRequest(req, res, urlObj);
@@ -1854,11 +2448,26 @@ server.listen(PORT, HOST, () => {
   console.log(`================================================================`);
   console.log(` Kachi Wars Online Server v${SERVER_VERSION} (Node ${process.version})`);
   console.log(` Listening       : http://${HOST}:${PORT}`);
+  if (BASE_PATH) {
+    console.log(` Subpath Wasm URL: http://127.0.0.1:${PORT}${BASE_PATH}/ (wasmReady=${isWasmReady()})`);
+    console.log(` Subpath Health  : http://127.0.0.1:${PORT}${BASE_PATH}/api/health`);
+    console.log(` Subpath Matchmk : http://127.0.0.1:${PORT}${BASE_PATH}/api/matchmaking/{join,status,leave}`);
+    console.log(` Subpath UDP Rly : ws://127.0.0.1:${PORT}${BASE_PATH}/udp?to=127.0.0.1:${WS_RELAY_DEFAULT_PORT}`);
+  }
   console.log(` Health API      : http://127.0.0.1:${PORT}/api/health`);
-  console.log(` Rooms API       : http://127.0.0.1:${PORT}/api/rooms`);
-  console.log(` WS->UDP Relay   : ws://127.0.0.1:${PORT}/ws-relay?target=127.0.0.1:${WS_RELAY_DEFAULT_PORT}`);
-  console.log(` Wasm Web Host   : http://127.0.0.1:${PORT}/play/ (wasmReady=${isWasmReady()})`);
+  console.log(` Rooms API       : http://127.0.0.1:${PORT}/api/rooms (+ /api/rooms/create)`);
+  console.log(` Matchmaking API : http://127.0.0.1:${PORT}/api/matchmaking/{join,status,leave} (autoStart=${MATCHMAKING_AUTO_START_SEC}s)`);
+  console.log(` UE 5.9 UDP Relay: ws://127.0.0.1:${PORT}/udp?to=127.0.0.1:${WS_RELAY_DEFAULT_PORT}`);
+  console.log(` Legacy WS Relay : ws://127.0.0.1:${PORT}/ws-relay?target=127.0.0.1:${WS_RELAY_DEFAULT_PORT}`);
+  console.log(` Relay Allowlist : ${Array.from(ALLOWED_RELAY_HOSTS).join(', ')} (ports ${DEDICATED_PORT_MIN}-${DEDICATED_PORT_MAX})`);
+  console.log(` Legacy Wasm URL : http://127.0.0.1:${PORT}/play/ (wasmReady=${isWasmReady()})`);
   console.log(` Dedicated Mode  : ${getDedicatedMode()} (ports ${DEDICATED_PORT_MIN}-${DEDICATED_PORT_MAX})`);
+  if (PUBLIC_ORIGIN_ENV) {
+    console.log(` Public Origin   : ${PUBLIC_ORIGIN_ENV}`);
+  }
+  if (PUBLIC_HOST_ENV) {
+    console.log(` Public Host     : ${PUBLIC_HOST_ENV} (hairpin-NAT safe -> ${WS_RELAY_TARGET_HOST_ENV || '127.0.0.1'})`);
+  }
   if (DEFAULT_DEDICATED_ENDPOINT) {
     console.log(` Default Endpoint: ${DEFAULT_DEDICATED_ENDPOINT}`);
   }

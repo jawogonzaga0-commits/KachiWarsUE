@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Containers/Ticker.h"
+#include "Templates/Function.h"
 #include "Interfaces/IHttpRequest.h"
 #include "KWTypes.h"
 #include "KWOnlineSubsystem.generated.h"
@@ -43,7 +44,7 @@ class KACHIWARS_API UKWOnlineSubsystem : public UGameInstanceSubsystem
 
 public:
 	static constexpr int32 OnlineProtocolVersion = 3;
-	static constexpr const TCHAR* DefaultServerApiUrl = TEXT("http://100.67.151.48:8090");
+	static constexpr const TCHAR* DefaultServerApiUrl = TEXT("https://www.pcworth.com/kachiwar");
 
 	static UKWOnlineSubsystem* Get(const UObject* WorldContext);
 
@@ -92,6 +93,28 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "KW|Online")
 	bool IsRefreshingRooms() const { return bIsRefreshingRooms; }
+
+	// ---- Matchmaking Queue (League-of-Legends Style Quick Play) ----
+	UFUNCTION(BlueprintCallable, Category = "KW|Online")
+	void JoinMatchmakingQueue(UObject* WorldContext, FName ClassId, int32 TeamSize, int32 KillLimit, bool bFillBots = true, const FString& MapShortName = TEXT("L_Arena"));
+
+	UFUNCTION(BlueprintCallable, Category = "KW|Online")
+	void CancelMatchmakingQueue();
+
+	UFUNCTION(BlueprintCallable, Category = "KW|Online")
+	bool IsInMatchmakingQueue() const { return bInMatchmakingQueue; }
+
+	UFUNCTION(BlueprintCallable, Category = "KW|Online")
+	int32 GetMatchmakingQueueCount() const { return MatchmakingQueueCount; }
+
+	UFUNCTION(BlueprintCallable, Category = "KW|Online")
+	int32 GetMatchmakingTargetCount() const { return MatchmakingTargetCount; }
+
+	UFUNCTION(BlueprintCallable, Category = "KW|Online")
+	float GetMatchmakingElapsedSec() const { return MatchmakingElapsedSec; }
+
+	UFUNCTION(BlueprintCallable, Category = "KW|Online")
+	FString GetMatchmakingStatusText() const { return MatchmakingStatusText; }
 
 	// ---- Host / Join / Spectate ----
 	UFUNCTION(BlueprintCallable, Category = "KW|Online")
@@ -142,13 +165,47 @@ public:
 	int32 PendingPreferredTeam = -1;
 
 private:
+	using FKWHttpCallback = TFunction<void(bool /*bSucceeded*/, int32 /*StatusCode*/, const FString& /*ResponseBody*/)>;
+
+	struct FKWHttpRequestHandle
+	{
+		TSharedPtr<IHttpRequest, ESPMode::ThreadSafe> NativeRequest;
+		int32 WasmRequestId = 0;
+
+		bool IsValid() const { return NativeRequest.IsValid() || WasmRequestId > 0; }
+		void Reset()
+		{
+			NativeRequest.Reset();
+			WasmRequestId = 0;
+		}
+	};
+
+	struct FKWPendingWasmHttpRequest
+	{
+		int32 Id = 0;
+		double DeadlineSeconds = 0.0;
+		FKWHttpCallback Callback;
+	};
+
+	FKWHttpRequestHandle SendJsonHttpRequest(const FString& Verb, const FString& FullUrl, const FString& JsonBody, float TimeoutSec, FKWHttpCallback Callback);
+	void CancelHttpRequest(FKWHttpRequestHandle& Handle);
+	bool TickWasmHttpRequests(float DeltaTime);
+
 	FString GetIniPath() const;
+	FString GetEffectiveDefaultServerApiUrl() const;
 	void LoadConfigFromDisk();
 	void SaveConfigToDisk() const;
-	static FString NormalizeApiUrl(const FString& RawUrl);
+	static FString NormalizeApiUrl(const FString& RawUrl, const FString& FallbackUrl = FString());
 	static FString SanitizeUrlOptionValue(const FString& Raw);
 	FString ResolveWsRelayUrl(const FString& RawRelayUrl) const;
 	void CancelPendingMenuRequests();
+
+	// Matchmaking Queue Internals
+	void PollMatchmakingStatus();
+	bool TickMatchmakingQueue(float DeltaTime);
+	void HandleMatchmakingResponse(const FString& ResponseBody, bool bFromJoin);
+	void StopMatchmakingLocalState();
+	void CancelMatchmakingQueueInternal(bool bSetCancelledStatus);
 
 	bool TickRoomHeartbeat(float DeltaTime);
 	void SendRoomRegister();
@@ -160,6 +217,7 @@ private:
 
 	// Server & Identity State
 	FString ServerApiUrl = DefaultServerApiUrl;
+	FString BrowserOriginApiUrl;
 	FString PersistentPlayerId;
 	FString LocalPlayerName;
 	FString ServerWsRelayPath;
@@ -177,6 +235,24 @@ private:
 	bool bHasDoneInitialMenuPoll = false;
 	float MenuPollAccumulator = 0.f;
 	TArray<FKWOnlineRoomInfo> Rooms;
+
+	// Matchmaking Queue State
+	bool bInMatchmakingQueue = false;
+	bool bIsPollingMatchmaking = false;
+	int32 MatchmakingQueueCount = 0;
+	int32 MatchmakingTargetCount = 2;
+	float MatchmakingElapsedSec = 0.f;
+	double MatchmakingQueueStartWallTime = 0.0;
+	float MatchmakingPollAccumulator = 0.f;
+	int32 MatchmakingConsecutiveFailures = 0;
+	FString MatchmakingStatusText;
+	TWeakObjectPtr<UWorld> MatchmakingWorld;
+	FName MatchmakingClassId = TEXT("kachi");
+	int32 MatchmakingTeamSize = 4;
+	int32 MatchmakingKillLimit = 50;
+	bool bMatchmakingFillBots = true;
+	FString MatchmakingMapName = TEXT("L_Arena");
+	FTSTicker::FDelegateHandle MatchmakingTickerHandle;
 
 	// Active Session & Reconnect State
 	bool bOnlineSessionActive = false;
@@ -202,11 +278,14 @@ private:
 	bool bActiveDedicated = false;
 	FTSTicker::FDelegateHandle HeartbeatTicker;
 
-	// In-Flight HTTP Requests
-	TSharedPtr<IHttpRequest, ESPMode::ThreadSafe> PingRequest;
-	TSharedPtr<IHttpRequest, ESPMode::ThreadSafe> RoomsRequest;
-	TSharedPtr<IHttpRequest, ESPMode::ThreadSafe> HostRequest;
-	TSharedPtr<IHttpRequest, ESPMode::ThreadSafe> HeartbeatRequest;
+	// In-Flight HTTP Requests (unified Win64 FHttpModule + Wasm browser fetch() handles)
+	FKWHttpRequestHandle PingRequest;
+	FKWHttpRequestHandle RoomsRequest;
+	FKWHttpRequestHandle HostRequest;
+	FKWHttpRequestHandle HeartbeatRequest;
+	FKWHttpRequestHandle MatchmakingRequest;
+	TArray<FKWPendingWasmHttpRequest> PendingWasmRequests;
+	FTSTicker::FDelegateHandle WasmHttpTickerHandle;
 
 	// Engine Failure Delegates
 	FDelegateHandle NetworkFailureHandle;

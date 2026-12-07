@@ -15,6 +15,7 @@ param(
   [string]$ArchiveDir = '',
   [string]$DeployDir = '',
   [int]$ServerPort = 8090,
+  [switch]$SkipCook,
   [switch]$Clean
 )
 
@@ -159,7 +160,7 @@ $uatArgs = @(
   "-clientconfig=$Config",
   '-map=/Game/KachiWars/Maps/L_Arena+/Game/KachiWars/Maps/L_Arena_3Lane',
   '-build',
-  '-cook',
+  ($(if ($SkipCook) { '-skipcook' } else { '-cook' })),
   '-stage',
   '-pak',
   '-iostore',
@@ -235,5 +236,5 @@ Write-Host " Kachi Wars UE 5.9 Wasm package ready!" -ForegroundColor Green
 Write-Host " 1. Start the Online + Wasm server:" -ForegroundColor White
 Write-Host "      node `"$ProjectDir\Tools\OnlineServer\server.mjs`"" -ForegroundColor Cyan
 Write-Host " 2. Open in a WebGPU-enabled browser (Chrome/Edge/Firefox):" -ForegroundColor White
-Write-Host "      http://127.0.0.1:$ServerPort/play/" -ForegroundColor Cyan
+Write-Host "      http://127.0.0.1:$ServerPort/kachiwar/  (Production: https://www.pcworth.com/kachiwar/)" -ForegroundColor Cyan
 Write-Host "=================================================================" -ForegroundColor Green

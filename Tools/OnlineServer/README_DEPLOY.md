@@ -1,177 +1,267 @@
-# Kachi Wars — Self-Hosted Online Server & UE 5.9 Wasm Deployment Guide
+# Kachi Wars — Production Deployment Guide (`https://www.pcworth.com/kachiwar`)
 
-This folder (`Tools/OnlineServer/`) provides a **zero-dependency, self-hosted** multiplayer & browser delivery stack for **Kachi Wars UE** (designed for `simso-main` / `kachiwars.simsotech.com` or local LAN/Tailscale hosts like `100.67.151.48:8090`).
+This folder (`Tools/OnlineServer/`) provides a **zero-dependency, production-ready** multiplayer and UE 5.9 Wasm WebGPU delivery stack for **Kachi Wars UE**, mounted cleanly at **`https://www.pcworth.com/kachiwar`** (configurable via `BASE_PATH`, default `/kachiwar`) without colliding with PC Worth's main storefront (`/`) or store API (`/api/*`).
 
-## Architecture Overview
+---
+
+## Architecture Overview (`www.pcworth.com/kachiwar` + Cloudflare)
 
 ```text
-  Native Clients (Windows/Mac)         Browser Clients (UE 5.9 Wasm / WebGPU)
-     |                 |                     |                        |
-     | HTTP /api/*     | Direct UDP          | HTTPS /play/ + /api/*  | WSS /ws-relay
-     v                 | (7777-7799)         v                        v
-  +--------------------+--------------------------------------------------+
-  |  Nginx (443 TLS, COOP/COEP headers, WS Upgrade)                       |
-  |    -> Node.js server.mjs (127.0.0.1:8090, ZERO npm dependencies)      |
-  |       1. Lobby API & Dedicated Room Orchestrator (/api/*)             |
-  |       2. RFC-6455 WebSocket-to-UDP Relay (/ws-relay?target=...)       |
-  |       3. Cross-Origin Isolated Wasm Host (/play/ -> wasm-dist/)       |
-  +---------------------------------------------------+-------------------+
-                                                      | Local UDP (7777-7799)
-                                                      v
-                                        UE Dedicated Server(s)
-                                     (KachiWarsServer, headless)
+  Native Clients (Windows / Mac)              Browser Clients (UE 5.9 Wasm / WebGPU)
+     |                      |                    |                             |
+     | HTTPS                | Direct UDP         | HTTPS                       | WSS (Port 443)
+     | /kachiwar/api/*      | (7777-7800/udp)    | /kachiwar/*                 | /kachiwar/udp?to=<IP>:7777
+     | (Cloudflare OK)      | (GREY-CLOUD / IP!) | (Cloudflare orange-cloud)   | (Cloudflare orange-cloud)
+     v                      |                    v                             v
+  +-------------------------+-----------------------------------------------------------------+
+  |  Cloudflare Edge (www.pcworth.com)                                                        |
+  |    * /kachiwar/*  -> Transform Rule: COOP/COEP/CORP ONLY on /kachiwar/*                   |
+  |    * /kachiwar/*  -> Bypass cache/compression on /api/*, /udp, and 206 IoStore ranges     |
+  |    * /            -> PC Worth Storefront (100% UNTOUCHED — zero COEP interference!)       |
+  +-------------------------------------------------------------------+-----------------------+
+                                                                      | Reverse Proxy
+                                                                      | (Nginx or Caddy, strictly /kachiwar)
+                                                                      v
+  +-------------------------------------------------------------------------------------------+
+  |  Node.js server.mjs (127.0.0.1:8090, BASE_PATH=/kachiwar, ZERO npm dependencies)          |
+  |    1. Lobby Registry & Dedicated Room Orchestrator (/kachiwar/api/rooms* & /api/rooms*)   |
+  |    2. League-of-Legends Matchmaking Queue (/kachiwar/api/matchmaking/{join,status,leave}) |
+  |    3. RFC-6455 WS-to-UDP Relay (/kachiwar/udp?to=... & /udp & /kachiwar/ws-relay)         |
+  |       * Hairpin-NAT safe: PUBLIC_HOST:<port> transparently routes to 127.0.0.1:<port>     |
+  |    4. Cross-Origin Isolated Wasm Host (/kachiwar/ -> wasm-dist/, .br + uncompressed 206)  |
+  +-------------------------------------------------------------------+-----------------------+
+                                                                      | Local UDP (127.0.0.1:7777-7800)
+                                                                      v
+                                                        UE Dedicated Server(s)
+                                                     (KachiWarsServer, headless)
 ```
+
+> **CRITICAL Browser Security Rule (HTTPS Secure Context):**
+> Chrome, Edge, and Firefox **require HTTPS** (`https://` + `wss://`) on any non-loopback public IP or domain for **`SharedArrayBuffer`**, **`WebGPU`**, and **Service Workers**. Only `http://127.0.0.1` is exempt on local loopback.
 
 ---
 
-## 1. Quick Start — Run the Online Lobby + WS Relay + Wasm Host
+## 1. Step-by-Step Production Setup for `https://www.pcworth.com/kachiwar`
 
-### Option A: Native Node.js 20+ (Fastest)
+### Step 1 — Deploy Kachi Wars Online Server on Your Game VPS (Ubuntu/Debian)
 
-No `npm install` needed — `server.mjs` uses only Node built-ins (`http`, `dgram`, `crypto`, `fs`, `path`, `child_process`, `url`).
-
-```bash
-cd Tools/OnlineServer
-PORT=8090 PUBLIC_HOST=100.67.151.48 node server.mjs
-```
-
-Verify immediately:
-```bash
-curl http://127.0.0.1:8090/api/health
-```
-
-### Option B: Docker Compose (Recommended for `simso-main`)
+Copy `Tools/OnlineServer/` to your Linux VPS and run the 1-command installer:
 
 ```bash
-cd Tools/OnlineServer
+# If www.pcworth.com's existing Nginx/Cloudflare proxies /kachiwar/* to this VPS on :8090:
+sudo bash deploy_public_server.sh \
+  --public-ip 203.0.113.10 \
+  --public-url https://www.pcworth.com/kachiwar \
+  --base-path /kachiwar \
+  --dedicated-bin /opt/kachiwars/dedicated/KachiWarsServer.sh \
+  --skip-caddy
 
-# Registry + Wasm host + WS relay pointing at a dedicated server on host port 7777:
-PUBLIC_HOST=kachiwars.simsotech.com \
-PUBLIC_ORIGIN=https://kachiwars.simsotech.com \
-DEFAULT_DEDICATED_ENDPOINT=kachiwars.simsotech.com:7777 \
-WS_RELAY_TARGET_HOST=host.docker.internal \
-docker compose up -d --build
-
-docker compose logs -f kachiwars-online
+# OR if this server ALSO terminates HTTPS directly via Caddy:
+sudo bash deploy_public_server.sh \
+  --public-ip 203.0.113.10 \
+  --public-url https://www.pcworth.com/kachiwar \
+  --base-path /kachiwar \
+  --dedicated-bin /opt/kachiwars/dedicated/KachiWarsServer.sh
 ```
 
-> **Firewall ports to open on `simso-main`:**
-> - `443/tcp` (and `80/tcp` for Let's Encrypt redirect) if using Nginx
-> - `8090/tcp` if connecting directly over Tailscale (`http://100.67.151.48:8090`)
-> - `7777-7799/udp` for native UE game clients connecting to Dedicated Server slots
+What `deploy_public_server.sh` automates:
+1. Installs **Node.js 22 LTS** (if Node 20+ is missing) and **Caddy v2** (unless `--skip-caddy`).
+2. Provisions `/opt/kachiwars/{server,wasm-dist,dedicated}` and `/opt/kachiwars/server.env` (`BASE_PATH=/kachiwar`, `PUBLIC_HOST=<PUBLIC_IP>`, `PUBLIC_ORIGIN=https://www.pcworth.com/kachiwar`).
+3. Writes `/etc/systemd/system/kachiwars-server.service` and starts it automatically on boot.
+4. Configures UFW rules: `22/tcp`, `80/tcp`, `443/tcp`, `8090/tcp`, and `7777:7800/udp`.
+5. Verifies `curl http://127.0.0.1:8090/kachiwar/api/health`.
 
----
+### Step 2 — Add the `/kachiwar` Subpath Block to `www.pcworth.com` (Nginx or Caddy)
 
-## 2. Hosting a UE Dedicated Server (3 Modes)
+Because `server.mjs` natively serves `/kachiwar/*`, `/kachiwar/api/*`, `/kachiwar/udp`, and `/kachiwar/ws-relay`, you only need to forward `/kachiwar` cleanly — **zero impact on PC Worth's root `/` store or `/api/*`!**
 
-`server.mjs` automatically chooses its hosting mode based on environment variables:
+#### Nginx (Paste inside existing `www.pcworth.com` `server { listen 443 ssl; }` block)
+See **Option A** in `Tools/OnlineServer/nginx-kachiwars-wasm.conf`:
+- `location = /kachiwar { return 301 /kachiwar/; }`
+- `location ^~ /kachiwar/udp` and `location ^~ /kachiwar/ws-relay` (WebSocket upgrade + `proxy_buffering off` + 3600s timeouts)
+- `location ^~ /kachiwar/api/` (`proxy_buffering off`)
+- `location ^~ /kachiwar/` (`^~` prevents store regex asset rules from hijacking `.js`/`.wasm`, emits `COOP`/`COEP`/`CORP` ONLY on `/kachiwar/*`, `gzip off`, `proxy_buffering off`, `proxy_max_temp_file_size 0` for IoStore 206 byte ranges)
 
-| Mode | Trigger Env Var | Behavior when player clicks **HOST ONLINE LOBBY** |
-| :--- | :--- | :--- |
-| **1. Auto-Spawn Dedicated** | `DEDICATED_SERVER_BIN=/path/to/KachiWarsServer.sh` | Allocates a free UDP port (`7777..7799`), spawns a headless `KachiWarsServer` process with `-KWOnline=1 -KWLobby=1 -KWApiUrl=...`, auto-cleans on exit, returns `mode: "dedicated"`. |
-| **2. Fixed Dedicated Slot** | `DEFAULT_DEDICATED_ENDPOINT=kachiwars.simsotech.com:7777` | Routes players directly to your always-on Dedicated Server on `:7777`, registers/updates the room, returns `mode: "dedicated"`. |
-| **3. Listen-Host Registry** | *(neither set — default)* | Registers the native Windows/Mac host in the live Online Room Browser so friends can 1-click JOIN; returns `mode: "listen"`. |
+#### Caddy (Paste inside existing `www.pcworth.com` site block)
+See **Option A** in `Tools/OnlineServer/Caddyfile`:
+- `redir /kachiwar /kachiwar/ 301`
+- `@kachiwar_ws path /kachiwar/udp /kachiwar/udp/ /kachiwar/ws-relay /kachiwar/ws-relay/` -> `reverse_proxy ... { flush_interval -1 }`
+- `handle /kachiwar/api/*` -> `reverse_proxy ... { flush_interval -1 }`
+- `handle /kachiwar/*` -> `header Cross-Origin-Opener-Policy "same-origin"`, `Cross-Origin-Embedder-Policy "require-corp"`, `Cross-Origin-Resource-Policy "cross-origin"`, `reverse_proxy ... { flush_interval -1 }`
 
-### Launching an Always-On Dedicated Server Manually
+### Step 3 — Required Cloudflare Settings for `www.pcworth.com/kachiwar/*`
 
-**Windows (PowerShell):**
-```powershell
-powershell -ExecutionPolicy Bypass -File Tools\OnlineServer\start_dedicated_server.ps1 `
-  -ApiUrl http://100.67.151.48:8090 `
-  -PublicEndpoint 100.67.151.48:7777 `
-  -RoomName "Kachi Wars Official #1" `
-  -MapName L_Arena -TeamSize 4 -KillLimit 50
-```
-*(If a packaged `KachiWarsServer.exe` isn't built yet, `start_dedicated_server.ps1` can fall back to `UnrealEditor-Cmd.exe <uproject> <map> -server` for quick local testing.)*
+Configure these **4 rules** in the Cloudflare dashboard for `pcworth.com`:
 
-**Linux (`simso-main`):**
+1. **Response Header Transform Rule** *(strictly scoped to `/kachiwar/*` so PC Worth store payment/analytics embeds on `/` are never blocked!)*:
+   - **When incoming requests match:** `starts_with(http.request.uri.path, "/kachiwar/")`
+   - **Set static response headers:**
+     - `Cross-Origin-Opener-Policy` = `same-origin`
+     - `Cross-Origin-Embedder-Policy` = `require-corp`
+     - `Cross-Origin-Resource-Policy` = `cross-origin`
+2. **Cache & Configuration Rules** *(preserves UE 5.9 IoStore HTTP `206` Byte Ranges & live API)*:
+   - **Cache Rule #1 (Dynamic API & WS):**
+     - Match: `starts_with(http.request.uri.path, "/kachiwar/api/") or starts_with(http.request.uri.path, "/kachiwar/udp") or starts_with(http.request.uri.path, "/kachiwar/ws-relay")`
+     - Action: **Bypass cache**
+   - **Cache / Compression Rule #2 (UE 5.9 IoStore 206 Byte Range Safety):**
+     - Match: `starts_with(http.request.uri.path, "/kachiwar/") and (ends_with(http.request.uri.path, ".utoc") or ends_with(http.request.uri.path, ".ucas") or ends_with(http.request.uri.path, ".pak") or ends_with(http.request.uri.path, ".data"))`
+     - Action: **Bypass cache** (or disable Cloudflare automatic compression on Range responses so `206 Partial Content` always delivers raw uncompressed bytes required by UE 5.9 `webdoctor.py`)
+   - **Configuration Rule (for `starts_with(http.request.uri.path, "/kachiwar/")`):**
+     - Disable **Rocket Loader**, **Auto Minify**, **Email Address Obfuscation**, and **Polish** so Emscripten/UE JS loaders and Wasm binaries are never altered.
+3. **WebSockets (Network -> WebSockets: ON):**
+   - Enables browser UE 5.9 Wasm datagrams over **`wss://www.pcworth.com/kachiwar/udp?to=<PUBLIC_IP>:<PORT>`** through Cloudflare's orange-cloud proxy on port 443.
+4. **Grey-Cloud DNS-Only Record for Native Windows/Mac UDP (`7777-7800/udp`):**
+   - Cloudflare orange-cloud proxies HTTP/HTTPS/WebSockets only — **NOT raw UDP**.
+   - Create a **DNS-only (grey-cloud)** A-record such as `game.pcworth.com -> <PUBLIC_IP>` (and set `PUBLIC_HOST=<PUBLIC_IP>` on `server.mjs` because UE 5.9 Wasm `FInternetAddrWasm::SetIp` expects IPv4 literals).
+   - Native Windows/Mac clients connect via direct UDP `<PUBLIC_IP>:7777-7800`, while Browser clients play through Cloudflare orange-cloud `wss://www.pcworth.com/kachiwar/udp`!
+
+### Step 4 — Verify Production Endpoints
+
 ```bash
-chmod +x Tools/OnlineServer/start_dedicated_server.sh
-SERVER_BIN=/opt/kachiwars-server/KachiWarsServer.sh \
-API_URL=http://127.0.0.1:8090 \
-PUBLIC_ENDPOINT=kachiwars.simsotech.com:7777 \
-ROOM_NAME="Kachi Wars Official #1" \
-./Tools/OnlineServer/start_dedicated_server.sh
-```
+# 1. Subpath trailing-slash redirect
+curl -I https://www.pcworth.com/kachiwar
+# Expect: 301 or 302 -> Location: /kachiwar/
 
-The server registers via `POST /api/rooms/register`, sends live player/phase heartbeats via `PUT /api/rooms/:id/heartbeat`, and removes itself cleanly on shutdown (`DELETE /api/rooms/:id`). Rooms silent for > 25 seconds are automatically pruned.
-
----
-
-## 3. Production Nginx Setup (`kachiwars.simsotech.com`)
-
-UE 5.9 Wasm requires **Cross-Origin Isolation** (`COOP` + `COEP`) so `SharedArrayBuffer` and WebGPU pthreads work in browsers, plus WebSocket upgrade headers for `/ws-relay`.
-
-```bash
-sudo cp Tools/OnlineServer/nginx-kachiwars-wasm.conf /etc/nginx/sites-available/kachiwars
-sudo ln -sf /etc/nginx/sites-available/kachiwars /etc/nginx/sites-enabled/kachiwars
-sudo nginx -t && sudo systemctl reload nginx
-sudo certbot --nginx -d kachiwars.simsotech.com
-```
-
-Verify headers after deploying:
-```bash
-curl -I https://kachiwars.simsotech.com/play/
+# 2. Cross-Origin Isolation headers strictly on /kachiwar/
+curl -I https://www.pcworth.com/kachiwar/
 # Expect:
 #   Cross-Origin-Opener-Policy: same-origin
 #   Cross-Origin-Embedder-Policy: require-corp
 #   Cross-Origin-Resource-Policy: cross-origin
+
+# 3. Live Online Health + Matchmaking API
+curl -s https://www.pcworth.com/kachiwar/api/health
+# Expect: {"ok":true,"basePath":"/kachiwar","matchmakingQueued":0,"wsRelayPath":"/kachiwar/udp",...}
+
+# 4. Verify PC Worth store root `/` does NOT carry COEP (store stays untouched!)
+curl -I https://www.pcworth.com/
 ```
 
 ---
 
-## 4. Deploying a UE 5.9 Wasm Build into `wasm-dist/`
+## 2. Docker Compose Deployment
 
-Follow Epic Games' official guide (*Getting Started with UE 5.9 on the Web (Wasm)*, tutorial `k8z03`):
+### Option A: Behind Existing `www.pcworth.com` Nginx / Cloudflare Proxy
 
-1. **Install Unreal Engine 5.9 (Preview/Release)** via the Epic Games Launcher (ensure the **Wasm** target platform is checked under Engine Installation Options).
-2. **Install Emscripten `6.0.10` & set `WASM_EMSDK_ROOT`** on Windows:
+```bash
+cd Tools/OnlineServer
+
+PUBLIC_HOST=203.0.113.10 \
+PUBLIC_ORIGIN=https://www.pcworth.com/kachiwar \
+BASE_PATH=/kachiwar \
+DEFAULT_DEDICATED_ENDPOINT=203.0.113.10:7777 \
+WS_RELAY_TARGET_HOST=host.docker.internal \
+MATCHMAKING_AUTO_START_SEC=6 \
+docker compose up -d --build
+```
+
+### Option B: Standalone HTTPS + WSS with Built-in Caddy (`--profile tls`)
+
+```bash
+cd Tools/OnlineServer
+
+PUBLIC_HOST=203.0.113.10 \
+KACHIWARS_DOMAIN=www.pcworth.com \
+PUBLIC_ORIGIN=https://www.pcworth.com/kachiwar \
+BASE_PATH=/kachiwar \
+DEFAULT_DEDICATED_ENDPOINT=203.0.113.10:7777 \
+WS_RELAY_TARGET_HOST=host.docker.internal \
+docker compose --profile tls up -d --build
+```
+
+*(Testing on a bare Public IP without a domain yet? Use free `sslip.io` — e.g. `KACHIWARS_DOMAIN=203-0-113-10.sslip.io` — for instant trusted Let's Encrypt HTTPS.)*
+
+### Option C: Local Native Node.js 20+ (Zero Dependencies, No `npm install`)
+
+```bash
+cd Tools/OnlineServer
+PORT=8090 BASE_PATH=/kachiwar PUBLIC_HOST=127.0.0.1 node server.mjs
+```
+
+Verify locally:
+- Wasm WebGPU: `http://127.0.0.1:8090/kachiwar/` (and legacy `http://127.0.0.1:8090/play/`)
+- Health API: `http://127.0.0.1:8090/kachiwar/api/health` (and legacy `http://127.0.0.1:8090/api/health`)
+
+---
+
+## 3. League-of-Legends-Style Matchmaking Queue & Dedicated Servers
+
+### Matchmaking API Endpoints (mounted at BOTH `/kachiwar/api/matchmaking/*` and `/api/matchmaking/*`)
+
+| Endpoint | Request | Behavior |
+| :--- | :--- | :--- |
+| `POST /kachiwar/api/matchmaking/join` | `{ playerId, playerName, classId, teamSize, killLimit, fillBots, mapName }` | Immediately returns `status: "matched"` if an open compatible `LOBBY` room exists. Otherwise enqueues into bucket `${mapName}:${teamSize}:${killLimit}` and auto-allocates a Dedicated Server when `>= min(2, teamSize * 2)` players queue OR after `MATCHMAKING_AUTO_START_SEC` (default `6s` when `fillBots !== false`). |
+| `GET /kachiwar/api/matchmaking/status?playerId=<id>` | Query param `playerId` | Returns `{ ok, status: "queued" \| "matched" \| "idle", queueCount, targetPlayers, elapsedSec, message, room }`. Matched rooms are retained for 45s so every polling client receives the assignment cleanly. |
+| `POST /kachiwar/api/matchmaking/leave` | `{ playerId }` | Removes the player from the queue/match table and returns `{ ok: true, removed }`. |
+
+If `!dedicatedCapable`, queued players remain in `status: "queued"` and are **instantly matched** the moment any host creates or registers a compatible room via `POST /kachiwar/api/rooms`, `POST /kachiwar/api/rooms/create`, or `POST /kachiwar/api/rooms/register` (or their root `/api/*` equivalents).
+
+### Dedicated Server Hosting Modes
+
+| Mode | Trigger Env Var | Behavior on **FIND MATCH** / **HOST CUSTOM LOBBY** |
+| :--- | :--- | :--- |
+| **1. Auto-Spawn Dedicated** *(Recommended)* | `DEDICATED_SERVER_BIN=/opt/kachiwars/dedicated/KachiWarsServer.sh` | Allocates a free UDP port (`7777..7800`), spawns a headless `KachiWarsServer` process with `-KWOnline=1 -KWLobby=1 -KWApiUrl=...`, auto-cleans on exit, returns `mode: "dedicated"`. |
+| **2. Fixed Dedicated Slot** | `DEFAULT_DEDICATED_ENDPOINT=203.0.113.10:7777` | Routes matched/hosted players directly to your always-on Dedicated Server on `:7777` and returns `mode: "dedicated"`. |
+| **3. Listen-Host Registry** | *(neither set — default)* | Registers native Windows/Mac listen hosts in the live Online Room Browser and matches queued players to them; returns `mode: "listen"`. |
+
+---
+
+## 4. Native UE 5.9 Wasm WebSocket-to-UDP Relay (`/kachiwar/udp` & `/udp`)
+
+UE 5.9 Wasm (`SocketSubsystemWasm.cpp`) tunnels UDP datagrams over WebSockets to `<WebRelay>/udp?to=<ipv4>:<port>`:
+- When served from `https://www.pcworth.com/kachiwar/`, the Wasm page passes `-WebRelay=www.pcworth.com/kachiwar`, so browser clients automatically open **`wss://www.pcworth.com/kachiwar/udp?to=<PUBLIC_IP>:<PORT>`** on port 443!
+- **`server.mjs`** handles `/kachiwar/udp`, `/kachiwar/ws-relay`, `/udp`, and `/ws-relay` simultaneously with zero extra framing bytes (`1 WS binary 0x2 frame === 1 raw UDP datagram`).
+- **Hairpin NAT Avoidance:** Targets matching `PUBLIC_HOST` on dedicated ports (`7777-7800`) transparently route locally to `127.0.0.1:<port>` (or `WS_RELAY_TARGET_HOST` in Docker).
+- **SSRF Protection:** Targets outside `ALLOWED_RELAY_HOSTS` or outside `DEDICATED_PORT_MIN..DEDICATED_PORT_MAX` are rejected with `403 Forbidden`.
+
+---
+
+## 5. Deploying a UE 5.9 Wasm Build into `wasm-dist/`
+
+1. **Install Emscripten `6.0.10` & verify UE 5.9 Wasm SDK** (Windows PowerShell):
    ```powershell
    powershell -ExecutionPolicy Bypass -File Tools\Wasm\setup_emsdk_6_0_10.ps1
    ```
-3. **Package KachiWarsUE for Wasm** (builds, cooks, archives, and copies straight into `Tools\OnlineServer\wasm-dist\`):
+2. **Package KachiWarsUE for Wasm** (copies output directly into `Tools\OnlineServer\wasm-dist\`):
    ```powershell
    powershell -ExecutionPolicy Bypass -File Tools\Wasm\package_wasm.ps1 -Config Shipping
    ```
-4. **Deploy to `simso-main`**:
-   Copy the contents of `Tools/OnlineServer/wasm-dist/` (`index.html`, `*.wasm`, `*.js`, `*.data`, plus any pre-compressed `*.br` / `*.gz` assets) into `Tools/OnlineServer/wasm-dist/` on `simso-main`.
-   - `server.mjs` detects `wasm-dist/index.html` immediately (no container restart needed — `/api/health` switches to `"wasmReady": true`).
-   - Open **`https://kachiwars.simsotech.com/play/`** (or `http://127.0.0.1:8090/play/` locally) in Chrome/Edge/Firefox with WebGPU enabled!
+3. **Upload to your public server**:
+   ```bash
+   rsync -avz --delete Tools/OnlineServer/wasm-dist/ root@203.0.113.10:/opt/kachiwars/wasm-dist/
+   ```
+   - `server.mjs` detects `wasm-dist/index.html` immediately without restart (`/kachiwar/api/health` flips to `"wasmReady": true`).
+   - Play live at **`https://www.pcworth.com/kachiwar/`**!
 
 ---
 
-## 5. Standalone Python WebSocket-to-UDP Relay (`ws_relay.py`)
+## 6. Firewall & Cloud Security Group Checklist
 
-Node's `server.mjs` already includes a built-in RFC-6455 `/ws-relay` endpoint. If you prefer running a standalone Python relay matching Epic's tutorial (`ws_relay.py`), zero external pip packages are required:
-
-```bash
-python3 Tools/OnlineServer/ws_relay.py \
-  --listen-host 0.0.0.0 \
-  --listen-port 8091 \
-  --udp-host 127.0.0.1 \
-  --udp-port 7777 \
-  --port-min 7777 \
-  --port-max 7799
-```
-
-Both Node's `/ws-relay` and `ws_relay.py` enforce an **SSRF target allowlist** (only loopback or explicitly configured dedicated server hosts within the `7777-7799` UDP port range) and close idle sockets after 60 seconds.
+| Port / Protocol | Purpose | Cloudflare Proxied? |
+| :--- | :--- | :--- |
+| `80/tcp` & `443/tcp` | Public HTTPS `/kachiwar/*`, `/kachiwar/api/*`, WSS `/kachiwar/udp` | Yes (orange-cloud) |
+| `7777-7800/udp` | Direct UDP for native Windows/Mac UE game clients | **NO** (direct IP or grey-cloud `game.pcworth.com`) |
+| `8090/tcp` | Upstream Node server (open only to reverse proxy / internal network) | Internal / LAN only |
 
 ---
 
-## 6. Environment Variable Reference (`server.mjs`)
+## 7. Environment Variable Reference (`server.mjs`)
 
 | Variable | Default | Description |
 | :--- | :--- | :--- |
 | `HOST` | `0.0.0.0` | HTTP/WS bind address |
 | `PORT` | `8090` | HTTP/WS listen port |
-| `PUBLIC_HOST` | *(from `Host` header)* | Public hostname/IP used when formatting `connectEndpoint` |
-| `PUBLIC_ORIGIN` | *(auto `ws://`/`wss://`)* | Explicit public origin (e.g. `https://kachiwars.simsotech.com`) for `wsRelayUrl` |
-| `DEDICATED_SERVER_BIN` | *(empty)* | Mode 1: path to headless UE `KachiWarsServer` binary to spawn per room |
+| `BASE_PATH` | `/kachiwar` | Subpath mount prefix (normalized `/<name>`; set `""` to disable subpath mount; legacy `/play/`, `/api/*`, `/udp`, `/ws-relay` always remain active) |
+| `PUBLIC_HOST` | *(from `Host` header)* | Server's **Public IPv4** for `connectEndpoint` (automatically allowlisted & hairpin-NAT bypassed to `127.0.0.1`) |
+| `PUBLIC_ORIGIN` | *(auto `http`/`https`)* | Full public URL (e.g. `https://www.pcworth.com/kachiwar`) used for `wsRelayUrl` |
+| `DEDICATED_SERVER_BIN` | *(empty)* | Mode 1: path to headless UE `KachiWarsServer` binary to spawn per match/room |
 | `DEDICATED_SERVER_EXTRA_ARGS` | *(empty)* | Extra CLI flags appended to spawned dedicated server processes |
-| `DEDICATED_PORT_MIN` / `MAX` | `7777` / `7799` | Dedicated server UDP port pool and `/ws-relay` allowed port range |
-| `DEFAULT_DEDICATED_ENDPOINT` | *(empty)* | Mode 2: always-on dedicated server endpoint (`host:port`) |
-| `WS_RELAY_TARGET_HOST` | *(auto)* | Internal UDP host `/ws-relay` connects to (e.g. `host.docker.internal` or `127.0.0.1`) |
-| `WS_RELAY_ALLOWED_HOSTS` | `127.0.0.1,localhost,::1` | Extra comma-separated SSRF-allowed relay target hosts |
+| `DEDICATED_PORT_MIN` / `MAX` | `7777` / `7800` | Dedicated server UDP port pool and `/udp` + `/ws-relay` allowed port range |
+| `DEFAULT_DEDICATED_ENDPOINT` | *(empty)* | Mode 2: always-on dedicated server endpoint (`<ipv4>:7777`) |
+| `MATCHMAKING_AUTO_START_SEC` | `6` | Seconds before a solo/partial queue (`fillBots: true`) auto-spawns a Dedicated Arena |
+| `MATCHMAKING_STALE_MS` | `90000` | Evict queued players who stopped polling `/api/matchmaking/status` |
+| `WS_RELAY_TARGET_HOST` | *(auto `127.0.0.1`)* | Internal UDP destination when proxying `PUBLIC_HOST` (`host.docker.internal` in Docker) |
+| `ALLOWED_RELAY_HOSTS` | `127.0.0.1,localhost,::1` (+ `PUBLIC_HOST`) | Comma-separated SSRF-allowed UDP relay target hosts (legacy alias: `WS_RELAY_ALLOWED_HOSTS`) |
 | `WS_RELAY_IDLE_MS` | `60000` | WebSocket-to-UDP idle disconnect timeout in ms |
-| `ROOM_STALE_MS` | `25000` | Heartbeat expiration threshold in ms |
+| `ROOM_STALE_MS` | `25000` | Room heartbeat expiration threshold in ms |
 | `WASM_DIST_DIR` | `./wasm-dist` | Directory containing packaged UE 5.9 Wasm files |
