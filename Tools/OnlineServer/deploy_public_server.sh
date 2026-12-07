@@ -1,29 +1,34 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Kachi Wars — 1-Command Ubuntu/Debian Public Multiplayer Server Installer
+# Kachi Wars — 1-Command Ubuntu/Debian Two-App Simso Production Installer (v2.0)
 # ==============================================================================
 # Production URL target: https://www.pcworth.com/kachiwar (default BASE_PATH=/kachiwar)
 #
 # Installs and configures:
-#   - Node.js 20+ runtime & zero-dependency Kachi Wars Online Server (server.mjs)
+#   - Node.js 22 LTS runtime & zero-dependency Kachi Wars Server (server.mjs v2.0.0)
+#   - App A (LoL-Style Web Lobby SPA): Tools/LobbyWeb/dist -> /opt/kachiwars/lobby-dist
+#   - App B (UE 5.9 WASM WebGPU Engine): wasm-dist/ -> /opt/kachiwars/wasm-dist
+#   - Persistent JSON database directory -> /opt/kachiwars/data
+#   - Strong HMAC-SHA256 KW_AUTH_SECRET & KW_JWT_SECRET in /opt/kachiwars/server.env
 #   - Caddy v2 HTTPS/WSS reverse proxy (automatic Let's Encrypt or local TLS)
-#   - /opt/kachiwars directory layout & kachiwars system service user
 #   - /etc/systemd/system/kachiwars-server.service (auto-start on boot)
 #   - UFW firewall rules: 22/tcp, 80/tcp, 443/tcp, 8090/tcp, 7777:7800/udp
-#   - Live health verification on both /api/health and <BASE_PATH>/api/health
+#   - Live verification of /kachiwar/api/health, /kachiwar/, and /kachiwar/engine/
 #
-# Usage (Production https://www.pcworth.com/kachiwar):
+# Usage (Simso Production behind www.pcworth.com Nginx/Cloudflare):
 #   sudo bash deploy_public_server.sh \
-#     --public-ip 203.0.113.10 \
+#     --public-ip 100.84.133.34 \
 #     --public-url https://www.pcworth.com/kachiwar \
 #     --base-path /kachiwar \
-#     --dedicated-bin /opt/kachiwars/dedicated/KachiWarsServer.sh
+#     --auth-secret "$(openssl rand -hex 32)" \
+#     --skip-caddy
 #
-# Usage (Standalone domain or free sslip.io trusted HTTPS):
+# Usage (Standalone HTTPS + Auto-Spawn Linux Dedicated Server):
 #   sudo bash deploy_public_server.sh \
-#     --public-ip 203.0.113.10 \
-#     --domain 203-0-113-10.sslip.io \
-#     --base-path /kachiwar
+#     --public-ip 100.84.133.34 \
+#     --public-url https://www.pcworth.com/kachiwar \
+#     --orchestrator-mode process \
+#     --dedicated-bin /opt/kachiwars/dedicated/KachiWarsServer.sh
 # ==============================================================================
 
 set -euo pipefail
@@ -35,7 +40,15 @@ PUBLIC_URL=""
 DOMAIN=""
 BASE_PATH="/kachiwar"
 BASE_PATH_EXPLICIT="0"
+LOBBY_DIST_SRC=""
+WASM_DIST_SRC=""
+BUILD_LOBBY="0"
+AUTH_SECRET=""
+JWT_SECRET=""
+ORCHESTRATOR_MODE=""
 DEDICATED_BIN=""
+DEDICATED_DOCKER_IMAGE="kachiwars-dedi:latest"
+AGONES_ALLOCATOR_URL=""
 DEFAULT_ENDPOINT=""
 PORT="8090"
 MATCHMAKING_AUTO_START_SEC="6"
@@ -45,27 +58,40 @@ SKIP_CADDY="0"
 
 usage() {
   cat <<'EOF'
-Kachi Wars Public Server Setup (Ubuntu/Debian)
+Kachi Wars Two-App Public Server Setup (Ubuntu/Debian — server.mjs v2.0.0)
 
 Required:
-  --public-ip <IP>                Public IPv4 address of this server (e.g. 203.0.113.10)
+  --public-ip <IP>                 Public IPv4 address of this server (e.g. 100.84.133.34)
 
 Optional:
-  --public-url <URL>              Full public URL (e.g. https://www.pcworth.com/kachiwar).
-                                  Automatically derives PUBLIC_ORIGIN, DOMAIN, and BASE_PATH.
-  --base-path <PATH>              Subpath mount prefix (default: /kachiwar; "" disables subpath)
-  --domain <DOMAIN>               Public domain for Caddy automatic Let's Encrypt HTTPS/WSS
-                                  (e.g. www.pcworth.com or 203-0-113-10.sslip.io).
-                                  If omitted, Caddy serves https://<PUBLIC_IP> with tls internal.
-  --dedicated-bin <PATH>          Path to Linux UE Dedicated Server executable/wrapper
-                                  (e.g. /opt/kachiwars/dedicated/KachiWarsServer.sh) for Mode 1 auto-spawn.
-  --default-endpoint <IP:PORT>    Always-on Dedicated Server endpoint (e.g. 203.0.113.10:7777) for Mode 2.
-  --port <PORT>                   Internal Node HTTP/WS listen port (default: 8090)
-  --matchmaking-auto-start <SEC>  Seconds before solo/partial queue auto-starts with bots (default: 6)
-  --acme-email <EMAIL>            Email for Let's Encrypt certificate notifications (optional)
-  --skip-caddy                    Skip installing/configuring Caddy (use when behind existing www.pcworth.com Nginx)
-  --skip-ufw                      Skip modifying UFW firewall rules
-  -h, --help                      Show this help message
+  --public-url <URL>               Full public URL (e.g. https://www.pcworth.com/kachiwar).
+                                   Automatically derives PUBLIC_ORIGIN, DOMAIN, and BASE_PATH.
+  --base-path <PATH>               Subpath mount prefix (default: /kachiwar; "" disables subpath)
+  --domain <DOMAIN>                Public domain for Caddy automatic Let's Encrypt HTTPS/WSS
+                                   (e.g. www.pcworth.com or 100-84-133-34.sslip.io).
+  --lobby-dist <DIR>               Path to built App A LobbyWeb/dist directory
+                                   (auto-detects ../LobbyWeb/dist or ./lobby-dist).
+  --build-lobby                    Force rebuilding ../LobbyWeb via npm ci && npm run build.
+  --wasm-dist <DIR>                Path to packaged App B UE 5.9 wasm-dist directory
+                                   (default: ./wasm-dist alongside this script).
+  --auth-secret <SECRET>           Shared HMAC-SHA256 KW_AUTH_SECRET for match tokens &
+                                   /api/internal/match-result (auto-generated if omitted).
+  --jwt-secret <SECRET>            Optional KW_JWT_SECRET for App A auth sessions
+                                   (auto-generated if omitted).
+  --orchestrator-mode <MODE>       Dedicated server orchestrator: none | process | docker | agones
+                                   (auto-set to `process` when --dedicated-bin is provided).
+  --dedicated-bin <PATH>           Path to Linux UE Dedicated Server executable/wrapper
+                                   (e.g. /opt/kachiwars/dedicated/KachiWarsServer.sh).
+  --dedicated-docker-image <IMG>   Docker image for ORCHESTRATOR_MODE=docker
+                                   (default: kachiwars-dedi:latest).
+  --agones-allocator-url <URL>     Agones allocator URL for ORCHESTRATOR_MODE=agones.
+  --default-endpoint <IP:PORT>     Always-on Dedicated Server endpoint (e.g. 100.84.133.34:7777).
+  --port <PORT>                    Internal Node HTTP/WS listen port (default: 8090)
+  --matchmaking-auto-start <SEC>   Seconds before solo/partial queue auto-starts (default: 6)
+  --acme-email <EMAIL>             Email for Let's Encrypt certificate notifications (optional)
+  --skip-caddy                     Skip installing/configuring Caddy (behind existing Nginx)
+  --skip-ufw                       Skip modifying UFW firewall rules
+  -h, --help                       Show this help message
 EOF
 }
 
@@ -88,8 +114,40 @@ while [[ $# -gt 0 ]]; do
       DOMAIN="${2:-}"
       shift 2
       ;;
+    --lobby-dist)
+      LOBBY_DIST_SRC="${2:-}"
+      shift 2
+      ;;
+    --build-lobby)
+      BUILD_LOBBY="1"
+      shift 1
+      ;;
+    --wasm-dist)
+      WASM_DIST_SRC="${2:-}"
+      shift 2
+      ;;
+    --auth-secret)
+      AUTH_SECRET="${2:-}"
+      shift 2
+      ;;
+    --jwt-secret)
+      JWT_SECRET="${2:-}"
+      shift 2
+      ;;
+    --orchestrator-mode)
+      ORCHESTRATOR_MODE="${2:-}"
+      shift 2
+      ;;
     --dedicated-bin)
       DEDICATED_BIN="${2:-}"
+      shift 2
+      ;;
+    --dedicated-docker-image)
+      DEDICATED_DOCKER_IMAGE="${2:-kachiwars-dedi:latest}"
+      shift 2
+      ;;
+    --agones-allocator-url)
+      AGONES_ALLOCATOR_URL="${2:-}"
       shift 2
       ;;
     --default-endpoint)
@@ -149,6 +207,25 @@ if [[ ! -f "${SCRIPT_DIR}/server.mjs" ]]; then
   exit 1
 fi
 
+# Resolve orchestrator mode default cleanly
+if [[ -z "${ORCHESTRATOR_MODE}" ]]; then
+  if [[ -n "${AGONES_ALLOCATOR_URL}" ]]; then
+    ORCHESTRATOR_MODE="agones"
+  elif [[ -n "${DEDICATED_BIN}" ]]; then
+    ORCHESTRATOR_MODE="process"
+  else
+    ORCHESTRATOR_MODE="none"
+  fi
+fi
+
+case "${ORCHESTRATOR_MODE}" in
+  none|process|docker|agones) ;;
+  *)
+    echo "ERROR: Invalid --orchestrator-mode '${ORCHESTRATOR_MODE}'. Must be none|process|docker|agones." >&2
+    exit 1
+    ;;
+esac
+
 # Derive DOMAIN and BASE_PATH from --public-url when supplied (e.g. https://www.pcworth.com/kachiwar)
 PUBLIC_URL="${PUBLIC_URL%/}"
 if [[ -n "${PUBLIC_URL}" ]]; then
@@ -184,20 +261,22 @@ else
 fi
 
 echo "================================================================"
-echo " Kachi Wars Public Multiplayer Server Deployment"
+echo " Kachi Wars Two-App Simso Production Deployment (v2.0.0)"
 echo " Public IP     : ${PUBLIC_IP}"
 echo " Public URL    : ${PUBLIC_ORIGIN}/"
+echo " Engine URL    : ${PUBLIC_ORIGIN}/engine/"
 echo " Base Path     : ${BASE_PATH:-<root only>}"
 echo " HTTPS Domain  : ${DOMAIN:-<none — using https://${PUBLIC_IP} with tls internal>}"
 echo " Node Port     : ${PORT}"
-echo " Dedicated Bin : ${DEDICATED_BIN:-<not configured yet>}"
+echo " Orchestrator  : ${ORCHESTRATOR_MODE}"
+echo " Dedicated Bin : ${DEDICATED_BIN:-<not configured>}"
 echo " Default Slot  : ${DEFAULT_ENDPOINT:-<none>}"
 echo "================================================================"
 
 # ------------------------------------------------------------------------------
 # 1. Install prerequisites + Node.js 20+
 # ------------------------------------------------------------------------------
-echo "[1/6] Checking base packages and Node.js 20+..."
+echo "[1/7] Checking base packages and Node.js 20+..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq ca-certificates curl gnupg debian-keyring debian-archive-keyring apt-transport-https ufw
@@ -229,7 +308,7 @@ NODE_BIN="$(command -v node)"
 # 2. Install Caddy v2 (automatic HTTPS + WSS reverse proxy)
 # ------------------------------------------------------------------------------
 if [[ "${SKIP_CADDY}" != "1" ]]; then
-  echo "[2/6] Checking Caddy v2..."
+  echo "[2/7] Checking Caddy v2..."
   if ! command -v caddy >/dev/null 2>&1; then
     echo "      Installing official Caddy v2 package..."
     curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' \
@@ -241,21 +320,62 @@ if [[ "${SKIP_CADDY}" != "1" ]]; then
   fi
   echo "      Caddy version: $(caddy version)"
 else
-  echo "[2/6] Skipping Caddy install/configuration (--skip-caddy)."
+  echo "[2/7] Skipping Caddy install/configuration (--skip-caddy)."
 fi
 
 # ------------------------------------------------------------------------------
-# 3. Create /opt/kachiwars layout & copy server files
+# 3. Resolve & optionally build App A (LobbyWeb/dist) and App B (wasm-dist)
 # ------------------------------------------------------------------------------
-echo "[3/6] Creating /opt/kachiwars directory layout..."
+echo "[3/7] Preparing App A (LobbyWeb/dist) and App B (wasm-dist)..."
+LOBBY_SRC_REPO="$(cd "${SCRIPT_DIR}/.." && pwd)/LobbyWeb"
+
+if [[ "${BUILD_LOBBY}" == "1" ]] || { [[ -z "${LOBBY_DIST_SRC}" ]] && [[ -f "${LOBBY_SRC_REPO}/package.json" ]] && [[ ! -f "${LOBBY_SRC_REPO}/dist/index.html" ]]; }; then
+  if [[ -f "${LOBBY_SRC_REPO}/package.json" ]]; then
+    echo "      Building App A (Tools/LobbyWeb)..."
+    (
+      cd "${LOBBY_SRC_REPO}"
+      if [[ -f package-lock.json ]]; then
+        npm ci --no-audit --no-fund
+      else
+        npm install --no-audit --no-fund
+      fi
+      npm run build
+    )
+  else
+    echo "      WARNING: --build-lobby requested, but ${LOBBY_SRC_REPO}/package.json was not found." >&2
+  fi
+fi
+
+if [[ -z "${LOBBY_DIST_SRC}" ]]; then
+  for candidate in "${LOBBY_SRC_REPO}/dist" "${SCRIPT_DIR}/lobby-dist"; do
+    if [[ -f "${candidate}/index.html" ]]; then
+      LOBBY_DIST_SRC="${candidate}"
+      break
+    fi
+  done
+fi
+
+if [[ -z "${WASM_DIST_SRC}" ]]; then
+  WASM_DIST_SRC="${SCRIPT_DIR}/wasm-dist"
+fi
+
+# ------------------------------------------------------------------------------
+# 4. Create /opt/kachiwars layout, secrets & copy Two-App server files
+# ------------------------------------------------------------------------------
+echo "[4/7] Creating /opt/kachiwars directory layout & syncing artifacts..."
 if ! id -u kachiwars >/dev/null 2>&1; then
   useradd --system --home-dir /opt/kachiwars --shell /usr/sbin/nologin kachiwars
 fi
 
-mkdir -p /opt/kachiwars/server /opt/kachiwars/wasm-dist /opt/kachiwars/dedicated
+mkdir -p \
+  /opt/kachiwars/server \
+  /opt/kachiwars/lobby-dist \
+  /opt/kachiwars/wasm-dist \
+  /opt/kachiwars/data \
+  /opt/kachiwars/dedicated
 
 cp -f "${SCRIPT_DIR}/server.mjs" /opt/kachiwars/server/server.mjs
-for optional_file in package.json ws_relay.py start_dedicated_server.sh Caddyfile nginx-kachiwars-wasm.conf; do
+for optional_file in package.json ws_relay.py start_dedicated_server.sh Caddyfile nginx-kachiwars-wasm.conf docker-compose.simso.yml; do
   if [[ -f "${SCRIPT_DIR}/${optional_file}" ]]; then
     cp -f "${SCRIPT_DIR}/${optional_file}" "/opt/kachiwars/server/${optional_file}"
   fi
@@ -265,9 +385,37 @@ if [[ -f /opt/kachiwars/server/start_dedicated_server.sh ]]; then
   chmod +x /opt/kachiwars/server/start_dedicated_server.sh
 fi
 
-if [[ -d "${SCRIPT_DIR}/wasm-dist" ]] && [[ -n "$(ls -A "${SCRIPT_DIR}/wasm-dist" 2>/dev/null || true)" ]]; then
-  echo "      Syncing existing wasm-dist/ into /opt/kachiwars/wasm-dist/..."
-  cp -a "${SCRIPT_DIR}/wasm-dist/." /opt/kachiwars/wasm-dist/
+if [[ -n "${LOBBY_DIST_SRC}" && -d "${LOBBY_DIST_SRC}" && -n "$(ls -A "${LOBBY_DIST_SRC}" 2>/dev/null || true)" ]]; then
+  echo "      Syncing App A LobbyWeb/dist (${LOBBY_DIST_SRC}) -> /opt/kachiwars/lobby-dist/..."
+  rm -rf /opt/kachiwars/lobby-dist/*
+  cp -a "${LOBBY_DIST_SRC}/." /opt/kachiwars/lobby-dist/
+else
+  echo "      WARNING: App A LobbyWeb/dist not found yet; /opt/kachiwars/lobby-dist/ left empty." >&2
+fi
+
+if [[ -d "${WASM_DIST_SRC}" && -n "$(ls -A "${WASM_DIST_SRC}" 2>/dev/null || true)" ]]; then
+  echo "      Syncing App B wasm-dist (${WASM_DIST_SRC}) -> /opt/kachiwars/wasm-dist/..."
+  rm -rf /opt/kachiwars/wasm-dist/*
+  cp -a "${WASM_DIST_SRC}/." /opt/kachiwars/wasm-dist/
+else
+  echo "      Note: App B wasm-dist/ is empty; upload packaged UE 5.9 Wasm files into /opt/kachiwars/wasm-dist/."
+fi
+
+# Preserve existing KW_AUTH_SECRET / KW_JWT_SECRET on upgrade unless overridden
+if [[ -z "${AUTH_SECRET}" && -f /opt/kachiwars/server.env ]]; then
+  AUTH_SECRET="$(grep -E '^KW_AUTH_SECRET=' /opt/kachiwars/server.env | head -n1 | cut -d= -f2- || true)"
+fi
+if [[ -z "${AUTH_SECRET}" ]]; then
+  AUTH_SECRET="$("${NODE_BIN}" -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")"
+  echo "      Generated new 256-bit KW_AUTH_SECRET in /opt/kachiwars/server.env."
+fi
+
+if [[ -z "${JWT_SECRET}" && -f /opt/kachiwars/server.env ]]; then
+  JWT_SECRET="$(grep -E '^KW_JWT_SECRET=' /opt/kachiwars/server.env | head -n1 | cut -d= -f2- || true)"
+fi
+if [[ -z "${JWT_SECRET}" ]]; then
+  JWT_SECRET="$("${NODE_BIN}" -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")"
+  echo "      Generated new 256-bit KW_JWT_SECRET in /opt/kachiwars/server.env."
 fi
 
 ALLOWED_HOSTS="127.0.0.1,localhost,::1,${PUBLIC_IP}"
@@ -276,35 +424,42 @@ if [[ -n "${DOMAIN}" ]]; then
 fi
 
 cat > /opt/kachiwars/server.env <<EOF
-# Kachi Wars Online Server Environment (managed by deploy_public_server.sh)
+# Kachi Wars Two-App Online Server v2.0.0 Environment (managed by deploy_public_server.sh)
 NODE_ENV=production
 HOST=0.0.0.0
 PORT=${PORT}
 BASE_PATH=${BASE_PATH}
 PUBLIC_HOST=${PUBLIC_IP}
 PUBLIC_ORIGIN=${PUBLIC_ORIGIN}
-DEDICATED_PORT_MIN=7777
-DEDICATED_PORT_MAX=7800
+KW_AUTH_SECRET=${AUTH_SECRET}
+KW_JWT_SECRET=${JWT_SECRET}
+ORCHESTRATOR_MODE=${ORCHESTRATOR_MODE}
+DEDICATED_DOCKER_IMAGE=${DEDICATED_DOCKER_IMAGE}
 DEDICATED_SERVER_BIN=${DEDICATED_BIN}
 DEFAULT_DEDICATED_ENDPOINT=${DEFAULT_ENDPOINT}
+AGONES_ALLOCATOR_URL=${AGONES_ALLOCATOR_URL}
+DEDICATED_PORT_MIN=7777
+DEDICATED_PORT_MAX=7800
 MATCHMAKING_AUTO_START_SEC=${MATCHMAKING_AUTO_START_SEC}
 ALLOWED_RELAY_HOSTS=${ALLOWED_HOSTS}
 WS_RELAY_ALLOWED_HOSTS=${ALLOWED_HOSTS}
 WS_RELAY_IDLE_MS=60000
 ROOM_STALE_MS=25000
+LOBBY_DIST_DIR=/opt/kachiwars/lobby-dist
 WASM_DIST_DIR=/opt/kachiwars/wasm-dist
+DATA_DIR=/opt/kachiwars/data
 EOF
 
 chown -R kachiwars:kachiwars /opt/kachiwars
 chmod 640 /opt/kachiwars/server.env
 
 # ------------------------------------------------------------------------------
-# 4. Write systemd service & Caddyfile
+# 5. Write systemd service & Two-App Caddyfile
 # ------------------------------------------------------------------------------
-echo "[4/6] Writing /etc/systemd/system/kachiwars-server.service..."
+echo "[5/7] Writing /etc/systemd/system/kachiwars-server.service..."
 cat > /etc/systemd/system/kachiwars-server.service <<EOF
 [Unit]
-Description=Kachi Wars Online Lobby, Matchmaking, UE 5.9 UDP Relay & Wasm Host
+Description=Kachi Wars Two-App Simso Server (App A Lobby, App B UE 5.9 WASM, WS Hub, Matchmaking & UDP Relay)
 After=network-online.target
 Wants=network-online.target
 
@@ -327,13 +482,17 @@ EOF
 
 if [[ "${SKIP_CADDY}" != "1" ]]; then
   echo "      Writing /etc/caddy/Caddyfile..."
-  WS_PATHS="/udp /udp/ /ws-relay /ws-relay/"
+  WS_PATHS="/udp /udp/ /ws-relay /ws-relay/ /ws-lobby /ws-lobby/"
   API_PATHS="/api/*"
-  REDIR_LINE=""
+  ENGINE_PATHS="/engine/*"
+  REDIR_LINES="	redir /engine /engine/ 301"
   if [[ -n "${BASE_PATH}" ]]; then
-    WS_PATHS="${BASE_PATH}/udp ${BASE_PATH}/udp/ ${BASE_PATH}/ws-relay ${BASE_PATH}/ws-relay/ ${WS_PATHS}"
+    WS_PATHS="${BASE_PATH}/udp ${BASE_PATH}/udp/ ${BASE_PATH}/ws-relay ${BASE_PATH}/ws-relay/ ${BASE_PATH}/ws-lobby ${BASE_PATH}/ws-lobby/ ${WS_PATHS}"
     API_PATHS="${BASE_PATH}/api/* ${API_PATHS}"
-    REDIR_LINE="	redir ${BASE_PATH} ${BASE_PATH}/ 301"
+    ENGINE_PATHS="${BASE_PATH}/engine/* ${ENGINE_PATHS}"
+    REDIR_LINES="	redir ${BASE_PATH} ${BASE_PATH}/ 301
+	redir ${BASE_PATH}/engine ${BASE_PATH}/engine/ 301
+	redir /engine /engine/ 301"
   fi
 
   if [[ -n "${DOMAIN}" ]]; then
@@ -343,10 +502,10 @@ $(if [[ -n "${ACME_EMAIL}" ]]; then echo "	email ${ACME_EMAIL}"; fi)
 }
 
 ${DOMAIN} {
-${REDIR_LINE}
+${REDIR_LINES}
 
-	@ws_relay path ${WS_PATHS}
-	handle @ws_relay {
+	@ws_endpoints path ${WS_PATHS}
+	handle @ws_endpoints {
 		reverse_proxy 127.0.0.1:${PORT} {
 			flush_interval -1
 			header_up X-Forwarded-Host {host}
@@ -356,6 +515,18 @@ ${REDIR_LINE}
 
 	@api path ${API_PATHS}
 	handle @api {
+		reverse_proxy 127.0.0.1:${PORT} {
+			flush_interval -1
+			header_up X-Forwarded-Host {host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	@engine path ${ENGINE_PATHS}
+	handle @engine {
+		header Cross-Origin-Opener-Policy "same-origin"
+		header Cross-Origin-Embedder-Policy "require-corp"
+		header Cross-Origin-Resource-Policy "cross-origin"
 		reverse_proxy 127.0.0.1:${PORT} {
 			flush_interval -1
 			header_up X-Forwarded-Host {host}
@@ -384,10 +555,10 @@ EOF
 #   --domain $(printf '%s' "${PUBLIC_IP}" | tr '.' '-').sslip.io
 https://${PUBLIC_IP} {
 	tls internal
-${REDIR_LINE}
+${REDIR_LINES}
 
-	@ws_relay path ${WS_PATHS}
-	handle @ws_relay {
+	@ws_endpoints path ${WS_PATHS}
+	handle @ws_endpoints {
 		reverse_proxy 127.0.0.1:${PORT} {
 			flush_interval -1
 			header_up X-Forwarded-Host {host}
@@ -397,6 +568,18 @@ ${REDIR_LINE}
 
 	@api path ${API_PATHS}
 	handle @api {
+		reverse_proxy 127.0.0.1:${PORT} {
+			flush_interval -1
+			header_up X-Forwarded-Host {host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	@engine path ${ENGINE_PATHS}
+	handle @engine {
+		header Cross-Origin-Opener-Policy "same-origin"
+		header Cross-Origin-Embedder-Policy "require-corp"
+		header Cross-Origin-Resource-Policy "cross-origin"
 		reverse_proxy 127.0.0.1:${PORT} {
 			flush_interval -1
 			header_up X-Forwarded-Host {host}
@@ -422,26 +605,26 @@ EOF
 fi
 
 # ------------------------------------------------------------------------------
-# 5. Configure UFW Firewall
+# 6. Configure UFW Firewall
 # ------------------------------------------------------------------------------
 if [[ "${SKIP_UFW}" != "1" ]]; then
-  echo "[5/6] Configuring UFW firewall (22/tcp, 80/tcp, 443/tcp, ${PORT}/tcp, 7777:7800/udp)..."
+  echo "[6/7] Configuring UFW firewall (22/tcp, 80/tcp, 443/tcp, ${PORT}/tcp, 7777:7800/udp)..."
   ufw allow 22/tcp comment 'SSH' >/dev/null
   ufw allow 80/tcp comment 'HTTP ACME / redirect' >/dev/null
   ufw allow 443/tcp comment 'HTTPS + WSS (Kachi Wars Web)' >/dev/null
-  ufw allow "${PORT}/tcp" comment 'Kachi Wars Node API/Relay' >/dev/null
+  ufw allow "${PORT}/tcp" comment 'Kachi Wars Node API/WS/Relay' >/dev/null
   ufw allow 7777:7800/udp comment 'Kachi Wars UE Dedicated Servers' >/dev/null
   if ufw status | grep -qi "Status: inactive"; then
     ufw --force enable >/dev/null
   fi
 else
-  echo "[5/6] Skipping UFW configuration (--skip-ufw)."
+  echo "[6/7] Skipping UFW configuration (--skip-ufw)."
 fi
 
 # ------------------------------------------------------------------------------
-# 6. Enable & Start Services + Health Verification
+# 7. Enable, Start Services & Verify /api/health, App A /, and App B /engine/
 # ------------------------------------------------------------------------------
-echo "[6/6] Enabling and starting kachiwars-server..."
+echo "[7/7] Starting kachiwars-server and verifying Two-App endpoints..."
 systemctl daemon-reload
 systemctl enable --now kachiwars-server
 systemctl restart kachiwars-server
@@ -451,6 +634,9 @@ if [[ "${SKIP_CADDY}" != "1" ]]; then
 fi
 
 HEALTH_URL="http://127.0.0.1:${PORT}${BASE_PATH}/api/health"
+LOBBY_URL="http://127.0.0.1:${PORT}${BASE_PATH}/"
+ENGINE_URL="http://127.0.0.1:${PORT}${BASE_PATH}/engine/"
+
 HEALTH_BODY=""
 for attempt in 1 2 3 4 5 6 7 8 9 10; do
   if HEALTH_BODY="$(curl -fsS --max-time 3 "${HEALTH_URL}" 2>/dev/null)"; then
@@ -465,32 +651,56 @@ if [[ -z "${HEALTH_BODY}" ]]; then
   exit 1
 fi
 
+LOBBY_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "${LOBBY_URL}" || echo 000)"
+ENGINE_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "${ENGINE_URL}" || echo 000)"
+ENGINE_HEADERS="$(curl -sSI --max-time 5 "${ENGINE_URL}" 2>/dev/null || true)"
+
+if [[ "${LOBBY_STATUS}" != "200" ]]; then
+  echo "ERROR: App A Lobby endpoint ${LOBBY_URL} returned HTTP ${LOBBY_STATUS} (expected 200)." >&2
+  journalctl -u kachiwars-server -n 30 --no-pager >&2 || true
+  exit 1
+fi
+
+if [[ "${ENGINE_STATUS}" != "200" ]]; then
+  echo "WARNING: App B Engine endpoint ${ENGINE_URL} returned HTTP ${ENGINE_STATUS}." >&2
+  echo "         Upload packaged UE 5.9 Wasm files into /opt/kachiwars/wasm-dist/ to activate WebGPU play." >&2
+fi
+
+COOP_OK="no"
+COEP_OK="no"
+if printf '%s' "${ENGINE_HEADERS}" | grep -qi '^cross-origin-opener-policy:.*same-origin'; then COOP_OK="yes"; fi
+if printf '%s' "${ENGINE_HEADERS}" | grep -qi '^cross-origin-embedder-policy:.*require-corp'; then COEP_OK="yes"; fi
+
 WSS_ORIGIN="${PUBLIC_ORIGIN/https:/wss:}"
 WSS_ORIGIN="${WSS_ORIGIN/http:/ws:}"
 
 echo ""
 echo "================================================================"
-echo " Kachi Wars Public Server is LIVE!"
+echo " Kachi Wars Two-App Simso Server is LIVE!"
 echo "================================================================"
-echo " Local Health  : ${HEALTH_URL}"
-echo " Response      : ${HEALTH_BODY}"
-echo " Play in Web   : ${PUBLIC_ORIGIN}/"
-echo " Online API    : ${PUBLIC_ORIGIN}/api/health"
-echo " Matchmaking   : ${PUBLIC_ORIGIN}/api/matchmaking/join"
+echo " Health API    : ${HEALTH_URL} -> 200 OK"
+echo " Health JSON   : ${HEALTH_BODY}"
+echo " App A Lobby   : ${LOBBY_URL} -> HTTP ${LOBBY_STATUS}  (Public: ${PUBLIC_ORIGIN}/)"
+echo " App B Engine  : ${ENGINE_URL} -> HTTP ${ENGINE_STATUS}  (COOP=${COOP_OK}, COEP=${COEP_OK}, Public: ${PUBLIC_ORIGIN}/engine/)"
+echo " Lobby WS Hub  : ${WSS_ORIGIN}/ws-lobby"
 echo " UE 5.9 Relay  : ${WSS_ORIGIN}/udp?to=${PUBLIC_IP}:7777"
 echo " Native UDP    : ${PUBLIC_IP}:7777-7800 (bypass Cloudflare orange-cloud!)"
+echo " HMAC Secret   : stored in /opt/kachiwars/server.env (KW_AUTH_SECRET, chmod 640)"
 echo "----------------------------------------------------------------"
 echo " Next Steps:"
 echo "   1. Copy packaged UE 5.9 Wasm files into /opt/kachiwars/wasm-dist/"
-echo "      (no restart needed — ${BASE_PATH:-/play}/ activates immediately)."
-if [[ -z "${DEDICATED_BIN}" && -z "${DEFAULT_ENDPOINT}" ]]; then
-  echo "   2. Deploy Linux UE Dedicated Server into /opt/kachiwars/dedicated/ and set"
-  echo "      DEDICATED_SERVER_BIN=/opt/kachiwars/dedicated/KachiWarsServer.sh"
-  echo "      in /opt/kachiwars/server.env, then run: sudo systemctl restart kachiwars-server"
+echo "      (no restart needed — ${BASE_PATH}/engine/ activates immediately)."
+if [[ ! -f /opt/kachiwars/lobby-dist/index.html ]]; then
+  echo "   2. Copy built App A LobbyWeb/dist/* into /opt/kachiwars/lobby-dist/."
 fi
-echo "   3. If proxying under https://www.pcworth.com/kachiwar behind Cloudflare:"
+if [[ "${ORCHESTRATOR_MODE}" == "none" && -z "${DEFAULT_ENDPOINT}" ]]; then
+  echo "   3. Configure Dedicated Servers by setting ORCHESTRATOR_MODE (process|docker|agones)"
+  echo "      or DEFAULT_DEDICATED_ENDPOINT in /opt/kachiwars/server.env, sharing the same"
+  echo "      KW_AUTH_SECRET with your Linux Dedicated Server container / Agones Fleet."
+fi
+echo "   4. If proxying under https://www.pcworth.com/kachiwar behind Cloudflare:"
 echo "      - Paste Option A from /opt/kachiwars/server/nginx-kachiwars-wasm.conf (or Caddyfile)"
-echo "      - Add Cloudflare Transform Rule (COOP/COEP ONLY on /kachiwar/*) & disable Rocket Loader"
-echo "      - Keep native UDP 7777-7800 on direct Public IP or grey-cloud game.pcworth.com"
+echo "      - Add Cloudflare Transform Rule (COOP/COEP ONLY on /kachiwar/*) & bypass cache on"
+echo "        /kachiwar/api/*, /kachiwar/ws-lobby, /kachiwar/udp, and /kachiwar/engine/*.utoc|*.ucas"
 echo " Logs: journalctl -u kachiwars-server -f"
 echo "================================================================"

@@ -1,6 +1,12 @@
 #include "KWOnlineSubsystem.h"
 #include "KWLanSubsystem.h"
 #include "KachiWars.h"
+#include "KWGameMode.h"
+#include "KWGameState.h"
+#include "KWEventsSubsystem.h"
+#include "KWHeroCharacter.h"
+#include "KWHeroData.h"
+#include "KWPlayerController.h"
 
 #if !defined(PLATFORM_WASM)
 #define PLATFORM_WASM 0
@@ -157,7 +163,15 @@ EM_JS(int, WasmHttp_GetBaseApiUrl, (double BufPtr, int BufLen), {
 			while (Path.length > 0 && Path.charAt(Path.length - 1) === "/") {
 				Path = Path.slice(0, Path.length - 1);
 			}
-			var MountPrefix = (Path && Path !== "/play") ? Path : "";
+			if (Path.length >= 7 && Path.slice(Path.length - 7).toLowerCase() === "/engine") {
+				Path = Path.slice(0, Path.length - 7);
+			} else if (Path.length >= 5 && Path.slice(Path.length - 5).toLowerCase() === "/play") {
+				Path = Path.slice(0, Path.length - 5);
+			}
+			while (Path.length > 0 && Path.charAt(Path.length - 1) === "/") {
+				Path = Path.slice(0, Path.length - 1);
+			}
+			var MountPrefix = Path ? Path : "";
 			BaseUrl = Origin + MountPrefix;
 		}
 		while (BaseUrl.length > 0 && BaseUrl.charAt(BaseUrl.length - 1) === "/") {
@@ -211,6 +225,59 @@ EM_JS(void, WasmStorage_Set, (double KeyPtr, double ValPtr), {
 		var Key = UTF8ToString(KeyPtr);
 		var Val = ValPtr ? UTF8ToString(ValPtr) : "";
 		Root.localStorage.setItem(Key, Val);
+	} catch (Err) {
+	}
+});
+
+EM_JS(int, WasmBridge_PopMatchSession, (double BufPtr, int BufLen), {
+	try {
+		if (!BufPtr || BufLen <= 0) { return 0; }
+		var Root = (typeof window !== "undefined") ? window : globalThis;
+		var Raw = "";
+		if (Root.__kwMatchSession && typeof Root.__kwMatchSession === "object") {
+			Raw = JSON.stringify(Root.__kwMatchSession);
+			Root.__kwMatchSession = null;
+		} else if (Root.sessionStorage) {
+			var Stored = Root.sessionStorage.getItem("kw_active_match");
+			if (Stored && typeof Stored === "string") {
+				Raw = Stored;
+			}
+		}
+		if (Root.sessionStorage) {
+			try { Root.sessionStorage.removeItem("kw_active_match"); } catch (RmErr) {}
+		}
+		if (!Raw) { return 0; }
+		var Bytes = (typeof TextEncoder !== "undefined") ? new TextEncoder().encode(Raw) : null;
+		if (Bytes) {
+			var CopyLen = Math.min(Bytes.length, BufLen - 1);
+			var Dst = new Uint8Array(HEAP8.buffer, BufPtr, CopyLen + 1);
+			if (CopyLen > 0) { Dst.set(Bytes.subarray(0, CopyLen), 0); }
+			Dst[CopyLen] = 0;
+			return CopyLen;
+		}
+		stringToUTF8(Raw, BufPtr, BufLen);
+		return Math.min(Raw.length, BufLen - 1);
+	} catch (Err) {
+		return 0;
+	}
+});
+
+EM_JS(void, WasmBridge_ReturnToWebLobby, (double SummaryPtr), {
+	try {
+		var Root = (typeof window !== "undefined") ? window : globalThis;
+		var Summary = SummaryPtr ? UTF8ToString(SummaryPtr) : "{}";
+		if (typeof Root.__kwNotifyMatchEnded === "function") {
+			Root.__kwNotifyMatchEnded(Summary);
+			return;
+		}
+		if (Root.sessionStorage) {
+			try { Root.sessionStorage.setItem("kw_last_match_summary", Summary); } catch (SetErr) {}
+			try { Root.sessionStorage.removeItem("kw_active_match"); } catch (RmErr) {}
+		}
+		var Prefix = (Root.__kwMountPrefix && typeof Root.__kwMountPrefix === "string") ? Root.__kwMountPrefix : "";
+		if (Root.location) {
+			Root.location.href = Prefix + "/?view=postgame";
+		}
 	} catch (Err) {
 	}
 });
@@ -323,6 +390,37 @@ namespace
 			WasmStorage_Set(
 				double(UPTRINT(Key)),
 				Utf8Val.Length() > 0 ? double(UPTRINT(Utf8Val.Get())) : 0.0);
+		});
+	}
+
+	FString PopWebMatchSessionJsonOnMainThread()
+	{
+		constexpr int32 SessionBufSize = 16384;
+		TArray<char> Buf;
+		Buf.SetNumUninitialized(SessionBufSize);
+		Buf[0] = '\0';
+		int32 Len = 0;
+		RunOnBrowserMainThread([&]()
+		{
+			Len = WasmBridge_PopMatchSession(double(UPTRINT(Buf.GetData())), SessionBufSize);
+		});
+		if (Len <= 0)
+		{
+			return FString();
+		}
+		const int32 SafeLen = FMath::Clamp(Len, 0, SessionBufSize - 1);
+		Buf[SafeLen] = '\0';
+		const FUTF8ToTCHAR Conv(Buf.GetData(), SafeLen);
+		return FString::ConstructFromPtrSize(Conv.Get(), Conv.Length()).TrimStartAndEnd();
+	}
+
+	void ReturnToWebLobbyOnMainThread(const FString& SummaryJson)
+	{
+		const FString SafeSummary = SummaryJson.IsEmpty() ? TEXT("{}") : SummaryJson;
+		const FTCHARToUTF8 Utf8Summary(*SafeSummary);
+		RunOnBrowserMainThread([&]()
+		{
+			WasmBridge_ReturnToWebLobby(Utf8Summary.Length() > 0 ? double(UPTRINT(Utf8Summary.Get())) : 0.0);
 		});
 	}
 
@@ -510,7 +608,6 @@ namespace
 		return !OutInfo.RoomId.IsEmpty() || !OutInfo.ConnectEndpoint.IsEmpty();
 	}
 
-#if !PLATFORM_WASM
 	FString ResolveArenaMapPath(const FString& MapShortName)
 	{
 		FString Clean = MapShortName.TrimStartAndEnd();
@@ -528,7 +625,44 @@ namespace
 		}
 		return FString::Printf(TEXT("/Game/KachiWars/Maps/%s"), *Clean);
 	}
-#endif
+
+	FName ResolveOnlineHeroClassId(const FString& RawHeroId)
+	{
+		const FString Low = RawHeroId.TrimStartAndEnd().ToLower();
+		if (Low.IsEmpty())
+		{
+			return TEXT("kachi");
+		}
+		if (Low == TEXT("kurogane")) return TEXT("ryuji");
+		if (Low == TEXT("seraph")) return TEXT("seraphina");
+		if (Low == TEXT("chronos")) return TEXT("vex");
+		if (Low == TEXT("viper")) return TEXT("kage");
+		if (Low == TEXT("frost")) return TEXT("freya");
+		return UKWHeroData::GetClassDef(FName(*Low)).Id;
+	}
+
+	int32 ParseSessionTeamValue(const TSharedPtr<FJsonObject>& Obj, int32 DefaultTeam)
+	{
+		if (!Obj.IsValid())
+		{
+			return DefaultTeam;
+		}
+		double NumVal = 0.0;
+		if (Obj->TryGetNumberField(TEXT("team"), NumVal))
+		{
+			const int32 Rounded = FMath::RoundToInt(NumVal);
+			return (Rounded >= 0 && Rounded <= 2) ? Rounded : DefaultTeam;
+		}
+		FString StrVal;
+		if (Obj->TryGetStringField(TEXT("team"), StrVal))
+		{
+			const FString Low = StrVal.TrimStartAndEnd().ToLower();
+			if (Low == TEXT("red") || Low == TEXT("0")) return 0;
+			if (Low == TEXT("blue") || Low == TEXT("1")) return 1;
+			if (Low == TEXT("spectator") || Low == TEXT("spec") || Low == TEXT("2")) return 2;
+		}
+		return DefaultTeam;
+	}
 
 	FString ExtractJsonErrorMessage(const FString& Body)
 	{
@@ -630,6 +764,11 @@ void UKWOnlineSubsystem::Deinitialize()
 	{
 		FTSTicker::GetCoreTicker().RemoveTicker(WasmHttpTickerHandle);
 		WasmHttpTickerHandle.Reset();
+	}
+	if (WasmRemoteMatchEndTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(WasmRemoteMatchEndTickerHandle);
+		WasmRemoteMatchEndTickerHandle.Reset();
 	}
 
 #if PLATFORM_WASM
@@ -1329,6 +1468,17 @@ void UKWOnlineSubsystem::PollOnlineMenu(float DeltaSeconds)
 		return;
 	}
 
+	if (!bWebLobbyAutoJoinAttempted)
+	{
+		if (APlayerController* LocalPC = GetGameInstance() ? GetGameInstance()->GetFirstLocalPlayerController() : nullptr)
+		{
+			if (TryAutoJoinFromWebLobby(LocalPC))
+			{
+				return;
+			}
+		}
+	}
+
 	if (!bHasDoneInitialMenuPoll)
 	{
 		bHasDoneInitialMenuPoll = true;
@@ -1902,7 +2052,7 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 	}
 }
 
-bool UKWOnlineSubsystem::JoinOnlineMatch(APlayerController* PC, const FString& EndpointOrRoomId, FName ClassId, int32 PreferredTeam, const FString& RoomName, const FString& WsRelayUrl)
+bool UKWOnlineSubsystem::JoinOnlineMatch(APlayerController* PC, const FString& EndpointOrRoomId, FName ClassId, int32 PreferredTeam, const FString& RoomName, const FString& WsRelayUrl, const FString& MatchToken, const FString& RawHeroId)
 {
 	if (!PC)
 	{
@@ -1917,6 +2067,8 @@ bool UKWOnlineSubsystem::JoinOnlineMatch(APlayerController* PC, const FString& E
 	FString Target = EndpointOrRoomId.TrimStartAndEnd();
 	FString ResolvedRoomName = RoomName.TrimStartAndEnd();
 	FString ResolvedRelay = ResolveWsRelayUrl(WsRelayUrl);
+	const FString CleanMatchToken = MatchToken.TrimStartAndEnd();
+	const FString CleanRawHeroId = RawHeroId.TrimStartAndEnd();
 
 	// Allow joining by RoomId by looking up cached rooms
 	for (const FKWOnlineRoomInfo& Room : Rooms)
@@ -2002,6 +2154,8 @@ bool UKWOnlineSubsystem::JoinOnlineMatch(APlayerController* PC, const FString& E
 	LastOnlineEndpoint = Target;
 	LastOnlineRoomName = ResolvedRoomName.IsEmpty() ? Target : ResolvedRoomName;
 	LastWsRelayUrl = ResolvedRelay;
+	LastMatchToken = CleanMatchToken;
+	LastRawHeroId = CleanRawHeroId;
 	PendingClassId = ClassId;
 	PendingPreferredTeam = PreferredTeam;
 	bHasActiveReconnectSession = true;
@@ -2014,18 +2168,28 @@ bool UKWOnlineSubsystem::JoinOnlineMatch(APlayerController* PC, const FString& E
 	const FString TeamStr = bSpectate ? TEXT("spectator") : (PreferredTeam == 0 ? TEXT("red") : (PreferredTeam == 1 ? TEXT("blue") : TEXT("auto")));
 	const FString SafeName = SanitizeUrlOptionValue(LocalPlayerName);
 	const FString SafePlayerId = SanitizeUrlOptionValue(PersistentPlayerId);
+	const FString EffectiveHeroOpt = !CleanRawHeroId.IsEmpty() ? CleanRawHeroId : ClassId.ToString();
 
 	FString Url = FString::Printf(
-		TEXT("%s?KWOnline=1?KWPlayerId=%s?KWPlayerClass=%s?KWTeam=%s?KWName=%s"),
+		TEXT("%s?KWOnline=1?KWPlayerId=%s?KWPlayerClass=%s?KWHero=%s?KWTeam=%s?KWName=%s"),
 		*Target,
 		*SafePlayerId,
 		*ClassId.ToString(),
+		*SanitizeUrlOptionValue(EffectiveHeroOpt),
 		*TeamStr,
 		*SafeName);
 
 	if (bSpectate)
 	{
 		Url += TEXT("?KWSpectator=1");
+	}
+	if (!CleanMatchToken.IsEmpty())
+	{
+		Url += FString::Printf(TEXT("?KWToken=%s"), *SanitizeUrlOptionValue(CleanMatchToken));
+	}
+	if (!ActiveWebMatchId.IsEmpty())
+	{
+		Url += FString::Printf(TEXT("?KWMatchId=%s"), *SanitizeUrlOptionValue(ActiveWebMatchId));
 	}
 	if (!ResolvedRelay.IsEmpty())
 	{
@@ -2073,8 +2237,10 @@ bool UKWOnlineSubsystem::ReconnectToLastMatch(APlayerController* PC)
 	const FString Endpoint = LastOnlineEndpoint;
 	const FString RoomName = LastOnlineRoomName;
 	const FString Relay = LastWsRelayUrl;
+	const FString Token = LastMatchToken;
+	const FString RawHero = LastRawHeroId;
 	SetStatus(FString::Printf(TEXT("Reconnecting to %s..."), *GetReconnectSummary()));
-	return JoinOnlineMatch(PC, Endpoint, PendingClassId, PendingPreferredTeam, RoomName, Relay);
+	return JoinOnlineMatch(PC, Endpoint, PendingClassId, PendingPreferredTeam, RoomName, Relay, Token, RawHero);
 }
 
 void UKWOnlineSubsystem::ClearReconnectSession()
@@ -2084,6 +2250,279 @@ void UKWOnlineSubsystem::ClearReconnectSession()
 	LastOnlineEndpoint.Reset();
 	LastOnlineRoomName.Reset();
 	LastWsRelayUrl.Reset();
+	LastMatchToken.Reset();
+	LastRawHeroId.Reset();
+}
+
+bool UKWOnlineSubsystem::TryAutoJoinFromWebLobby(APlayerController* PC)
+{
+	if (bWebLobbyAutoJoinAttempted || bIsConnecting)
+	{
+		return false;
+	}
+
+	FString AutoJoinVal;
+	const bool bHasAutoJoinFlag = FParse::Value(FCommandLine::Get(), TEXT("KWAutoJoinMatch="), AutoJoinVal)
+		|| FParse::Param(FCommandLine::Get(), TEXT("KWAutoJoinMatch"));
+	if (!bHasAutoJoinFlag || AutoJoinVal == TEXT("0"))
+	{
+		bWebLobbyAutoJoinAttempted = true;
+		return false;
+	}
+
+	if (!PC && GetGameInstance())
+	{
+		PC = GetGameInstance()->GetFirstLocalPlayerController();
+	}
+	if (!PC)
+	{
+		return false;
+	}
+
+	bWebLobbyAutoJoinAttempted = true;
+
+	FString SessionJson;
+#if PLATFORM_WASM
+	SessionJson = PopWebMatchSessionJsonOnMainThread();
+#endif
+	if (SessionJson.IsEmpty())
+	{
+		UE_LOG(LogKachiWars, Warning, TEXT("KWONLINE: -KWAutoJoinMatch=1 set, but no browser kw_active_match payload was found"));
+		return false;
+	}
+
+	TSharedPtr<FJsonObject> Root;
+	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(SessionJson);
+	if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid())
+	{
+		UE_LOG(LogKachiWars, Warning, TEXT("KWONLINE: Failed to parse kw_active_match session JSON (%d chars)"), SessionJson.Len());
+		return false;
+	}
+
+	const FString MatchId = ReadJsonString(Root, TEXT("matchId")).TrimStartAndEnd();
+	const FString MatchToken = ReadJsonString(Root, TEXT("matchToken")).TrimStartAndEnd();
+	const FString ConnectEndpoint = ReadJsonString(Root, TEXT("connectEndpoint")).TrimStartAndEnd();
+	const FString MapName = ReadJsonString(Root, TEXT("mapName"), TEXT("L_Arena")).TrimStartAndEnd();
+	FString RawHeroId = ReadJsonString(Root, TEXT("heroId")).TrimStartAndEnd();
+	if (RawHeroId.IsEmpty())
+	{
+		RawHeroId = ReadJsonString(Root, TEXT("classId"), TEXT("kachi")).TrimStartAndEnd();
+	}
+	const FName ResolvedClassId = ResolveOnlineHeroClassId(RawHeroId);
+	const int32 TeamInt = ParseSessionTeamValue(Root, 0);
+	const FString SessionPlayerId = ReadJsonString(Root, TEXT("playerId")).TrimStartAndEnd();
+	const FString SessionPlayerName = ReadJsonString(Root, TEXT("playerName")).TrimStartAndEnd();
+	const FString WsRelayUrl = ReadJsonString(Root, TEXT("wsRelayUrl")).TrimStartAndEnd();
+	const int32 SessionTeamSize = FMath::Clamp(ReadJsonInt(Root, TEXT("teamSize"), 4), 1, 5);
+	const int32 SessionKillLimit = FMath::Max(1, ReadJsonInt(Root, TEXT("killLimit"), 50));
+	const bool bSessionFillBots = ReadJsonBool(Root, TEXT("fillBots"), true);
+
+	const bool bHasDedicatedEndpoint = !ConnectEndpoint.IsEmpty()
+		&& !ConnectEndpoint.Equals(TEXT("LOCAL_PRACTICE"), ESearchCase::IgnoreCase);
+	const bool bDedicatedAvailable = ReadJsonBool(Root, TEXT("dedicatedAvailable"), bHasDedicatedEndpoint) && bHasDedicatedEndpoint;
+
+	if (!SessionPlayerId.IsEmpty())
+	{
+		PersistentPlayerId = SessionPlayerId;
+	}
+	if (!SessionPlayerName.IsEmpty())
+	{
+		LocalPlayerName = SessionPlayerName;
+		LocalPlayerName.ReplaceInline(TEXT("|"), TEXT("-"));
+		LocalPlayerName.ReplaceInline(TEXT("?"), TEXT(""));
+		LocalPlayerName.ReplaceInline(TEXT("&"), TEXT(""));
+	}
+
+	bLaunchedFromWebLobby = true;
+	bWebLobbyMatchEndNotified = false;
+	ActiveWebMatchId = MatchId;
+	PendingClassId = ResolvedClassId;
+	PendingPreferredTeam = TeamInt;
+
+	UE_LOG(LogKachiWars, Display, TEXT("KWONLINE: Auto-joining from Web Lobby matchId=%s hero=%s(%s) team=%d map=%s dedicated=%d endpoint=%s"),
+		*MatchId, *RawHeroId, *ResolvedClassId.ToString(), TeamInt, *MapName, bDedicatedAvailable ? 1 : 0, *ConnectEndpoint);
+
+	if (bDedicatedAvailable)
+	{
+		const FString DisplayRoom = !MatchId.IsEmpty()
+			? FString::Printf(TEXT("Match %s"), *MatchId)
+			: ConnectEndpoint;
+
+#if PLATFORM_WASM
+		WasmRemoteMatchEndObservedAt = -1.0;
+		if (!WasmRemoteMatchEndTickerHandle.IsValid())
+		{
+			WasmRemoteMatchEndTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+				FTickerDelegate::CreateUObject(this, &UKWOnlineSubsystem::TickWasmRemoteMatchEnd),
+				0.5f);
+		}
+#endif
+		return JoinOnlineMatch(PC, ConnectEndpoint, ResolvedClassId, TeamInt, DisplayRoom, WsRelayUrl, MatchToken, RawHeroId);
+	}
+
+	// Seamless Local Solo / Practice fallback when no live Dedicated Server is allocated yet
+	UWorld* W = PC->GetWorld();
+	if (!W && GetGameInstance())
+	{
+		W = GetGameInstance()->GetWorld();
+	}
+	if (!W)
+	{
+		return false;
+	}
+
+	const FString CurrentLevel = UGameplayStatics::GetCurrentLevelName(W, true);
+	const bool bWant3Lane = MapName.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase);
+	const bool bCurrent3Lane = CurrentLevel.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase);
+	const bool bSameMap = MapName.IsEmpty() || (bWant3Lane == bCurrent3Lane);
+
+	if (bSameMap)
+	{
+		if (AKWGameMode* GM = W->GetAuthGameMode<AKWGameMode>(); GM && GM->IsInMainMenu())
+		{
+			SetStatus(FString::Printf(TEXT("Entering Arena as %s..."), *ResolvedClassId.ToString()));
+			GM->StartMatchFromMenu(ResolvedClassId, SessionKillLimit, SessionTeamSize, bSessionFillBots);
+			return true;
+		}
+	}
+
+	const FString MapPath = ResolveArenaMapPath(MapName);
+	const FString Opts = FString::Printf(
+		TEXT("KWNoMenu=1?KWPlayerClass=%s?KWHero=%s?KWKillLimit=%d?KWTeamSize=%d?KWFillBots=%d?KWPlayerId=%s?KWName=%s"),
+		*ResolvedClassId.ToString(),
+		*SanitizeUrlOptionValue(RawHeroId),
+		SessionKillLimit,
+		SessionTeamSize,
+		bSessionFillBots ? 1 : 0,
+		*SanitizeUrlOptionValue(PersistentPlayerId),
+		*SanitizeUrlOptionValue(LocalPlayerName));
+	SetStatus(FString::Printf(TEXT("Loading %s as %s..."), *MapName, *ResolvedClassId.ToString()));
+	UGameplayStatics::OpenLevel(W, FName(*MapPath), true, Opts);
+	return true;
+}
+
+void UKWOnlineSubsystem::NotifyWebLobbyMatchEnded(const FString& SummaryJson)
+{
+	if (bWebLobbyMatchEndNotified)
+	{
+		return;
+	}
+	bWebLobbyMatchEndNotified = true;
+	bLaunchedFromWebLobby = false;
+
+	if (WasmRemoteMatchEndTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(WasmRemoteMatchEndTickerHandle);
+		WasmRemoteMatchEndTickerHandle.Reset();
+	}
+
+	MarkMatchEndedCleanly();
+	UE_LOG(LogKachiWars, Display, TEXT("KWONLINE: Returning to Web Lobby post-game screen (summary=%d chars)"), SummaryJson.Len());
+
+#if PLATFORM_WASM
+	if (!IsEngineExitRequested())
+	{
+		ReturnToWebLobbyOnMainThread(SummaryJson);
+	}
+#endif
+}
+
+FString UKWOnlineSubsystem::BuildClientMatchEndSummaryJson(UWorld* World) const
+{
+	const AKWGameState* GS = World ? World->GetGameState<AKWGameState>() : nullptr;
+	const UKWEventsSubsystem* Events = World ? UKWEventsSubsystem::Get(World) : nullptr;
+	const AKWPlayerController* LocalPC = World ? Cast<AKWPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	const AKWHeroCharacter* LocalHero = LocalPC ? LocalPC->GetHero() : nullptr;
+
+	TSharedRef<FJsonObject> RootObj = MakeShared<FJsonObject>();
+	RootObj->SetStringField(TEXT("matchId"), ActiveWebMatchId);
+	RootObj->SetNumberField(TEXT("winningTeam"), GS ? GS->GetWinningTeam() : -1);
+	RootObj->SetStringField(TEXT("reason"), GS ? GS->GetEndReason() : FString());
+	RootObj->SetNumberField(TEXT("durationSec"), GS ? FMath::RoundToInt(GS->GetMatchTime()) : 0);
+	RootObj->SetNumberField(TEXT("redScore"), GS ? GS->RedScore : 0);
+	RootObj->SetNumberField(TEXT("blueScore"), GS ? GS->BlueScore : 0);
+
+	TArray<TSharedPtr<FJsonValue>> PlayersArr;
+	if (Events)
+	{
+		const TArray<AKWHeroCharacter*> AllHeroes = Events->GetHeroes();
+		PlayersArr.Reserve(AllHeroes.Num());
+		int32 BotIdx = 0;
+		for (const AKWHeroCharacter* Hero : AllHeroes)
+		{
+			if (!Hero)
+			{
+				continue;
+			}
+			const bool bIsLocal = (Hero == LocalHero);
+			TSharedRef<FJsonObject> PObj = MakeShared<FJsonObject>();
+			if (bIsLocal)
+			{
+				PObj->SetStringField(TEXT("playerId"), PersistentPlayerId);
+				PObj->SetStringField(TEXT("name"), LocalPlayerName);
+				PObj->SetBoolField(TEXT("isBot"), false);
+			}
+			else
+			{
+				++BotIdx;
+				PObj->SetStringField(TEXT("playerId"), FString::Printf(TEXT("hero_%d_%d"), static_cast<int32>(Hero->GetTeam()), BotIdx));
+				PObj->SetStringField(TEXT("name"), Hero->GetDisplayName().ToString());
+				PObj->SetBoolField(TEXT("isBot"), Hero->bBot);
+			}
+			PObj->SetStringField(TEXT("heroId"), (bIsLocal && !LastRawHeroId.IsEmpty()) ? LastRawHeroId : Hero->GetClassDef().Id.ToString());
+			PObj->SetNumberField(TEXT("team"), static_cast<int32>(Hero->GetTeam()));
+			PObj->SetNumberField(TEXT("kills"), Hero->Kills);
+			PObj->SetNumberField(TEXT("deaths"), Hero->Deaths);
+			PObj->SetNumberField(TEXT("assists"), Hero->Assists);
+			PObj->SetNumberField(TEXT("gold"), FMath::RoundToInt(FMath::Max(Hero->GetNetWorth(), Hero->GetGold())));
+			PlayersArr.Add(MakeShared<FJsonValueObject>(PObj));
+		}
+	}
+	RootObj->SetArrayField(TEXT("players"), PlayersArr);
+
+	return SerializeJsonObject(RootObj);
+}
+
+bool UKWOnlineSubsystem::TickWasmRemoteMatchEnd(float DeltaTime)
+{
+#if PLATFORM_WASM
+	if (!bLaunchedFromWebLobby || bWebLobbyMatchEndNotified || IsEngineExitRequested())
+	{
+		WasmRemoteMatchEndTickerHandle.Reset();
+		return false;
+	}
+
+	UWorld* W = GetGameInstance() ? GetGameInstance()->GetWorld() : nullptr;
+	if (!W || W->GetNetMode() != NM_Client)
+	{
+		return true;
+	}
+
+	const AKWGameState* GS = W->GetGameState<AKWGameState>();
+	if (GS && GS->GetPhase() == EKWMatchPhase::Ended)
+	{
+		const double NowSec = FPlatformTime::Seconds();
+		if (WasmRemoteMatchEndObservedAt < 0.0)
+		{
+			WasmRemoteMatchEndObservedAt = NowSec;
+			return true;
+		}
+		if ((NowSec - WasmRemoteMatchEndObservedAt) >= 5.0)
+		{
+			const FString SummaryJson = BuildClientMatchEndSummaryJson(W);
+			NotifyWebLobbyMatchEnded(SummaryJson);
+			return false;
+		}
+	}
+	else
+	{
+		WasmRemoteMatchEndObservedAt = -1.0;
+	}
+	return true;
+#else
+	WasmRemoteMatchEndTickerHandle.Reset();
+	return false;
+#endif
 }
 
 void UKWOnlineSubsystem::MarkMatchEndedCleanly()

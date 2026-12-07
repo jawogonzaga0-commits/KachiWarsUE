@@ -1,0 +1,880 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { LaunchHandoffModal } from './components/LaunchHandoffModal';
+import { ReadyCheckModal } from './components/ReadyCheckModal';
+import { SocialSidebar } from './components/SocialSidebar';
+import { TopNav } from './components/TopNav';
+import { FALLBACK_STORE_ITEMS, getHeroById, normalizeHeroId } from './data/heroes';
+import {
+  acceptMatchApi,
+  addFriendRequest,
+  buyStoreItem,
+  clearAuthSession,
+  clearPostGameSummary,
+  fetchHealth,
+  fetchMatchHistory,
+  fetchProfile,
+  fetchRooms,
+  fetchStoreItems,
+  getDefaultRelayHost,
+  getSavedFavoriteHero,
+  getSavedToken,
+  getSavedUser,
+  handoffToEngine,
+  joinMatchmaking,
+  launchPracticeEngine,
+  leaveMatchmaking,
+  lockHeroApi,
+  openDirectEngineMenu,
+  pollMatchmakingStatus,
+  readPostGameSummary,
+  saveAuthSession,
+  saveFavoriteHero,
+  selectHeroApi,
+} from './services/api';
+import { LobbySocketClient } from './services/lobbySocket';
+import type {
+  ChampSelectPlayer,
+  ChampSelectSession,
+  ChatMessage,
+  CustomRoom,
+  MainTab,
+  MatchConfig,
+  MatchHandoffPayload,
+  MatchHistoryEntry,
+  OnlinePlayerPresence,
+  PostGameSummary,
+  ServerHealth,
+  StoreItem,
+  UserProfile,
+} from './types';
+import { AuthView } from './views/AuthView';
+import { ChampSelectView } from './views/ChampSelectView';
+import { ChampionsView } from './views/ChampionsView';
+import { HistoryView } from './views/HistoryView';
+import { PlayView } from './views/PlayView';
+import { PostGameView } from './views/PostGameView';
+import { StoreView } from './views/StoreView';
+
+interface ToastItem {
+  id: string;
+  text: string;
+  tone?: 'info' | 'gold' | 'error';
+}
+
+function parseChampPlayers(raw: unknown): ChampSelectPlayer[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((item, idx) => {
+    const p = item as Record<string, unknown>;
+    return {
+      playerId: String(p.playerId ?? p.id ?? `slot_${idx}`),
+      playerName: String(p.playerName ?? p.username ?? p.name ?? `Player ${idx + 1}`),
+      team: Number(p.team ?? (idx % 2)) === 1 ? 1 : 0,
+      heroId: normalizeHeroId(String(p.heroId ?? p.classId ?? 'kachi')),
+      locked: Boolean(p.locked),
+      isBot: Boolean(p.isBot),
+      rank: typeof p.rank === 'string' ? p.rank : undefined,
+    };
+  });
+}
+
+function parseHandoff(
+  raw: Record<string, unknown>,
+  fallbackUser: UserProfile,
+  fallbackHeroId: string,
+  fallbackMap: string
+): MatchHandoffPayload {
+  const payload = (raw.handoff as Record<string, unknown>) ?? (raw.payload as Record<string, unknown>) ?? raw;
+  const connectEndpoint = String(payload.connectEndpoint ?? 'LOCAL_PRACTICE');
+  return {
+    matchId: String(payload.matchId ?? `m_${Date.now()}`),
+    matchToken: String(payload.matchToken ?? ''),
+    connectEndpoint,
+    mapName: String(payload.mapName ?? fallbackMap),
+    heroId: normalizeHeroId(String(payload.heroId ?? payload.classId ?? fallbackHeroId)),
+    team: Number(payload.team ?? 0) || 0,
+    playerId: String(payload.playerId ?? fallbackUser.playerId),
+    playerName: String(payload.playerName ?? fallbackUser.username),
+    relayHost: String(payload.relayHost ?? getDefaultRelayHost()),
+    dedicatedAvailable:
+      typeof payload.dedicatedAvailable === 'boolean'
+        ? payload.dedicatedAvailable
+        : connectEndpoint !== 'LOCAL_PRACTICE' && Boolean(connectEndpoint),
+    teamSize: typeof payload.teamSize === 'number' ? payload.teamSize : undefined,
+    killLimit: typeof payload.killLimit === 'number' ? payload.killLimit : undefined,
+    fillBots: typeof payload.fillBots === 'boolean' ? payload.fillBots : undefined,
+  };
+}
+
+export const App: React.FC = () => {
+  const [token, setToken] = useState<string | null>(() => getSavedToken());
+  const [user, setUser] = useState<UserProfile | null>(() => getSavedUser());
+  const [favoriteHeroId, setFavoriteHeroId] = useState<string>(() => getSavedFavoriteHero());
+
+  const [activeTab, setActiveTab] = useState<MainTab>('play');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  // Server health & WebSocket connectivity
+  const [health, setHealth] = useState<ServerHealth | null>(null);
+  const [wsConnected, setWsConnected] = useState(false);
+  const [latencyMs, setLatencyMs] = useState<number>(18);
+  const [onlinePlayers, setOnlinePlayers] = useState<OnlinePlayerPresence[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+
+  // Matchmaking & Champ Select
+  const [matchConfig, setMatchConfig] = useState<MatchConfig>({
+    mapName: 'L_Arena',
+    teamSize: 5,
+    killLimit: 30,
+    fillBots: true,
+  });
+  const [searching, setSearching] = useState(false);
+  const [queueSeconds, setQueueSeconds] = useState(0);
+  const [queuePlayers, setQueuePlayers] = useState(1);
+  const [champSession, setChampSession] = useState<ChampSelectSession | null>(null);
+  const [lockedHeroId, setLockedHeroId] = useState<string | null>(null);
+  const [lockingHero, setLockingHero] = useState(false);
+  const [pendingHandoff, setPendingHandoff] = useState<MatchHandoffPayload | null>(null);
+
+  // Rooms, Store, History, Post-Game
+  const [rooms, setRooms] = useState<CustomRoom[]>([]);
+  const [roomsLoading, setRoomsLoading] = useState(false);
+  const [storeItems, setStoreItems] = useState<StoreItem[]>(FALLBACK_STORE_ITEMS);
+  const [storeFromServer, setStoreFromServer] = useState(false);
+  const [buyingItemId, setBuyingItemId] = useState<string | null>(null);
+  const [history, setHistory] = useState<MatchHistoryEntry[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [postGameSummary, setPostGameSummary] = useState<PostGameSummary | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('view') === 'postgame') {
+      return readPostGameSummary();
+    }
+    return null;
+  });
+
+  // Toast notifications
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  const socketRef = useRef<LobbySocketClient | null>(null);
+  const handoffTimerRef = useRef<number | null>(null);
+  const seenReadyCheckMatchRef = useRef<string | null>(null);
+
+  const pushToast = useCallback((text: string, tone: ToastItem['tone'] = 'info') => {
+    const id = `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    setToasts((prev) => [...prev.slice(-3), { id, text, tone }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((item) => item.id !== id));
+    }, 4200);
+  }, []);
+
+  const triggerMatchHandoff = useCallback((payload: MatchHandoffPayload) => {
+    setSearching(false);
+    setPendingHandoff((existing) => existing ?? payload);
+    if (handoffTimerRef.current !== null) {
+      window.clearTimeout(handoffTimerRef.current);
+    }
+    handoffTimerRef.current = window.setTimeout(() => {
+      handoffToEngine(payload);
+    }, 1250);
+  }, []);
+
+  const openChampSelectFromPayload = useCallback(
+    (raw: {
+      matchId: string;
+      team: 0 | 1;
+      mapName: string;
+      teamSize: number;
+      killLimit: number;
+      fillBots: boolean;
+      deadlineMs: number;
+      players: ChampSelectPlayer[];
+      requireAccept?: boolean;
+    }) => {
+      setSearching(false);
+      setChampSession((prev) => {
+        if (prev && prev.matchId === raw.matchId) {
+          return {
+            ...prev,
+            players: raw.players.length > 0 ? raw.players : prev.players,
+            deadlineMs: raw.deadlineMs || prev.deadlineMs,
+          };
+        }
+        const alreadyPrompted = seenReadyCheckMatchRef.current === raw.matchId;
+        seenReadyCheckMatchRef.current = raw.matchId;
+        return {
+          matchId: raw.matchId,
+          team: raw.team,
+          mapName: raw.mapName,
+          teamSize: raw.teamSize,
+          killLimit: raw.killLimit,
+          fillBots: raw.fillBots,
+          deadlineMs: raw.deadlineMs,
+          players: raw.players,
+          accepted: alreadyPrompted ? true : false,
+          readyCheckDeadlineMs: Date.now() + 15_000,
+        };
+      });
+    },
+    []
+  );
+
+  // Listen for iframe KW_MATCH_ENDED postMessage from App B as well
+  useEffect(() => {
+    const onMessage = (ev: MessageEvent) => {
+      if (!ev.data || typeof ev.data !== 'object') return;
+      const msg = ev.data as Record<string, unknown>;
+      if (msg.type === 'KW_MATCH_ENDED') {
+        const summary = readPostGameSummary();
+        if (summary) {
+          setPostGameSummary(summary);
+          setChampSession(null);
+          setPendingHandoff(null);
+        }
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
+
+  // Poll /api/health periodically
+  useEffect(() => {
+    let active = true;
+    const check = async () => {
+      try {
+        const h = await fetchHealth();
+        if (!active) return;
+        setHealth(h);
+        setLatencyMs(h.latencyMs);
+      } catch {
+        if (!active) return;
+        setHealth((prev) => (prev ? { ...prev, ok: false } : null));
+      }
+    };
+    check();
+    const id = window.setInterval(check, 15000);
+    return () => {
+      active = false;
+      window.clearInterval(id);
+    };
+  }, []);
+
+  // Refresh profile, store, rooms, and history when authenticated
+  const refreshRooms = useCallback(async () => {
+    setRoomsLoading(true);
+    try {
+      const list = await fetchRooms();
+      setRooms(list);
+    } catch {
+      // Non-fatal
+    } finally {
+      setRoomsLoading(false);
+    }
+  }, []);
+
+  const refreshHistory = useCallback(async () => {
+    if (!token) return;
+    setHistoryLoading(true);
+    try {
+      const list = await fetchMatchHistory(token);
+      setHistory(list);
+    } catch {
+      // Non-fatal
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [token]);
+
+  const refreshProfile = useCallback(async () => {
+    if (!token) return;
+    try {
+      const fresh = await fetchProfile(token);
+      setUser(fresh);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('401') || msg.toLowerCase().includes('unauthorized') || msg.toLowerCase().includes('invalid token')) {
+        clearAuthSession();
+        setToken(null);
+        setUser(null);
+      }
+    }
+  }, [token]);
+
+  useEffect(() => {
+    if (!token || !user) return;
+    refreshProfile();
+    refreshRooms();
+    refreshHistory();
+    fetchStoreItems(token).then(({ items, fromServer }) => {
+      setStoreItems(items);
+      setStoreFromServer(fromServer);
+    });
+  }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Periodic room refresh while on Play tab
+  useEffect(() => {
+    if (!token || activeTab !== 'play' || champSession) return;
+    const id = window.setInterval(() => {
+      refreshRooms();
+    }, 6000);
+    return () => window.clearInterval(id);
+  }, [token, activeTab, champSession, refreshRooms]);
+
+  // Real-time /ws-lobby WebSocket connection
+  useEffect(() => {
+    if (!token || !user) {
+      socketRef.current?.disconnect();
+      socketRef.current = null;
+      setWsConnected(false);
+      return;
+    }
+
+    const client = new LobbySocketClient(token, {
+      onStatusChange: (connected, rtt) => {
+        setWsConnected(connected);
+        if (typeof rtt === 'number') setLatencyMs(rtt);
+      },
+      onPresence: (players) => {
+        setOnlinePlayers(players);
+      },
+      onChatHistory: (hist) => {
+        setMessages((prev) => {
+          const seen = new Set(prev.map((m) => m.id));
+          const merged = [...prev];
+          for (const m of hist) {
+            if (!seen.has(m.id)) {
+              seen.add(m.id);
+              merged.push(m);
+            }
+          }
+          return merged.slice(-120);
+        });
+      },
+      onChat: (msg) => {
+        setMessages((prev) => {
+          if (prev.some((m) => m.id === msg.id)) return prev;
+          return [...prev.slice(-119), msg];
+        });
+      },
+      onChampSelectStart: (payload) => {
+        openChampSelectFromPayload(payload);
+        pushToast('Match Found! Accept to enter Champion Select.', 'gold');
+      },
+      onChampUpdate: (payload) => {
+        setChampSession((prev) => {
+          if (!prev || (payload.matchId && prev.matchId !== payload.matchId)) return prev;
+          return {
+            ...prev,
+            players: payload.players.length > 0 ? payload.players : prev.players,
+            deadlineMs: payload.deadlineMs ?? prev.deadlineMs,
+          };
+        });
+      },
+      onMatchStart: (payload) => {
+        triggerMatchHandoff(payload);
+      },
+    });
+
+    socketRef.current = client;
+    client.connect();
+
+    return () => {
+      client.disconnect();
+      socketRef.current = null;
+    };
+  }, [token, user?.playerId, openChampSelectFromPayload, triggerMatchHandoff, pushToast]);
+
+  // Queue timer + REST matchmaking status polling fallback
+  useEffect(() => {
+    if (!searching || !user) return;
+
+    const timerId = window.setInterval(() => {
+      setQueueSeconds((s) => s + 1);
+    }, 1000);
+
+    const pollId = window.setInterval(async () => {
+      try {
+        const res = await pollMatchmakingStatus(token, user.playerId);
+        if (typeof res.queueSize === 'number') setQueuePlayers(res.queueSize);
+        if (typeof res.playersInQueue === 'number') setQueuePlayers(res.playersInQueue);
+
+        const status = String(res.status ?? '').toLowerCase();
+        if (status === 'champ_select' || res.champSelect) {
+          const cs = (res.champSelect as Record<string, unknown>) ?? (res as unknown as Record<string, unknown>);
+          openChampSelectFromPayload({
+            matchId: String(cs.matchId ?? res.matchId ?? `m_${Date.now()}`),
+            team: Number(cs.team ?? res.team ?? 0) === 1 ? 1 : 0,
+            mapName: String(cs.mapName ?? res.mapName ?? matchConfig.mapName),
+            teamSize: Number(cs.teamSize ?? matchConfig.teamSize) || matchConfig.teamSize,
+            killLimit: Number(cs.killLimit ?? matchConfig.killLimit) || matchConfig.killLimit,
+            fillBots: cs.fillBots !== false,
+            deadlineMs: Number(cs.deadlineMs ?? Date.now() + 30_000) || Date.now() + 30_000,
+            players: parseChampPlayers(cs.players ?? res.players),
+          });
+        } else if (status === 'match_start' || status === 'matched') {
+          const handoff = parseHandoff(
+            res as unknown as Record<string, unknown>,
+            user,
+            favoriteHeroId,
+            matchConfig.mapName
+          );
+          triggerMatchHandoff(handoff);
+        }
+      } catch {
+        // Keep polling gracefully
+      }
+    }, 1400);
+
+    return () => {
+      window.clearInterval(timerId);
+      window.clearInterval(pollId);
+    };
+  }, [searching, token, user, favoriteHeroId, matchConfig, openChampSelectFromPayload, triggerMatchHandoff]);
+
+  // Handlers
+  const handleAuthenticated = (newToken: string, newUser: UserProfile) => {
+    setToken(newToken);
+    setUser(newUser);
+    pushToast(`Welcome to Kachi Wars, ${newUser.username}!`, 'gold');
+  };
+
+  const handleSignOut = () => {
+    if (searching && user) {
+      leaveMatchmaking(token, user.playerId);
+    }
+    socketRef.current?.disconnect();
+    clearAuthSession();
+    setToken(null);
+    setUser(null);
+    setSearching(false);
+    setChampSession(null);
+    setLockedHeroId(null);
+    setPendingHandoff(null);
+    setMessages([]);
+  };
+
+  const handleSetFavoriteHero = (heroId: string) => {
+    const clean = normalizeHeroId(heroId);
+    setFavoriteHeroId(clean);
+    saveFavoriteHero(clean);
+    const hero = getHeroById(clean);
+    pushToast(`Active Main Hero set to ${hero.name}!`, 'info');
+  };
+
+  const handleFindMatch = async () => {
+    if (!user) return;
+    setQueueSeconds(0);
+    setQueuePlayers(1);
+    setSearching(true);
+    setLockedHeroId(null);
+    setLockingHero(false);
+    seenReadyCheckMatchRef.current = null;
+
+    try {
+      const res = await joinMatchmaking(token, {
+        playerId: user.playerId,
+        playerName: user.username,
+        classId: favoriteHeroId,
+        teamSize: matchConfig.teamSize,
+        killLimit: matchConfig.killLimit,
+        fillBots: matchConfig.fillBots,
+        mapName: matchConfig.mapName,
+        useChampSelect: true,
+      });
+
+      if (typeof res.queueSize === 'number') setQueuePlayers(res.queueSize);
+      if (typeof res.playersInQueue === 'number') setQueuePlayers(res.playersInQueue);
+
+      const status = String(res.status ?? '').toLowerCase();
+      if (status === 'champ_select' || res.champSelect) {
+        const cs = (res.champSelect as Record<string, unknown>) ?? (res as unknown as Record<string, unknown>);
+        openChampSelectFromPayload({
+          matchId: String(cs.matchId ?? res.matchId ?? `m_${Date.now()}`),
+          team: Number(cs.team ?? res.team ?? 0) === 1 ? 1 : 0,
+          mapName: String(cs.mapName ?? res.mapName ?? matchConfig.mapName),
+          teamSize: Number(cs.teamSize ?? matchConfig.teamSize) || matchConfig.teamSize,
+          killLimit: Number(cs.killLimit ?? matchConfig.killLimit) || matchConfig.killLimit,
+          fillBots: cs.fillBots !== false,
+          deadlineMs: Number(cs.deadlineMs ?? Date.now() + 30_000) || Date.now() + 30_000,
+          players: parseChampPlayers(cs.players ?? res.players),
+        });
+      } else if (status === 'match_start' || status === 'matched') {
+        const handoff = parseHandoff(
+          res as unknown as Record<string, unknown>,
+          user,
+          favoriteHeroId,
+          matchConfig.mapName
+        );
+        triggerMatchHandoff(handoff);
+      } else {
+        pushToast('Entered Matchmaking Queue — awaiting players...', 'info');
+      }
+    } catch (err) {
+      setSearching(false);
+      pushToast(
+        err instanceof Error ? err.message : 'Unable to join matchmaking queue.',
+        'error'
+      );
+    }
+  };
+
+  const handleCancelQueue = async () => {
+    setSearching(false);
+    setQueueSeconds(0);
+    if (user) {
+      await leaveMatchmaking(token, user.playerId);
+    }
+    pushToast('Left matchmaking queue.', 'info');
+  };
+
+  const handleAcceptMatch = () => {
+    if (!champSession || !user) return;
+    socketRef.current?.sendMatchAccept(champSession.matchId);
+    acceptMatchApi(token, { matchId: champSession.matchId, playerId: user.playerId }).catch(() => {});
+    setChampSession((prev) => (prev ? { ...prev, accepted: true } : null));
+    setActiveTab('play');
+  };
+
+  const handleDeclineMatch = async () => {
+    if (user) {
+      await leaveMatchmaking(token, user.playerId);
+    }
+    setChampSession(null);
+    setLockedHeroId(null);
+    setSearching(false);
+    pushToast('Match declined — returned to lobby.', 'info');
+  };
+
+  const handleSelectHeroInDraft = (heroId: string) => {
+    if (!champSession || !user) return;
+    const clean = normalizeHeroId(heroId);
+    socketRef.current?.sendChampSelect(champSession.matchId, clean);
+    selectHeroApi(token, {
+      matchId: champSession.matchId,
+      playerId: user.playerId,
+      heroId: clean,
+    }).catch(() => {});
+  };
+
+  const handleLockHeroInDraft = async (heroId: string) => {
+    if (!champSession || !user || lockingHero || lockedHeroId) return;
+    const clean = normalizeHeroId(heroId);
+    setLockingHero(true);
+    setLockedHeroId(clean);
+    saveFavoriteHero(clean);
+    setFavoriteHeroId(clean);
+
+    // Send WS lock + HTTP lock for guaranteed delivery
+    socketRef.current?.sendChampLock(champSession.matchId, clean);
+    try {
+      const res = await lockHeroApi(token, {
+        matchId: champSession.matchId,
+        playerId: user.playerId,
+        heroId: clean,
+      });
+      const status = String(res.status ?? '').toLowerCase();
+      if (status === 'match_start' || res.handoff || res.matchToken) {
+        const handoff = parseHandoff(res, user, clean, champSession.mapName);
+        triggerMatchHandoff(handoff);
+      } else {
+        pushToast(`Locked in ${getHeroById(clean).name}! Waiting for teammates...`, 'gold');
+      }
+    } catch (err) {
+      // If WS already started the match, ignore HTTP error
+      if (!pendingHandoff) {
+        setLockedHeroId(null);
+        pushToast(
+          err instanceof Error ? err.message : 'Failed to lock hero.',
+          'error'
+        );
+      }
+    } finally {
+      setLockingHero(false);
+    }
+  };
+
+  const handleJoinCustomRoom = (room: CustomRoom, spectator: boolean) => {
+    if (!user) return;
+    const payload: MatchHandoffPayload = {
+      matchId: room.roomId || `room_${Date.now()}`,
+      matchToken: '',
+      connectEndpoint: room.connectEndpoint || 'LOCAL_PRACTICE',
+      mapName: room.mapName || 'L_Arena',
+      heroId: favoriteHeroId,
+      team: 0,
+      playerId: user.playerId,
+      playerName: user.username,
+      relayHost: getDefaultRelayHost(),
+      dedicatedAvailable: Boolean(room.connectEndpoint),
+      teamSize: room.teamSize ?? 5,
+      killLimit: room.killLimit ?? 30,
+      fillBots: true,
+      spectator,
+    };
+    triggerMatchHandoff(payload);
+  };
+
+  const handleAddFriend = async (username: string) => {
+    if (!token || !user) return;
+    try {
+      const res = await addFriendRequest(token, username);
+      if (res.user) {
+        setUser(res.user);
+        saveAuthSession(token, res.user);
+      } else if (res.friends.length > 0) {
+        const updated = { ...user, friends: res.friends };
+        setUser(updated);
+        saveAuthSession(token, updated);
+      } else {
+        await refreshProfile();
+      }
+      pushToast(res.message || `Added ${username} to your Friends list!`, 'gold');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Could not add friend.', 'error');
+    }
+  };
+
+  const handleSendChat = (channel: string, text: string) => {
+    const sent = socketRef.current?.sendChat(channel, text);
+    if (!sent && user) {
+      // Optimistic local echo if WS is momentarily reconnecting
+      setMessages((prev) => [
+        ...prev.slice(-119),
+        {
+          id: `local_${Date.now()}`,
+          channel,
+          sender: user.username,
+          senderId: user.playerId,
+          text,
+          timestamp: Date.now(),
+        },
+      ]);
+    }
+  };
+
+  const handleBuyItem = async (item: StoreItem) => {
+    if (!token || !user || buyingItemId) return;
+    setBuyingItemId(item.id);
+    try {
+      const res = await buyStoreItem(token, item.id);
+      if (res.user) {
+        setUser(res.user);
+      } else {
+        const updated: UserProfile = {
+          ...user,
+          coins: typeof res.coins === 'number' ? res.coins : Math.max(0, user.coins - item.price),
+          ownedSkins: res.ownedSkins ?? Array.from(new Set([...user.ownedSkins, item.id])),
+        };
+        setUser(updated);
+        saveAuthSession(token, updated);
+      }
+      pushToast(`Unlocked ${item.name}!`, 'gold');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Purchase failed.', 'error');
+    } finally {
+      setBuyingItemId(null);
+    }
+  };
+
+  const clearPostGameUrlAndClose = () => {
+    setPostGameSummary(null);
+    clearPostGameSummary();
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('view')) {
+      url.searchParams.delete('view');
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    }
+    refreshProfile();
+    refreshHistory();
+  };
+
+  const handleInspectHistoryMatch = (entry: MatchHistoryEntry) => {
+    if (!user) return;
+    setPostGameSummary({
+      matchId: entry.matchId,
+      winningTeam: entry.winningTeam,
+      myTeam: entry.team,
+      won: entry.won,
+      reason: entry.reason,
+      mapName: entry.mapName,
+      durationSec: entry.durationSec,
+      mmrDelta: entry.mmrDelta,
+      coinsEarned: entry.coinsEarned,
+      heroId: entry.heroId,
+      players:
+        entry.players && entry.players.length > 0
+          ? entry.players
+          : [
+              {
+                playerId: user.playerId,
+                name: user.username,
+                heroId: entry.heroId,
+                team: entry.team,
+                kills: entry.kills,
+                deaths: entry.deaths,
+                assists: entry.assists,
+                gold: entry.gold,
+                isMe: true,
+              },
+            ],
+    });
+  };
+
+  // Unauthenticated gate -> AuthView
+  if (!token || !user) {
+    return (
+      <AuthView
+        onAuthenticated={handleAuthenticated}
+        serverOnline={Boolean(health?.ok)}
+        latencyMs={latencyMs}
+      />
+    );
+  }
+
+  const showChampSelect = Boolean(champSession && champSession.accepted);
+
+  return (
+    <div className="kw-shell">
+      <TopNav
+        user={user}
+        favoriteHeroId={favoriteHeroId}
+        activeTab={activeTab}
+        inChampSelect={showChampSelect}
+        searching={searching}
+        queueSeconds={queueSeconds}
+        connected={wsConnected || Boolean(health?.ok)}
+        latencyMs={latencyMs}
+        onlineCount={Math.max(1, onlinePlayers.length || health?.onlinePlayers || 1)}
+        onSelectTab={(tab) => {
+          if (postGameSummary) clearPostGameUrlAndClose();
+          setActiveTab(tab);
+        }}
+        onPlayButtonClick={() => {
+          if (postGameSummary) clearPostGameUrlAndClose();
+          setActiveTab('play');
+        }}
+        onSignOut={handleSignOut}
+        onToggleSidebar={() => setSidebarOpen((o) => !o)}
+      />
+
+      <div className="kw-body">
+        <main className="kw-main">
+          {postGameSummary ? (
+            <PostGameView
+              summary={postGameSummary}
+              user={user}
+              onPlayAgain={() => {
+                clearPostGameUrlAndClose();
+                setActiveTab('play');
+              }}
+              onReturnLobby={() => {
+                clearPostGameUrlAndClose();
+                setActiveTab('play');
+              }}
+            />
+          ) : showChampSelect && champSession ? (
+            <ChampSelectView
+              session={champSession}
+              user={user}
+              initialHeroId={favoriteHeroId}
+              locking={lockingHero}
+              lockedHeroId={lockedHeroId}
+              onSelectHero={handleSelectHeroInDraft}
+              onLockHero={handleLockHeroInDraft}
+              onLeaveChampSelect={handleDeclineMatch}
+            />
+          ) : activeTab === 'play' ? (
+            <PlayView
+              user={user}
+              favoriteHeroId={favoriteHeroId}
+              config={matchConfig}
+              onConfigChange={setMatchConfig}
+              searching={searching}
+              queueSeconds={queueSeconds}
+              queuePlayers={queuePlayers}
+              onFindMatch={handleFindMatch}
+              onCancelQueue={handleCancelQueue}
+              onLaunchPractice={() => launchPracticeEngine(matchConfig, favoriteHeroId, user)}
+              onOpenRawEngine={openDirectEngineMenu}
+              rooms={rooms}
+              roomsLoading={roomsLoading}
+              onRefreshRooms={refreshRooms}
+              onJoinRoom={handleJoinCustomRoom}
+              onOpenChampions={() => setActiveTab('champions')}
+              health={health}
+            />
+          ) : activeTab === 'champions' ? (
+            <ChampionsView
+              favoriteHeroId={favoriteHeroId}
+              onSetFavoriteHero={handleSetFavoriteHero}
+              onPracticeHero={(heroId) => launchPracticeEngine(matchConfig, heroId, user)}
+            />
+          ) : activeTab === 'store' ? (
+            <StoreView
+              user={user}
+              items={storeItems}
+              fromServer={storeFromServer}
+              buyingId={buyingItemId}
+              onBuyItem={handleBuyItem}
+            />
+          ) : (
+            <HistoryView
+              user={user}
+              history={history}
+              loading={historyLoading}
+              onRefresh={refreshHistory}
+              onInspectMatch={handleInspectHistoryMatch}
+            />
+          )}
+        </main>
+
+        <SocialSidebar
+          open={sidebarOpen}
+          user={user}
+          onlinePlayers={onlinePlayers}
+          messages={messages}
+          activeMatchId={champSession?.matchId ?? null}
+          wsConnected={wsConnected}
+          onAddFriend={handleAddFriend}
+          onSendChat={handleSendChat}
+        />
+      </div>
+
+      {/* Match Found Ready-Check Modal */}
+      {champSession && !champSession.accepted && (
+        <ReadyCheckModal
+          mapName={champSession.mapName}
+          teamSize={champSession.teamSize}
+          killLimit={champSession.killLimit}
+          deadlineMs={champSession.readyCheckDeadlineMs ?? Date.now() + 15_000}
+          onAccept={handleAcceptMatch}
+          onDecline={handleDeclineMatch}
+        />
+      )}
+
+      {/* Dynamic Handoff to App B (UE 5.9 WebGPU Engine) */}
+      {pendingHandoff && (
+        <LaunchHandoffModal
+          payload={pendingHandoff}
+          onLaunchNow={() => {
+            if (handoffTimerRef.current !== null) {
+              window.clearTimeout(handoffTimerRef.current);
+            }
+            handoffToEngine(pendingHandoff);
+          }}
+        />
+      )}
+
+      {/* Toast Notifications */}
+      {toasts.length > 0 && (
+        <div className="kw-toast-stack" aria-live="polite">
+          {toasts.map((t) => (
+            <div key={t.id} className={`kw-toast ${t.tone ?? ''}`}>
+              {t.text}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default App;

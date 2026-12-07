@@ -12,6 +12,7 @@
 #include "KWHeroAIController.h"
 #include "KWHeroCharacter.h"
 #include "KWHeroData.h"
+#include "KWHmacAuth.h"
 #include "KWLanSubsystem.h"
 #include "KWOnlineSubsystem.h"
 #include "KWMinion.h"
@@ -21,16 +22,33 @@
 #include "KWStructures.h"
 #include "AbilitySystemGlobals.h"
 #include "Animation/AnimMontage.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "GameFramework/HUD.h"
+#include "HAL/PlatformMisc.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
+#include "Misc/DateTime.h"
 #include "Misc/Guid.h"
+#include "Modules/ModuleManager.h"
 #include "RenderTimer.h"
 #include "DynamicRHI.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 #include "TimerManager.h"
+
+#if !defined(PLATFORM_WASM)
+#define PLATFORM_WASM 0
+#endif
+
+#if !PLATFORM_WASM
+#include "HttpModule.h"
+#include "Interfaces/IHttpRequest.h"
+#include "Interfaces/IHttpResponse.h"
+#endif
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Markers
@@ -115,6 +133,47 @@ namespace
 		}
 		return false;
 	}
+
+	FName ResolveHeroClassIdAlias(const FString& RawHeroId)
+	{
+		const FString Low = RawHeroId.TrimStartAndEnd().ToLower();
+		if (Low.IsEmpty())
+		{
+			return TEXT("kachi");
+		}
+		if (Low == TEXT("kurogane")) return TEXT("ryuji");
+		if (Low == TEXT("seraph")) return TEXT("seraphina");
+		if (Low == TEXT("chronos")) return TEXT("vex");
+		if (Low == TEXT("viper")) return TEXT("kage");
+		if (Low == TEXT("frost")) return TEXT("freya");
+		return UKWHeroData::GetClassDef(FName(*Low)).Id;
+	}
+
+	bool ParseTeamOptionValue(const FString& RawTeam, int32& OutTeam)
+	{
+		const FString Low = RawTeam.TrimStartAndEnd().ToLower();
+		if (Low == TEXT("red") || Low == TEXT("0"))
+		{
+			OutTeam = static_cast<int32>(KWTeam::Red);
+			return true;
+		}
+		if (Low == TEXT("blue") || Low == TEXT("1"))
+		{
+			OutTeam = static_cast<int32>(KWTeam::Blue);
+			return true;
+		}
+		if (Low == TEXT("spectator") || Low == TEXT("spec") || Low == TEXT("2"))
+		{
+			OutTeam = 2;
+			return true;
+		}
+		return false;
+	}
+}
+
+bool AKWGameMode::IsAuthoritativeDedicatedMode() const
+{
+	return IsRunningDedicatedServer() || FParse::Param(FCommandLine::Get(), TEXT("KWDedicatedServer")) || bDedicatedLobbyOption;
 }
 
 AKWGameMode::AKWGameMode()
@@ -158,7 +217,8 @@ void AKWGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 	bNoMenuOption = ReadOption(Options, TEXT("KWNoMenu"), V) && V != TEXT("0");
 	bLanOption = (ReadOption(Options, TEXT("KWLan"), V) && V != TEXT("0")) || UGameplayStatics::HasOption(Options, TEXT("listen"));
 	bOnlineOption = ReadOption(Options, TEXT("KWOnline"), V) && V != TEXT("0");
-	bDedicatedLobbyOption = ReadOption(Options, TEXT("KWDedicatedLobby"), V) && V != TEXT("0");
+	bDedicatedLobbyOption = (ReadOption(Options, TEXT("KWDedicatedLobby"), V) && V != TEXT("0"))
+		|| (ReadOption(Options, TEXT("KWDedicated"), V) && V != TEXT("0"));
 	bLobbyOption = ReadOption(Options, TEXT("KWLobby"), V) && V != TEXT("0");
 	bHeroSelectOption = ReadOption(Options, TEXT("KWHeroSelect"), V) && V != TEXT("0");
 	if (ReadOption(Options, TEXT("KWApiUrl"), V) && !V.TrimStartAndEnd().IsEmpty())
@@ -173,6 +233,14 @@ void AKWGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 	{
 		OnlineRoomId = V.TrimStartAndEnd();
 	}
+	if (ReadOption(Options, TEXT("KWMatchId"), V) && !V.TrimStartAndEnd().IsEmpty())
+	{
+		OnlineMatchId = V.TrimStartAndEnd();
+	}
+	if (ReadOption(Options, TEXT("KWAuthSecret"), V) && !V.TrimStartAndEnd().IsEmpty())
+	{
+		OnlineAuthSecret = V.TrimStartAndEnd();
+	}
 	if (ReadOption(Options, TEXT("KWRoomName"), V) && !V.TrimStartAndEnd().IsEmpty())
 	{
 		OnlineRoomName = V.TrimStartAndEnd();
@@ -182,7 +250,7 @@ void AKWGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 	{
 		OnlinePublicEndpoint = V.TrimStartAndEnd();
 	}
-	if (IsRunningDedicatedServer() || bDedicatedLobbyOption || !OnlineRoomId.IsEmpty() || !OnlineApiUrl.IsEmpty() || !OnlinePublicEndpoint.IsEmpty())
+	if (IsAuthoritativeDedicatedMode() || !OnlineRoomId.IsEmpty() || !OnlineMatchId.IsEmpty() || !OnlineApiUrl.IsEmpty() || !OnlinePublicEndpoint.IsEmpty())
 	{
 		bOnlineOption = true;
 	}
@@ -203,8 +271,14 @@ void AKWGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 	}
 	if (ReadOption(Options, TEXT("KWPlayerClass"), V) && !V.IsEmpty())
 	{
-		SelectedPlayerClass = UKWHeroData::GetClassDef(FName(*V.TrimStartAndEnd())).Id;
+		SelectedPlayerClass = ResolveHeroClassIdAlias(V);
 	}
+	else if (ReadOption(Options, TEXT("KWHero"), V) && !V.IsEmpty())
+	{
+		SelectedPlayerClass = ResolveHeroClassIdAlias(V);
+	}
+
+	InitAgonesSidecarIfConfigured(Options);
 
 	// UI area's HUD (Contracts §5: /Script/KachiWars.KWHUD) — soft so gameplay compiles before it exists.
 	if (UClass* Hud = FindObject<UClass>(nullptr, TEXT("/Script/KachiWars.KWHUD")))
@@ -214,9 +288,81 @@ void AKWGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 			HUDClass = Hud;
 		}
 	}
-	UE_LOG(LogKachiWars, Display, TEXT("KWMatch: InitGame map=%s killLimit=%d teamSize=%d autoPlay=%d lan=%d online=%d dedicated=%d spectate=%d timeScale=%.2f roomId=%s hud=%s"),
+	UE_LOG(LogKachiWars, Display, TEXT("KWMatch: InitGame map=%s killLimit=%d teamSize=%d autoPlay=%d lan=%d online=%d dedicated=%d authDedi=%d authReq=%d agones=%d spectate=%d timeScale=%.2f roomId=%s matchId=%s hud=%s"),
 		*MapName, KillLimit, TeamSize, bAutoPlay ? 1 : 0, bLanOption ? 1 : 0, bOnlineOption ? 1 : 0, IsRunningDedicatedServer() ? 1 : 0,
-		bSpectateOption ? 1 : 0, TimeScale, *OnlineRoomId, HUDClass ? *HUDClass->GetName() : TEXT("none"));
+		IsAuthoritativeDedicatedMode() ? 1 : 0, !OnlineAuthSecret.IsEmpty() ? 1 : 0, bAgonesEnabled ? 1 : 0,
+		bSpectateOption ? 1 : 0, TimeScale, *OnlineRoomId, *OnlineMatchId, HUDClass ? *HUDClass->GetName() : TEXT("none"));
+}
+
+void AKWGameMode::PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage)
+{
+	Super::PreLogin(Options, Address, UniqueId, ErrorMessage);
+	if (!ErrorMessage.IsEmpty())
+	{
+		return;
+	}
+
+	if (!IsAuthoritativeDedicatedMode() || OnlineAuthSecret.IsEmpty())
+	{
+		return;
+	}
+
+	const FString Token = UGameplayStatics::ParseOption(Options, TEXT("KWToken")).TrimStartAndEnd();
+	const FString PlayerId = UGameplayStatics::ParseOption(Options, TEXT("KWPlayerId")).TrimStartAndEnd();
+
+	FString RawHeroId = UGameplayStatics::ParseOption(Options, TEXT("KWHero")).TrimStartAndEnd();
+	if (RawHeroId.IsEmpty())
+	{
+		RawHeroId = UGameplayStatics::ParseOption(Options, TEXT("KWClass")).TrimStartAndEnd();
+	}
+	if (RawHeroId.IsEmpty())
+	{
+		RawHeroId = UGameplayStatics::ParseOption(Options, TEXT("KWPlayerClass")).TrimStartAndEnd();
+	}
+
+	const FString TeamRaw = UGameplayStatics::ParseOption(Options, TEXT("KWTeam")).TrimStartAndEnd();
+	int32 TeamInt = -1;
+	if (PlayerId.IsEmpty())
+	{
+		ErrorMessage = TEXT("KWAuth rejected: missing KWPlayerId");
+		UE_LOG(LogKachiWars, Warning, TEXT("KWAuth: rejected connection from %s (missing KWPlayerId)"), *Address);
+		return;
+	}
+	if (RawHeroId.IsEmpty())
+	{
+		ErrorMessage = TEXT("KWAuth rejected: missing KWHero");
+		UE_LOG(LogKachiWars, Warning, TEXT("KWAuth: rejected playerId=%s from %s (missing KWHero)"), *PlayerId, *Address);
+		return;
+	}
+	if (!ParseTeamOptionValue(TeamRaw, TeamInt))
+	{
+		ErrorMessage = TEXT("KWAuth rejected: invalid KWTeam");
+		UE_LOG(LogKachiWars, Warning, TEXT("KWAuth: rejected playerId=%s from %s (invalid KWTeam=%s)"), *PlayerId, *Address, *TeamRaw);
+		return;
+	}
+
+	const FString EffectiveMatchId = !OnlineMatchId.IsEmpty()
+		? OnlineMatchId
+		: (!OnlineRoomId.IsEmpty() ? OnlineRoomId : UGameplayStatics::ParseOption(Options, TEXT("KWMatchId")).TrimStartAndEnd());
+
+	const int64 NowUnixSec = FDateTime::UtcNow().ToUnixTimestamp();
+	FString AuthErr;
+	if (!KWHmacAuth::VerifyMatchToken(Token, OnlineAuthSecret, EffectiveMatchId, PlayerId, RawHeroId, TeamInt, NowUnixSec, AuthErr))
+	{
+		ErrorMessage = FString::Printf(TEXT("KWAuth rejected: %s"), *AuthErr);
+		UE_LOG(LogKachiWars, Warning, TEXT("KWAuth: rejected playerId=%s from %s matchId=%s hero=%s team=%d (%s)"),
+			*PlayerId, *Address, *EffectiveMatchId, *RawHeroId, TeamInt, *AuthErr);
+		return;
+	}
+
+	FKWVerifiedPlayerInfo Verified;
+	Verified.RawHeroId = RawHeroId;
+	Verified.ClassId = ResolveHeroClassIdAlias(RawHeroId);
+	Verified.Team = TeamInt;
+	VerifiedPlayersByPlayerId.Add(PlayerId, Verified);
+
+	UE_LOG(LogKachiWars, Display, TEXT("KWAuth: verified playerId=%s hero=%s(%s) team=%d matchId=%s from %s"),
+		*PlayerId, *RawHeroId, *Verified.ClassId.ToString(), TeamInt, *EffectiveMatchId, *Address);
 }
 
 FString AKWGameMode::InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId, const FString& Options, const FString& Portal)
@@ -225,12 +371,28 @@ FString AKWGameMode::InitNewPlayer(APlayerController* NewPlayerController, const
 	if (AKWPlayerController* PC = Cast<AKWPlayerController>(NewPlayerController))
 	{
 		FString V;
-		if (UGameplayStatics::HasOption(Options, TEXT("KWPlayerClass")))
+		if (UGameplayStatics::HasOption(Options, TEXT("KWHero")))
+		{
+			V = UGameplayStatics::ParseOption(Options, TEXT("KWHero")).TrimStartAndEnd();
+			if (!V.IsEmpty())
+			{
+				PC->PreferredClassId = ResolveHeroClassIdAlias(V);
+			}
+		}
+		else if (UGameplayStatics::HasOption(Options, TEXT("KWClass")))
+		{
+			V = UGameplayStatics::ParseOption(Options, TEXT("KWClass")).TrimStartAndEnd();
+			if (!V.IsEmpty())
+			{
+				PC->PreferredClassId = ResolveHeroClassIdAlias(V);
+			}
+		}
+		else if (UGameplayStatics::HasOption(Options, TEXT("KWPlayerClass")))
 		{
 			V = UGameplayStatics::ParseOption(Options, TEXT("KWPlayerClass")).TrimStartAndEnd();
 			if (!V.IsEmpty())
 			{
-				PC->PreferredClassId = UKWHeroData::GetClassDef(FName(*V)).Id;
+				PC->PreferredClassId = ResolveHeroClassIdAlias(V);
 			}
 		}
 		else if (PC->IsLocalController())
@@ -240,10 +402,8 @@ FString AKWGameMode::InitNewPlayer(APlayerController* NewPlayerController, const
 		if (UGameplayStatics::HasOption(Options, TEXT("KWTeam")))
 		{
 			V = UGameplayStatics::ParseOption(Options, TEXT("KWTeam")).TrimStartAndEnd().ToLower();
-			if (V == TEXT("red") || V == TEXT("0")) PC->PreferredTeam = (int32)KWTeam::Red;
-			else if (V == TEXT("blue") || V == TEXT("1")) PC->PreferredTeam = (int32)KWTeam::Blue;
-			else if (V == TEXT("spectator") || V == TEXT("spec") || V == TEXT("2")) PC->PreferredTeam = 2;
-			else PC->PreferredTeam = -1;
+			int32 ParsedTeam = -1;
+			PC->PreferredTeam = ParseTeamOptionValue(V, ParsedTeam) ? ParsedTeam : -1;
 		}
 		if (UGameplayStatics::HasOption(Options, TEXT("KWSpectator")))
 		{
@@ -274,6 +434,17 @@ FString AKWGameMode::InitNewPlayer(APlayerController* NewPlayerController, const
 				PC->PersistentPlayerId = RawId.Left(64);
 			}
 		}
+
+		// Enforce matchmaker-verified hero & team when HMAC PreLogin auth is active (prevents client URL spoofing)
+		if (IsAuthoritativeDedicatedMode() && !OnlineAuthSecret.IsEmpty() && !PC->PersistentPlayerId.IsEmpty())
+		{
+			if (const FKWVerifiedPlayerInfo* VerifiedEntry = VerifiedPlayersByPlayerId.Find(PC->PersistentPlayerId))
+			{
+				PC->PreferredClassId = VerifiedEntry->ClassId;
+				PC->PreferredTeam = VerifiedEntry->Team;
+			}
+		}
+
 		UE_LOG(LogKachiWars, Display, TEXT("KWLAN: InitNewPlayer local=%d name=%s playerId=%s class=%s teamPref=%d"),
 			PC->IsLocalController() ? 1 : 0, *PC->PreferredPlayerName, *PC->PersistentPlayerId, *PC->PreferredClassId.ToString(), PC->PreferredTeam);
 	}
@@ -409,7 +580,7 @@ void AKWGameMode::Logout(AController* Exiting)
 	Super::Logout(Exiting);
 	if (IsInRoomLobby() || IsInHeroSelect())
 	{
-		if (IsRunningDedicatedServer() && IsInHeroSelect() && (CountActiveHumanPlayers(Exiting) + CountSpectators(Exiting)) == 0)
+		if (IsAuthoritativeDedicatedMode() && IsInHeroSelect() && (CountActiveHumanPlayers(Exiting) + CountSpectators(Exiting)) == 0)
 		{
 			if (UWorld* W = GetWorld())
 			{
@@ -439,7 +610,7 @@ void AKWGameMode::Logout(AController* Exiting)
 		}
 		SyncOnlineHeartbeat();
 
-		if (IsRunningDedicatedServer() && (GS->ActivePlayerCount + GS->SpectatorCount) == 0)
+		if (IsAuthoritativeDedicatedMode() && (GS->ActivePlayerCount + GS->SpectatorCount) == 0)
 		{
 			if (GS->Phase == EKWMatchPhase::Active || GS->Phase == EKWMatchPhase::PreMatch)
 			{
@@ -447,7 +618,7 @@ void AKWGameMode::Logout(AController* Exiting)
 			}
 			else if (GS->Phase == EKWMatchPhase::Ended)
 			{
-				ScheduleDedicatedResetIfEmpty(25.0f);
+				ScheduleDedicatedResetIfEmpty(bAgonesEnabled ? 10.0f : 25.0f);
 			}
 		}
 	}
@@ -761,6 +932,13 @@ bool AKWGameMode::IsInPreMatch() const
 void AKWGameMode::StartPlay()
 {
 	Super::StartPlay();
+	if (bAgonesEnabled)
+	{
+		if (UWorld* AgonesWorld = GetWorld(); AgonesWorld && !AgonesWorld->GetTimerManager().IsTimerActive(AgonesHealthTimer))
+		{
+			AgonesWorld->GetTimerManager().SetTimer(AgonesHealthTimer, this, &AKWGameMode::TickAgonesHealth, 5.0f, true);
+		}
+	}
 	EnsureMarkers();
 	if (TimeScale != 1.f)
 	{
@@ -783,8 +961,7 @@ void AKWGameMode::StartPlay()
 		EnterHeroSelect();
 		return;
 	}
-	const bool bDedicatedLobby = (IsRunningDedicatedServer() && !bAutoPlay && !bForceMatch)
-		|| bDedicatedLobbyOption
+	const bool bDedicatedLobby = (IsAuthoritativeDedicatedMode() && !bAutoPlay && !bForceMatch && !bNoMenuOption)
 		|| (bOnlineOption && bLobbyOption);
 	if (bDedicatedLobby || bLobbyOption || ShowArg.Contains(TEXT("room_lobby")))
 	{
@@ -808,6 +985,22 @@ void AKWGameMode::StartPlay()
 	{
 		SetupMatch();
 	}
+}
+
+void AKWGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UWorld* W = GetWorld())
+	{
+		W->GetTimerManager().ClearTimer(AgonesHealthTimer);
+		W->GetTimerManager().ClearTimer(WasmLobbyReturnTimer);
+		W->GetTimerManager().ClearTimer(DedicatedResetTimer);
+	}
+	if (bAgonesEnabled && !bAgonesShutdownSent && (EndPlayReason == EEndPlayReason::Quit || IsEngineExitRequested()))
+	{
+		bAgonesShutdownSent = true;
+		SendAgonesPost(TEXT("/shutdown"));
+	}
+	Super::EndPlay(EndPlayReason);
 }
 
 void AKWGameMode::EnterMainMenu()
@@ -918,7 +1111,7 @@ FString AKWGameMode::GetOnlinePhaseString() const
 
 void AKWGameMode::InitOnlineHeartbeatIfConfigured(const FString& InitialPhase)
 {
-	const bool bHasConfig = !OnlineApiUrl.IsEmpty() || !OnlineRoomId.IsEmpty() || !OnlineRoomName.IsEmpty() || !OnlinePublicEndpoint.IsEmpty();
+	const bool bHasConfig = !OnlineApiUrl.IsEmpty() || !OnlineRoomId.IsEmpty() || !OnlineMatchId.IsEmpty() || !OnlineRoomName.IsEmpty() || !OnlinePublicEndpoint.IsEmpty();
 	if (!bHasConfig)
 	{
 		return;
@@ -937,10 +1130,13 @@ void AKWGameMode::InitOnlineHeartbeatIfConfigured(const FString& InitialPhase)
 		SyncOnlineHeartbeat();
 		return;
 	}
+	const bool bIsAuthDedicated = IsAuthoritativeDedicatedMode();
 	const FString MapShort = UGameplayStatics::GetCurrentLevelName(this, true);
-	const FString RoomId = !OnlineRoomId.IsEmpty() ? OnlineRoomId : FGuid::NewGuid().ToString(EGuidFormats::DigitsLower).Left(12);
+	const FString RoomId = !OnlineRoomId.IsEmpty()
+		? OnlineRoomId
+		: (!OnlineMatchId.IsEmpty() ? OnlineMatchId : FGuid::NewGuid().ToString(EGuidFormats::DigitsLower).Left(12));
 	const FString RoomName = !OnlineRoomName.IsEmpty() ? OnlineRoomName
-		: (IsRunningDedicatedServer() ? TEXT("Kachi Wars Dedicated") : TEXT("Kachi Wars Online Lobby"));
+		: (bIsAuthDedicated ? TEXT("Kachi Wars Dedicated") : TEXT("Kachi Wars Online Lobby"));
 	FString Endpoint = OnlinePublicEndpoint;
 	if (Endpoint.IsEmpty())
 	{
@@ -958,7 +1154,7 @@ void AKWGameMode::InitOnlineHeartbeatIfConfigured(const FString& InitialPhase)
 			Endpoint = FString::Printf(TEXT("127.0.0.1:%d"), Port);
 		}
 	}
-	Online->StartRoomHeartbeat(RoomId, RoomName, Endpoint, MapShort, TeamSize, KillLimit, bFillWithBots, IsRunningDedicatedServer(), InitialPhase);
+	Online->StartRoomHeartbeat(RoomId, RoomName, Endpoint, MapShort, TeamSize, KillLimit, bFillWithBots, bIsAuthDedicated, InitialPhase);
 }
 
 void AKWGameMode::SyncOnlineHeartbeat()
@@ -974,7 +1170,7 @@ void AKWGameMode::SyncOnlineHeartbeat()
 
 void AKWGameMode::ScheduleDedicatedResetIfEmpty(float DelaySeconds)
 {
-	if (!IsRunningDedicatedServer())
+	if (!IsAuthoritativeDedicatedMode())
 	{
 		return;
 	}
@@ -982,7 +1178,8 @@ void AKWGameMode::ScheduleDedicatedResetIfEmpty(float DelaySeconds)
 	{
 		W->GetTimerManager().ClearTimer(DedicatedResetTimer);
 		W->GetTimerManager().SetTimer(DedicatedResetTimer, this, &AKWGameMode::ExecuteDedicatedReset, FMath::Max(1.0f, DelaySeconds), false);
-		UE_LOG(LogKachiWars, Display, TEXT("KWOnline: Dedicated server empty — scheduling clean Room Lobby reset in %.1fs"), DelaySeconds);
+		UE_LOG(LogKachiWars, Display, TEXT("KWOnline: Dedicated server empty — scheduling clean %s in %.1fs"),
+			bAgonesEnabled ? TEXT("Agones shutdown") : TEXT("Room Lobby reset"), DelaySeconds);
 	}
 }
 
@@ -1000,7 +1197,7 @@ void AKWGameMode::CancelDedicatedReset()
 
 void AKWGameMode::ExecuteDedicatedReset()
 {
-	if (!IsRunningDedicatedServer())
+	if (!IsAuthoritativeDedicatedMode())
 	{
 		return;
 	}
@@ -1014,6 +1211,7 @@ void AKWGameMode::ExecuteDedicatedReset()
 		return;
 	}
 	DisconnectedHeroesByPlayerId.Reset();
+	VerifiedPlayersByPlayerId.Reset();
 	World->GetTimerManager().ClearTimer(EconomyTimer);
 	World->GetTimerManager().ClearTimer(PerfTimer);
 	World->GetTimerManager().ClearTimer(HeroSelectTimer);
@@ -1021,11 +1219,303 @@ void AKWGameMode::ExecuteDedicatedReset()
 	World->GetTimerManager().ClearTimer(PreMatchFightClearTimer);
 	World->GetTimerManager().ClearTimer(DedicatedResetTimer);
 
+	if (bAgonesEnabled)
+	{
+		World->GetTimerManager().ClearTimer(AgonesHealthTimer);
+		if (!bAgonesShutdownSent)
+		{
+			bAgonesShutdownSent = true;
+			SendAgonesPost(TEXT("/shutdown"));
+		}
+		UE_LOG(LogKachiWars, Display, TEXT("KWAgones: Clean empty-server teardown complete — requested sidecar /shutdown"));
+		return;
+	}
+
 	const FString Level = UGameplayStatics::GetCurrentLevelName(this, true);
-	const FString Url = FString::Printf(TEXT("%s?KWOnline=1?KWLobby=1?KWTeamSize=%d?KWKillLimit=%d?KWFillBots=%d"),
-		*Level, TeamSize, KillLimit, bFillWithBots ? 1 : 0);
+	const FString ListenPrefix = IsRunningDedicatedServer() ? TEXT("") : TEXT("?listen?KWDedicated=1");
+	const FString Url = FString::Printf(TEXT("%s%s?KWOnline=1?KWLobby=1?KWTeamSize=%d?KWKillLimit=%d?KWFillBots=%d"),
+		*Level, *ListenPrefix, TeamSize, KillLimit, bFillWithBots ? 1 : 0);
 	UE_LOG(LogKachiWars, Display, TEXT("KWOnline: Executing 24/7 Dedicated Server clean reset -> %s"), *Url);
 	World->ServerTravel(Url, true);
+}
+
+void AKWGameMode::InitAgonesSidecarIfConfigured(const FString& Options)
+{
+	bAgonesEnabled = false;
+	bAgonesShutdownSent = false;
+	AgonesHttpPort = 9358;
+
+	if (!IsAuthoritativeDedicatedMode())
+	{
+		return;
+	}
+
+	FString AgonesFlagVal;
+	const bool bAgonesFlag = ReadOption(Options, TEXT("KWAgones"), AgonesFlagVal) && AgonesFlagVal != TEXT("0");
+	const FString EnvAgonesPort = FPlatformMisc::GetEnvironmentVariable(TEXT("AGONES_SDK_HTTP_PORT")).TrimStartAndEnd();
+	if (!bAgonesFlag && EnvAgonesPort.IsEmpty())
+	{
+		return;
+	}
+
+	if (!EnvAgonesPort.IsEmpty() && EnvAgonesPort.IsNumeric())
+	{
+		const int32 ParsedPort = FCString::Atoi(*EnvAgonesPort);
+		if (ParsedPort > 0 && ParsedPort <= 65535)
+		{
+			AgonesHttpPort = ParsedPort;
+		}
+	}
+
+	bAgonesEnabled = true;
+	UE_LOG(LogKachiWars, Display, TEXT("KWAgones: Sidecar hooks enabled on http://127.0.0.1:%d"), AgonesHttpPort);
+	SendAgonesPost(TEXT("/ready"));
+
+	if (UWorld* W = GetWorld())
+	{
+		W->GetTimerManager().SetTimer(AgonesHealthTimer, this, &AKWGameMode::TickAgonesHealth, 5.0f, true);
+	}
+}
+
+void AKWGameMode::SendAgonesPost(const TCHAR* EndpointPath)
+{
+#if !PLATFORM_WASM
+	if (!bAgonesEnabled || !EndpointPath || *EndpointPath == TEXT('\0'))
+	{
+		return;
+	}
+	if (!FModuleManager::Get().IsModuleLoaded(TEXT("HTTP")))
+	{
+		if (IsEngineExitRequested() || FModuleManager::Get().LoadModule(TEXT("HTTP")) == nullptr)
+		{
+			return;
+		}
+	}
+
+	const FString Url = FString::Printf(TEXT("http://127.0.0.1:%d%s"), AgonesHttpPort, EndpointPath);
+	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Req = FHttpModule::Get().CreateRequest();
+	Req->SetURL(Url);
+	Req->SetVerb(TEXT("POST"));
+	Req->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+	Req->SetContentAsString(TEXT("{}"));
+	Req->SetTimeout(3.0f);
+
+	const FString EndpointCopy(EndpointPath);
+	Req->OnProcessRequestComplete().BindLambda(
+		[EndpointCopy](FHttpRequestPtr Request, FHttpResponsePtr Response, bool bSucceeded)
+		{
+			const int32 Code = Response.IsValid() ? Response->GetResponseCode() : 0;
+			if (!bSucceeded || Code < 200 || Code >= 300)
+			{
+				UE_LOG(LogKachiWars, Warning, TEXT("KWAgones: POST %s failed (ok=%d code=%d)"), *EndpointCopy, bSucceeded ? 1 : 0, Code);
+			}
+			else if (EndpointCopy != TEXT("/health"))
+			{
+				UE_LOG(LogKachiWars, Display, TEXT("KWAgones: POST %s -> HTTP %d"), *EndpointCopy, Code);
+			}
+		});
+	Req->ProcessRequest();
+#else
+	(void)EndpointPath;
+#endif
+}
+
+void AKWGameMode::TickAgonesHealth()
+{
+	if (!bAgonesEnabled || bAgonesShutdownSent)
+	{
+		if (UWorld* W = GetWorld())
+		{
+			W->GetTimerManager().ClearTimer(AgonesHealthTimer);
+		}
+		return;
+	}
+	SendAgonesPost(TEXT("/health"));
+}
+
+FString AKWGameMode::BuildMatchResultSummaryJson(uint8 WinningTeam, const FString& Reason) const
+{
+	const AKWGameState* GS = GetGameState<AKWGameState>();
+	const UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this);
+
+	FString EffectiveMatchId = OnlineMatchId;
+	if (EffectiveMatchId.IsEmpty() && Online && !Online->GetActiveWebMatchId().IsEmpty())
+	{
+		EffectiveMatchId = Online->GetActiveWebMatchId();
+	}
+	if (EffectiveMatchId.IsEmpty())
+	{
+		EffectiveMatchId = OnlineRoomId;
+	}
+
+	TMap<const AKWHeroCharacter*, const AKWPlayerController*> HeroToPC;
+	if (const UWorld* W = GetWorld())
+	{
+		for (FConstPlayerControllerIterator It = W->GetPlayerControllerIterator(); It; ++It)
+		{
+			if (const AKWPlayerController* PC = Cast<AKWPlayerController>(It->Get()))
+			{
+				if (const AKWHeroCharacter* Controlled = PC->GetHero())
+				{
+					HeroToPC.Add(Controlled, PC);
+				}
+			}
+		}
+	}
+
+	TMap<const AKWHeroCharacter*, FString> DisconnectedHeroToId;
+	for (const TPair<FString, TWeakObjectPtr<AKWHeroCharacter>>& Pair : DisconnectedHeroesByPlayerId)
+	{
+		if (const AKWHeroCharacter* DH = Pair.Value.Get())
+		{
+			DisconnectedHeroToId.Add(DH, Pair.Key);
+		}
+	}
+
+	TSharedRef<FJsonObject> RootObj = MakeShared<FJsonObject>();
+	RootObj->SetStringField(TEXT("matchId"), EffectiveMatchId);
+	RootObj->SetNumberField(TEXT("winningTeam"), static_cast<int32>(WinningTeam));
+	RootObj->SetStringField(TEXT("reason"), Reason);
+	RootObj->SetNumberField(TEXT("durationSec"), GS ? FMath::RoundToInt(GS->GetMatchTime()) : 0);
+	RootObj->SetNumberField(TEXT("redScore"), GS ? GS->RedScore : 0);
+	RootObj->SetNumberField(TEXT("blueScore"), GS ? GS->BlueScore : 0);
+
+	TArray<TSharedPtr<FJsonValue>> PlayersArr;
+	PlayersArr.Reserve(Heroes.Num());
+	int32 BotCounter = 0;
+
+	for (const AKWHeroCharacter* Hero : Heroes)
+	{
+		if (!Hero)
+		{
+			continue;
+		}
+		TSharedRef<FJsonObject> PObj = MakeShared<FJsonObject>();
+
+		FString PlayerIdStr;
+		FString PlayerNameStr;
+		bool bIsBotEntry = true;
+
+		if (const AKWPlayerController* const* FoundPC = HeroToPC.Find(Hero); FoundPC && *FoundPC)
+		{
+			const AKWPlayerController* PC = *FoundPC;
+			PlayerIdStr = !PC->PersistentPlayerId.IsEmpty()
+				? PC->PersistentPlayerId
+				: ((PC->IsLocalController() && Online && !Online->GetPersistentPlayerId().IsEmpty())
+					? Online->GetPersistentPlayerId()
+					: FString::Printf(TEXT("pc_%d"), PC->LobbyPlayerId));
+			PlayerNameStr = !PC->PreferredPlayerName.IsEmpty()
+				? PC->PreferredPlayerName
+				: ((PC->IsLocalController() && Online && !Online->GetLocalPlayerName().IsEmpty())
+					? Online->GetLocalPlayerName()
+					: Hero->GetDisplayName().ToString());
+			bIsBotEntry = false;
+		}
+		else if (const FString* ReconnectId = DisconnectedHeroToId.Find(Hero); ReconnectId && !ReconnectId->IsEmpty())
+		{
+			PlayerIdStr = *ReconnectId;
+			PlayerNameStr = Hero->GetDisplayName().ToString();
+			bIsBotEntry = false;
+		}
+		else
+		{
+			++BotCounter;
+			PlayerIdStr = FString::Printf(TEXT("bot_%d_%d"), static_cast<int32>(Hero->GetTeam()), BotCounter);
+			PlayerNameStr = Hero->GetDisplayName().ToString();
+		}
+
+		FString HeroIdStr = Hero->GetClassDef().Id.ToString();
+		if (const FKWVerifiedPlayerInfo* VerifiedEntry = VerifiedPlayersByPlayerId.Find(PlayerIdStr))
+		{
+			if (!VerifiedEntry->RawHeroId.IsEmpty())
+			{
+				HeroIdStr = VerifiedEntry->RawHeroId;
+			}
+		}
+
+		PObj->SetStringField(TEXT("playerId"), PlayerIdStr);
+		PObj->SetStringField(TEXT("name"), PlayerNameStr);
+		PObj->SetStringField(TEXT("heroId"), HeroIdStr);
+		PObj->SetNumberField(TEXT("team"), static_cast<int32>(Hero->GetTeam()));
+		PObj->SetNumberField(TEXT("kills"), Hero->Kills);
+		PObj->SetNumberField(TEXT("deaths"), Hero->Deaths);
+		PObj->SetNumberField(TEXT("assists"), Hero->Assists);
+		PObj->SetNumberField(TEXT("gold"), FMath::RoundToInt(FMath::Max(Hero->GetNetWorth(), Hero->GetGold())));
+		PObj->SetBoolField(TEXT("isBot"), bIsBotEntry);
+		PlayersArr.Add(MakeShared<FJsonValueObject>(PObj));
+	}
+
+	RootObj->SetArrayField(TEXT("players"), PlayersArr);
+
+	FString OutJson;
+	const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutJson);
+	FJsonSerializer::Serialize(RootObj, Writer);
+	return OutJson;
+}
+
+void AKWGameMode::PostDedicatedMatchResult(const FString& SummaryJson)
+{
+#if !PLATFORM_WASM
+	if (OnlineApiUrl.IsEmpty() || OnlineMatchId.IsEmpty() || SummaryJson.IsEmpty())
+	{
+		return;
+	}
+	if (!FModuleManager::Get().IsModuleLoaded(TEXT("HTTP")))
+	{
+		if (IsEngineExitRequested() || FModuleManager::Get().LoadModule(TEXT("HTTP")) == nullptr)
+		{
+			return;
+		}
+	}
+
+	FString BaseApi = OnlineApiUrl.TrimStartAndEnd();
+	while (BaseApi.EndsWith(TEXT("/")))
+	{
+		BaseApi.LeftChopInline(1);
+	}
+	const FString Url = FString::Printf(TEXT("%s/api/internal/match-result"), *BaseApi);
+
+	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Req = FHttpModule::Get().CreateRequest();
+	Req->SetURL(Url);
+	Req->SetVerb(TEXT("POST"));
+	Req->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+	Req->SetHeader(TEXT("Accept"), TEXT("application/json"));
+	if (!OnlineAuthSecret.IsEmpty())
+	{
+		Req->SetHeader(TEXT("X-KW-Auth-Secret"), OnlineAuthSecret);
+	}
+	Req->SetContentAsString(SummaryJson);
+	Req->SetTimeout(10.0f);
+
+	const FString MatchIdCopy = OnlineMatchId;
+	Req->OnProcessRequestComplete().BindLambda(
+		[MatchIdCopy](FHttpRequestPtr Request, FHttpResponsePtr Response, bool bSucceeded)
+		{
+			const int32 Code = Response.IsValid() ? Response->GetResponseCode() : 0;
+			if (!bSucceeded || Code < 200 || Code >= 300)
+			{
+				UE_LOG(LogKachiWars, Warning, TEXT("KWOnline: POST /api/internal/match-result matchId=%s failed (ok=%d code=%d)"),
+					*MatchIdCopy, bSucceeded ? 1 : 0, Code);
+			}
+			else
+			{
+				UE_LOG(LogKachiWars, Display, TEXT("KWOnline: Reported match result matchId=%s -> HTTP %d"), *MatchIdCopy, Code);
+			}
+		});
+	Req->ProcessRequest();
+#else
+	(void)SummaryJson;
+#endif
+}
+
+void AKWGameMode::TriggerWasmLobbyReturn()
+{
+#if PLATFORM_WASM
+	if (UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this))
+	{
+		Online->NotifyWebLobbyMatchEnded(!LastMatchSummaryJson.IsEmpty() ? LastMatchSummaryJson : TEXT("{}"));
+	}
+#endif
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1048,9 +1538,9 @@ void AKWGameMode::EnterRoomLobby()
 	const FVector Grounded = SnapToGround(DaisProbe, 0.f);
 	MenuDaisOrigin = FVector(0.f, 0.f, Grounded.Z - 5.f);
 
-	const bool bIsDedicated = IsRunningDedicatedServer();
+	const bool bIsDedicated = IsAuthoritativeDedicatedMode();
 	const bool bOnlineRunning = bOnlineOption || bIsDedicated || bDedicatedLobbyOption
-		|| !OnlineRoomId.IsEmpty() || !OnlineApiUrl.IsEmpty() || !OnlinePublicEndpoint.IsEmpty();
+		|| !OnlineRoomId.IsEmpty() || !OnlineMatchId.IsEmpty() || !OnlineApiUrl.IsEmpty() || !OnlinePublicEndpoint.IsEmpty();
 	const bool bLanRunning = bLanOption || bOnlineRunning || World->GetNetMode() == NM_ListenServer || World->GetNetMode() == NM_DedicatedServer;
 	GS->Phase = EKWMatchPhase::RoomLobby;
 	GS->KillLimit = KillLimit;
@@ -1248,7 +1738,7 @@ void AKWGameMode::RegisterLobbyPlayer(AKWPlayerController* PC)
 	Entry.Team = AssignedTeam;
 	Entry.SlotIndex = AssignedSlot;
 	Entry.SelectedClass = PC->PreferredClassId.IsNone() ? SelectedPlayerClass : UKWHeroData::GetClassDef(PC->PreferredClassId).Id;
-	Entry.bIsHost = PC->IsLocalController() || (IsRunningDedicatedServer() && !bHasHost);
+	Entry.bIsHost = PC->IsLocalController() || (IsAuthoritativeDedicatedMode() && !bHasHost);
 	Entry.bReady = false;
 	Entry.bLockedIn = false;
 	GS->LobbyPlayers.Add(Entry);
@@ -1257,7 +1747,7 @@ void AKWGameMode::RegisterLobbyPlayer(AKWPlayerController* PC)
 	const FString RoleTag = AssignedTeam == 2
 		? FString::Printf(TEXT("Broadcast Channel %d"), AssignedSlot + 1)
 		: (AssignedTeam == KWTeam::Red ? TEXT("Red Team") : TEXT("Blue Team"));
-	LobbyAddSystemChat(Entry.bIsHost && IsRunningDedicatedServer()
+	LobbyAddSystemChat(Entry.bIsHost && IsAuthoritativeDedicatedMode()
 		? FString::Printf(TEXT("%s joined the lobby (%s) — assigned Lobby Host"), *Entry.PlayerName, *RoleTag)
 		: FString::Printf(TEXT("%s joined the lobby (%s)"), *Entry.PlayerName, *RoleTag));
 	UE_LOG(LogKachiWars, Display, TEXT("KWLAN: lobby player registered id=%d name=%s team=%d slot=%d host=%d"),
@@ -1991,13 +2481,15 @@ void AKWGameMode::RestartMatch()
 {
 	UGameplayStatics::SetGamePaused(this, false);
 	const FString Level = UGameplayStatics::GetCurrentLevelName(this, true);
-	const bool bIsDedicated = IsRunningDedicatedServer();
+	const bool bIsDedicated = IsAuthoritativeDedicatedMode();
 	const bool bIsServer = bLanOption || bOnlineOption || bIsDedicated || (GetWorld() && (GetWorld()->GetNetMode() == NM_ListenServer || GetWorld()->GetNetMode() == NM_DedicatedServer));
 	const FString SpecOpt = bSpectateOption ? TEXT("?KWSpectator=1") : TEXT("");
 	if (bIsServer && GetWorld())
 	{
 		const FString OnlineOpt = bOnlineOption ? TEXT("?KWOnline=1") : TEXT("");
-		const FString ListenOpt = bIsDedicated ? TEXT("?KWLobby=1") : TEXT("?listen?KWNoMenu=1?KWLan=1");
+		const FString ListenOpt = bIsDedicated
+			? (IsRunningDedicatedServer() ? TEXT("?KWLobby=1") : TEXT("?listen?KWDedicated=1?KWLobby=1"))
+			: TEXT("?listen?KWNoMenu=1?KWLan=1");
 		const FString Url = FString::Printf(TEXT("%s%s%s?KWPlayerClass=%s?KWKillLimit=%d?KWTeamSize=%d?KWFillBots=%d%s"),
 			*Level, *ListenOpt, *OnlineOpt, *SelectedPlayerClass.ToString(), KillLimit, TeamSize, bFillWithBots ? 1 : 0, *SpecOpt);
 		GetWorld()->ServerTravel(Url, true);
@@ -2011,6 +2503,10 @@ void AKWGameMode::RestartMatch()
 void AKWGameMode::ReturnToMainMenu()
 {
 	UGameplayStatics::SetGamePaused(this, false);
+	if (UWorld* W = GetWorld())
+	{
+		W->GetTimerManager().ClearTimer(WasmLobbyReturnTimer);
+	}
 	if (UKWLanSubsystem* Lan = UKWLanSubsystem::Get(this))
 	{
 		Lan->StopHostBeacon();
@@ -2019,6 +2515,13 @@ void AKWGameMode::ReturnToMainMenu()
 	{
 		Online->StopRoomHeartbeat();
 		Online->MarkMatchEndedCleanly();
+#if PLATFORM_WASM
+		if (Online->IsLaunchedFromWebLobby())
+		{
+			Online->NotifyWebLobbyMatchEnded(!LastMatchSummaryJson.IsEmpty() ? LastMatchSummaryJson : TEXT("{}"));
+			return;
+		}
+#endif
 	}
 	const FString Level = UGameplayStatics::GetCurrentLevelName(this, true);
 	const FString Opts = FString::Printf(TEXT("KWMenu=1?KWPlayerClass=%s?KWKillLimit=%d?KWTeamSize=%d"),
@@ -2166,9 +2669,9 @@ void AKWGameMode::SetupMatch()
 		GS->SecretShops = SecretShops;
 		GS->CameraBoundsMin = CameraBounds.Min;
 		GS->CameraBoundsMax = CameraBounds.Max;
-		const bool bIsDedicated = IsRunningDedicatedServer();
+		const bool bIsDedicated = IsAuthoritativeDedicatedMode();
 		const bool bOnlineRunning = bOnlineOption || bIsDedicated || bDedicatedLobbyOption
-			|| !OnlineRoomId.IsEmpty() || !OnlineApiUrl.IsEmpty() || !OnlinePublicEndpoint.IsEmpty();
+			|| !OnlineRoomId.IsEmpty() || !OnlineMatchId.IsEmpty() || !OnlineApiUrl.IsEmpty() || !OnlinePublicEndpoint.IsEmpty();
 		const bool bLanRunning = bLanOption || bOnlineRunning || World->GetNetMode() == NM_ListenServer || World->GetNetMode() == NM_DedicatedServer;
 		GS->bIsLanMatch = bLanRunning;
 		GS->SessionTransport = bOnlineRunning ? EKWSessionTransport::Online
@@ -3061,6 +3564,11 @@ void AKWGameMode::EndMatch(uint8 WinningTeam, const FString& Reason)
 	GS->WinningTeam = WinningTeam;
 	GS->EndReason = Reason;
 	GS->MatchEndTime = GS->GetServerWorldTimeSeconds();
+
+	// Capture authoritative match summary BEFORE clearing DisconnectedHeroesByPlayerId
+	const FString MatchSummaryJson = BuildMatchResultSummaryJson(WinningTeam, Reason);
+	LastMatchSummaryJson = MatchSummaryJson;
+
 	DisconnectedHeroesByPlayerId.Reset();
 	if (UKWLanSubsystem* Lan = UKWLanSubsystem::Get(this))
 	{
@@ -3075,14 +3583,28 @@ void AKWGameMode::EndMatch(uint8 WinningTeam, const FString& Reason)
 		{
 			Online->UpdateRoomHeartbeatStats(GS->ActivePlayerCount, TeamSize * 2, TEXT("ENDED"), TeamSize, KillLimit);
 		}
-		if (!IsRunningDedicatedServer())
+		if (!IsAuthoritativeDedicatedMode())
 		{
 			Online->MarkMatchEndedCleanly();
 		}
+#if PLATFORM_WASM
+		if (Online->IsLaunchedFromWebLobby())
+		{
+			if (UWorld* WasmWorld = GetWorld())
+			{
+				WasmWorld->GetTimerManager().ClearTimer(WasmLobbyReturnTimer);
+				WasmWorld->GetTimerManager().SetTimer(WasmLobbyReturnTimer, this, &AKWGameMode::TriggerWasmLobbyReturn, 5.0f, false);
+			}
+		}
+#endif
 	}
-	if (IsRunningDedicatedServer() && (CountActiveHumanPlayers() + CountSpectators()) == 0)
+	if (IsAuthoritativeDedicatedMode() && !OnlineApiUrl.IsEmpty() && !OnlineMatchId.IsEmpty())
 	{
-		ScheduleDedicatedResetIfEmpty(25.0f);
+		PostDedicatedMatchResult(MatchSummaryJson);
+	}
+	if (IsAuthoritativeDedicatedMode() && (CountActiveHumanPlayers() + CountSpectators()) == 0)
+	{
+		ScheduleDedicatedResetIfEmpty(bAgonesEnabled ? 10.0f : 25.0f);
 	}
 	if (WaveManager)
 	{
@@ -3228,6 +3750,17 @@ void AKWGameMode::EconomyTick()
 void AKWGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (!bWebLobbyAutoJoinChecked && IsInMainMenu())
+	{
+		if (APlayerController* FirstPC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
+		{
+			bWebLobbyAutoJoinChecked = true;
+			if (UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this))
+			{
+				Online->TryAutoJoinFromWebLobby(FirstPC);
+			}
+		}
+	}
 	const double Real = FApp::GetDeltaTime();
 	PerfFrames++;
 	PerfRealSeconds += Real;

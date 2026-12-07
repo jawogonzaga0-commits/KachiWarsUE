@@ -41,6 +41,10 @@ AKWHeroCharacter::AKWHeroCharacter()
 	SetMinNetUpdateFrequency(15.f);
 	NetPriority = 4.0f;
 	bAlwaysRelevant = true;
+	if (AbilitySystem)
+	{
+		AbilitySystem->SetReplicationMode(EGameplayEffectReplicationMode::Mixed);
+	}
 	Items = CreateDefaultSubobject<UKWItemComponent>(TEXT("Items"));
 	ClassRing = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ClassRing"));
 	ClassRing->SetupAttachment(GetCapsuleComponent());

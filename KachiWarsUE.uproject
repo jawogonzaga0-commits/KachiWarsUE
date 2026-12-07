@@ -62,7 +62,10 @@
 		},
 		{
 			"Name": "PixelStreaming2",
-			"Enabled": true
+			"Enabled": true,
+			"TargetDenyList": [
+				"Server"
+			]
 		},
 		{
 			"Name": "SkeletalMeshModelingTools",

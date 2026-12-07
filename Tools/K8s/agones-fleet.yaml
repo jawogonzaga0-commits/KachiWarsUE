@@ -1,0 +1,199 @@
+# ==============================================================================
+# Kachi Wars UE 5.9 — Kubernetes + Agones Dedicated Server Auto-Scaling Manifest
+# ==============================================================================
+# Provisions:
+#   1. Namespace `kachiwars`
+#   2. Secret template `kachiwars-secrets` (KW_AUTH_SECRET + KW_ONLINE_API)
+#   3. Agones `Fleet` (`kachiwars-arena-fleet`, 4 pre-warmed Packed replicas, UDP 7777)
+#   4. Agones `FleetAutoscaler` (Buffer policy: 4 hot servers, 4..60 replicas)
+#   5. Commented `GameServerAllocation` example used by `server.mjs` (`ORCHESTRATOR_MODE=agones`)
+#
+# Prerequisites:
+#   - Kubernetes cluster with Agones installed (`agones-system` namespace)
+#   - Container image built from `Tools/DedicatedServer/Dockerfile` pushed to your registry
+#   - Replace `KW_AUTH_SECRET` below (or manage via ExternalSecrets / SealedSecrets)
+#
+# Apply:
+#   kubectl apply -f Tools/K8s/agones-fleet.yaml
+#   kubectl -n kachiwars get fleet,gameservers,fleetautoscaler
+# ==============================================================================
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kachiwars
+  labels:
+    app.kubernetes.io/part-of: kachiwars
+    app.kubernetes.io/managed-by: kubectl
+---
+# ------------------------------------------------------------------------------
+# Secret Template — Replace KW_AUTH_SECRET before applying to production!
+# Recommended in CI/CD: create imperatively instead of committing secrets:
+#   kubectl -n kachiwars create secret generic kachiwars-secrets \
+#     --from-literal=KW_AUTH_SECRET="$(openssl rand -hex 32)" \
+#     --from-literal=KW_ONLINE_API="https://www.pcworth.com/kachiwar" \
+#     --dry-run=client -o yaml | kubectl apply -f -
+# ------------------------------------------------------------------------------
+apiVersion: v1
+kind: Secret
+metadata:
+  name: kachiwars-secrets
+  namespace: kachiwars
+  labels:
+    app.kubernetes.io/part-of: kachiwars
+type: Opaque
+stringData:
+  KW_AUTH_SECRET: "REPLACE_WITH_STRONG_64_CHAR_HEX_HMAC_SECRET"
+  KW_ONLINE_API: "https://www.pcworth.com/kachiwar"
+---
+# ------------------------------------------------------------------------------
+# Agones Fleet — Pre-warmed UE 5.9 Linux Dedicated Server Pool
+# Each GameServer pod runs Tools/DedicatedServer/Dockerfile (non-root uid 1001).
+# Agones injects AGONES_SDK_HTTP_PORT=9358, triggering `-KWAgones=1` inside
+# kw-entrypoint.sh so KWGameMode automatically calls /ready, /health (5s),
+# and /shutdown on clean post-match teardown.
+# ------------------------------------------------------------------------------
+apiVersion: agones.dev/v1
+kind: Fleet
+metadata:
+  name: kachiwars-arena-fleet
+  namespace: kachiwars
+  labels:
+    app: kachiwars-dedi
+    app.kubernetes.io/part-of: kachiwars
+spec:
+  replicas: 4
+  scheduling: Packed
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+  template:
+    metadata:
+      labels:
+        app: kachiwars-dedi
+        game: kachiwars
+        region: sea
+    spec:
+      ports:
+        - name: game-udp
+          portPolicy: Dynamic
+          containerPort: 7777
+          protocol: UDP
+      health:
+        disabled: false
+        initialDelaySeconds: 30
+        periodSeconds: 5
+        failureThreshold: 3
+      sdkServer:
+        logLevel: Info
+        grpcPort: 9357
+        httpPort: 9358
+      template:
+        spec:
+          terminationGracePeriodSeconds: 60
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            runAsGroup: 1001
+            fsGroup: 1001
+          containers:
+            - name: kachiwars-dedi
+              # Push image built from Tools/DedicatedServer/Dockerfile to your registry
+              image: ghcr.io/simsotech/kachiwars-dedi:latest
+              imagePullPolicy: IfNotPresent
+              env:
+                - name: GAME_PORT
+                  value: "7777"
+                - name: MAP_PATH
+                  value: "/Game/KachiWars/Maps/L_Arena"
+                - name: KW_TEAM_SIZE
+                  value: "4"
+                - name: KW_KILL_LIMIT
+                  value: "50"
+                - name: KW_FILL_BOTS
+                  value: "1"
+                - name: KW_MATCH_ID
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.name
+                - name: KW_ONLINE_API
+                  valueFrom:
+                    secretKeyRef:
+                      name: kachiwars-secrets
+                      key: KW_ONLINE_API
+                - name: KW_AUTH_SECRET
+                  valueFrom:
+                    secretKeyRef:
+                      name: kachiwars-secrets
+                      key: KW_AUTH_SECRET
+              resources:
+                requests:
+                  cpu: "1000m"
+                  memory: "1Gi"
+                limits:
+                  cpu: "2000m"
+                  memory: "2Gi"
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+---
+# ------------------------------------------------------------------------------
+# Agones FleetAutoscaler — Always keeps 4 warm Ready servers available (4..60)
+# Supports up to 60 concurrent 5v5 matches (600 simultaneous players) per cluster.
+# ------------------------------------------------------------------------------
+apiVersion: autoscaling.agones.dev/v1
+kind: FleetAutoscaler
+metadata:
+  name: kachiwars-arena-autoscaler
+  namespace: kachiwars
+  labels:
+    app: kachiwars-dedi
+    app.kubernetes.io/part-of: kachiwars
+spec:
+  fleetName: kachiwars-arena-fleet
+  policy:
+    type: Buffer
+    buffer:
+      bufferSize: 4
+      minReplicas: 4
+      maxReplicas: 60
+  sync:
+    type: FixedInterval
+    fixedInterval:
+      seconds: 30
+
+# ==============================================================================
+# Example GameServerAllocation (Manual Test or Orchestrator Reference)
+# ==============================================================================
+# `server.mjs` (`ORCHESTRATOR_MODE=agones` + `AGONES_ALLOCATOR_URL`) issues an
+# equivalent allocation request per match when players lock in Champion Select.
+#
+# To test manually via kubectl:
+#   kubectl -n kachiwars create -f - <<'EOF'
+#   apiVersion: allocation.agones.dev/v1
+#   kind: GameServerAllocation
+#   metadata:
+#     generateName: kw-match-alloc-
+#     namespace: kachiwars
+#   spec:
+#     scheduling: Packed
+#     selectors:
+#       - matchLabels:
+#           agones.dev/fleet: kachiwars-arena-fleet
+#           region: sea
+#     metadata:
+#       labels:
+#         kachiwars.pcworth.com/mode: ranked
+#       annotations:
+#         kachiwars.pcworth.com/match-id: "match-demo-001"
+#   EOF
+#
+# Returned status provides:
+#   status.state:   Allocated
+#   status.address: <Node Public IPv4>
+#   status.ports:   [{ name: "game-udp", port: <7000-8000 dynamic hostPort> }]
+# ==============================================================================

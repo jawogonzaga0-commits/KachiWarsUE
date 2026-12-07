@@ -356,25 +356,84 @@ for (const level of ['log', 'warn', 'error']) {
 <script src="wasm-prewarm.js"></script>
 <script src="wasm-play.js"></script>
 <script>
-// Kachi Wars: compute subpath mount (e.g. /kachiwar on https://www.pcworth.com/kachiwar/),
-// expose window.__kwBaseApiUrl for KWOnlineSubsystem, and auto-configure UE 5.9 -WebRelay=
-// so SocketSubsystemWasm.cpp tunnels UDP through ws(s)://<location.host><mountPrefix>/udp?to=<ip>:<port>.
+// Kachi Wars: compute subpath mount (both /kachiwar/engine/ and /kachiwar/ resolve to /kachiwar),
+// expose window.__kwBaseApiUrl for KWOnlineSubsystem, read sessionStorage('kw_active_match') handoff
+// from App A Lobby before wasm-loader.js builds CLI args, and expose window.__kwNotifyMatchEnded.
 (() => {
   if (!location.host) return;
-  const basePath = (location.pathname || '').replace(/\/(?:index\.html)?$/i, '').replace(/\/+$/, '');
-  const mountPrefix = (basePath && basePath !== '/play') ? basePath : '';
+  let basePath = (location.pathname || '').replace(/\/(?:index\.html)?$/i, '').replace(/\/+$/, '');
+  basePath = basePath.replace(/\/(?:engine|play)$/i, '').replace(/\/+$/, '');
+  const mountPrefix = basePath || '';
+  window.__kwMountPrefix = mountPrefix;
   window.__kwBaseApiUrl = location.origin + mountPrefix;
+
+  let matchSession = null;
+  try {
+    const rawSession = sessionStorage.getItem('kw_active_match');
+    if (rawSession) {
+      const parsed = JSON.parse(rawSession);
+      if (parsed && typeof parsed === 'object') {
+        matchSession = parsed;
+        window.__kwMatchSession = parsed;
+      }
+    }
+  } catch (e) { /* storage unavailable or malformed JSON */ }
+
+  const safeArg = (v) => String(v || '').replace(/[\r\n"'`]/g, '').trim().replace(/\s+/g, '_');
   const queryMode = pageMeta('ue-query-args', 'safe');
   const hasQueryRelay = queryMode === 'all' && /(?:^|[\s"])[-/]webrelay=/i.test(query.get('args') || '');
   const hasPageRelay = /(?:^|[\s"])[-/]webrelay=/i.test(pageMeta('ue-args'));
   let extra = [];
   if (Array.isArray(window.ueExtraArgs)) extra = window.ueExtraArgs.slice();
   else if (typeof window.ueExtraArgs === 'string' && window.ueExtraArgs.trim()) extra = [window.ueExtraArgs.trim()];
+
+  let relayArg = location.host + mountPrefix;
+  if (matchSession) {
+    if (!extra.some((a) => /(?:^|[\s"])[-/]kwautojoinmatch=/i.test(String(a)))) {
+      extra.push('-KWAutoJoinMatch=1');
+    }
+    const sMatchId = safeArg(matchSession.matchId);
+    if (sMatchId && !extra.some((a) => /(?:^|[\s"])[-/]kwmatchid=/i.test(String(a)))) {
+      extra.push('-KWMatchId=' + sMatchId);
+    }
+    const sPlayerName = safeArg(matchSession.playerName);
+    if (sPlayerName && !extra.some((a) => /(?:^|[\s"])[-/]kwname=/i.test(String(a)))) {
+      extra.push('-KWName=' + sPlayerName);
+    }
+    const sPlayerId = safeArg(matchSession.playerId);
+    if (sPlayerId && !extra.some((a) => /(?:^|[\s"])[-/]kwplayerid=/i.test(String(a)))) {
+      extra.push('-KWPlayerId=' + sPlayerId);
+    }
+    if (typeof matchSession.relayHost === 'string' && matchSession.relayHost.trim()) {
+      const cleanRelay = matchSession.relayHost.trim().replace(/^(?:wss?|https?):\/\//i, '').replace(/\/+$/, '');
+      if (cleanRelay) relayArg = cleanRelay;
+    }
+  }
+
   const hasExtraRelay = extra.some((a) => /(?:^|[\s"])[-/]webrelay=/i.test(String(a)));
   if (!hasQueryRelay && !hasPageRelay && !hasExtraRelay) {
-    extra.push('-WebRelay=' + location.host + mountPrefix);
-    window.ueExtraArgs = extra;
+    extra.push('-WebRelay=' + relayArg);
   }
+  window.ueExtraArgs = extra;
+
+  window.__kwNotifyMatchEnded = function (summaryJson) {
+    const returnUrl = (mountPrefix || '') + '/?view=postgame';
+    try {
+      const text = (typeof summaryJson === 'string') ? summaryJson : JSON.stringify(summaryJson || {});
+      try { sessionStorage.setItem('kw_last_match_summary', text); } catch (e) {}
+      try { sessionStorage.removeItem('kw_active_match'); } catch (e) {}
+      window.__kwMatchSession = null;
+      if (window.parent && window.parent !== window) {
+        try {
+          window.parent.postMessage({ type: 'KW_MATCH_ENDED', summary: text }, location.origin);
+          return;
+        } catch (e) {}
+      }
+      location.href = returnUrl;
+    } catch (e) {
+      try { location.href = returnUrl; } catch (err) {}
+    }
+  };
 })();
 </script>
 <script src="wasm-loader.js"></script>

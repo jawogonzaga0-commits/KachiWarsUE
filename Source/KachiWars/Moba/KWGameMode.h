@@ -45,10 +45,12 @@ public:
 	AKWGameMode();
 
 	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
+	virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
 	virtual FString InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId, const FString& Options, const FString& Portal = TEXT("")) override;
 	virtual void PostLogin(APlayerController* NewPlayer) override;
 	virtual void Logout(AController* Exiting) override;
 	virtual void StartPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void RestartPlayer(AController* NewPlayer) override;
 	virtual void Tick(float DeltaSeconds) override;
 
@@ -57,6 +59,7 @@ public:
 	void EndMatch(uint8 WinningTeam, const FString& Reason);
 
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") AKWHeroCharacter* GetPlayerHero() const { return PlayerHero; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Match") bool IsAuthoritativeDedicatedMode() const;
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") bool IsAutoPlay() const { return bAutoPlay; }
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") bool IsSpectateMatch() const { return bSpectateOption; }
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") bool IsPassive() const { return bPassive; }
@@ -128,6 +131,12 @@ protected:
 	void ScheduleDedicatedResetIfEmpty(float DelaySeconds);
 	void CancelDedicatedReset();
 	void ExecuteDedicatedReset();
+	void InitAgonesSidecarIfConfigured(const FString& Options);
+	void SendAgonesPost(const TCHAR* EndpointPath);
+	void TickAgonesHealth();
+	FString BuildMatchResultSummaryJson(uint8 WinningTeam, const FString& Reason) const;
+	void PostDedicatedMatchResult(const FString& SummaryJson);
+	void TriggerWasmLobbyReturn();
 	void LaunchMatchFromHeroSelect();
 	void TickHeroSelectTimer();
 	void BeginPreMatchCountdown(float Seconds);
@@ -172,10 +181,25 @@ protected:
 	bool bDedicatedLobbyOption = false;
 	bool bLobbyOption = false;
 	bool bHeroSelectOption = false;
+	struct FKWVerifiedPlayerInfo
+	{
+		FString RawHeroId;
+		FName ClassId = TEXT("kachi");
+		int32 Team = 0;
+	};
+
 	FString OnlineApiUrl;
 	FString OnlineRoomId;
+	FString OnlineMatchId;
+	FString OnlineAuthSecret;
 	FString OnlineRoomName;
 	FString OnlinePublicEndpoint;
+	TMap<FString, FKWVerifiedPlayerInfo> VerifiedPlayersByPlayerId;
+	bool bAgonesEnabled = false;
+	bool bAgonesShutdownSent = false;
+	int32 AgonesHttpPort = 9358;
+	bool bWebLobbyAutoJoinChecked = false;
+	FString LastMatchSummaryJson;
 	TMap<FString, TWeakObjectPtr<AKWHeroCharacter>> DisconnectedHeroesByPlayerId;
 	bool bFillWithBots = true;
 	uint16 SlotBotMask = 0x03FF;
@@ -194,6 +218,8 @@ protected:
 	FTimerHandle PreMatchTimer;
 	FTimerHandle PreMatchFightClearTimer;
 	FTimerHandle DedicatedResetTimer;
+	FTimerHandle AgonesHealthTimer;
+	FTimerHandle WasmLobbyReturnTimer;
 
 	// perf accumulators (no allocations)
 	int64 PerfFrames = 0;

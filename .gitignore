@@ -14,6 +14,10 @@ node_modules/
 Tools/OnlineServer/wasm-dist/*
 !Tools/OnlineServer/wasm-dist/.gitkeep
 
+# Runtime OnlineServer persisted user/match data & LobbyWeb node_modules
+Tools/OnlineServer/data/
+Tools/LobbyWeb/node_modules/
+
 # Unrelated starter template folder
 MyProject2/
 

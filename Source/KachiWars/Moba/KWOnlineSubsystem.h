@@ -121,10 +121,23 @@ public:
 	void HostOnlineMatch(UObject* WorldContext, FName ClassId, int32 KillLimit, int32 TeamSize, int32 PreferredTeam = -1, bool bFillBots = true, const FString& MapShortName = TEXT("L_Arena"));
 
 	UFUNCTION(BlueprintCallable, Category = "KW|Online")
-	bool JoinOnlineMatch(APlayerController* PC, const FString& EndpointOrRoomId, FName ClassId, int32 PreferredTeam = -1, const FString& RoomName = TEXT(""), const FString& WsRelayUrl = TEXT(""));
+	bool JoinOnlineMatch(APlayerController* PC, const FString& EndpointOrRoomId, FName ClassId, int32 PreferredTeam = -1, const FString& RoomName = TEXT(""), const FString& WsRelayUrl = TEXT(""), const FString& MatchToken = TEXT(""), const FString& RawHeroId = TEXT(""));
 
 	UFUNCTION(BlueprintCallable, Category = "KW|Online")
 	bool SpectateOnlineMatch(APlayerController* PC, const FString& EndpointOrRoomId, const FString& RoomName = TEXT(""), const FString& WsRelayUrl = TEXT(""));
+
+	// ---- Out-of-Game Web Lobby (App A) <-> UE 5.9 Wasm Arena (App B) Handoff ----
+	UFUNCTION(BlueprintCallable, Category = "KW|Online")
+	bool TryAutoJoinFromWebLobby(APlayerController* PC);
+
+	UFUNCTION(BlueprintCallable, Category = "KW|Online")
+	void NotifyWebLobbyMatchEnded(const FString& SummaryJson);
+
+	UFUNCTION(BlueprintCallable, Category = "KW|Online")
+	bool IsLaunchedFromWebLobby() const { return bLaunchedFromWebLobby; }
+
+	UFUNCTION(BlueprintCallable, Category = "KW|Online")
+	FString GetActiveWebMatchId() const { return ActiveWebMatchId; }
 
 	// ---- Reconnect & Session Lifecycle ----
 	UFUNCTION(BlueprintCallable, Category = "KW|Online")
@@ -211,6 +224,8 @@ private:
 	void SendRoomRegister();
 	void SendRoomHeartbeatOnce();
 	void SendRoomDelete(const FString& RoomIdToDelete);
+	bool TickWasmRemoteMatchEnd(float DeltaTime);
+	FString BuildClientMatchEndSummaryJson(UWorld* World) const;
 
 	void HandleNetworkFailure(UWorld* World, UNetDriver* NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString);
 	void HandleTravelFailure(UWorld* World, ETravelFailure::Type FailureType, const FString& ErrorString);
@@ -261,6 +276,16 @@ private:
 	FString LastOnlineEndpoint;
 	FString LastOnlineRoomName;
 	FString LastWsRelayUrl;
+	FString LastMatchToken;
+	FString LastRawHeroId;
+
+	// Web Lobby (App A) Handoff State
+	bool bWebLobbyAutoJoinAttempted = false;
+	bool bLaunchedFromWebLobby = false;
+	bool bWebLobbyMatchEndNotified = false;
+	FString ActiveWebMatchId;
+	double WasmRemoteMatchEndObservedAt = -1.0;
+	FTSTicker::FDelegateHandle WasmRemoteMatchEndTickerHandle;
 
 	// Room Heartbeat State (Dedicated Server / Listen Host)
 	bool bHeartbeatActive = false;

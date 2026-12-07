@@ -1,8 +1,8 @@
 {
   "name": "kachiwars-online-server",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Zero-dependency Kachi Wars Online Lobby Registry, Dedicated Room Orchestrator, WebSocket-to-UDP Relay, and UE 5.9 Wasm Web Host",
+  "description": "Zero-dependency Kachi Wars Simso League-of-Legends Backend: App A Lobby SPA Host, App B UE 5.9 Wasm Host, Auth/Profiles/Store/History, Real-Time Lobby WebSocket Hub, HMAC-SHA256 Match Signer, Pluggable Dedicated Server Orchestrator, and Native WebSocket-to-UDP Relay",
   "type": "module",
   "engines": {
     "node": ">=20.0.0"

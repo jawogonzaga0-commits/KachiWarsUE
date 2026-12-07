@@ -1,0 +1,179 @@
+# ==============================================================================
+# Kachi Wars — Simso Production Two-App Multiplayer Stack
+# ==============================================================================
+# Target Host : simso-main-server (100.84.133.34)
+# Public URL  : https://www.pcworth.com/kachiwar
+#   - App A (LoL Web Lobby SPA)      -> https://www.pcworth.com/kachiwar/
+#   - App B (UE 5.9 WASM WebGPU)     -> https://www.pcworth.com/kachiwar/engine/
+#   - Real-Time Lobby WebSocket Hub  -> wss://www.pcworth.com/kachiwar/ws-lobby
+#   - Native UE 5.9 WS-to-UDP Relay  -> wss://www.pcworth.com/kachiwar/udp
+#   - Auth / Matchmaking / Store API -> https://www.pcworth.com/kachiwar/api/*
+#
+# IMPORTANT — Build Context:
+#   `kachiwars-web` builds with `context: ..` (`KachiWarsUE/Tools/`) and
+#   `dockerfile: OnlineServer/Dockerfile` so Stage 1 builds `Tools/LobbyWeb/`
+#   and Stage 2 packages `Tools/OnlineServer/server.mjs` (v2.0.0) + `lobby-dist/`.
+#
+# Quick Start 1 — Core Simso Stack (behind existing www.pcworth.com Nginx/Cloudflare):
+#   cd Tools/OnlineServer
+#   PUBLIC_HOST=100.84.133.34 \
+#   KW_AUTH_SECRET="$(openssl rand -hex 32)" \
+#   docker compose -f docker-compose.simso.yml up -d --build
+#
+# Quick Start 2 — Core Stack + Built-in Caddy HTTPS/WSS (--profile tls):
+#   PUBLIC_HOST=100.84.133.34 \
+#   KACHIWARS_DOMAIN=www.pcworth.com \
+#   KW_AUTH_SECRET="$(openssl rand -hex 32)" \
+#   docker compose -f docker-compose.simso.yml --profile tls up -d --build
+#
+# Quick Start 3 — Core Stack + Pre-warmed Linux Dedicated Server on UDP 7777 (--profile dedicated):
+#   # Build kachiwars-dedi:latest first from Tools/DedicatedServer/Dockerfile
+#   PUBLIC_HOST=100.84.133.34 \
+#   KW_AUTH_SECRET="$(openssl rand -hex 32)" \
+#   DEFAULT_DEDICATED_ENDPOINT=100.84.133.34:7777 \
+#   WS_RELAY_TARGET_HOST=kachiwars-dedi \
+#   docker compose -f docker-compose.simso.yml --profile dedicated up -d --build
+#
+# Quick Start 4 — Dynamic Per-Match Docker Orchestrator (ORCHESTRATOR_MODE=docker):
+#   Set ORCHESTRATOR_MODE=docker and uncomment `/var/run/docker.sock` mount + `group_add`
+#   on `kachiwars-web` below (or point ORCHESTRATOR_MODE=agones to Kubernetes Agones).
+# ==============================================================================
+
+name: kachiwars-simso
+
+services:
+  # ----------------------------------------------------------------------------
+  # Core Unified Backend: App A (LobbyWeb) + App B (UE 5.9 WASM) + API + WS Hubs
+  # ----------------------------------------------------------------------------
+  kachiwars-web:
+    build:
+      # Build context is KachiWarsUE/Tools/ so both LobbyWeb/ and OnlineServer/ are accessible
+      context: ..
+      dockerfile: OnlineServer/Dockerfile
+    image: kachiwars-web:latest
+    container_name: kachiwars-web
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8090}:8090/tcp"
+      # Uncomment ONLY if using ORCHESTRATOR_MODE=process inside kachiwars-web:
+      # - "7777-7800:7777-7800/udp"
+    environment:
+      NODE_ENV: "production"
+      HOST: "0.0.0.0"
+      PORT: "${PORT:-8090}"
+      # Subpath mount for https://www.pcworth.com/kachiwar (keeps storefront `/` 100% isolated)
+      BASE_PATH: "${BASE_PATH:-/kachiwar}"
+      PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:-https://www.pcworth.com/kachiwar}"
+      # IPv4 literal for UE 5.9 Wasm SocketSubsystemWasm + native direct UDP (simso-main-server default)
+      PUBLIC_HOST: "${PUBLIC_HOST:-100.84.133.34}"
+      # Shared HMAC-SHA256 secret for match tokens & /api/internal/match-result (SET IN PRODUCTION!)
+      KW_AUTH_SECRET: "${KW_AUTH_SECRET:-kachiwars-simso-dev-secret-change-me}"
+      # Optional JWT secret for App A auth sessions (auto-generated & persisted in /app/data if empty)
+      KW_JWT_SECRET: "${KW_JWT_SECRET:-}"
+      # Pluggable Dedicated Server Orchestrator: none | process | docker | agones
+      ORCHESTRATOR_MODE: "${ORCHESTRATOR_MODE:-none}"
+      DEDICATED_DOCKER_IMAGE: "${DEDICATED_DOCKER_IMAGE:-kachiwars-dedi:latest}"
+      DEDI_CPUS: "${DEDI_CPUS:-2.0}"
+      DEDI_MEM: "${DEDI_MEM:-2g}"
+      DEDICATED_SERVER_BIN: "${DEDICATED_SERVER_BIN:-}"
+      DEDICATED_SERVER_EXTRA_ARGS: "${DEDICATED_SERVER_EXTRA_ARGS:-}"
+      DEFAULT_DEDICATED_ENDPOINT: "${DEFAULT_DEDICATED_ENDPOINT:-}"
+      AGONES_ALLOCATOR_URL: "${AGONES_ALLOCATOR_URL:-}"
+      DEDICATED_PORT_MIN: "${DEDICATED_PORT_MIN:-7777}"
+      DEDICATED_PORT_MAX: "${DEDICATED_PORT_MAX:-7800}"
+      MATCHMAKING_AUTO_START_SEC: "${MATCHMAKING_AUTO_START_SEC:-6}"
+      # Hairpin-NAT bypass target for WS-to-UDP relay (`kachiwars-dedi` or `host.docker.internal`)
+      WS_RELAY_TARGET_HOST: "${WS_RELAY_TARGET_HOST:-host.docker.internal}"
+      ALLOWED_RELAY_HOSTS: "${ALLOWED_RELAY_HOSTS:-127.0.0.1,localhost,::1,host.docker.internal,kachiwars-dedi,100.84.133.34}"
+      WS_RELAY_ALLOWED_HOSTS: "${WS_RELAY_ALLOWED_HOSTS:-127.0.0.1,localhost,::1,host.docker.internal,kachiwars-dedi,100.84.133.34}"
+      WS_RELAY_IDLE_MS: "${WS_RELAY_IDLE_MS:-60000}"
+      ROOM_STALE_MS: "${ROOM_STALE_MS:-25000}"
+      LOBBY_DIST_DIR: "/app/lobby-dist"
+      WASM_DIST_DIR: "/app/wasm-dist"
+      DATA_DIR: "/app/data"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      # App B: Packaged UE 5.9 Wasm WebGPU files (hot-swappable without container rebuild)
+      - ./wasm-dist:/app/wasm-dist:ro
+      # Persistent JSON database (accounts, MMR/ranks, friends, cosmetics store, match history)
+      - kachiwars_data:/app/data
+      # Uncomment ONLY when enabling ORCHESTRATOR_MODE=docker on simso-main-server:
+      # - /var/run/docker.sock:/var/run/docker.sock
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8090/kachiwar/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - kachiwars_net
+
+  # ----------------------------------------------------------------------------
+  # Optional Profile `tls`: Automatic Let's Encrypt HTTPS + WSS Reverse Proxy
+  # Enable with: docker compose -f docker-compose.simso.yml --profile tls up -d
+  # ----------------------------------------------------------------------------
+  caddy:
+    image: caddy:2-alpine
+    container_name: kachiwars-caddy
+    profiles: ["tls"]
+    restart: unless-stopped
+    depends_on:
+      kachiwars-web:
+        condition: service_healthy
+    ports:
+      - "80:80/tcp"
+      - "443:443/tcp"
+      - "443:443/udp"
+    environment:
+      KACHIWARS_DOMAIN: "${KACHIWARS_DOMAIN:-www.pcworth.com}"
+      KACHIWARS_ACME_EMAIL: "${KACHIWARS_ACME_EMAIL:-}"
+      KACHIWARS_UPSTREAM: "kachiwars-web:8090"
+      PUBLIC_IP: "${PUBLIC_HOST:-100.84.133.34}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - kachiwars_net
+
+  # ----------------------------------------------------------------------------
+  # Optional Profile `dedicated`: Pre-warmed UE 5.9 Linux Dedicated Server (UDP 7777)
+  # Enable with: docker compose -f docker-compose.simso.yml --profile dedicated up -d
+  # ----------------------------------------------------------------------------
+  kachiwars-dedi:
+    image: "${DEDICATED_DOCKER_IMAGE:-kachiwars-dedi:latest}"
+    container_name: kachiwars-dedi
+    profiles: ["dedicated"]
+    restart: unless-stopped
+    depends_on:
+      kachiwars-web:
+        condition: service_healthy
+    ports:
+      - "${DEDI_PORT:-7777}:7777/udp"
+    environment:
+      GAME_PORT: "7777"
+      MAP_PATH: "${DEDI_MAP_PATH:-/Game/KachiWars/Maps/L_Arena}"
+      KW_ONLINE_API: "http://kachiwars-web:8090/kachiwar"
+      KW_MATCH_ID: "${KW_MATCH_ID:-kw-simso-dedi-7777}"
+      KW_AUTH_SECRET: "${KW_AUTH_SECRET:-kachiwars-simso-dev-secret-change-me}"
+      KW_PUBLIC_ENDPOINT: "${PUBLIC_HOST:-100.84.133.34}:${DEDI_PORT:-7777}"
+      KW_TEAM_SIZE: "${KW_TEAM_SIZE:-4}"
+      KW_KILL_LIMIT: "${KW_KILL_LIMIT:-50}"
+      KW_FILL_BOTS: "${KW_FILL_BOTS:-1}"
+    deploy:
+      resources:
+        limits:
+          cpus: "${DEDI_CPUS:-2.0}"
+          memory: "${DEDI_MEM:-2G}"
+    networks:
+      - kachiwars_net
+
+volumes:
+  kachiwars_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  kachiwars_net:
+    driver: bridge
