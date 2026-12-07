@@ -734,6 +734,7 @@ void AKWGameMode::EnterRoomLobby()
 	GS->bIsLanMatch = bLanRunning;
 	GS->SessionTransport = bLanRunning ? EKWSessionTransport::Lan : EKWSessionTransport::Local;
 	GS->LobbyPlayers.Reset();
+	LobbyJoinTimes.Reset();
 	GS->LobbyChat.Reset();
 
 	if (UKWLanSubsystem* Lan = UKWLanSubsystem::Get(this))
@@ -864,6 +865,7 @@ void AKWGameMode::RegisterLobbyPlayer(AKWPlayerController* PC)
 	Entry.bReady = false;
 	Entry.bLockedIn = false;
 	GS->LobbyPlayers.Add(Entry);
+	LobbyJoinTimes.Add(Entry.PlayerId, FPlatformTime::Seconds());
 
 	const FString RoleTag = AssignedTeam == 2
 		? FString::Printf(TEXT("Broadcast Channel %d"), AssignedSlot + 1)
@@ -891,7 +893,18 @@ void AKWGameMode::RemoveLobbyPlayer(AKWPlayerController* PC)
 	}
 	if (!LeftName.IsEmpty())
 	{
-		LobbyAddSystemChat(FString::Printf(TEXT("%s left the lobby"), *LeftName));
+		const double* JoinTime = LobbyJoinTimes.Find(PC->LobbyPlayerId);
+		const bool bInstantDrop = !PC->IsLocalController() && JoinTime && (FPlatformTime::Seconds() - *JoinTime) < 2.0;
+		LobbyJoinTimes.Remove(PC->LobbyPlayerId);
+		if (bInstantDrop)
+		{
+			LobbyAddSystemChat(FString::Printf(TEXT("%s disconnected immediately — ensure both PCs run the same KachiWars build!"), *LeftName));
+			UE_LOG(LogKachiWars, Warning, TEXT("KWLAN: %s dropped within 2s of joining lobby (likely ActorChannelFailure / build version mismatch)"), *LeftName);
+		}
+		else
+		{
+			LobbyAddSystemChat(FString::Printf(TEXT("%s left the lobby"), *LeftName));
+		}
 	}
 }
 
@@ -1790,6 +1803,7 @@ void AKWGameMode::SetupMatch()
 						Entry.bLockedIn = true;
 						Entry.bArenaLoaded = false;
 						GS->LobbyPlayers.Add(Entry);
+						LobbyJoinTimes.Add(Entry.PlayerId, FPlatformTime::Seconds());
 					}
 				}
 			}

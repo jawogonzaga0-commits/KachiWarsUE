@@ -168,6 +168,7 @@ protected:
 	bool bSpectateOption = false;
 	bool bPassive = false;
 	int32 NextLobbyPlayerId = 1;
+	TMap<int32, double> LobbyJoinTimes;
 	float PreMatchGroundZ = 0.f;
 	int32 LastPreMatchCountBeep = 0;
 	float TimeScale = 1.f;
