@@ -8,8 +8,6 @@
 
 using namespace KWUI;
 
-FString KWItemStatLine(const FKWItemStats& S); // KWHudPaint_Panels.cpp
-
 // ------------------------------------------------------------------------------------------------------- shared bits
 
 void AKWHUD::DrawPanel(FKWDraw& D, float X, float Y, float W, float H, float Ch, const FLinearColor& Accent, bool bCircuit)
@@ -190,19 +188,29 @@ void AKWHUD::PaintConsole(FKWDraw& D)
 	const float X0 = FMath::RoundToFloat(D.Size.X * 0.5f - W * 0.5f);
 	const float Y0 = D.Size.Y - Hh - 10.f;
 	const FLinearColor TeamC = H->GetTeam() == KWTeam::Blue ? Blue : Red;
+	const FKWUserSettingsData& Settings = GetSettingsData();
+	const bool bCanShowTooltips = Settings.bShowTooltips
+		&& !bShopOpen && !IsScoreboardOpen() && !IsPauseMenuOpen() && !IsOptionsOpen() && !bControlsOpen && !IsEndScreenVisible();
 
 	// ---------- header strip (name + stats) ----------
 	const float HdrW = 560.f, HdrH = 26.f;
 	const float HdrX = X0 + 132.f, HdrY = Y0 - HdrH + 2.f;
-	D.Chamfer(HdrX, HdrY, HdrW, HdrH, 10.f, 10.f, 0.f, 0.f, Hex(TEXT("071A29"), 0.9f));
-	D.ChamferStroke(HdrX, HdrY, HdrW, HdrH, 10.f, 10.f, 0.f, 0.f, Hex(TEXT("3B5163"), 0.9f), 1.f);
+	const FBox2f HeaderStripRect(FVector2f(HdrX, HdrY), FVector2f(HdrX + HdrW, HdrY + HdrH));
+	const float PX = X0 + 14.f, PY = Y0 + 12.f, PS = 108.f;
+	const FBox2f PortraitRect(FVector2f(PX, PY), FVector2f(PX + PS, PY + PS));
+	const bool bPortraitHover = bCanShowTooltips && PortraitRect.IsInside(MouseRef);
+	const bool bHeaderHover = bCanShowTooltips && !bPortraitHover && HeaderStripRect.IsInside(MouseRef);
+
+	D.Chamfer(HdrX, HdrY, HdrW, HdrH, 10.f, 10.f, 0.f, 0.f, bHeaderHover ? Hex(TEXT("0E2F49"), 0.95f) : Hex(TEXT("071A29"), 0.9f));
+	D.ChamferStroke(HdrX, HdrY, HdrW, HdrH, 10.f, 10.f, 0.f, 0.f, bHeaderHover ? WithA(Cyan, 0.95f) : Hex(TEXT("3B5163"), 0.9f), bHeaderHover ? 1.6f : 1.f);
 	DrawPanel(D, X0, Y0, W, Hh, 16.f, TeamC);
 
 	// ---------- portrait ----------
-	const float PX = X0 + 14.f, PY = Y0 + 12.f, PS = 108.f;
 	DrawPortrait(D, H, PX, PY, PS, 12.f);
 	D.L = BaseL + 1;
-	D.ChamferStroke(PX, PY, PS, PS, 12.f, 12.f, 12.f, 12.f, H->IsAwakened() ? Cyan : WithA(TeamC, 1.f), 2.f);
+	D.ChamferStroke(PX, PY, PS, PS, 12.f, 12.f, 12.f, 12.f,
+		bPortraitHover ? Cyan : (H->IsAwakened() ? Cyan : WithA(TeamC, 1.f)),
+		bPortraitHover ? 2.5f : 2.f);
 
 	// ---------- golden AEGIS REVIVE shield badge right above hero portrait ----------
 	const bool bHasAegis = AKWBossDropItem::HasAegisRevive(H);
@@ -314,7 +322,6 @@ void AKWHUD::PaintConsole(FKWDraw& D)
 	int32 HoverSlot = INDEX_NONE;
 	FBox2f HoverRect(ForceInit);
 	HoverSkillSlot = EKWSkillSlot::MAX;
-	const FKWUserSettingsData& Settings = GetSettingsData();
 	const AKWPlayerController* KWPC = GetKWController();
 	const EKWSkillSlot ActiveAimSlot = (KWPC && KWPC->IsTargeting()) ? KWPC->GetTargetingSlot() : ForcedAimSlot;
 	for (int32 I = 0; I < 6; ++I)
@@ -435,9 +442,12 @@ void AKWHUD::PaintConsole(FKWDraw& D)
 	}
 
 	// ---------- universal chips (Flash Step / Parry / Recall) ----------
+	int32 HoverChipIdx = INDEX_NONE;
+	FBox2f HoverChipRect(ForceInit);
+	float HoverChipCd = 0.f;
+	float HoverChipCdT = 0.f;
 	{
 		const EKWSkillSlot Chips[3] = { EKWSkillSlot::FlashStep, EKWSkillSlot::Guard, EKWSkillSlot::Recall };
-		const TCHAR* Names[3] = { TEXT("FLASH"), TEXT("PARRY"), TEXT("RECALL") };
 		const FLinearColor Cols[3] = { Cyan, Hex(TEXT("FACC15")), Hex(TEXT("7CF0C5")) };
 		const float CS = 50.f, CG = 8.f;
 		const float CX0 = RowX + 6.f * (SlotS + Gap) + 14.f;
@@ -453,9 +463,11 @@ void AKWHUD::PaintConsole(FKWDraw& D)
 			const float Cd = H->GetCooldownRemaining(Chips[I]);
 			const float CdT = FMath::Max(0.01f, H->GetCooldownDuration(Chips[I]));
 			const bool bActive = Chips[I] == EKWSkillSlot::Recall && H->IsRecalling();
+			const bool bChipHov = ChipR.IsInside(MouseRef);
 			D.L = BaseL;
 			const FSlateBrush* ChipIcon = GetSkillIcon(Chips[I]);
-			D.Chamfer(X - 1.5f, Y - 1.5f, CS + 3.f, CS + 3.f, 6.f, 6.f, 6.f, 6.f, Cd <= 0.f ? WithA(Cols[I], 0.85f) : Hex(TEXT("3B5163")));
+			D.Chamfer(X - 1.5f, Y - 1.5f, CS + 3.f, CS + 3.f, 6.f, 6.f, 6.f, 6.f,
+				(bCanShowTooltips && bChipHov) ? White : (Cd <= 0.f ? WithA(Cols[I], 0.85f) : Hex(TEXT("3B5163"))));
 			if (ChipIcon)
 			{
 				D.TexChamfer(*ChipIcon, X, Y, CS, CS, 5.f, FBox2f(FVector2f(0.f, 0.f), FVector2f(1.f, 1.f)), FLinearColor::White);
@@ -486,27 +498,16 @@ void AKWHUD::PaintConsole(FKWDraw& D)
 				const float AimPulse = 0.72f + 0.28f * FMath::Sin((float)Now() * 9.f);
 				D.ChamferStroke(X - 2.f, Y - 2.f, CS + 4.f, CS + 4.f, 6.f, 6.f, 6.f, 6.f, WithA(Cyan, AimPulse), 2.4f);
 			}
-			if (Settings.bShowTooltips && ChipR.IsInside(MouseRef))
+			if (bChipHov)
 			{
 				if (Chips[I] == EKWSkillSlot::FlashStep)
 				{
 					HoverSkillSlot = EKWSkillSlot::FlashStep;
 				}
-				// small tooltip: icon + name + cooldown
-				const FString Line = FString::Printf(TEXT("[%s]  %s"), *SlotKey(Settings, Chips[I]), Names[I]);
-				const FString Sub = Chips[I] == EKWSkillSlot::FlashStep
-					? FString::Printf(TEXT("Tap: Blink  ·  Hold: Center Hero  ·  CD %.0fs"), CdT)
-					: FString::Printf(TEXT("Cooldown %.0fs%s"), CdT, Cd > 0.f ? *FString::Printf(TEXT("  \u00B7  ready in %.1fs"), Cd) : TEXT("  \u00B7  READY"));
-				const float TW = 285.f, TH = 64.f, TX = FMath::Clamp(X - 60.f, 8.f, D.Size.X - TW - 8.f), TY = Y0 - TH - 36.f;
-				D.L = BaseL + 3;
-				DrawPanel(D, TX, TY, TW, TH, 10.f, Cols[I], false);
-				if (ChipIcon)
-				{
-					D.TexChamfer(*ChipIcon, TX + 10.f, TY + 10.f, 44.f, 44.f, 5.f, FBox2f(FVector2f(0.f, 0.f), FVector2f(1.f, 1.f)), FLinearColor::White);
-				}
-				D.L = BaseL + 4;
-				D.Text(Line, TX + 64.f, TY + 12.f, Font(TEXT("Black"), 10.f), White);
-				D.Text(Sub, TX + 64.f, TY + 34.f, Font(TEXT("Medium"), 7.5f), Hex(TEXT("9AD7FF")));
+				HoverChipIdx = I;
+				HoverChipRect = ChipR;
+				HoverChipCd = Cd;
+				HoverChipCdT = CdT;
 			}
 		}
 	}
@@ -609,36 +610,102 @@ void AKWHUD::PaintConsole(FKWDraw& D)
 		D.L = BaseL;
 	}
 
-	// ---------- skill tooltip ----------
-	if (Settings.bShowTooltips && HoverSlot != INDEX_NONE)
+	// ---------- floating tooltips (above console, never underneath modals) ----------
+	if (bCanShowTooltips)
 	{
-		const EKWSkillSlot Slot = KWSlotFromIndex(HoverSlot);
-		const FKWSkillDef Sk = H->GetSkillDef(Slot);
-		const float TW = 340.f, TH = 92.f;
-		const float TX0 = FMath::Clamp(HoverRect.Min.X - 20.f, 8.f, D.Size.X - TW - 8.f), TY = Y0 - TH - 36.f;
-		D.L = BaseL + 3;
-		DrawPanel(D, TX0, TY, TW, TH, 10.f, Sk.VfxColor, false);
-		if (const FSlateBrush* TipIcon = GetHeroSkillIcon(Def.Id, Slot))
+		if (HoverSlot != INDEX_NONE)
 		{
-			D.TexChamfer(*TipIcon, TX0 + 10.f, TY + 12.f, 64.f, 64.f, 6.f, FBox2f(FVector2f(0.f, 0.f), FVector2f(1.f, 1.f)), FLinearColor::White);
+			const EKWSkillSlot Slot = KWSlotFromIndex(HoverSlot);
+			const FKWSkillDef Sk = H->GetSkillDef(Slot);
+			D.L = 10;
+			PaintSkillTooltip(D, Def.Id, Sk, H->GetSkillRank(Slot), H->GetSkillMaxRank(Slot),
+				H->GetManaCost(Slot), H->ComputeCooldown(Slot), SlotKey(Settings, Slot), HoverRect, true);
 		}
-		const float TX = TX0 + 74.f;
-		D.L = BaseL + 4;
-		D.Text(FString::Printf(TEXT("[%s]  %s"), *SlotKey(Settings, Slot), *Sk.DisplayName.ToString()), TX + 12.f, TY + 8.f, Font(TEXT("Black"), 10.f), White);
-		D.Text(FString::Printf(TEXT("Rank %d / %d"), H->GetSkillRank(Slot), H->GetSkillMaxRank(Slot)), TX0 + TW - 12.f, TY + 10.f, Font(TEXT("Bold"), 7.5f), Gold, EAlign::Right);
-		const float Dmg = Sk.BaseDamage + Sk.DamagePerRank * FMath::Max(0, H->GetSkillRank(Slot) - 1);
-		D.Text(FString::Printf(TEXT("Mana %d   \u00B7   Cooldown %.1fs   \u00B7   Range %.1f m"), FMath::RoundToInt(H->GetManaCost(Slot)), H->ComputeCooldown(Slot), Sk.Range), TX + 12.f, TY + 32.f, Font(TEXT("Medium"), 7.5f), Hex(TEXT("9AD7FF")));
-		if (Dmg > 0.f)
+		else if (HoverChipIdx != INDEX_NONE)
 		{
-			D.Text(FString::Printf(TEXT("%s damage %d  \u00B7  radius %.1f m"), Sk.DamageType == EKWDamageType::Magical ? TEXT("Magical") : (Sk.DamageType == EKWDamageType::Pure ? TEXT("Pure") : TEXT("Physical")), FMath::RoundToInt(Dmg), Sk.Radius), TX + 12.f, TY + 50.f, Font(TEXT("Medium"), 7.5f), Light);
+			const EKWSkillSlot ChipSlots[3] = { EKWSkillSlot::FlashStep, EKWSkillSlot::Guard, EKWSkillSlot::Recall };
+			const TCHAR* ChipTitles[3] = { TEXT("FLASH STEP"), TEXT("GUARD / PARRY"), TEXT("BASE RECALL") };
+			const TCHAR* ChipTags[3] = { TEXT("UNIVERSAL MOBILITY"), TEXT("UNIVERSAL DEFENSE"), TEXT("UNIVERSAL UTILITY") };
+			const TCHAR* ChipDescs[3] = {
+				TEXT("Instant directional dash with brief invulnerability. Tap to blink toward cursor, or hold to center camera on your hero."),
+				TEXT("Raise energy guard \u2014 perfect timing parries incoming attacks, negating damage and staggering attackers."),
+				TEXT("Channel to teleport back to your Team Fountain for rapid health and mana recovery and base shopping.")
+			};
+			const FLinearColor ChipCols[3] = { Cyan, Hex(TEXT("FACC15")), Hex(TEXT("7CF0C5")) };
+			const EKWSkillSlot CSlot = ChipSlots[HoverChipIdx];
+			const FLinearColor CCol = ChipCols[HoverChipIdx];
+			const FSlateBrush* CIcon = GetSkillIcon(CSlot);
+			const FString KeyLbl = SlotKey(Settings, CSlot);
+			const bool bRecallingNow = (CSlot == EKWSkillSlot::Recall && H->IsRecalling());
+			const FString StatusLine = bRecallingNow
+				? FString::Printf(TEXT("CHANNELING  \u00B7  %d%%"), FMath::RoundToInt(H->GetRecallProgress() * 100.f))
+				: (HoverChipCd > 0.f
+					? FString::Printf(TEXT("Cooldown %.0fs  \u00B7  Ready in %.1fs"), HoverChipCdT, HoverChipCd)
+					: FString::Printf(TEXT("Cooldown %.0fs  \u00B7  READY"), HoverChipCdT));
+			const FSlateFontInfo DescF = Font(TEXT("Medium"), 7.4f);
+			const float TW = 352.f;
+			const float TextXOff = 68.f;
+			const float WrapW = TW - TextXOff - 14.f;
+			TArray<FString> DescLines;
+			{
+				TArray<FString> Words;
+				FString(ChipDescs[HoverChipIdx]).ParseIntoArrayWS(Words);
+				FString Cur;
+				for (const FString& Wd : Words)
+				{
+					const FString Cand = Cur.IsEmpty() ? Wd : (Cur + TEXT(" ") + Wd);
+					if (!Cur.IsEmpty() && D.Measure(Cand, DescF).X > WrapW)
+					{
+						DescLines.Add(Cur);
+						Cur = Wd;
+					}
+					else
+					{
+						Cur = Cand;
+					}
+				}
+				if (!Cur.IsEmpty())
+				{
+					DescLines.Add(Cur);
+				}
+			}
+			const float LineH = 16.f;
+			const float TH = FMath::Max(84.f, 52.f + DescLines.Num() * LineH + 26.f);
+			const float TX = FMath::Clamp(HoverChipRect.GetCenter().X - TW * 0.5f, 10.f, D.Size.X - TW - 10.f);
+			const float TY = FMath::Max(10.f, HdrY - TH - 10.f);
+			D.L = 10;
+			DrawPanel(D, TX, TY, TW, TH, 10.f, CCol, false);
+			D.Rect(TX, TY + 10.f, 3.f, TH - 20.f, CCol);
+			D.L = 11;
+			if (CIcon)
+			{
+				D.TexChamfer(*CIcon, TX + 12.f, TY + 12.f, 46.f, 46.f, 6.f, FBox2f(FVector2f(0.f, 0.f), FVector2f(1.f, 1.f)), FLinearColor::White);
+			}
+			else
+			{
+				D.Chamfer(TX + 12.f, TY + 12.f, 46.f, 46.f, 6.f, 6.f, 6.f, 6.f, Hex(TEXT("0A2438"), 0.95f));
+				DrawSkillGlyph(D, CSlot, FVector2f(TX + 35.f, TY + 35.f), 26.f, CCol);
+			}
+			D.ChamferStroke(TX + 12.f, TY + 12.f, 46.f, 46.f, 6.f, 6.f, 6.f, 6.f, WithA(CCol, 0.9f), 1.4f);
+			D.Rect(TX + TextXOff, TY + 42.f, WrapW, 1.f, WithA(CCol, 0.35f));
+			D.L = 12;
+			D.Text(FString::Printf(TEXT("[%s]  %s"), *KeyLbl, ChipTitles[HoverChipIdx]), TX + TextXOff, TY + 10.f, Font(TEXT("Black"), 9.8f), White);
+			D.Text(ChipTags[HoverChipIdx], TX + TextXOff, TY + 27.f, Font(TEXT("Bold"), 6.6f), CCol);
+			float Ly = TY + 49.f;
+			for (const FString& DL : DescLines)
+			{
+				D.Text(DL, TX + TextXOff, Ly, DescF, Light);
+				Ly += LineH;
+			}
+			D.Text(StatusLine, TX + TextXOff, Ly + 4.f, Font(TEXT("Bold"), 7.2f),
+				bRecallingNow ? Cyan : (HoverChipCd > 0.f ? Gold : Emerald));
 		}
-		FString Extra;
-		if (Sk.Stun > 0.f) Extra += FString::Printf(TEXT("Stun %.1fs  "), Sk.Stun);
-		if (Sk.ShieldAmount > 0.f) Extra += FString::Printf(TEXT("Shield %d  "), FMath::RoundToInt(Sk.ShieldAmount));
-		if (Sk.HealAmount > 0.f) Extra += FString::Printf(TEXT("Heal %d  "), FMath::RoundToInt(Sk.HealAmount));
-		if (Sk.AwakeningDuration > 0.f) Extra += FString::Printf(TEXT("Awakening %.0fs  "), Sk.AwakeningDuration);
-		if (Sk.Knockback > 0.f) Extra += FString::Printf(TEXT("Knockback %.1f m"), Sk.Knockback);
-		D.Text(Extra.IsEmpty() ? FString(TEXT("Unlocks at level ")) + FString::FromInt(Sk.UnlockLevel) : Extra, TX + 12.f, TY + 68.f, Font(TEXT("Medium"), 7.5f), Hex(TEXT("8FB3CC")));
+		else if (bPortraitHover || bHeaderHover)
+		{
+			const FBox2f HoverHeroRect = bPortraitHover ? PortraitRect : HeaderStripRect;
+			D.L = 10;
+			PaintHeroStatusTooltip(D, H, HoverHeroRect, true);
+		}
 	}
 	D.L = BaseL;
 }
@@ -662,7 +729,6 @@ void AKWHUD::PaintInventory(FKWDraw& D)
 	const FKWUserSettingsData& Settings = GetSettingsData();
 	const FKWItemDef* HoverDef = nullptr;
 	int32 HoverSlotIdx = INDEX_NONE;
-	float HoverX = 0.f;
 	for (int32 I = 0; I < 6; ++I)
 	{
 		const float X = GX + (I % 3) * (S + G);
@@ -675,7 +741,6 @@ void AKWHUD::PaintInventory(FKWDraw& D)
 		{
 			HoverDef = Def;
 			HoverSlotIdx = I;
-			HoverX = X;
 		}
 		D.L = BaseL;
 		if (Def)
@@ -748,35 +813,13 @@ void AKWHUD::PaintInventory(FKWDraw& D)
 		D.TextV(FString::Printf(TEXT("SHOP %s"), *FKWUserSettingsData::KeyShortLabel(Settings.ShopKey)), ShopButtonRect.Min.X + 46.f, RowY + 14.f, Font(TEXT("Black"), 8.5f), bShopOpen ? Ink : White, EAlign::Center);
 	}
 
-	// item tooltip (hover)
-	if (Settings.bShowTooltips && HoverDef)
+	// item tooltip (hover — suppressed while modal panels are open)
+	const bool bCanShowTooltips = Settings.bShowTooltips
+		&& !bShopOpen && !IsScoreboardOpen() && !IsPauseMenuOpen() && !IsOptionsOpen() && !bControlsOpen && !IsEndScreenVisible();
+	if (bCanShowTooltips && HoverDef && HoverSlotIdx >= 0 && HoverSlotIdx < 6)
 	{
-		const FString Stats = KWItemStatLine(HoverDef->Stats);
-		const FString Desc = HoverDef->Description.ToString();
-		const FString Active = HoverDef->ActiveId.IsNone() ? FString() : FString::Printf(TEXT("ACTIVE  \u00B7  key %s  \u00B7  %.0fs cooldown"), *FKWUserSettingsData::KeyShortLabel(Settings.ItemKeys[FMath::Clamp(HoverSlotIdx, 0, 5)]), HoverDef->ActiveCooldown);
-		const int32 Refund = Items ? Items->GetSellValue(HoverSlotIdx) : FMath::RoundToInt(HoverDef->Cost * UKWItemData::SellRefund);
-		const FString SellHint = bSpec ? FString()
-			: (bInRange
-				? FString::Printf(TEXT("RIGHT-CLICK TO SELL  (+%s g · 70%%)"), *FormatNum((float)Refund))
-				: FString::Printf(TEXT("Return to base to sell  (+%s g · 70%%)"), *FormatNum((float)Refund)));
-		const FSlateFontInfo BodyF = Font(TEXT("Medium"), 7.5f);
-		float TW = 290.f;
-		TW = FMath::Max(TW, D.Measure(Stats, BodyF).X + 24.f);
-		TW = FMath::Max(TW, D.Measure(Desc, BodyF).X + 24.f);
-		if (!SellHint.IsEmpty()) { TW = FMath::Max(TW, D.Measure(SellHint, BodyF).X + 24.f); }
-		TW = FMath::Min(TW, 520.f);
-		const float TH = (SellHint.IsEmpty() ? 42.f : 58.f) + (Stats.IsEmpty() ? 0.f : 17.f) + (Desc.IsEmpty() ? 0.f : 17.f) + (Active.IsEmpty() ? 0.f : 17.f);
-		const float TX = FMath::Clamp(HoverX - 20.f, 8.f, D.Size.X - TW - 8.f), TY = Y0 - TH - 10.f;
-		D.L = BaseL + 3;
-		DrawPanel(D, TX, TY, TW, TH, 10.f, HoverDef->Color, false);
-		D.L = BaseL + 4;
-		D.Text(HoverDef->DisplayName.ToString(), TX + 12.f, TY + 9.f, Font(TEXT("Black"), 10.f), White);
-		D.Text(FString::Printf(TEXT("%s g"), *FormatNum((float)HoverDef->Cost)), TX + TW - 12.f, TY + 11.f, Font(TEXT("Bold"), 8.f), Gold, EAlign::Right);
-		float Ly = TY + 30.f;
-		if (!Stats.IsEmpty()) { D.Text(Stats, TX + 12.f, Ly, BodyF, Hex(TEXT("9AD7FF"))); Ly += 17.f; }
-		if (!Active.IsEmpty()) { D.Text(Active, TX + 12.f, Ly, BodyF, Emerald); Ly += 17.f; }
-		if (!Desc.IsEmpty()) { D.Text(Desc, TX + 12.f, Ly, BodyF, Hex(TEXT("8FB3CC"))); Ly += 17.f; }
-		if (!SellHint.IsEmpty()) { D.Text(SellHint, TX + 12.f, Ly, Font(TEXT("Bold"), 7.5f), bInRange ? Gold : Hex(TEXT("FF8A8D"))); }
+		D.L = 10;
+		PaintItemTooltip(D, HoverDef, Items, HoverSlotIdx, FString(), Items ? Items->GetSlotCharges(HoverSlotIdx) : 0, false, InventorySlotRects[HoverSlotIdx], false);
 	}
 	D.L = BaseL;
 }
@@ -793,6 +836,8 @@ void AKWHUD::PaintHeroCard(FKWDraw& D)
 	SpecFollowRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	SpecFreeRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	SpecCenterRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	const bool bCanShowTooltips = GetSettingsData().bShowTooltips
+		&& !bShopOpen && !IsScoreboardOpen() && !IsPauseMenuOpen() && !IsOptionsOpen() && !bControlsOpen && !IsEndScreenVisible();
 
 	if (IsSpectating())
 	{
@@ -800,6 +845,8 @@ void AKWHUD::PaintHeroCard(FKWDraw& D)
 		const bool bFollowing = KWPC && KWPC->IsSpectatorFollowing();
 		const float W = 368.f, Hh = 108.f;
 		HeroCardRect = FBox2f(FVector2f(X, Y), FVector2f(X + W, Y + Hh));
+		const FBox2f SpecHeroStripRect(FVector2f(X + 10.f, Y + 25.f), FVector2f(X + W - 10.f, Y + 57.f));
+		const bool bSpecHeroHov = bCanShowTooltips && H && SpecHeroStripRect.IsInside(MouseRef);
 		const FLinearColor SpecCol = Hex(TEXT("A855F7"));
 		const float Pulse = 0.6f + 0.4f * FMath::Sin((float)Now() * 4.5f);
 		DrawPanel(D, X, Y, W, Hh, 11.f, SpecCol, false);
@@ -814,9 +861,14 @@ void AKWHUD::PaintHeroCard(FKWDraw& D)
 		// Watched hero summary strip
 		if (H)
 		{
+			if (bSpecHeroHov)
+			{
+				D.Chamfer(SpecHeroStripRect.Min.X, SpecHeroStripRect.Min.Y, SpecHeroStripRect.GetSize().X, SpecHeroStripRect.GetSize().Y, 4.f, 2.f, 4.f, 2.f, WithA(Cyan, 0.14f));
+				D.ChamferStroke(SpecHeroStripRect.Min.X, SpecHeroStripRect.Min.Y, SpecHeroStripRect.GetSize().X, SpecHeroStripRect.GetSize().Y, 4.f, 2.f, 4.f, 2.f, WithA(Cyan, 0.72f), 1.1f);
+			}
 			DrawPortrait(D, H, X + 12.f, Y + 28.f, 26.f, 4.f);
 			D.L = BaseL + 1;
-			D.ChamferStroke(X + 12.f, Y + 28.f, 26.f, 26.f, 4.f, 4.f, 4.f, 4.f, H->GetTeam() == KWTeam::Red ? KWUI::Red : Blue, 1.4f);
+			D.ChamferStroke(X + 12.f, Y + 28.f, 26.f, 26.f, 4.f, 4.f, 4.f, 4.f, bSpecHeroHov ? Cyan : (H->GetTeam() == KWTeam::Red ? KWUI::Red : Blue), 1.4f);
 		}
 		// 5 Spectator camera buttons: PREV | NEXT | FOLLOW | FREE CAM | ARENA
 		const float BtnY = Y + 60.f, BtnH = 24.f, Gap = 4.f;
@@ -857,6 +909,11 @@ void AKWHUD::PaintHeroCard(FKWDraw& D)
 		}
 		D.Text(TEXT("1-9 Heroes  \u00B7  Space Follow  \u00B7  WASD Pan  \u00B7  Wheel Zoom  \u00B7  Tab Board"),
 			X + 12.f, Y + 90.f, Font(TEXT("Medium"), 6.6f), Hex(TEXT("8FB3CC")));
+		if (bSpecHeroHov)
+		{
+			D.L = 10;
+			PaintHeroStatusTooltip(D, H, SpecHeroStripRect, false);
+		}
 		D.L = BaseL;
 		return;
 	}
@@ -903,11 +960,19 @@ void AKWHUD::PaintHeroCard(FKWDraw& D)
 	// target inspection drawer (LMB-selected unit other than the hero)
 	const AKWPlayerController* PC = GetKWController();
 	const AKWUnitBase* Sel = PC ? PC->GetSelectedUnit() : nullptr;
+	FBox2f TargetCardRect(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	bool bTargetCardHover = false;
 	if (Sel && Sel != H && !Sel->IsDead())
 	{
 		const float TY = Y + 72.f, W = 250.f, Hh = 70.f;
+		TargetCardRect = FBox2f(FVector2f(X, TY), FVector2f(X + W, TY + Hh));
+		bTargetCardHover = bCanShowTooltips && TargetCardRect.IsInside(MouseRef);
 		const bool bFriend = IsFriendly(Sel);
 		DrawPanel(D, X, TY, W, Hh, 10.f, bFriend ? HpGreen : HpLow, false);
+		if (bTargetCardHover)
+		{
+			D.ChamferStroke(X, TY, W, Hh, 10.f, 5.f, 10.f, 5.f, WithA(bFriend ? Cyan : Hex(TEXT("FF8A8D")), 0.85f), 1.4f);
+		}
 		const AKWHeroCharacter* SH = Cast<AKWHeroCharacter>(Sel);
 		float BX = X + 12.f;
 		if (SH)
@@ -932,6 +997,22 @@ void AKWHUD::PaintHeroCard(FKWDraw& D)
 		}
 		D.L = BaseL;
 	}
+
+	// Floating status tooltips for Hero Card & Target Card (above Build Guide, suppressed behind modals)
+	if (bCanShowTooltips)
+	{
+		if (H && HeroCardRect.IsInside(MouseRef))
+		{
+			D.L = 10;
+			PaintHeroStatusTooltip(D, H, HeroCardRect, false);
+		}
+		else if (Sel && Sel != H && !Sel->IsDead() && bTargetCardHover)
+		{
+			D.L = 10;
+			PaintUnitStatusTooltip(D, Sel, TargetCardRect, false);
+		}
+	}
+	D.L = BaseL;
 }
 
 // ----------------------------------------------------------------------------------------- recommended PC build guide
@@ -1050,7 +1131,7 @@ void AKWHUD::PaintBuildGuide(FKWDraw& D)
 		Hex(TEXT("E879F9"))  // Stage 3: Flagship T3
 	};
 	const FKWItemDef* HoverDef = nullptr;
-	float HoverRowY = GY;
+	FBox2f HoverRowRect(ForceInit);
 	const bool bMouseOverShop = bShopOpen && ShopPanelRect.IsInside(MouseRef);
 
 	float CurY = GY + HeaderH + 4.f;
@@ -1078,7 +1159,7 @@ void AKWHUD::PaintBuildGuide(FKWDraw& D)
 			if (bRowHov)
 			{
 				HoverDef = Def;
-				HoverRowY = CurY;
+				HoverRowRect = RowR;
 			}
 			const bool bOwned = Items && Items->HasItemOrUpgrade(ItemId);
 			const int32 Cost = Items ? Items->GetPurchaseCost(ItemId) : Def->Cost;
@@ -1200,46 +1281,13 @@ void AKWHUD::PaintBuildGuide(FKWDraw& D)
 			: TEXT("RETURN TO BASE (OR WHILE DEAD) FOR 1-CLICK BUY"));
 	D.TextV(FootHint, GX + GW * 0.5f, GY + TotalH - FooterH * 0.5f - 1.f, Font(TEXT("Bold"), 6.2f), bDead ? Cyan : Hex(TEXT("8FB3CC")), EAlign::Center);
 
-	// Right-side Hover Tooltip for hovered Build Guide item
-	if (GetSettingsData().bShowTooltips && HoverDef)
+	// Right-side Hover Tooltip for hovered Build Guide item (suppressed while modal panels are open)
+	const bool bCanShowTooltips = GetSettingsData().bShowTooltips
+		&& !bShopOpen && !IsScoreboardOpen() && !IsPauseMenuOpen() && !IsOptionsOpen() && !bControlsOpen && !IsEndScreenVisible();
+	if (bCanShowTooltips && HoverDef)
 	{
-		const bool bOwned = Items && Items->HasItemOrUpgrade(HoverDef->Id);
-		const int32 Cost = Items ? Items->GetPurchaseCost(HoverDef->Id) : HoverDef->Cost;
-		const FString Stats = KWItemStatLine(HoverDef->Stats);
-		FString RecipeLine;
-		if (HoverDef->IsFusion())
-		{
-			TArray<FString> Parts;
-			for (const FName& Comp : HoverDef->Components)
-			{
-				const FKWItemDef* CD = UKWItemData::Find(Comp);
-				const bool bHas = Items && Items->HasRecipeComponentOwned(Comp);
-				Parts.Add((bHas ? TEXT("[OK] ") : TEXT("")) + (CD ? CD->DisplayName.ToString() : Comp.ToString()));
-			}
-			RecipeLine = FString::Printf(TEXT("RECIPE: %s + %s g"), *FString::Join(Parts, TEXT(" + ")), *FormatNum((float)HoverDef->RecipeFee));
-		}
-		const FText Block = (!bOwned && Items) ? Items->GetBuyBlocker(HoverDef->Id) : FText::GetEmpty();
-		const FString StatusLine = bOwned
-			? TEXT("ALREADY OWNED / UPGRADED")
-			: (Block.IsEmpty() ? TEXT("CLICK TO BUY / UPGRADE NOW") : Block.ToString());
-
-		const FSlateFontInfo BodyF = Font(TEXT("Medium"), 7.3f);
-		float TW = 290.f;
-		TW = FMath::Max(TW, D.Measure(Stats, BodyF).X + 24.f);
-		if (!RecipeLine.IsEmpty()) TW = FMath::Max(TW, D.Measure(RecipeLine, BodyF).X + 24.f);
-		TW = FMath::Min(TW, 420.f);
-		const float TH = 56.f + (Stats.IsEmpty() ? 0.f : 16.f) + (RecipeLine.IsEmpty() ? 0.f : 16.f);
-		const float TX = GX + GW + 10.f;
-		const float TY = FMath::Clamp(HoverRowY - 12.f, 160.f, D.Size.Y - TH - 20.f);
-		D.L = BaseL + 2;
-		DrawPanel(D, TX, TY, TW, TH, 8.f, HoverDef->Color, false);
-		D.L = BaseL + 3;
-		D.Text(HoverDef->DisplayName.ToString(), TX + 11.f, TY + 8.f, Font(TEXT("Black"), 9.2f), White);
-		D.Text(FString::Printf(TEXT("%s g"), *FormatNum((float)Cost)), TX + TW - 11.f, TY + 9.f, Font(TEXT("Bold"), 8.0f), Gold, EAlign::Right);
-		float Ly = TY + 27.f;
-		if (!Stats.IsEmpty()) { D.Text(Stats, TX + 11.f, Ly, BodyF, Hex(TEXT("9AD7FF"))); Ly += 16.f; }
-		if (!RecipeLine.IsEmpty()) { D.Text(RecipeLine.Len() > 58 ? RecipeLine.Left(56) + TEXT("...") : RecipeLine, TX + 11.f, Ly, Font(TEXT("Bold"), 6.8f), Hex(TEXT("7CF0C5"))); Ly += 16.f; }
-		D.Text(StatusLine, TX + 11.f, Ly, Font(TEXT("Bold"), 7.2f), bOwned ? Emerald : (Block.IsEmpty() ? Emerald : Hex(TEXT("FF8A8D"))));
+		D.L = 10;
+		PaintItemTooltip(D, HoverDef, Items, INDEX_NONE, FString(), 0, true, HoverRowRect, true);
 	}
 	D.L = BaseL;
 }

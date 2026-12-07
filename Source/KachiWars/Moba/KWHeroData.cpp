@@ -42,6 +42,73 @@ namespace
 		}
 		return S;
 	}
+
+	FText BuildFallbackSkillDescription(const FKWSkillDef& S)
+	{
+		const TCHAR* DmgWord = S.DamageType == EKWDamageType::Magical ? TEXT("Magical")
+			: (S.DamageType == EKWDamageType::Pure ? TEXT("Pure")
+				: (S.DamageType == EKWDamageType::Siege ? TEXT("Siege") : TEXT("Physical")));
+
+		FString Desc;
+		switch (S.Shape)
+		{
+		case EKWSkillShape::DashCorridor:
+			Desc = FString::Printf(TEXT("Dashes %.1fm forward, striking enemies along the corridor"), S.DashDist > 0.f ? S.DashDist : S.Range);
+			break;
+		case EKWSkillShape::SelfCircle:
+			Desc = FString::Printf(TEXT("Unleashes a %.1fm burst around the caster"), S.Radius);
+			break;
+		case EKWSkillShape::SkyStrike:
+			Desc = S.DashDist > 0.f
+				? FString::Printf(TEXT("Leaps up to %.1fm and calls down a delayed aerial strike (%.1fm radius)"), S.DashDist, S.Radius)
+				: FString::Printf(TEXT("Calls down a delayed aerial strike across a %.1fm target zone"), S.Radius);
+			break;
+		default:
+			Desc = S.DashDist > 0.f
+				? FString::Printf(TEXT("Surges up to %.1fm toward the target and detonates a %.1fm zone"), S.DashDist, S.Radius)
+				: FString::Printf(TEXT("Detonates a %.1fm target zone"), S.Radius);
+			break;
+		}
+
+		if (S.BaseDamage > 0.f)
+		{
+			Desc += FString::Printf(TEXT(" for %s damage"), DmgWord);
+		}
+
+		TArray<FString> Effects;
+		if (S.PullStrength > 0.f) Effects.Add(FString::Printf(TEXT("pulls enemies %.1fm inward"), S.PullStrength));
+		else if (S.Knockback > 0.f) Effects.Add(FString::Printf(TEXT("knocks enemies back %.1fm"), S.Knockback));
+		if (S.Stun > 0.f) Effects.Add(FString::Printf(TEXT("stuns for %.1fs"), S.Stun));
+		if (S.HealAmount > 0.f) Effects.Add(TEXT("heals self and nearby allies"));
+		if (S.ShieldAmount > 0.f) Effects.Add(TEXT("grants a 6.5s protective shield"));
+		if (S.bGrantsOverdrive) Effects.Add(TEXT("triggers 5.5s Overdrive (+35% AS, +1.2 m/s)"));
+		if (S.AwakeningDuration > 0.f)
+		{
+			Effects.Add(FString::Printf(TEXT("Awakens (+25%% all stats) for %.0fs%s"),
+				S.AwakeningDuration,
+				S.LimitBreakBonusPct > 0.f ? *FString::Printf(TEXT(" and grants +%d%% Limit Break"), FMath::RoundToInt(S.LimitBreakBonusPct * 100.f)) : TEXT("")));
+		}
+
+		if (Effects.Num() > 0)
+		{
+			Desc += TEXT("; ") + FString::Join(Effects, TEXT(", "));
+		}
+		Desc += TEXT(".");
+		return FText::FromString(Desc);
+	}
+
+	FKWSkillDef WithDesc(FKWSkillDef S, const TCHAR* Desc)
+	{
+		if (Desc && *Desc)
+		{
+			S.Description = FText::FromString(Desc);
+		}
+		if (S.Description.IsEmpty())
+		{
+			S.Description = BuildFallbackSkillDescription(S);
+		}
+		return S;
+	}
 }
 
 FLinearColor KWColors::Hex(const TCHAR* InHex)
@@ -157,21 +224,27 @@ const TArray<FKWSkillDef>& UKWHeroData::GetKachiBlazeSkills()
 		// Q Fastest Fist — dash corridor (spec: ground-target, dashDist 5)
 		FKWSkillDef Q = MakeSkill(S::Q, TEXT("fastest_fist"), TEXT("Fastest Fist"), Sh::DashCorridor, T::Physical, TEXT("kinetic"), 75, 6.0f, 9.5f, 4.4f, 225, 92, TEXT("PunchCombo"), TEXT("NS_FistFlurry"), TEXT("FF5A5F"));
 		Q.DashDist = 5.f; Q.AudioArchetype = TEXT("fist_flurry");
+		Q.Description = FText::FromString(TEXT("Surges 5m forward in a rapid kinetic fist flurry, dealing Physical damage to every enemy caught along the dash corridor and impact zone."));
 		// W Wind Cyclone — pull (dashDist 4.5, knockback 3, pullStrength 2.2)
 		FKWSkillDef W = MakeSkill(S::W, TEXT("wind_cyclone"), TEXT("Wind Cyclone"), Sh::GroundCircle, T::Physical, TEXT("wind"), 85, 7.8f, 10.5f, 5.2f, 235, 96, TEXT("SpinKick"), TEXT("NS_CycloneVortex"), TEXT("00FF9D"));
 		W.DashDist = 4.5f; W.Knockback = 3.f; W.PullStrength = 2.2f; W.AudioArchetype = TEXT("cyclone_vortex");
+		W.Description = FText::FromString(TEXT("Vaults toward the target area and unleashes a spinning cyclone kick that deals Physical damage and pulls nearby enemies inward."));
 		// E One-Hand Smash — stun (knockback 2.6, stun 1.5)
 		FKWSkillDef E = MakeSkill(S::E, TEXT("one_hand_smash"), TEXT("One-Hand Smash"), Sh::GroundCircle, T::Physical, TEXT("kinetic"), 95, 10.5f, 6.5f, 5.4f, 260, 105, TEXT("Uppercut"), TEXT("NS_GroundSmash"), TEXT("FFC83D"));
 		E.Knockback = 2.6f; E.Stun = 1.5f; E.bGrantsOverdrive = true; E.AudioArchetype = TEXT("meteor_crash");
+		E.Description = FText::FromString(TEXT("Slams the arena floor with crushing kinetic force, dealing Physical damage, knocking back and stunning enemies for 1.5s while triggering 5.5s Overdrive (+35% AS, +1.2 m/s)."));
 		// D Power Enhancement — self buff + shield
 		FKWSkillDef D = MakeSkill(S::D, TEXT("power_enhancement"), TEXT("Power Enhancement"), Sh::SelfCircle, T::Physical, TEXT("kinetic"), 80, 12.5f, 0.f, 5.0f, 165, 65, TEXT("Idle"), TEXT("NS_PowerEnhancement"), TEXT("FF5A5F"));
 		D.HealAmount = 190.f; D.ShieldAmount = 220.f; D.bGrantsOverdrive = true; D.AudioArchetype = TEXT("guardian_shield");
+		D.Description = FText::FromString(TEXT("Channels martial overdrive in a burst around Kachi, damaging nearby foes while restoring HP to self and nearby allies, raising a protective shield, and granting 5.5s Overdrive."));
 		// R Meteor Strike — delayed sky strike (dashDist 11.5, knockback 4.2, stun 1.8)
 		FKWSkillDef R = MakeSkill(S::R, TEXT("meteor_strike"), TEXT("Meteor Strike"), Sh::SkyStrike, T::Magical, TEXT("fire"), 195, 24.f, 13.5f, 7.4f, 615, 255, TEXT("PowerSmash"), TEXT("NS_MeteorCrash"), TEXT("FF5A1F"));
 		R.DashDist = 11.5f; R.Knockback = 4.2f; R.Stun = 1.8f; R.AudioArchetype = TEXT("meteor_crash");
+		R.Description = FText::FromString(TEXT("Leaps toward the target zone and calls down a blazing meteor impact after 0.36s, dealing massive Magical fire damage with 4.2m knockback and a 1.8s stun."));
 		// F Supercyan Aura — awakening (knockback 2.8, heal 360, shield 650, 14 s, +30 % Limit Break)
 		FKWSkillDef F = MakeSkill(S::F, TEXT("supercyan_aura"), TEXT("Supercyan Aura"), Sh::SelfCircle, T::Pure, TEXT("lightning"), 260, 58.f, 0.f, 5.8f, 720, 310, TEXT("Uppercut"), TEXT("NS_SupercyanAura_Loop"), TEXT("00E5FF"));
 		F.Knockback = 2.8f; F.HealAmount = 360.f; F.ShieldAmount = 650.f; F.AwakeningDuration = 14.f; F.LimitBreakBonusPct = 0.3f; F.bGrantsOverdrive = true; F.AudioArchetype = TEXT("lightning_emp");
+		F.Description = FText::FromString(TEXT("Erupts with Supercyan Pure lightning energy, knocking back foes while healing self and allies, raising a massive shield, charging +30% Limit Break, and Awakening (+25% all stats) for 14s."));
 		Skills = { Q, W, E, D, R, F };
 
 		// Optional DataTable override (row struct FKWSkillDef): [KachiWars.Gameplay] SkillTable=/Game/...DT_X.DT_X in DefaultGame.ini
@@ -187,10 +260,25 @@ const TArray<FKWSkillDef>& UKWHeroData::GetKachiBlazeSkills()
 					const int32 Idx = Row ? KWSkillIndex(Row->Slot) : INDEX_NONE;
 					if (Idx != INDEX_NONE)
 					{
+						const FName PrevId = Skills[Idx].Id;
+						const FText PrevDesc = Skills[Idx].Description;
 						Skills[Idx] = *Row;
+						if (Skills[Idx].Description.IsEmpty())
+						{
+							Skills[Idx].Description = (Skills[Idx].Id == PrevId && !PrevDesc.IsEmpty())
+								? PrevDesc
+								: BuildFallbackSkillDescription(Skills[Idx]);
+						}
 					}
 				}
 				UE_LOG(LogKachiWars, Log, TEXT("KW: skill table override %s (%d rows)"), *TablePath, Rows.Num());
+			}
+		}
+		for (FKWSkillDef& Sk : Skills)
+		{
+			if (Sk.Description.IsEmpty())
+			{
+				Sk.Description = BuildFallbackSkillDescription(Sk);
 			}
 		}
 	}
@@ -248,6 +336,10 @@ namespace
 			S.AwakeningDuration = Awaken;
 			S.LimitBreakBonusPct = 0.3f;
 		}
+		if (S.Description.IsEmpty())
+		{
+			S.Description = BuildFallbackSkillDescription(S);
+		}
 		return S;
 	}
 }
@@ -262,68 +354,122 @@ const TArray<FKWSkillDef>& UKWHeroData::GetClassSkills(FName ClassId)
 		const T Ph = T::Physical, Ma = T::Magical, Pu = T::Pure;
 		//                                       slot  id                  name                         archetype            anim          type elem         mana  cd     range radius base per  hex      dash knock pull stun heal shield awaken
 		Kits.Add(FName(TEXT("ryuji")), TArray<FKWSkillDef>{
-			Row(S::Q, TEXT("ground_slash"), TEXT("Ground Slash"), TEXT("blade_slash"), TEXT("PunchCombo"), Ph, TEXT("kinetic"), 70, 5.8f, 10.5f, 4.5f, 240, 96, TEXT("E11D48"), 4.2f),
-			Row(S::W, TEXT("shining_slash_dance"), TEXT("Shining Slash Dance"), TEXT("blade_slash"), TEXT("SpinKick"), Ph, TEXT("kinetic"), 85, 7.5f, 10.f, 5.2f, 265, 104, TEXT("E11D48"), 5.5f),
-			Row(S::E, TEXT("massive_slash"), TEXT("Massive Slash"), TEXT("blade_slash"), TEXT("Uppercut"), Ph, TEXT("kinetic"), 95, 10.f, 9.5f, 5.8f, 315, 118, TEXT("E11D48"), 0, 3.2f),
-			Row(S::D, TEXT("intangible_slash"), TEXT("Intangible Slash"), TEXT("blade_slash"), TEXT("PunchCombo"), Ph, TEXT("shadow"), 80, 7.2f, 11.f, 4.6f, 255, 100, TEXT("E11D48"), 6.5f),
-			Row(S::R, TEXT("dimension_cutter"), TEXT("Dimension Cutter"), TEXT("blade_slash"), TEXT("PowerSmash"), Pu, TEXT("arcane"), 200, 25.f, 14.f, 7.2f, 660, 270, TEXT("E11D48"), 9.5f, 0, 0, 1.4f),
-			Row(S::F, TEXT("sword_boundary"), TEXT("Sword Boundary"), TEXT("blade_slash"), TEXT("Uppercut"), Pu, TEXT("arcane"), 280, 62.f, 0.f, 6.4f, 780, 340, TEXT("E11D48"), 0, 0, 0, 1.8f, 0, 480, 14.f) });
+			WithDesc(Row(S::Q, TEXT("ground_slash"), TEXT("Ground Slash"), TEXT("blade_slash"), TEXT("PunchCombo"), Ph, TEXT("kinetic"), 70, 5.8f, 10.5f, 4.5f, 240, 96, TEXT("E11D48"), 4.2f),
+				TEXT("Dashes 4.2m forward with a razor-sharp cyber-katana draw, slicing through enemies along the corridor for crisp Physical damage.")),
+			WithDesc(Row(S::W, TEXT("shining_slash_dance"), TEXT("Shining Slash Dance"), TEXT("blade_slash"), TEXT("SpinKick"), Ph, TEXT("kinetic"), 85, 7.5f, 10.f, 5.2f, 265, 104, TEXT("E11D48"), 5.5f),
+				TEXT("Weaves 5.5m forward in a high-speed spinning blade flurry, cutting down every enemy caught along the dash path for heavy Physical damage.")),
+			WithDesc(Row(S::E, TEXT("massive_slash"), TEXT("Massive Slash"), TEXT("blade_slash"), TEXT("Uppercut"), Ph, TEXT("kinetic"), 95, 10.f, 9.5f, 5.8f, 315, 118, TEXT("E11D48"), 0, 3.2f),
+				TEXT("Unleashes a wide crimson crescent cleave at the target zone, dealing heavy Physical damage and launching enemies back 3.2m (can trigger Wall Slam).")),
+			WithDesc(Row(S::D, TEXT("intangible_slash"), TEXT("Intangible Slash"), TEXT("blade_slash"), TEXT("PunchCombo"), Ph, TEXT("shadow"), 80, 7.2f, 11.f, 4.6f, 255, 100, TEXT("E11D48"), 6.5f),
+				TEXT("Phases through shadow along a 6.5m line, striking every enemy in the blade corridor with rapid Physical damage.")),
+			WithDesc(Row(S::R, TEXT("dimension_cutter"), TEXT("Dimension Cutter"), TEXT("blade_slash"), TEXT("PowerSmash"), Pu, TEXT("arcane"), 200, 25.f, 14.f, 7.2f, 660, 270, TEXT("E11D48"), 9.5f, 0, 0, 1.4f),
+				TEXT("Rends space across a 9.5m cyber-blade corridor, inflicting massive Pure arcane damage and stunning every enemy caught in the rift for 1.4s.")),
+			WithDesc(Row(S::F, TEXT("sword_boundary"), TEXT("Sword Boundary"), TEXT("blade_slash"), TEXT("Uppercut"), Pu, TEXT("arcane"), 280, 62.f, 0.f, 6.4f, 780, 340, TEXT("E11D48"), 0, 0, 0, 1.8f, 0, 480, 14.f),
+				TEXT("Manifests an omnidirectional cyber-blade domain around Kurogane, dealing Pure damage, stunning foes for 1.8s, raising a shield, and Awakening (+25% all stats, +30% Limit Break) for 14s.")) });
 		Kits.Add(FName(TEXT("aegis")), TArray<FKWSkillDef>{
-			Row(S::Q, TEXT("ground_scatter"), TEXT("Ground Scatter"), TEXT("meteor_crash"), TEXT("PunchCombo"), Ph, TEXT("kinetic"), 75, 6.8f, 8.5f, 5.2f, 215, 82, TEXT("22618A"), 0, 2.4f, 0, 1.2f),
-			Row(S::W, TEXT("guardian_shield"), TEXT("Guardian Shield"), TEXT("guardian_shield"), TEXT("Idle"), Ma, TEXT("holy"), 80, 10.5f, 0.f, 5.f, 135, 55, TEXT("22618A"), 0, 0, 0, 0, 0, 440),
-			Row(S::E, TEXT("lion_roar"), TEXT("Lion Roar"), TEXT("lightning_emp"), TEXT("Uppercut"), Ma, TEXT("kinetic"), 95, 11.5f, 0.f, 6.4f, 230, 88, TEXT("22618A"), 0, 0, 3.6f, 1.9f),
-			Row(S::D, TEXT("inner_core_release"), TEXT("Inner Core Release"), TEXT("meteor_crash"), TEXT("Uppercut"), Ma, TEXT("lightning"), 95, 12.f, 0.f, 6.2f, 270, 100, TEXT("22618A"), 0, 3.8f, 0, 0, 0, 260),
-			Row(S::R, TEXT("planet_crash"), TEXT("Planet Crash"), TEXT("meteor_crash"), TEXT("PowerSmash"), Ph, TEXT("kinetic"), 210, 28.f, 12.5f, 8.2f, 560, 230, TEXT("22618A"), 10.f, 4.2f, 0, 2.2f),
-			Row(S::F, TEXT("planet_disaster"), TEXT("Planet Disaster"), TEXT("meteor_crash"), TEXT("PowerSmash"), Pu, TEXT("fire"), 290, 64.f, 12.f, 7.5f, 740, 320, TEXT("22618A"), 0, 4.8f, 0, 2.3f, 0, 600, 14.f) });
+			WithDesc(Row(S::Q, TEXT("ground_scatter"), TEXT("Ground Scatter"), TEXT("meteor_crash"), TEXT("PunchCombo"), Ph, TEXT("kinetic"), 75, 6.8f, 8.5f, 5.2f, 215, 82, TEXT("22618A"), 0, 2.4f, 0, 1.2f),
+				TEXT("Shatters the ground at the target location with a gravity hammer slam, dealing Physical damage, knocking enemies back 2.4m, and stunning them for 1.2s.")),
+			WithDesc(Row(S::W, TEXT("guardian_shield"), TEXT("Guardian Shield"), TEXT("guardian_shield"), TEXT("Idle"), Ma, TEXT("holy"), 80, 10.5f, 0.f, 5.f, 135, 55, TEXT("22618A"), 0, 0, 0, 0, 0, 440),
+				TEXT("Projects a fortified hexagonal Aegis barrier around the vanguard, damaging nearby enemies and absorbing heavy incoming damage with a 6.5s shield.")),
+			WithDesc(Row(S::E, TEXT("lion_roar"), TEXT("Lion Roar"), TEXT("lightning_emp"), TEXT("Uppercut"), Ma, TEXT("kinetic"), 95, 11.5f, 0.f, 6.4f, 230, 88, TEXT("22618A"), 0, 0, 3.6f, 1.9f),
+				TEXT("Unleashes a thunderous shockwave roar around Aegis, dealing Magical damage while dragging nearby enemies 3.6m inward and stunning them for 1.9s.")),
+			WithDesc(Row(S::D, TEXT("inner_core_release"), TEXT("Inner Core Release"), TEXT("meteor_crash"), TEXT("Uppercut"), Ma, TEXT("lightning"), 95, 12.f, 0.f, 6.2f, 270, 100, TEXT("22618A"), 0, 3.8f, 0, 0, 0, 260),
+				TEXT("Vents supercharged reactor energy in a 6.2m ring around Aegis, dealing Magical lightning damage, knocking enemies back 3.8m, and activating a protective shield.")),
+			WithDesc(Row(S::R, TEXT("planet_crash"), TEXT("Planet Crash"), TEXT("meteor_crash"), TEXT("PowerSmash"), Ph, TEXT("kinetic"), 210, 28.f, 12.5f, 8.2f, 560, 230, TEXT("22618A"), 10.f, 4.2f, 0, 2.2f),
+				TEXT("Catapults up to 10m toward the target zone and slams down after 0.36s with seismic Physical force, knocking back foes and stunning all targets in an 8.2m radius for 2.2s.")),
+			WithDesc(Row(S::F, TEXT("planet_disaster"), TEXT("Planet Disaster"), TEXT("meteor_crash"), TEXT("PowerSmash"), Pu, TEXT("fire"), 290, 64.f, 12.f, 7.5f, 740, 320, TEXT("22618A"), 0, 4.8f, 0, 2.3f, 0, 600, 14.f),
+				TEXT("Calls down a cataclysmic planetary impact after 0.36s that deals Pure fire damage, knocks back 4.8m and stuns foes for 2.3s, raises a heavy shield, and Awakens Aegis for 14s (+30% Limit Break).")) });
 		Kits.Add(FName(TEXT("seraphina")), TArray<FKWSkillDef>{
-			Row(S::Q, TEXT("holy_emission"), TEXT("Holy Emission"), TEXT("recovery_field"), TEXT("PunchCombo"), Ma, TEXT("holy"), 75, 6.2f, 12.f, 5.2f, 195, 78, TEXT("FBBF24"), 0, 0, 0, 0, 215),
-			Row(S::W, TEXT("recovery_field"), TEXT("Recovery Field"), TEXT("recovery_field"), TEXT("Uppercut"), Ma, TEXT("holy"), 90, 10.5f, 0.f, 6.8f, 140, 55, TEXT("FBBF24"), 0, 0, 0, 0, 430),
-			Row(S::E, TEXT("holy_shield"), TEXT("Holy Shield"), TEXT("guardian_shield"), TEXT("Idle"), Ma, TEXT("holy"), 85, 11.f, 0.f, 5.4f, 150, 60, TEXT("FBBF24"), 0, 0, 0, 0, 140, 400),
-			Row(S::D, TEXT("purifier_beam"), TEXT("Purifier Beam"), TEXT("orbital_beam"), TEXT("KickHigh"), Ma, TEXT("holy"), 105, 11.5f, 14.f, 4.8f, 325, 122, TEXT("FBBF24"), 0, 0, 0, 0, 185),
-			Row(S::R, TEXT("light_in_full_bloom"), TEXT("Light In Full Bloom"), TEXT("recovery_field"), TEXT("PowerSmash"), Ma, TEXT("holy"), 195, 26.f, 13.f, 8.5f, 480, 195, TEXT("FBBF24"), 0, 0, 0, 1.5f, 640),
-			Row(S::F, TEXT("holy_redemption"), TEXT("Holy Redemption"), TEXT("recovery_field"), TEXT("PowerSmash"), Pu, TEXT("holy"), 290, 62.f, 0.f, 7.5f, 660, 280, TEXT("FBBF24"), 0, 0, 0, 0, 950, 680, 14.f) });
+			WithDesc(Row(S::Q, TEXT("holy_emission"), TEXT("Holy Emission"), TEXT("recovery_field"), TEXT("PunchCombo"), Ma, TEXT("holy"), 75, 6.2f, 12.f, 5.2f, 195, 78, TEXT("FBBF24"), 0, 0, 0, 0, 215),
+				TEXT("Detonates a burst of radiant light at the target zone, dealing Magical holy damage to enemies while healing Seraphina and nearby allied heroes.")),
+			WithDesc(Row(S::W, TEXT("recovery_field"), TEXT("Recovery Field"), TEXT("recovery_field"), TEXT("Uppercut"), Ma, TEXT("holy"), 90, 10.5f, 0.f, 6.8f, 140, 55, TEXT("FBBF24"), 0, 0, 0, 0, 430),
+				TEXT("Consecrates a wide 6.8m sanctuary around Seraphina, searing nearby foes with Magical damage while delivering a major heal to herself and nearby allies.")),
+			WithDesc(Row(S::E, TEXT("holy_shield"), TEXT("Holy Shield"), TEXT("guardian_shield"), TEXT("Idle"), Ma, TEXT("holy"), 85, 11.f, 0.f, 5.4f, 150, 60, TEXT("FBBF24"), 0, 0, 0, 0, 140, 400),
+				TEXT("Invokes a prism barrier around Seraphina that damages adjacent enemies, restores HP to self and nearby allies, and wraps her in a durable 6.5s holy shield.")),
+			WithDesc(Row(S::D, TEXT("purifier_beam"), TEXT("Purifier Beam"), TEXT("orbital_beam"), TEXT("KickHigh"), Ma, TEXT("holy"), 105, 11.5f, 14.f, 4.8f, 325, 122, TEXT("FBBF24"), 0, 0, 0, 0, 185),
+				TEXT("Calls down a focused 14m beam of sacred light at the target area, dealing high Magical holy damage while healing Seraphina and nearby allied heroes.")),
+			WithDesc(Row(S::R, TEXT("light_in_full_bloom"), TEXT("Light In Full Bloom"), TEXT("recovery_field"), TEXT("PowerSmash"), Ma, TEXT("holy"), 195, 26.f, 13.f, 8.5f, 480, 195, TEXT("FBBF24"), 0, 0, 0, 1.5f, 640),
+				TEXT("Unleashes a massive 8.5m burst of radiant blossoms at the target area, dealing Magical damage, stunning enemies for 1.5s, and restoring heavy HP to Seraphina and nearby allies.")),
+			WithDesc(Row(S::F, TEXT("holy_redemption"), TEXT("Holy Redemption"), TEXT("recovery_field"), TEXT("PowerSmash"), Pu, TEXT("holy"), 290, 62.f, 0.f, 7.5f, 660, 280, TEXT("FBBF24"), 0, 0, 0, 0, 950, 680, 14.f),
+				TEXT("Ascends in divine radiance, blasting nearby foes for Pure damage while unleashing a massive team heal, raising a heavy shield, and Awakening for 14s (+30% Limit Break).")) });
 		Kits.Add(FName(TEXT("vex")), TArray<FKWSkillDef>{
-			Row(S::Q, TEXT("storm_tornado"), TEXT("Storm Tornado"), TEXT("cyclone_vortex"), TEXT("PunchCombo"), Ma, TEXT("wind"), 85, 6.5f, 13.f, 5.4f, 245, 98, TEXT("8B5CF6"), 0, 0, 3.6f),
-			Row(S::W, TEXT("time_field"), TEXT("Time Field"), TEXT("time_warp"), TEXT("Uppercut"), Ma, TEXT("arcane"), 95, 10.5f, 13.f, 6.f, 220, 90, TEXT("8B5CF6"), 0, 0, 0, 2.f),
-			Row(S::E, TEXT("space_warp_portal"), TEXT("Space Warp Portal"), TEXT("time_warp"), TEXT("SpinKick"), Ma, TEXT("arcane"), 90, 11.f, 13.5f, 5.f, 255, 98, TEXT("8B5CF6"), 11.5f),
-			Row(S::D, TEXT("phantom_show"), TEXT("Phantom Show"), TEXT("time_warp"), TEXT("SpinKick"), Ma, TEXT("arcane"), 95, 10.f, 12.5f, 5.6f, 290, 112, TEXT("8B5CF6"), 7.5f, 0, 0, 1.2f),
-			Row(S::R, TEXT("black_hole"), TEXT("Black Hole"), TEXT("cyclone_vortex"), TEXT("PowerSmash"), Pu, TEXT("arcane"), 220, 27.f, 14.5f, 8.2f, 640, 265, TEXT("8B5CF6"), 0, 0, 7.4f, 1.8f),
-			Row(S::F, TEXT("universe_eater"), TEXT("Universe Eater"), TEXT("cyclone_vortex"), TEXT("PowerSmash"), Pu, TEXT("arcane"), 320, 66.f, 14.5f, 7.8f, 840, 360, TEXT("8B5CF6"), 0, 0, 7.5f, 2.4f, 0, 0, 14.f) });
+			WithDesc(Row(S::Q, TEXT("storm_tornado"), TEXT("Storm Tornado"), TEXT("cyclone_vortex"), TEXT("PunchCombo"), Ma, TEXT("wind"), 85, 6.5f, 13.f, 5.4f, 245, 98, TEXT("8B5CF6"), 0, 0, 3.6f),
+				TEXT("Conjures a whirling astral vortex at the target point, dealing Magical wind damage and pulling enemies 3.6m into the eye of the storm.")),
+			WithDesc(Row(S::W, TEXT("time_field"), TEXT("Time Field"), TEXT("time_warp"), TEXT("Uppercut"), Ma, TEXT("arcane"), 95, 10.5f, 13.f, 6.f, 220, 90, TEXT("8B5CF6"), 0, 0, 0, 2.f),
+				TEXT("Freezes temporal flow inside a 6.0m zone, dealing Magical arcane damage and locking every caught enemy in a 2.0s stasis stun.")),
+			WithDesc(Row(S::E, TEXT("space_warp_portal"), TEXT("Space Warp Portal"), TEXT("time_warp"), TEXT("SpinKick"), Ma, TEXT("arcane"), 90, 11.f, 13.5f, 5.f, 255, 98, TEXT("8B5CF6"), 11.5f),
+				TEXT("Tears open a spatial rift that warps Chronos up to 11.5m toward the target area and detonates an arcane blast for Magical damage.")),
+			WithDesc(Row(S::D, TEXT("phantom_show"), TEXT("Phantom Show"), TEXT("time_warp"), TEXT("SpinKick"), Ma, TEXT("arcane"), 95, 10.f, 12.5f, 5.6f, 290, 112, TEXT("8B5CF6"), 7.5f, 0, 0, 1.2f),
+				TEXT("Blinks up to 7.5m into an illusory arcane burst at the target zone, dealing high Magical damage and stunning disoriented enemies for 1.2s.")),
+			WithDesc(Row(S::R, TEXT("black_hole"), TEXT("Black Hole"), TEXT("cyclone_vortex"), TEXT("PowerSmash"), Pu, TEXT("arcane"), 220, 27.f, 14.5f, 8.2f, 640, 265, TEXT("8B5CF6"), 0, 0, 7.4f, 1.8f),
+				TEXT("Collapses space into a crushing 8.2m singularity, dealing heavy Pure arcane damage while violently pulling enemies 7.4m inward and stunning them for 1.8s.")),
+			WithDesc(Row(S::F, TEXT("universe_eater"), TEXT("Universe Eater"), TEXT("cyclone_vortex"), TEXT("PowerSmash"), Pu, TEXT("arcane"), 320, 66.f, 14.5f, 7.8f, 840, 360, TEXT("8B5CF6"), 0, 0, 7.5f, 2.4f, 0, 0, 14.f),
+				TEXT("Unleashes a cosmic devourer at the target zone that inflicts devastating Pure damage, drags enemies 7.5m inward, stuns for 2.4s, and Awakens Chronos for 14s (+30% Limit Break).")) });
 		Kits.Add(FName(TEXT("nova")), TArray<FKWSkillDef>{
-			Row(S::Q, TEXT("rapid_fire"), TEXT("Rapid Fire"), TEXT("projectile_barrage"), TEXT("PunchCombo"), Ph, TEXT("kinetic"), 70, 5.5f, 14.5f, 4.2f, 235, 95, TEXT("1D8FE1")),
-			Row(S::W, TEXT("rain_of_arrow"), TEXT("Rain Of Arrow"), TEXT("projectile_barrage"), TEXT("Uppercut"), Ph, TEXT("kinetic"), 90, 9.f, 15.f, 6.4f, 285, 112, TEXT("1D8FE1")),
-			Row(S::E, TEXT("precise_shot"), TEXT("Precise Shot"), TEXT("orbital_beam"), TEXT("KickHigh"), Ph, TEXT("kinetic"), 95, 10.f, 16.5f, 4.f, 345, 132, TEXT("1D8FE1"), 0, 2.8f),
-			Row(S::D, TEXT("brandishing_gun_fire"), TEXT("Brandishing Gun Fire"), TEXT("projectile_barrage"), TEXT("SpinKick"), Ph, TEXT("fire"), 90, 9.2f, 13.5f, 5.6f, 295, 115, TEXT("1D8FE1"), 4.5f),
-			Row(S::R, TEXT("orbital_annihilation_beam"), TEXT("Orbital Annihilation Beam"), TEXT("orbital_beam"), TEXT("PowerSmash"), Ma, TEXT("lightning"), 210, 26.f, 17.5f, 7.4f, 680, 275, TEXT("1D8FE1"), 0, 0, 0, 1.4f),
-			Row(S::F, TEXT("charge_shot"), TEXT("Charge Shot"), TEXT("projectile_barrage"), TEXT("PowerSmash"), Pu, TEXT("lightning"), 270, 60.f, 16.f, 5.4f, 820, 350, TEXT("1D8FE1"), 0, 4.5f, 0, 1.5f, 0, 0, 14.f) });
+			WithDesc(Row(S::Q, TEXT("rapid_fire"), TEXT("Rapid Fire"), TEXT("projectile_barrage"), TEXT("PunchCombo"), Ph, TEXT("kinetic"), 70, 5.5f, 14.5f, 4.2f, 235, 95, TEXT("1D8FE1")),
+				TEXT("Fires a concentrated volley of high-velocity rail rounds into a 4.2m target zone for crisp, low-cooldown Physical damage.")),
+			WithDesc(Row(S::W, TEXT("rain_of_arrow"), TEXT("Rain Of Arrow"), TEXT("projectile_barrage"), TEXT("Uppercut"), Ph, TEXT("kinetic"), 90, 9.f, 15.f, 6.4f, 285, 112, TEXT("1D8FE1")),
+				TEXT("Launches a wide aerial barrage across a 6.4m zone at long range, saturating enemies with sustained Physical kinetic damage.")),
+			WithDesc(Row(S::E, TEXT("precise_shot"), TEXT("Precise Shot"), TEXT("orbital_beam"), TEXT("KickHigh"), Ph, TEXT("kinetic"), 95, 10.f, 16.5f, 4.f, 345, 132, TEXT("1D8FE1"), 0, 2.8f),
+				TEXT("Locks onto a distant target up to 16.5m away and fires a piercing rail slug that deals heavy Physical damage and blasts enemies back 2.8m.")),
+			WithDesc(Row(S::D, TEXT("brandishing_gun_fire"), TEXT("Brandishing Gun Fire"), TEXT("projectile_barrage"), TEXT("SpinKick"), Ph, TEXT("fire"), 90, 9.2f, 13.5f, 5.6f, 295, 115, TEXT("1D8FE1"), 4.5f),
+				TEXT("Repositions up to 4.5m while spraying incendiary railgun fire into a 5.6m zone, scorching caught enemies for heavy Physical damage.")),
+			WithDesc(Row(S::R, TEXT("orbital_annihilation_beam"), TEXT("Orbital Annihilation Beam"), TEXT("orbital_beam"), TEXT("PowerSmash"), Ma, TEXT("lightning"), 210, 26.f, 17.5f, 7.4f, 680, 275, TEXT("1D8FE1"), 0, 0, 0, 1.4f),
+				TEXT("Paints an extreme-range 17.5m strike zone for an orbital laser barrage that lands after 0.36s, dealing massive Magical lightning damage and stunning targets for 1.4s.")),
+			WithDesc(Row(S::F, TEXT("charge_shot"), TEXT("Charge Shot"), TEXT("projectile_barrage"), TEXT("PowerSmash"), Pu, TEXT("lightning"), 270, 60.f, 16.f, 5.4f, 820, 350, TEXT("1D8FE1"), 0, 4.5f, 0, 1.5f, 0, 0, 14.f),
+				TEXT("Overcharges the orbital rail cannon for a devastating Pure lightning blast that knocks enemies back 4.5m, stuns for 1.5s, and Awakens Nova for 14s (+30% Limit Break).")) });
 		Kits.Add(FName(TEXT("kage")), TArray<FKWSkillDef>{
-			Row(S::Q, TEXT("critical_slash"), TEXT("Critical Slash"), TEXT("blade_slash"), TEXT("PunchCombo"), Ph, TEXT("kinetic"), 65, 5.2f, 9.5f, 4.2f, 265, 108, TEXT("9333EA"), 5.8f),
-			Row(S::W, TEXT("dark_chain_swamp"), TEXT("Dark Chain Swamp"), TEXT("dark_chain"), TEXT("SpinKick"), Ma, TEXT("shadow"), 85, 9.5f, 11.f, 5.6f, 240, 96, TEXT("9333EA"), 0, 0, 3.2f, 1.7f),
-			Row(S::E, TEXT("fearness_of_abyss"), TEXT("Abyss Dread"), TEXT("dark_chain"), TEXT("Uppercut"), Ma, TEXT("shadow"), 90, 10.5f, 10.5f, 5.4f, 275, 108, TEXT("9333EA"), 6.f, 0, 0, 1.5f),
-			Row(S::D, TEXT("dark_draw"), TEXT("Dark Draw"), TEXT("dark_chain"), TEXT("SpinKick"), Ma, TEXT("shadow"), 90, 10.5f, 12.f, 5.8f, 270, 106, TEXT("9333EA"), 0, 0, 5.f, 1.3f),
-			Row(S::R, TEXT("death_wave"), TEXT("Death Wave"), TEXT("dark_chain"), TEXT("PowerSmash"), Pu, TEXT("shadow"), 190, 24.f, 13.f, 7.4f, 690, 280, TEXT("9333EA"), 8.5f, 3.6f),
-			Row(S::F, TEXT("madness_blood_boom"), TEXT("Madness Blood Boom"), TEXT("dark_chain"), TEXT("PowerSmash"), Pu, TEXT("shadow"), 275, 62.f, 11.f, 6.4f, 830, 355, TEXT("9333EA"), 0, 3.8f, 0, 0, 420, 0, 14.f) });
+			WithDesc(Row(S::Q, TEXT("critical_slash"), TEXT("Critical Slash"), TEXT("blade_slash"), TEXT("PunchCombo"), Ph, TEXT("kinetic"), 65, 5.2f, 9.5f, 4.2f, 265, 108, TEXT("9333EA"), 5.8f),
+				TEXT("Lunges 5.8m along a lethal shadow corridor, carving through enemies with rapid high-impact Physical damage.")),
+			WithDesc(Row(S::W, TEXT("dark_chain_swamp"), TEXT("Dark Chain Swamp"), TEXT("dark_chain"), TEXT("SpinKick"), Ma, TEXT("shadow"), 85, 9.5f, 11.f, 5.6f, 240, 96, TEXT("9333EA"), 0, 0, 3.2f, 1.7f),
+				TEXT("Erupts abyssal chains beneath the target zone, dealing Magical shadow damage while yanking enemies 3.2m inward and stunning them for 1.7s.")),
+			WithDesc(Row(S::E, TEXT("fearness_of_abyss"), TEXT("Abyss Dread"), TEXT("dark_chain"), TEXT("Uppercut"), Ma, TEXT("shadow"), 90, 10.5f, 10.5f, 5.4f, 275, 108, TEXT("9333EA"), 6.f, 0, 0, 1.5f),
+				TEXT("Dashes up to 6.0m toward the target zone in a surge of abyssal terror, dealing Magical shadow damage and stunning frightened enemies for 1.5s.")),
+			WithDesc(Row(S::D, TEXT("dark_draw"), TEXT("Dark Draw"), TEXT("dark_chain"), TEXT("SpinKick"), Ma, TEXT("shadow"), 90, 10.5f, 12.f, 5.8f, 270, 106, TEXT("9333EA"), 0, 0, 5.f, 1.3f),
+				TEXT("Snaps shadowy tendrils across a 5.8m zone, inflicting Magical damage while dragging enemies 5.0m inward and stunning them for 1.3s.")),
+			WithDesc(Row(S::R, TEXT("death_wave"), TEXT("Death Wave"), TEXT("dark_chain"), TEXT("PowerSmash"), Pu, TEXT("shadow"), 190, 24.f, 13.f, 7.4f, 690, 280, TEXT("9333EA"), 8.5f, 3.6f),
+				TEXT("Surges up to 8.5m into an abyssal shockwave detonation that tears through foes across a 7.4m radius for massive Pure shadow damage and 3.6m knockback.")),
+			WithDesc(Row(S::F, TEXT("madness_blood_boom"), TEXT("Madness Blood Boom"), TEXT("dark_chain"), TEXT("PowerSmash"), Pu, TEXT("shadow"), 275, 62.f, 11.f, 6.4f, 830, 355, TEXT("9333EA"), 0, 3.8f, 0, 0, 420, 0, 14.f),
+				TEXT("Triggers a violent abyssal blood eruption for massive Pure damage and 3.8m knockback, siphoning life to heal self and nearby allies while Awakening for 14s (+30% Limit Break).")) });
 		Kits.Add(FName(TEXT("freya")), TArray<FKWSkillDef>{
-			Row(S::Q, TEXT("ice_fatal_wheel"), TEXT("Ice Fatal Wheel"), TEXT("ice_shatter"), TEXT("SpinKick"), Ma, TEXT("ice"), 75, 6.2f, 12.5f, 4.8f, 235, 94, TEXT("06B6D4"), 0, 2.4f),
-			Row(S::W, TEXT("ice_field"), TEXT("Ice Field"), TEXT("ice_shatter"), TEXT("PunchCombo"), Ma, TEXT("ice"), 90, 10.f, 13.f, 6.2f, 245, 96, TEXT("06B6D4"), 0, 0, 0, 1.8f),
-			Row(S::E, TEXT("ice_block_crash"), TEXT("Ice Block Crash"), TEXT("ice_shatter"), TEXT("Uppercut"), Ma, TEXT("ice"), 95, 10.5f, 12.5f, 5.6f, 295, 114, TEXT("06B6D4"), 0, 2.8f, 0, 1.6f),
-			Row(S::D, TEXT("ice_ring"), TEXT("Ice Ring"), TEXT("ice_shatter"), TEXT("Idle"), Ma, TEXT("ice"), 85, 11.f, 0.f, 5.8f, 215, 85, TEXT("06B6D4"), 0, 0, 0, 1.4f, 0, 290),
-			Row(S::R, TEXT("purifier_water"), TEXT("Purifier Water"), TEXT("recovery_field"), TEXT("PowerSmash"), Ma, TEXT("ice"), 205, 26.f, 13.5f, 8.f, 560, 230, TEXT("06B6D4"), 0, 4.f, 0, 1.5f, 380),
-			Row(S::F, TEXT("lightning_tornado"), TEXT("Lightning Tornado"), TEXT("lightning_emp"), TEXT("PowerSmash"), Pu, TEXT("lightning"), 295, 62.f, 13.5f, 6.6f, 790, 340, TEXT("06B6D4"), 0, 0, 5.f, 2.f, 0, 0, 14.f) });
+			WithDesc(Row(S::Q, TEXT("ice_fatal_wheel"), TEXT("Ice Fatal Wheel"), TEXT("ice_shatter"), TEXT("SpinKick"), Ma, TEXT("ice"), 75, 6.2f, 12.5f, 4.8f, 235, 94, TEXT("06B6D4"), 0, 2.4f),
+				TEXT("Hurls a spinning cryo-blade disk to the target zone, dealing Magical ice damage and knocking enemies back 2.4m.")),
+			WithDesc(Row(S::W, TEXT("ice_field"), TEXT("Ice Field"), TEXT("ice_shatter"), TEXT("PunchCombo"), Ma, TEXT("ice"), 90, 10.f, 13.f, 6.2f, 245, 96, TEXT("06B6D4"), 0, 0, 0, 1.8f),
+				TEXT("Flash-freezes a 6.2m glacial zone at range, inflicting Magical ice damage and encasing caught enemies in a 1.8s freeze stun.")),
+			WithDesc(Row(S::E, TEXT("ice_block_crash"), TEXT("Ice Block Crash"), TEXT("ice_shatter"), TEXT("Uppercut"), Ma, TEXT("ice"), 95, 10.5f, 12.5f, 5.6f, 295, 114, TEXT("06B6D4"), 0, 2.8f, 0, 1.6f),
+				TEXT("Drops a towering glacier monolith onto the target area, dealing high Magical ice damage with 2.8m knockback and a 1.6s stun.")),
+			WithDesc(Row(S::D, TEXT("ice_ring"), TEXT("Ice Ring"), TEXT("ice_shatter"), TEXT("Idle"), Ma, TEXT("ice"), 85, 11.f, 0.f, 5.8f, 215, 85, TEXT("06B6D4"), 0, 0, 0, 1.4f, 0, 290),
+				TEXT("Expands a crystalline frost barrier around Freya, dealing Magical damage, freezing nearby foes for 1.4s, and raising a 6.5s protective shield.")),
+			WithDesc(Row(S::R, TEXT("purifier_water"), TEXT("Purifier Water"), TEXT("recovery_field"), TEXT("PowerSmash"), Ma, TEXT("ice"), 205, 26.f, 13.5f, 8.f, 560, 230, TEXT("06B6D4"), 0, 4.f, 0, 1.5f, 380),
+				TEXT("Unleashes a surging 8.0m cryo-tidal wave that blasts enemies back 4.0m with Magical damage and a 1.5s stun while healing Freya and nearby allies.")),
+			WithDesc(Row(S::F, TEXT("lightning_tornado"), TEXT("Lightning Tornado"), TEXT("lightning_emp"), TEXT("PowerSmash"), Pu, TEXT("lightning"), 295, 62.f, 13.5f, 6.6f, 790, 340, TEXT("06B6D4"), 0, 0, 5.f, 2.f, 0, 0, 14.f),
+				TEXT("Summons a raging thunder-frost maelstrom that deals devastating Pure lightning damage, drags enemies 5.0m inward, stuns for 2.0s, and Awakens Freya for 14s (+30% Limit Break).")) });
 		Kits.Add(FName(TEXT("ignis")), TArray<FKWSkillDef>{
-			Row(S::Q, TEXT("fire_ball"), TEXT("Fire Ball"), TEXT("projectile_barrage"), TEXT("PunchCombo"), Ma, TEXT("fire"), 75, 5.8f, 12.5f, 4.6f, 245, 96, TEXT("F97316"), 0, 2.2f),
-			Row(S::W, TEXT("flame_prison"), TEXT("Flame Prison"), TEXT("flame_wave"), TEXT("Uppercut"), Ma, TEXT("fire"), 90, 10.5f, 11.f, 5.8f, 270, 105, TEXT("F97316"), 0, 0, 0, 1.7f),
-			Row(S::E, TEXT("flame_breath"), TEXT("Flame Breath"), TEXT("flame_wave"), TEXT("KickHigh"), Ma, TEXT("fire"), 95, 9.5f, 10.5f, 5.5f, 300, 115, TEXT("F97316"), 0, 3.f),
-			Row(S::D, TEXT("flame_wall"), TEXT("Flame Wall"), TEXT("flame_wave"), TEXT("Idle"), Ma, TEXT("fire"), 85, 10.5f, 11.f, 5.8f, 255, 98, TEXT("F97316"), 0, 2.6f, 0, 0, 0, 240),
-			Row(S::R, TEXT("flame_tsunami"), TEXT("Flame Tsunami"), TEXT("flame_wave"), TEXT("PowerSmash"), Ma, TEXT("fire"), 210, 26.f, 14.f, 8.2f, 670, 275, TEXT("F97316"), 0, 5.f, 0, 1.4f),
-			Row(S::F, TEXT("blast_flame"), TEXT("Blast Flame"), TEXT("flame_wave"), TEXT("PowerSmash"), Pu, TEXT("fire"), 290, 64.f, 12.f, 6.6f, 810, 350, TEXT("F97316"), 0, 4.8f, 0, 1.5f, 0, 0, 14.f) });
+			WithDesc(Row(S::Q, TEXT("fire_ball"), TEXT("Fire Ball"), TEXT("projectile_barrage"), TEXT("PunchCombo"), Ma, TEXT("fire"), 75, 5.8f, 12.5f, 4.6f, 245, 96, TEXT("F97316"), 0, 2.2f),
+				TEXT("Launches a blazing magma orb to the target area that explodes for Magical fire damage and knocks enemies back 2.2m.")),
+			WithDesc(Row(S::W, TEXT("flame_prison"), TEXT("Flame Prison"), TEXT("flame_wave"), TEXT("Uppercut"), Ma, TEXT("fire"), 90, 10.5f, 11.f, 5.8f, 270, 105, TEXT("F97316"), 0, 0, 0, 1.7f),
+				TEXT("Traps enemies inside a scorching ring of fire across a 5.8m zone, dealing Magical fire damage and stunning targets for 1.7s.")),
+			WithDesc(Row(S::E, TEXT("flame_breath"), TEXT("Flame Breath"), TEXT("flame_wave"), TEXT("KickHigh"), Ma, TEXT("fire"), 95, 9.5f, 10.5f, 5.5f, 300, 115, TEXT("F97316"), 0, 3.f),
+				TEXT("Exhales a roaring wave of inferno flame at the target zone, scorching enemies for heavy Magical fire damage and knocking them back 3.0m.")),
+			WithDesc(Row(S::D, TEXT("flame_wall"), TEXT("Flame Wall"), TEXT("flame_wave"), TEXT("Idle"), Ma, TEXT("fire"), 85, 10.5f, 11.f, 5.8f, 255, 98, TEXT("F97316"), 0, 2.6f, 0, 0, 0, 240),
+				TEXT("Ignites a defensive curtain of fire at the target area that deals Magical damage, pushes enemies back 2.6m, and wraps Ignis in a molten 6.5s shield.")),
+			WithDesc(Row(S::R, TEXT("flame_tsunami"), TEXT("Flame Tsunami"), TEXT("flame_wave"), TEXT("PowerSmash"), Ma, TEXT("fire"), 210, 26.f, 14.f, 8.2f, 670, 275, TEXT("F97316"), 0, 5.f, 0, 1.4f),
+				TEXT("Unleashes an 8.2m tidal surge of molten fire that inflicts massive Magical damage, hurls enemies back 5.0m, and stuns them for 1.4s.")),
+			WithDesc(Row(S::F, TEXT("blast_flame"), TEXT("Blast Flame"), TEXT("flame_wave"), TEXT("PowerSmash"), Pu, TEXT("fire"), 290, 64.f, 12.f, 6.6f, 810, 350, TEXT("F97316"), 0, 4.8f, 0, 1.5f, 0, 0, 14.f),
+				TEXT("Triggers a superheated volcanic detonation that inflicts colossal Pure fire damage, blasts enemies back 4.8m, stuns for 1.5s, and Awakens Ignis for 14s (+30% Limit Break).")) });
 		Kits.Add(FName(TEXT("volt")), TArray<FKWSkillDef>{
-			Row(S::Q, TEXT("electric_field"), TEXT("Electric Field"), TEXT("lightning_emp"), TEXT("PunchCombo"), Ma, TEXT("lightning"), 75, 6.2f, 12.5f, 5.4f, 235, 94, TEXT("00E5FF"), 0, 0, 0, 1.3f),
-			Row(S::W, TEXT("emp_attack"), TEXT("EMP Attack"), TEXT("lightning_emp"), TEXT("SpinKick"), Ma, TEXT("lightning"), 95, 10.5f, 12.5f, 6.5f, 265, 104, TEXT("00E5FF"), 0, 0, 0, 1.9f),
-			Row(S::E, TEXT("cyber_storm"), TEXT("Cyber Storm"), TEXT("cyclone_vortex"), TEXT("Uppercut"), Ma, TEXT("arcane"), 100, 11.2f, 13.5f, 6.2f, 295, 116, TEXT("00E5FF"), 0, 0, 3.8f),
-			Row(S::D, TEXT("holo_shield"), TEXT("Holo Shield"), TEXT("guardian_shield"), TEXT("Idle"), Ma, TEXT("arcane"), 85, 11.5f, 0.f, 5.2f, 155, 62, TEXT("00E5FF"), 0, 0, 0, 0, 0, 450),
-			Row(S::R, TEXT("satellite_cannon"), TEXT("Satellite Cannon"), TEXT("orbital_beam"), TEXT("PowerSmash"), Ma, TEXT("lightning"), 215, 27.f, 16.5f, 8.f, 675, 275, TEXT("00E5FF"), 0, 0, 0, 1.6f),
-			Row(S::F, TEXT("space_fleet_call"), TEXT("Space Fleet Call"), TEXT("meteor_crash"), TEXT("PowerSmash"), Pu, TEXT("lightning"), 300, 64.f, 15.5f, 7.6f, 815, 355, TEXT("00E5FF"), 0, 3.8f, 0, 1.9f, 0, 0, 14.f) });
+			WithDesc(Row(S::Q, TEXT("electric_field"), TEXT("Electric Field"), TEXT("lightning_emp"), TEXT("PunchCombo"), Ma, TEXT("lightning"), 75, 6.2f, 12.5f, 5.4f, 235, 94, TEXT("00E5FF"), 0, 0, 0, 1.3f),
+				TEXT("Deploys a crackling high-voltage plasma grid at the target zone, dealing Magical lightning damage and jolting enemies with a 1.3s stun.")),
+			WithDesc(Row(S::W, TEXT("emp_attack"), TEXT("EMP Attack"), TEXT("lightning_emp"), TEXT("SpinKick"), Ma, TEXT("lightning"), 95, 10.5f, 12.5f, 6.5f, 265, 104, TEXT("00E5FF"), 0, 0, 0, 1.9f),
+				TEXT("Detonates a wide 6.5m electromagnetic pulse at range, dealing Magical lightning damage and shutting down caught enemies with a 1.9s stun.")),
+			WithDesc(Row(S::E, TEXT("cyber_storm"), TEXT("Cyber Storm"), TEXT("cyclone_vortex"), TEXT("Uppercut"), Ma, TEXT("arcane"), 100, 11.2f, 13.5f, 6.2f, 295, 116, TEXT("00E5FF"), 0, 0, 3.8f),
+				TEXT("Activates a swirling digital storm across a 6.2m area, dealing high Magical arcane damage while pulling enemies 3.8m toward the vortex core.")),
+			WithDesc(Row(S::D, TEXT("holo_shield"), TEXT("Holo Shield"), TEXT("guardian_shield"), TEXT("Idle"), Ma, TEXT("arcane"), 85, 11.5f, 0.f, 5.2f, 155, 62, TEXT("00E5FF"), 0, 0, 0, 0, 0, 450),
+				TEXT("Projects a reinforced holographic energy dome around Volt, jolting adjacent enemies for Magical damage while granting a heavy 6.5s protective shield.")),
+			WithDesc(Row(S::R, TEXT("satellite_cannon"), TEXT("Satellite Cannon"), TEXT("orbital_beam"), TEXT("PowerSmash"), Ma, TEXT("lightning"), 215, 27.f, 16.5f, 8.f, 675, 275, TEXT("00E5FF"), 0, 0, 0, 1.6f),
+				TEXT("Targets a long-range 16.5m orbital strike that fires after 0.36s across an 8.0m blast radius, dealing massive Magical lightning damage and stunning targets for 1.6s.")),
+			WithDesc(Row(S::F, TEXT("space_fleet_call"), TEXT("Space Fleet Call"), TEXT("meteor_crash"), TEXT("PowerSmash"), Pu, TEXT("lightning"), 300, 64.f, 15.5f, 7.6f, 815, 355, TEXT("00E5FF"), 0, 3.8f, 0, 1.9f, 0, 0, 14.f),
+				TEXT("Calls down a devastating orbital fleet bombardment after 0.36s that deals massive Pure lightning damage, knocks back 3.8m and stuns foes for 1.9s, and Awakens Volt for 14s (+30% Limit Break).")) });
 	}
 	if (const TArray<FKWSkillDef>* Kit = Kits.Find(ClassId))
 	{

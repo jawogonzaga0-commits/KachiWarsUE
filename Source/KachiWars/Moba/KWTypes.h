@@ -182,6 +182,7 @@ struct KACHIWARS_API FKWSkillDef : public FTableRowBase
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName Id;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FText DisplayName;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FText Description;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) EKWSkillSlot Slot = EKWSkillSlot::Q;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) EKWSkillShape Shape = EKWSkillShape::GroundCircle;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) EKWDamageType DamageType = EKWDamageType::Physical;

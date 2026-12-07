@@ -31,6 +31,8 @@ class AKWUnitBase;
 class AKWHeroCharacter;
 class AKWGameState;
 class AKWPlayerController;
+class UKWItemComponent;
+struct FKWItemDef;
 struct FSceneViewProjectionData;
 
 UCLASS()
@@ -125,6 +127,15 @@ protected:
 	void DrawPortraitCircle(FKWDraw& D, const AKWHeroCharacter* Hero, FVector2f C, float R);
 	void DrawSkillGlyph(FKWDraw& D, EKWSkillSlot Slot, FVector2f C, float S, const FLinearColor& Col);
 	void DrawGoldCoin(FKWDraw& D, FVector2f C, float R);
+
+	// ---- unified word-wrapped floating tooltips (KWHudTooltips.cpp) ----
+	void PaintHeroStatusTooltip(FKWDraw& D, const AKWHeroCharacter* Hero, const FBox2f& AnchorRect, bool bPreferAbove = true);
+	void PaintHeroClassStatusTooltip(FKWDraw& D, const FKWHeroClassDef& ClassDef, const FBox2f& AnchorRect, bool bPreferAbove = true);
+	void PaintUnitStatusTooltip(FKWDraw& D, const AKWUnitBase* Unit, const FBox2f& AnchorRect, bool bPreferAbove = false);
+	void PaintSkillTooltip(FKWDraw& D, FName ClassId, const FKWSkillDef& Sk, int32 Rank, int32 MaxRank,
+		float ManaCost, float Cooldown, const FString& KeyLabel, const FBox2f& AnchorRect, bool bPreferAbove = true);
+	void PaintItemTooltip(FKWDraw& D, const FKWItemDef* Def, const UKWItemComponent* Items, int32 OwnedSlotIdx,
+		const FString& OwnerName, int32 Charges, bool bShowBuyContext, const FBox2f& AnchorRect, bool bPreferRight = false);
 
 	// ---- helpers ----
 	AKWHeroCharacter* GetViewHero() const;

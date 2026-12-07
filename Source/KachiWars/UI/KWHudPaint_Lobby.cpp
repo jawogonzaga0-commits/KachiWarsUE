@@ -1124,11 +1124,14 @@ void AKWHUD::PaintHeroSelect(FKWDraw& D)
 	// ---- SELECTED HERO LOADOUT & COMBAT PREVIEW STRIP ----
 	const float PrevY = 644.f, PrevH = 196.f;
 	const FLinearColor SelAttrCol = UKWHeroData::GetAttrColor(Sel.Classification);
+	const bool bCanShowTooltips = GetSettingsData().bShowTooltips && !IsOptionsOpen() && !bControlsOpen;
 	D.L = BaseL + 1;
 	DrawPanel(D, CenterX, PrevY, CenterW, PrevH, 14.f, Sel.Color, true);
 	D.Rect(CenterX, PrevY + 14.f, 4.f, PrevH - 28.f, Sel.Color);
 
 	const float PortS = 152.f, PortX = CenterX + 20.f, PortY = PrevY + 22.f;
+	const FBox2f PortRect(FVector2f(PortX, PortY), FVector2f(PortX + PortS, PortY + PortS));
+	const bool bPortHov = bCanShowTooltips && PortRect.IsInside(MouseRef);
 	D.ChamferGradV(PortX, PortY, PortS, PortS, 10.f, 10.f, 10.f, 10.f, Lerp(Sel.Color, Navy, 0.35f), Hex(TEXT("061420")));
 	if (const FSlateBrush* PB = GetPortraitBrushForClass(Sel.Id))
 	{
@@ -1136,7 +1139,7 @@ void AKWHUD::PaintHeroSelect(FKWDraw& D)
 		D.TexChamfer(*PB, PortX, PortY, PortS, PortS, 10.f, GetPortraitUV(Sel.Id), FLinearColor::White);
 	}
 	D.L = BaseL + 3;
-	D.ChamferStroke(PortX, PortY, PortS, PortS, 10.f, 10.f, 10.f, 10.f, Sel.Color, 2.2f);
+	D.ChamferStroke(PortX, PortY, PortS, PortS, 10.f, 10.f, 10.f, 10.f, bPortHov ? Cyan : Sel.Color, bPortHov ? 2.6f : 2.2f);
 	D.Chamfer(PortX + 6.f, PortY + PortS - 26.f, 54.f, 20.f, 4.f, 4.f, 4.f, 4.f, SelAttrCol);
 	D.L = BaseL + 4;
 	D.TextV(UKWHeroData::GetAttrShort(Sel.Classification), PortX + 33.f, PortY + PortS - 16.f, Font(TEXT("Black"), 8.2f), Ink, EAlign::Center);
@@ -1157,7 +1160,8 @@ void AKWHUD::PaintHeroSelect(FKWDraw& D)
 
 	// Skills Q W E D R F with per-hero skill icons & corner keybind badges
 	static const TCHAR* KeyLabels[6] = { TEXT("Q"), TEXT("W"), TEXT("E"), TEXT("D"), TEXT("R"), TEXT("F") };
-	FString HoveredSkill;
+	int32 HoveredSkillIdx = INDEX_NONE;
+	FBox2f HoveredSkillRect(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	const float SkS = 54.f, SkGap = 11.f;
 	for (int32 I = 0; I < 6; ++I)
 	{
@@ -1165,11 +1169,12 @@ void AKWHUD::PaintHeroSelect(FKWDraw& D)
 		const float SX = InfoX + I * (SkS + SkGap);
 		const float SY = PrevY + 84.f;
 		const FBox2f SR(FVector2f(SX, SY), FVector2f(SX + SkS, SY + SkS));
-		const bool bSH = SR.IsInside(MouseRef);
+		const bool bSH = !IsOptionsOpen() && !bControlsOpen && SR.IsInside(MouseRef);
 		const FLinearColor SC = SelSkills.IsValidIndex(I) ? SelSkills[I].VfxColor : Cyan;
 		if (bSH && SelSkills.IsValidIndex(I))
 		{
-			HoveredSkill = FString::Printf(TEXT("[%s] %s"), KeyLabels[I], *SelSkills[I].DisplayName.ToString());
+			HoveredSkillIdx = I;
+			HoveredSkillRect = SR;
 		}
 		D.L = BaseL + 1;
 		D.Chamfer(SX, SY, SkS, SkS, 6.f, 2.f, 6.f, 2.f, Hex(TEXT("061420"), 0.94f));
@@ -1191,17 +1196,33 @@ void AKWHUD::PaintHeroSelect(FKWDraw& D)
 		D.ChamferStroke(SX + 1.5f, SY + 1.5f, BadgeW, BadgeH, 4.f, 0.f, 4.f, 0.f, bSH ? White : WithA(SC, 0.78f), 0.9f);
 		D.TextV(KeyLabels[I], SX + 1.5f + BadgeW * 0.5f, SY + 1.5f + BadgeH * 0.5f, Font(TEXT("Black"), 7.4f), bSH ? Ink : White, EAlign::Center);
 	}
+	const float StatX = CenterX + CenterW - 310.f, StatW = 286.f;
+	const FBox2f AttrRect(FVector2f(InfoX - 4.f, PrevY + 142.f), FVector2f(StatX - 16.f, PrevY + 188.f));
+	const bool bAttrHov = bCanShowTooltips && HoveredSkillIdx == INDEX_NONE && AttrRect.IsInside(MouseRef);
+	if (bAttrHov)
+	{
+		D.L = BaseL + 1;
+		D.Chamfer(AttrRect.Min.X, AttrRect.Min.Y, AttrRect.GetSize().X, AttrRect.GetSize().Y, 5.f, 2.f, 5.f, 2.f, WithA(Cyan, 0.10f));
+		D.ChamferStroke(AttrRect.Min.X, AttrRect.Min.Y, AttrRect.GetSize().X, AttrRect.GetSize().Y, 5.f, 2.f, 5.f, 2.f, WithA(Cyan, 0.58f), 1.0f);
+	}
 	D.L = BaseL + 2;
 	D.Text(FString::Printf(TEXT("STR %.0f (+%.1f)     AGI %.0f (+%.1f)     INT %.0f (+%.1f)"),
 		Sel.Str, Sel.StrGain, Sel.Agi, Sel.AgiGain, Sel.Int, Sel.IntGain),
 		InfoX, PrevY + 146.f, Font(TEXT("Bold"), 8.4f), Light);
-	D.Text(!HoveredSkill.IsEmpty() ? HoveredSkill : UKWHeroData::GetAttrBonusSummary(Sel.Classification),
-		InfoX, PrevY + 167.f, Font(TEXT("Bold"), 7.8f), !HoveredSkill.IsEmpty() ? Gold : WithA(SelAttrCol, 0.95f));
+	D.Text(UKWHeroData::GetAttrBonusSummary(Sel.Classification),
+		InfoX, PrevY + 167.f, Font(TEXT("Bold"), 7.8f), WithA(SelAttrCol, 0.95f));
 
 	// Right column of preview strip: Combat Profile Bars
-	const float StatX = CenterX + CenterW - 310.f, StatW = 286.f;
+	const FBox2f StatsRect(FVector2f(StatX - 10.f, PrevY + 12.f), FVector2f(CenterX + CenterW - 14.f, PrevY + PrevH - 12.f));
+	const bool bStatsHov = bCanShowTooltips && HoveredSkillIdx == INDEX_NONE && StatsRect.IsInside(MouseRef);
+	if (bStatsHov)
+	{
+		D.L = BaseL + 1;
+		D.Chamfer(StatsRect.Min.X, StatsRect.Min.Y, StatsRect.GetSize().X, StatsRect.GetSize().Y, 6.f, 2.f, 6.f, 2.f, WithA(Cyan, 0.08f));
+		D.ChamferStroke(StatsRect.Min.X, StatsRect.Min.Y, StatsRect.GetSize().X, StatsRect.GetSize().Y, 6.f, 2.f, 6.f, 2.f, WithA(Cyan, 0.65f), 1.1f);
+	}
 	D.L = BaseL + 2;
-	D.Text(TEXT("COMBAT PROFILE"), StatX, PrevY + 18.f, Font(TEXT("Black"), 7.8f), Hex(TEXT("8FB3CC")));
+	D.Text(TEXT("COMBAT PROFILE"), StatX, PrevY + 18.f, Font(TEXT("Black"), 7.8f), bStatsHov ? Cyan : Hex(TEXT("8FB3CC")));
 	struct FStatRow { const TCHAR* Label; float Val; float MaxVal; FString Text; FLinearColor Col; };
 	const FStatRow Stats[4] = {
 		{ TEXT("HP"), Sel.BaseHP, 2000.f, FString::Printf(TEXT("%.0f"), Sel.BaseHP), HpGreen },
@@ -1258,6 +1279,24 @@ void AKWHUD::PaintHeroSelect(FKWDraw& D)
 	D.TextV(bIsSpec ? TEXT("Match launches automatically when all players lock in")
 		: TEXT("Click any Kachi to preview  \u00B7  Double-click or press LOCK IN to confirm"),
 		Cx, LockY + LockH + 18.f, Font(TEXT("Medium"), 7.8f), Hex(TEXT("8FB3CC")), EAlign::Center);
+
+	// Floating Skill & Class Status Tooltips above Hero Select (suppressed behind Options modal)
+	if (bCanShowTooltips)
+	{
+		if (HoveredSkillIdx != INDEX_NONE && SelSkills.IsValidIndex(HoveredSkillIdx))
+		{
+			D.L = BaseL + 5;
+			PaintSkillTooltip(D, Sel.Id, SelSkills[HoveredSkillIdx], 1, 0,
+				SelSkills[HoveredSkillIdx].Mana, SelSkills[HoveredSkillIdx].Cooldown,
+				FString(KeyLabels[HoveredSkillIdx]), HoveredSkillRect, true);
+		}
+		else if (bPortHov || bStatsHov || bAttrHov)
+		{
+			const FBox2f HoverClassRect = bPortHov ? PortRect : (bStatsHov ? StatsRect : AttrRect);
+			D.L = BaseL + 5;
+			PaintHeroClassStatusTooltip(D, Sel, HoverClassRect, true);
+		}
+	}
 
 	D.L = BaseL;
 }

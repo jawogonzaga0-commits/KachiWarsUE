@@ -210,11 +210,13 @@ void AKWHUD::PaintScoreboard(FKWDraw& D)
 	const FSlateFontInfo HF = Font(TEXT("Black"), 7.4f);
 	const FSlateFontInfo RF = Font(TEXT("Bold"), 9.8f);
 
-	// Track hovered item build icon so we render a rich floating tooltip above the scoreboard!
+	// Track hovered item build icon & hovered hero row so we render a rich floating tooltip above the scoreboard!
 	const FKWItemDef* HoveredDef = nullptr;
 	FString HoveredOwner;
 	int32 HoveredCharges = 0;
 	FBox2f HoveredRect(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	const AKWHeroCharacter* HoveredHero = nullptr;
+	FBox2f HoveredHeroRect(FVector2f::ZeroVector, FVector2f::ZeroVector);
 
 	float Yc = Y + HeaderH;
 	for (int32 Team = 0; Team < 2; ++Team)
@@ -257,7 +259,20 @@ void AKWHUD::PaintScoreboard(FKWDraw& D)
 				D.Rect(X + 14.f, Yc, 3.5f, RowH - 4.f, bSpec ? Cyan : Gold);
 			}
 			const float PortS = RowH - 12.f;
+			const FBox2f HeroCellRect(FVector2f(ColHero - 4.f, Yc), FVector2f(ColLv - 8.f, Yc + RowH - 4.f));
+			const bool bHeroCellHov = HeroCellRect.IsInside(MouseRef);
+			if (bHeroCellHov)
+			{
+				HoveredHero = H;
+				HoveredHeroRect = HeroCellRect;
+				D.Rect(HeroCellRect.Min.X, HeroCellRect.Min.Y, HeroCellRect.GetSize().X, HeroCellRect.GetSize().Y, WithA(Cyan, 0.10f));
+			}
 			DrawPortrait(D, H, ColHero, Yc + 4.f, PortS, 5.f);
+			if (bHeroCellHov)
+			{
+				D.L = BaseL + 1;
+				D.ChamferStroke(ColHero, Yc + 4.f, PortS, PortS, 5.f, 5.f, 5.f, 5.f, Cyan, 1.8f);
+			}
 
 			const UKWItemComponent* Items = H->GetItems();
 			const float CurGold = Items ? Items->GetGold() : 0.f;
@@ -380,57 +395,20 @@ void AKWHUD::PaintScoreboard(FKWDraw& D)
 		Yc += 4.f;
 	}
 
-	// Floating Item Build Inspection Tooltip when hovering any player's item slot
-	if (HoveredDef)
+	// Floating Tooltips: Item Build inspection takes priority; otherwise Hero Status on Hero Portrait/Name hover
+	const bool bCanShowTooltips = GetSettingsData().bShowTooltips
+		&& !IsPauseMenuOpen() && !IsOptionsOpen() && !bControlsOpen && !IsEndScreenVisible();
+	if (bCanShowTooltips)
 	{
-		const float TipW = 340.f;
-		const FString TierLabel = HoveredDef->Tier >= 4 ? TEXT("T4 SECRET BLACK-MARKET")
-			: (HoveredDef->Tier >= 3 ? TEXT("T3 FLAGSHIP UPGRADED PC")
-				: (HoveredDef->Tier == 2 ? TEXT("T2 MID-RANGE PC BUILD")
-					: (HoveredDef->Tier == 1 ? TEXT("T1 PC HARDWARE PART") : TEXT("CONSUMABLE / SUPPLY"))));
-		const FString StatTxt = KWItemStatLine(HoveredDef->Stats);
-		const FString DescTxt = HoveredDef->Description.ToString();
-		FString RecipeTxt;
-		if (HoveredDef->IsFusion())
+		if (HoveredDef)
 		{
-			TArray<FString> Parts;
-			for (const FName& C : HoveredDef->Components)
-			{
-				const FKWItemDef* CD = UKWItemData::Find(C);
-				Parts.Add(CD ? CD->DisplayName.ToString() : C.ToString());
-			}
-			RecipeTxt = FString::Printf(TEXT("Built from: %s"), *FString::Join(Parts, TEXT(" + ")));
+			D.L = BaseL + 6;
+			PaintItemTooltip(D, HoveredDef, nullptr, INDEX_NONE, HoveredOwner, HoveredCharges, false, HoveredRect, true);
 		}
-		const float TipH = 74.f + (StatTxt.IsEmpty() ? 0.f : 18.f) + (DescTxt.IsEmpty() ? 0.f : 18.f) + (RecipeTxt.IsEmpty() ? 0.f : 18.f);
-		float Tx = HoveredRect.Max.X + 10.f;
-		if (Tx + TipW > D.Size.X - 16.f) { Tx = HoveredRect.Min.X - TipW - 10.f; }
-		const float Ty = FMath::Clamp(HoveredRect.Min.Y - 8.f, 16.f, D.Size.Y - TipH - 16.f);
-
-		const FLinearColor Acc = HoveredDef->Tier >= 4 ? Hex(TEXT("C084FC")) : (HoveredDef->Tier >= 3 ? Hex(TEXT("F0ABFC")) : (HoveredDef->Tier == 2 ? Gold : Cyan));
-		D.L = BaseL + 6;
-		D.Chamfer(Tx, Ty, TipW, TipH, 8.f, 3.f, 8.f, 3.f, Hex(TEXT("051220"), 0.97f));
-		D.ChamferStroke(Tx, Ty, TipW, TipH, 8.f, 3.f, 8.f, 3.f, Acc, 1.6f);
-		D.L = BaseL + 7;
-		D.Text(HoveredDef->DisplayName.ToString(), Tx + 12.f, Ty + 10.f, Font(TEXT("Black"), 10.f), White);
-		D.TextV(FString::Printf(TEXT("%s g"), *FormatNum((float)HoveredDef->Cost)), Tx + TipW - 12.f, Ty + 17.f, Font(TEXT("Black"), 9.f), Gold, EAlign::Right);
-		D.Text(FString::Printf(TEXT("%s  ·  %s%s"), *TierLabel, *HoveredOwner,
-			HoveredCharges > 0 ? *FString::Printf(TEXT("  (x%d)"), HoveredCharges) : TEXT("")),
-			Tx + 12.f, Ty + 29.f, Font(TEXT("Bold"), 7.f), Acc);
-		D.Rect(Tx + 12.f, Ty + 45.f, TipW - 24.f, 1.f, WithA(Acc, 0.35f));
-		float Ly = Ty + 52.f;
-		if (!StatTxt.IsEmpty())
+		else if (HoveredHero)
 		{
-			D.Text(StatTxt.Len() > 54 ? StatTxt.Left(52) + TEXT("..") : StatTxt, Tx + 12.f, Ly, Font(TEXT("Bold"), 7.6f), Hex(TEXT("9AD7FF")));
-			Ly += 18.f;
-		}
-		if (!DescTxt.IsEmpty())
-		{
-			D.Text(DescTxt.Len() > 56 ? DescTxt.Left(54) + TEXT("..") : DescTxt, Tx + 12.f, Ly, Font(TEXT("Medium"), 7.2f), Silver);
-			Ly += 18.f;
-		}
-		if (!RecipeTxt.IsEmpty())
-		{
-			D.Text(RecipeTxt.Len() > 56 ? RecipeTxt.Left(54) + TEXT("..") : RecipeTxt, Tx + 12.f, Ly, Font(TEXT("Bold"), 7.f), Emerald);
+			D.L = BaseL + 6;
+			PaintHeroStatusTooltip(D, HoveredHero, HoveredHeroRect, false);
 		}
 	}
 
@@ -604,9 +582,25 @@ void AKWHUD::PaintShop(FKWDraw& D)
 		D.Text(Tip, X + 22.f, Y + 92.f, Font(TEXT("Bold"), 7.1f), WithA(BarCol, 0.95f));
 	}
 
-	// Catalog grid
+	// Catalog grid (decluttered rows; full description, stats, recipe & upgrade tree shown in hover tooltip)
 	ShopRowRects.Reset();
 	ShopRowIds.Reset();
+	ShopHover = INDEX_NONE;
+	const FKWItemDef* HoveredShopDef = nullptr;
+	FBox2f HoveredShopRect(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	auto FitShopLine = [&](const FString& In, const FSlateFontInfo& F, float MaxW) -> FString
+	{
+		if (In.IsEmpty() || D.Measure(In, F).X <= MaxW)
+		{
+			return In;
+		}
+		FString Out = In;
+		while (Out.Len() > 3 && D.Measure(Out + TEXT("..."), F).X > MaxW)
+		{
+			Out.LeftChopInline(1);
+		}
+		return Out + TEXT("...");
+	};
 	const float GridTop = Y + 112.f;
 	const float ColGap = 10.f;
 	const float InnerW = W - 36.f;
@@ -626,6 +620,12 @@ void AKWHUD::PaintShop(FKWDraw& D)
 		ShopRowRects.Add(R);
 		ShopRowIds.Add(Def.Id);
 		const bool bHover = R.IsInside(MouseRef);
+		if (bHover)
+		{
+			ShopHover = Idx;
+			HoveredShopDef = &Def;
+			HoveredShopRect = R;
+		}
 		const int32 Cost = Items ? Items->GetPurchaseCost(Def.Id) : Def.Cost;
 		const bool bHasDiscount = Def.IsFusion() && Cost < Def.Cost;
 		const FText Block = Items ? Items->GetBuyBlocker(Def.Id) : FText::GetEmpty();
@@ -634,7 +634,7 @@ void AKWHUD::PaintShop(FKWDraw& D)
 
 		D.L = BaseL;
 		const FLinearColor CardBg = bHover
-			? (Def.Tier >= 4 ? Hex(TEXT("3B1663"), 0.78f) : Hex(TEXT("22618A"), 0.55f))
+			? (Def.Tier >= 4 ? Hex(TEXT("3B1663"), 0.80f) : Hex(TEXT("22618A"), 0.58f))
 			: (Def.Tier >= 4
 				? Hex(TEXT("220F3A"), 0.78f)
 				: (Def.Tier >= 3
@@ -645,16 +645,23 @@ void AKWHUD::PaintShop(FKWDraw& D)
 		{
 			D.Rect(R.Min.X, R.Min.Y, 3.5f, R.GetSize().Y, bHover ? Cyan : SecretNeon);
 			D.ChamferStroke(R.Min.X, R.Min.Y, R.GetSize().X, R.GetSize().Y, 2.f, 2.f, 2.f, 2.f,
-				bInSecretShop ? WithA(SecretNeon, 0.55f) : Hex(TEXT("6B21A8"), 0.45f), 1.f);
+				bHover ? Cyan : (bInSecretShop ? WithA(SecretNeon, 0.55f) : Hex(TEXT("6B21A8"), 0.45f)), bHover ? 1.4f : 1.f);
 		}
 		else if (Def.Tier >= 3)
 		{
 			D.Rect(R.Min.X, R.Min.Y, 3.f, R.GetSize().Y, bHover ? Gold : Hex(TEXT("E879F9")));
+			if (bHover)
+			{
+				D.ChamferStroke(R.Min.X, R.Min.Y, R.GetSize().X, R.GetSize().Y, 2.f, 2.f, 2.f, 2.f, WithA(Gold, 0.85f), 1.2f);
+			}
 		}
 		else if (bHover)
 		{
 			D.Rect(R.Min.X, R.Min.Y, 3.f, R.GetSize().Y, Gold);
+			D.ChamferStroke(R.Min.X, R.Min.Y, R.GetSize().X, R.GetSize().Y, 2.f, 2.f, 2.f, 2.f, WithA(Gold, 0.78f), 1.1f);
 		}
+
+		// Item Icon + Classification micro-badge
 		const float IconS = RowH - 12.f;
 		const float Ix = R.Min.X + 7.f, Iy = R.Min.Y + 4.f;
 		D.ChamferGradV(Ix, Iy, IconS, IconS, 6.f, 2.f, 6.f, 2.f, Lerp(Def.Color, Navy, 0.3f), Hex(TEXT("061420")));
@@ -664,8 +671,7 @@ void AKWHUD::PaintShop(FKWDraw& D)
 			D.TexChamfer(*IconB, Ix + 1.f, Iy + 1.f, IconS - 2.f, IconS - 2.f, 5.f, FBox2f(FVector2f(0.f, 0.f), FVector2f(1.f, 1.f)), FLinearColor::White);
 		}
 		D.L = BaseL + 2;
-		D.ChamferStroke(Ix, Iy, IconS, IconS, 6.f, 2.f, 6.f, 2.f, WithA(Def.Color, 0.92f), Def.Tier >= 3 ? 1.8f : 1.3f);
-		// Classification micro-badge on item icon top-left (STR / AGI / INT)
+		D.ChamferStroke(Ix, Iy, IconS, IconS, 6.f, 2.f, 6.f, 2.f, bHover ? Gold : WithA(Def.Color, 0.92f), Def.Tier >= 3 ? 1.8f : 1.3f);
 		if (Def.AttrFocus != EKWHeroAttr::None)
 		{
 			const FLinearColor AC = UKWHeroData::GetAttrColor(Def.AttrFocus);
@@ -674,53 +680,139 @@ void AKWHUD::PaintShop(FKWDraw& D)
 			D.TextV(UKWHeroData::GetAttrShort(Def.AttrFocus), Ix + 12.f, Iy + 6.f, Font(TEXT("Black"), 5.8f), Ink, EAlign::Center);
 			D.L = BaseL + 2;
 		}
-		DrawGoldCoin(D, FVector2f(R.Max.X - 88.f, R.Min.Y + 14.f), 5.5f);
+
+		// Right-side Cost & BUY / UPGRADE pill
+		const float CardH = R.GetSize().Y;
+		const FString CostStr = FormatNum((float)Cost);
+		const FSlateFontInfo CostF = Font(TEXT("Black"), 9.0f);
+		const float CostW = D.Measure(CostStr, CostF).X;
+		DrawGoldCoin(D, FVector2f(R.Max.X - 10.f - CostW - 9.f, R.Min.Y + 13.f), 5.2f);
+
+		const float PillW = 78.f, PillH = 18.f;
+		const float PillX = R.Max.X - PillW - 8.f;
+		const float PillY = R.Min.Y + CardH - PillH - 5.f;
+		const bool bSecretBlk = !bCan && Block.ToString().Contains(TEXT("Secret"));
+		const FLinearColor ActionCol = bHasDiscount ? Cyan : (Def.IsFusion() ? Hex(TEXT("E879F9")) : Emerald);
+		if (bCan)
+		{
+			D.L = BaseL + 1;
+			D.Chamfer(PillX, PillY, PillW, PillH, 4.f, 2.f, 4.f, 2.f, bHover ? ActionCol : WithA(ActionCol, 0.24f));
+			D.L = BaseL + 2;
+			D.ChamferStroke(PillX, PillY, PillW, PillH, 4.f, 2.f, 4.f, 2.f, ActionCol, bHover ? 1.4f : 1.1f);
+		}
+		else if (!Block.IsEmpty())
+		{
+			D.L = BaseL + 1;
+			D.Chamfer(PillX, PillY, PillW, PillH, 4.f, 2.f, 4.f, 2.f, bSecretBlk ? Hex(TEXT("2E1065"), 0.85f) : Hex(TEXT("0A1D2B"), 0.85f));
+			D.L = BaseL + 2;
+			D.ChamferStroke(PillX, PillY, PillW, PillH, 4.f, 2.f, 4.f, 2.f, bSecretBlk ? Hex(TEXT("A855F7"), 0.72f) : Hex(TEXT("2C4A63"), 0.65f), 0.9f);
+		}
+
+		// Middle text area (Item Name + Tier badge, compact stats/active line, compact recipe/upgrade tag)
+		const float TextX = R.Min.X + IconS + 14.f;
+		const float TextMaxW = FMath::Max(120.f, (PillX - 10.f) - TextX);
+		const FSlateFontInfo NameF = Font(TEXT("Black"), bTwoCol ? 8.6f : 9.8f);
+		const FSlateFontInfo BadgeF = Font(TEXT("Black"), 5.8f);
+		const FString TierBadgeTxt = Def.Tier >= 4 ? TEXT("T4 SECRET")
+			: (Def.Tier >= 3 ? TEXT("T3")
+				: (Def.Tier == 2 ? TEXT("T2")
+					: (Def.Tier == 1 ? TEXT("T1") : TEXT("USE"))));
+		const FLinearColor TierBadgeCol = Def.Tier >= 4 ? Hex(TEXT("A855F7"))
+			: (Def.Tier >= 3 ? Hex(TEXT("E879F9"))
+				: (Def.Tier == 2 ? Gold
+					: (Def.Tier == 1 ? Hex(TEXT("38BDF8")) : Emerald)));
+		const float BadgeW = D.Measure(TierBadgeTxt, BadgeF).X + 10.f;
+		const FString DisplayNameStr = FitShopLine(Def.DisplayName.ToString(), NameF, FMath::Max(60.f, TextMaxW - BadgeW - 8.f));
+		const float NameW = D.Measure(DisplayNameStr, NameF).X;
+		const float BadgeX = TextX + NameW + 6.f;
+		const float BadgeY = R.Min.Y + 4.f;
+		D.L = BaseL + 1;
+		D.Chamfer(BadgeX, BadgeY, BadgeW, 13.f, 3.f, 1.f, 3.f, 1.f, WithA(TierBadgeCol, 0.24f));
+		D.L = BaseL + 2;
+		D.ChamferStroke(BadgeX, BadgeY, BadgeW, 13.f, 3.f, 1.f, 3.f, 1.f, WithA(TierBadgeCol, 0.85f), 0.9f);
 
 		D.L = BaseL + 3;
 		if (!GetItemIcon(Def.Id))
 		{
 			D.TextV(Def.Symbol, Ix + IconS * 0.5f, Iy + IconS * 0.5f, Font(TEXT("Black"), 8.5f, 1.f), White, EAlign::Center);
 		}
-		const FString TierTag = Def.Tier >= 4 ? TEXT("  [T4 SECRET]")
-			: (Def.Tier >= 3 ? TEXT("  [T3 FLAGSHIP]")
-				: (Def.Tier == 2 ? TEXT("  [T2 BUILD]") : (Def.Tier == 1 ? TEXT("  [PART]") : TEXT(""))));
-		const FString Title = Def.DisplayName.ToString() + TierTag;
 		const FLinearColor TitleCol = Def.Tier >= 4 ? Hex(TEXT("F0ABFC")) : (Def.Tier >= 3 ? Hex(TEXT("F0ABFC")) : (Def.Tier == 2 ? Hex(TEXT("FFE27A")) : White));
-		D.Text(Title, R.Min.X + IconS + 14.f, R.Min.Y + 3.f, Font(TEXT("Black"), bTwoCol ? 8.6f : 9.8f), TitleCol);
+		D.Text(DisplayNameStr, TextX, R.Min.Y + 3.f, NameF, TitleCol);
+		D.TextV(TierBadgeTxt, BadgeX + BadgeW * 0.5f, BadgeY + 6.5f, BadgeF, TierBadgeCol, EAlign::Center);
+
+		// Compact line 2: primary stats or compact active ability tag (full description lives in hover tooltip)
 		const FString Stats = KWItemStatLine(Def.Stats);
-		FString SubLine = Stats.IsEmpty()
-			? (Def.ActiveId == TEXT("blink") ? TEXT("Active (SSD Blink): teleport up to 14 m to cursor (14s CD)") : Def.Description.ToString())
-			: Stats;
-		if (!Stats.IsEmpty() && Def.ActiveId == TEXT("blink"))
+		FString SubLine;
+		if (!Stats.IsEmpty())
 		{
-			SubLine += FString::Printf(TEXT("  \u00B7  Active: Blink (%.0fs CD)"), Def.ActiveCooldown);
+			SubLine = Stats;
+			if (!Def.ActiveId.IsNone())
+			{
+				SubLine += FString::Printf(TEXT("  \u00B7  Active (%.0fs)"), Def.ActiveCooldown);
+			}
 		}
-		D.Text(bTwoCol && SubLine.Len() > 54 ? SubLine.Left(52) + TEXT("...") : SubLine, R.Min.X + IconS + 14.f, R.Min.Y + 20.f, Font(TEXT("Medium"), bTwoCol ? 6.6f : 7.5f), Hex(TEXT("9AD7FF")));
+		else if (Def.ActiveId == TEXT("blink"))
+		{
+			SubLine = FString::Printf(TEXT("ACTIVE  \u00B7  Blink Teleport (%.0fs CD)"), Def.ActiveCooldown);
+		}
+		else if (Def.ActiveId == TEXT("heal_potion"))
+		{
+			SubLine = TEXT("ACTIVE  \u00B7  Health Restoration");
+		}
+		else if (Def.ActiveId == TEXT("mana_drink"))
+		{
+			SubLine = TEXT("ACTIVE  \u00B7  Mana Restoration");
+		}
+		else if (Def.ActiveId == TEXT("overclock"))
+		{
+			SubLine = FString::Printf(TEXT("ACTIVE  \u00B7  Overclock Boost (%.0fs CD)"), Def.ActiveCooldown);
+		}
+		else if (Def.ActiveId == TEXT("town_portal"))
+		{
+			SubLine = FString::Printf(TEXT("ACTIVE  \u00B7  Base Teleport (%.0fs CD)"), Def.ActiveCooldown);
+		}
+		else if (Def.ActiveId == TEXT("place_ward"))
+		{
+			SubLine = TEXT("ACTIVE  \u00B7  Deploy Vision Ward");
+		}
+		else if (Def.Charges > 0)
+		{
+			SubLine = FString::Printf(TEXT("SUPPLY  \u00B7  %d %s"), Def.Charges, Def.Charges == 1 ? TEXT("Charge") : TEXT("Charges"));
+		}
+		else
+		{
+			SubLine = TEXT("Hover for full item specs");
+		}
+		const FSlateFontInfo SubF = Font(TEXT("Medium"), bTwoCol ? 6.6f : 7.4f);
+		D.Text(FitShopLine(SubLine, SubF, TextMaxW), TextX, R.Min.Y + 20.f, SubF, Hex(TEXT("9AD7FF")));
+
+		// Compact line 3: concise recipe progress / upgrade count / secret shop tag
+		const FSlateFontInfo MetaF = Font(TEXT("Bold"), 6.2f);
 		if (Def.Tier >= 4)
 		{
 			const FString SecretLine = bInSecretShop
-				? TEXT("BLACK-MARKET EXCLUSIVE  \u00B7  Secret Shop Active")
-				: TEXT("LOCKED  \u00B7  Visit Hidden Jungle Secret Shop (West / East Alcove) to buy");
-			D.Text(SecretLine, R.Min.X + IconS + 14.f, R.Min.Y + 36.f, Font(TEXT("Bold"), 6.4f), bInSecretShop ? SecretNeon : Hex(TEXT("C084FC")));
+				? TEXT("BLACK-MARKET T4  \u00B7  Hover for full specs")
+				: TEXT("SECRET SHOP ONLY  \u00B7  Jungle Alcove");
+			D.Text(FitShopLine(SecretLine, MetaF, TextMaxW), TextX, R.Min.Y + 36.f, MetaF, bInSecretShop ? SecretNeon : Hex(TEXT("C084FC")));
 		}
 		else if (Def.IsFusion())
 		{
-			TArray<FString> Parts;
+			int32 OwnedParts = 0;
 			for (const FName& C : Def.Components)
 			{
-				const FKWItemDef* CD = UKWItemData::Find(C);
-				const bool bOwned = Items && Items->HasRecipeComponentOwned(C);
-				const FString CName = CD ? CD->DisplayName.ToString() : C.ToString();
-				Parts.Add(bOwned ? (TEXT("[OK] ") + CName) : CName);
+				if (Items && Items->HasRecipeComponentOwned(C))
+				{
+					++OwnedParts;
+				}
 			}
-			const FString RecipePrefix = Def.Tier >= 3 ? TEXT("UPGRADE: ") : TEXT("RECIPE: ");
-			const FString RecipeTxt = FString::Printf(TEXT("%s%s + %s g"), *RecipePrefix, *FString::Join(Parts, TEXT(" + ")), *FormatNum((float)Def.RecipeFee));
-			D.Text(bTwoCol && RecipeTxt.Len() > 62 ? RecipeTxt.Left(60) + TEXT("...") : RecipeTxt,
-				R.Min.X + IconS + 14.f, R.Min.Y + 36.f, Font(TEXT("Bold"), 6.2f), bHasDiscount ? Emerald : Hex(TEXT("8FB3CC")));
+			const TCHAR* RecipePrefix = Def.Tier >= 3 ? TEXT("T3 UPGRADE") : TEXT("T2 RECIPE");
+			const FString RecipeTag = (OwnedParts > 0 && bHasDiscount)
+				? FString::Printf(TEXT("%s  \u00B7  %d/%d parts owned (-%s g)"), RecipePrefix, OwnedParts, Def.Components.Num(), *FormatNum((float)(Def.Cost - Cost)))
+				: FString::Printf(TEXT("%s  \u00B7  %d parts + %s g fee"), RecipePrefix, Def.Components.Num(), *FormatNum((float)Def.RecipeFee));
+			D.Text(FitShopLine(RecipeTag, MetaF, TextMaxW), TextX, R.Min.Y + 36.f, MetaF, bHasDiscount ? Emerald : Hex(TEXT("8FB3CC")));
 		}
 		else if (Def.Tier == 1)
 		{
-			// Show which Upgraded PC Build(s) use this part as a recipe!
 			TArray<FString> UsedIn;
 			for (const FKWItemDef& Cand : UKWItemData::GetItems())
 			{
@@ -731,24 +823,33 @@ void AKWHUD::PaintShop(FKWDraw& D)
 			}
 			if (UsedIn.Num() > 0)
 			{
-				const FString Hint = TEXT("BUILDS -> ") + FString::Join(UsedIn, TEXT(", "));
-				D.Text(bTwoCol && Hint.Len() > 58 ? Hint.Left(56) + TEXT("...") : Hint,
-					R.Min.X + IconS + 14.f, R.Min.Y + 36.f, Font(TEXT("Medium"), 6.2f), Hex(TEXT("7CA3BD")));
+				const FString Hint = UsedIn.Num() == 1
+					? FString::Printf(TEXT("Upgrades -> %s"), *UsedIn[0])
+					: FString::Printf(TEXT("Upgrades -> %s (+%d)"), *UsedIn[0], UsedIn.Num() - 1);
+				D.Text(FitShopLine(Hint, MetaF, TextMaxW), TextX, R.Min.Y + 36.f, MetaF, Hex(TEXT("7CA3BD")));
 			}
 		}
-		D.TextV(FormatNum((float)Cost), R.Max.X - 78.f, R.Min.Y + 14.f, Font(TEXT("Black"), 9.0f), bAfford ? (bHasDiscount ? Cyan : Gold) : Hex(TEXT("FF6B78")));
+		else if (Def.Charges > 0)
+		{
+			const FString ChargeTag = FString::Printf(TEXT("CONSUMABLE  \u00B7  %d %s"), Def.Charges, Def.Charges == 1 ? TEXT("charge") : TEXT("charges"));
+			D.Text(FitShopLine(ChargeTag, MetaF, TextMaxW), TextX, R.Min.Y + 36.f, MetaF, Hex(TEXT("7CF0C5")));
+		}
+
+		// Right-side cost & pill text
+		D.TextV(CostStr, R.Max.X - 10.f, R.Min.Y + 13.f, CostF, bAfford ? (bHasDiscount ? Cyan : Gold) : Hex(TEXT("FF6B78")), EAlign::Right);
 		if (!bCan && !Block.IsEmpty())
 		{
-			const FString ShortBlock = Block.ToString().Contains(TEXT("Secret")) ? TEXT("SECRET SHOP")
-				: Block.ToString().Contains(TEXT("range")) ? TEXT("OUT OF RANGE")
+			const FString ShortBlock = bSecretBlk ? TEXT("SECRET SHOP")
+				: Block.ToString().Contains(TEXT("range")) ? TEXT("BASE ONLY")
 				: Block.ToString().Contains(TEXT("gold")) ? TEXT("NEED GOLD")
-				: Block.ToString().Contains(TEXT("full")) ? TEXT("BAG FULL") : Block.ToString();
-			D.Text(bTwoCol ? ShortBlock : Block.ToString(), R.Max.X - 8.f, R.Min.Y + 32.f, Font(TEXT("Bold"), 6.5f), Block.ToString().Contains(TEXT("Secret")) ? Hex(TEXT("C084FC")) : Hex(TEXT("FF8A8D")), EAlign::Right);
+				: Block.ToString().Contains(TEXT("full")) ? TEXT("BAG FULL") : TEXT("LOCKED");
+			D.TextV(ShortBlock, PillX + PillW * 0.5f, PillY + PillH * 0.5f, Font(TEXT("Black"), 6.2f),
+				bSecretBlk ? Hex(TEXT("D8B4FE")) : Hex(TEXT("FF8A8D")), EAlign::Center);
 		}
 		else if (bCan)
 		{
 			const TCHAR* Cta = bHasDiscount ? TEXT("UPGRADE") : (Def.IsFusion() ? TEXT("BUILD") : TEXT("BUY"));
-			D.Text(Cta, R.Max.X - 8.f, R.Min.Y + 32.f, Font(TEXT("Black"), 7.0f), bHasDiscount ? Cyan : Emerald, EAlign::Right);
+			D.TextV(Cta, PillX + PillW * 0.5f, PillY + PillH * 0.5f, Font(TEXT("Black"), 6.8f), bHover ? Ink : White, EAlign::Center);
 		}
 	}
 
@@ -767,6 +868,9 @@ void AKWHUD::PaintShop(FKWDraw& D)
 	const float SlotW = (InnerW - SlotGap * 5.f) / 6.f;
 	const float SlotH = 68.f;
 	const float SlotY = SellY + 30.f;
+	const FKWItemDef* HoveredRigDef = nullptr;
+	int32 HoveredRigSlotIdx = INDEX_NONE;
+	FBox2f HoveredRigRect(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	for (int32 I = 0; I < 6; ++I)
 	{
 		const float Sx = X + 18.f + I * (SlotW + SlotGap);
@@ -775,6 +879,12 @@ void AKWHUD::PaintShop(FKWDraw& D)
 		const FName Id = Items ? Items->GetItemInSlot(I) : NAME_None;
 		const FKWItemDef* Def = Id.IsNone() ? nullptr : UKWItemData::Find(Id);
 		const bool bHov = SR.IsInside(MouseRef);
+		if (Def && bHov)
+		{
+			HoveredRigDef = Def;
+			HoveredRigSlotIdx = I;
+			HoveredRigRect = SR;
+		}
 
 		D.L = BaseL;
 		if (Def)
@@ -829,8 +939,25 @@ void AKWHUD::PaintShop(FKWDraw& D)
 	D.L = BaseL + 2;
 	const bool bMsg = Now() - ShopMessageTime < 3.0;
 	const FString ShopKeyLbl = FKWUserSettingsData::KeyShortLabel(GetSettingsData().ShopKey);
-	D.Text(bMsg ? ShopMessage : FString::Printf(TEXT("%s / ESC to close   \u00B7   Click catalog to buy   \u00B7   Click Your Inventory (or RMB HUD bag) to sell for 70%% gold"), *ShopKeyLbl),
+	D.Text(bMsg ? ShopMessage : FString::Printf(TEXT("%s / ESC to close   \u00B7   Hover any item for full specs & recipe   \u00B7   Click catalog to buy   \u00B7   Click Rig Slot to sell (70%%)"), *ShopKeyLbl),
 		X + 24.f, Y + Hh - 26.f, Font(TEXT("Medium"), 7.5f), bMsg ? Gold : Hex(TEXT("7CA0B8")));
+
+	// Floating Item Tooltip rendered above all shop elements
+	const bool bCanShowTooltips = GetSettingsData().bShowTooltips
+		&& !IsPauseMenuOpen() && !IsOptionsOpen() && !bControlsOpen && !IsEndScreenVisible() && !IsScoreboardOpen();
+	if (bCanShowTooltips)
+	{
+		if (HoveredShopDef)
+		{
+			D.L = BaseL + 5;
+			PaintItemTooltip(D, HoveredShopDef, Items, INDEX_NONE, FString(), 0, true, HoveredShopRect, true);
+		}
+		else if (HoveredRigDef && HoveredRigSlotIdx >= 0)
+		{
+			D.L = BaseL + 5;
+			PaintItemTooltip(D, HoveredRigDef, Items, HoveredRigSlotIdx, FString(), Items ? Items->GetSlotCharges(HoveredRigSlotIdx) : 0, false, HoveredRigRect, false);
+		}
+	}
 	D.L = BaseL;
 }
 
