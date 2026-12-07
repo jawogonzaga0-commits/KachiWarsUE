@@ -79,5 +79,5 @@ protected:
 	FVector MenuHeroOrigin = FVector::ZeroVector;
 	float MenuShowcaseTime = 0.f;
 	TWeakObjectPtr<AActor> FollowTarget;
-	FBox2D Bounds = FBox2D(FVector2D(-5200.f, -3800.f), FVector2D(5200.f, 3800.f));
+	FBox2D Bounds = FBox2D(FVector2D(-5400.f, -3800.f), FVector2D(5400.f, 3800.f));
 };

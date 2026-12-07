@@ -948,7 +948,7 @@ FVector AKWHeroCharacter::GetFountainLocation() const
 	{
 		return GM->GetFountainLocation(TeamId);
 	}
-	return FVector(TeamId == KWTeam::Red ? -3900.f : 3900.f, 0.f, 0.f);
+	return FVector(TeamId == KWTeam::Red ? -3820.f : 3820.f, 0.f, 0.f);
 }
 
 void AKWHeroCharacter::SetInFountain(bool bIn)

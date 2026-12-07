@@ -146,8 +146,8 @@ protected:
 	UPROPERTY() TArray<TObjectPtr<AKWNeutralUnit>> Corpses;
 	UPROPERTY() TArray<TObjectPtr<AKWPowerRune>> Runes;
 
-	FVector BossSouthHome = FVector(0.f, 3300.f, 0.f);  // South Boss Pit -> Boss Jensen
-	FVector BossNorthHome = FVector(0.f, -3300.f, 0.f); // North Boss Pit -> Boss Lisa
+	FVector BossSouthHome = FVector(-2820.f, 2820.f, 0.f);  // SW Boss Alcove -> Boss Jensen
+	FVector BossNorthHome = FVector(2820.f, -2820.f, 0.f); // NE Boss Alcove -> Boss Lisa
 	FName BossId = TEXT("BossJensen");
 	FName BossSecondaryId = TEXT("BossLisa");
 	bool bHasBoss = false;

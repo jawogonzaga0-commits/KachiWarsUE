@@ -25,8 +25,8 @@ void AKWHUD::GatherArena()
 	FVector Min = FVector::ZeroVector, Max = FVector::ZeroVector;
 	if (M.Get(TEXT("KW.CameraBounds.Min"), Min) && M.Get(TEXT("KW.CameraBounds.Max"), Max))
 	{
-		// camera bounds are ±52 x ±38 m on L_Arena (deck 110 x 80 m) or ±76 x ±76 m on L_Arena_3Lane (156 x 156 m)
-		const double PadX = bIsThreeLaneMap ? 200.0 : 300.0;
+		// camera bounds are ±54 x ±38 m on L_Arena (minimap ±55 x ±40 m = exact 308:224 isotropic aspect) or ±76 x ±76 m on L_Arena_3Lane
+		const double PadX = bIsThreeLaneMap ? 200.0 : 100.0;
 		const double PadY = 200.0;
 		ArenaBounds = FBox2D(FVector2D(FMath::Min(Min.X, Max.X) - PadX, FMath::Min(Min.Y, Max.Y) - PadY),
 			FVector2D(FMath::Max(Min.X, Max.X) + PadX, FMath::Max(Min.Y, Max.Y) + PadY));
@@ -52,6 +52,10 @@ void AKWHUD::GatherArena()
 		}
 		else if (Tag.StartsWith(TEXT("KW.Boss.")))
 		{
+			if (Tag == TEXT("KW.Boss.Calamity"))
+			{
+				continue; // legacy center validation marker (no boss pit at origin)
+			}
 			Mk.Type = 2;
 			Mk.Color = P.Value.Y < -100.f ? Violet : (P.Value.Y > 100.f ? Hex(TEXT("FF5A1F")) : Hex(TEXT("E879F9")));
 		}
@@ -157,53 +161,126 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 	}
 	else
 	{
-		const float Hx = (float)ArenaBounds.Max.X / 100.f, Hy = (float)ArenaBounds.Max.Y / 100.f;
-		const float Cut = FMath::Clamp(Hx + Hy - 81.7f, 2.f, 20.f);
-		const FVector2f Deck[8] = { M(-Hx + Cut, -Hy), M(Hx - Cut, -Hy), M(Hx, -Hy + Cut), M(Hx, Hy - Cut), M(Hx - Cut, Hy), M(-Hx + Cut, Hy), M(-Hx, Hy - Cut), M(-Hx, -Hy + Cut) };
-		FLinearColor Cols[8];
+		// Tactical Coliseum v2 — stepped-base regular octagon + NE/SW boss alcoves + crimson tactical walls
+		const FLinearColor FloorNavy = Hex(TEXT("223652"));
+		const FLinearColor FloorAlcove = Hex(TEXT("182A44"));
+		const FLinearColor WallCrimson = Hex(TEXT("D1353A"));
+		const FLinearColor AlcoveBorder = Hex(TEXT("4B678A"));
+
+		// 1) Convex central regular octagon (R = 35.7 m, flat = 14.7 m)
+		const FVector2f Oct[8] = {
+			M(-14.7f, -35.7f), M(14.7f, -35.7f), M(35.7f, -14.7f), M(35.7f, 14.7f),
+			M(14.7f, 35.7f), M(-14.7f, 35.7f), M(-35.7f, 14.7f), M(-35.7f, -14.7f)
+		};
+		FLinearColor OctCols[8];
 		for (int32 I = 0; I < 8; ++I)
 		{
-			Cols[I] = Lerp(Hex(TEXT("0F2E47")), Hex(TEXT("0A2032")), (Deck[I].Y - MinimapRect.Min.Y) / MH);
+			OctCols[I] = Lerp(Hex(TEXT("263D5C")), Hex(TEXT("1C2F49")), (Oct[I].Y - MinimapRect.Min.Y) / MH);
 		}
-		D.PolyGrad(Deck, Cols, 8);
-		// team halves tint
-		const FVector2f RedHalf[4] = { M(-Hx + Cut, -Hy), M(-20.f, -Hy), M(-20.f, Hy), M(-Hx + Cut, Hy) };
-		D.Poly(RedHalf, 4, WithA(Red, 0.06f), false);
-		const FVector2f BlueHalf[4] = { M(20.f, -Hy), M(Hx - Cut, -Hy), M(Hx - Cut, Hy), M(20.f, Hy) };
-		D.Poly(BlueHalf, 4, WithA(Blue, 0.06f), false);
-		// subtle grid
-		for (float Gx = -50.f; Gx <= 50.f; Gx += 10.f)
-		{
-			D.Line(M(Gx, -Hy + 0.5f), M(Gx, Hy - 0.5f), Hex(TEXT("22618A"), 0.13f), 0.8f);
-		}
-		for (float Gy = -30.f; Gy <= 30.f; Gy += 10.f)
-		{
-			D.Line(M(-Hx + 0.5f, Gy), M(Hx - 0.5f, Gy), Hex(TEXT("22618A"), 0.13f), 0.8f);
-		}
-		D.Stroke(Deck, 8, true, Hex(TEXT("5C768A"), 0.95f), 1.6f);
-		// base decks (22 x 26 m at x = ±42, chamfer 2.2)
+		D.PolyGrad(Oct, OctCols, 8);
+
+		// 2) Recessed Red & Blue rectangular base wings (+-35.7..+-52.5, +-14.7)
 		for (int32 Side = -1; Side <= 1; Side += 2)
 		{
 			const FLinearColor TC = Side < 0 ? Red : Blue;
-			const FVector2f A = M(Side * 30.8f, -13.15f), B = M(Side * 53.2f, 13.15f);
+			const FVector2f A = M(Side * 35.7f, -14.7f), B = M(Side * 52.5f, 14.7f);
 			const float X = FMath::Min(A.X, B.X), Y = FMath::Min(A.Y, B.Y);
-			D.Chamfer(X, Y, FMath::Abs(B.X - A.X), FMath::Abs(B.Y - A.Y), 4.f, 4.f, 4.f, 4.f, WithA(TC, 0.24f));
-			D.ChamferStroke(X, Y, FMath::Abs(B.X - A.X), FMath::Abs(B.Y - A.Y), 4.f, 4.f, 4.f, 4.f, WithA(TC, 0.85f), 1.2f);
+			const float W = FMath::Abs(B.X - A.X), H = FMath::Abs(B.Y - A.Y);
+			D.Rect(X, Y, W, H, FloorNavy);
+			D.Rect(X, Y, W, H, WithA(TC, 0.14f));
+			// 5 recessed hero spawn pads along each back wall
+			const float PadX = Side * 48.72f;
+			for (int32 PIdx = -2; PIdx <= 2; ++PIdx)
+			{
+				const FVector2f PA = M(PadX - 1.5f, PIdx * 5.04f - 1.5f);
+				const FVector2f PB = M(PadX + 1.5f, PIdx * 5.04f + 1.5f);
+				D.Rect(FMath::Min(PA.X, PB.X), FMath::Min(PA.Y, PB.Y), FMath::Abs(PB.X - PA.X), FMath::Abs(PB.Y - PA.Y), WithA(WallCrimson, 0.72f));
+			}
 		}
-		// centre dais (24 x 24 m chamfered, |x|+|z| <= 21.6)
+
+		// 3) Protruding NE & SW dark-navy octagonal Boss Alcoves (open doorways facing arena center)
+		const FVector2f AlcNE[6] = { M(20.9f, -29.5f), M(25.2f, -33.8f), M(29.8f, -33.8f), M(33.8f, -29.8f), M(33.8f, -25.2f), M(29.5f, -20.9f) };
+		const FVector2f AlcSW[6] = { M(-20.9f, 29.5f), M(-25.2f, 33.8f), M(-29.8f, 33.8f), M(-33.8f, 29.8f), M(-33.8f, 25.2f), M(-29.5f, 20.9f) };
+		D.Poly(AlcNE, 6, FloorAlcove, false);
+		D.Stroke(AlcNE, 6, false, AlcoveBorder, 1.8f);
+		D.Poly(AlcSW, 6, FloorAlcove, false);
+		D.Stroke(AlcSW, 6, false, AlcoveBorder, 1.8f);
+
+		// 4) Crisp 4.2 m tactical floor tile grid clipped gently inside bounds (integer indices avoid float-step drift)
+		for (int32 K = -11; K <= 11; K += 2)
 		{
-			const FVector2f A = M(-12.15f, -12.15f), B = M(12.15f, 12.15f);
-			const float Ch = (B.X - A.X) * (2.7f / 24.3f);
-			D.Chamfer(A.X, A.Y, B.X - A.X, B.Y - A.Y, Ch, Ch, Ch, Ch, Hex(TEXT("1B4A6B"), 0.85f));
-			D.ChamferStroke(A.X, A.Y, B.X - A.X, B.Y - A.Y, Ch, Ch, Ch, Ch, WithA(Cyan, 0.55f), 1.f);
-			D.Ring(M(0.f, 0.f), 4.f, 5.2f, WithA(Cyan, 0.45f));
+			const float Gx = K * 4.2f;
+			const float MaxY = FMath::Abs(Gx) > 35.7f ? 14.2f : FMath::Min(35.2f, 50.0f - FMath::Abs(Gx));
+			if (MaxY > 1.f)
+			{
+				D.Line(M(Gx, -MaxY), M(Gx, MaxY), Hex(TEXT("0D182A"), 0.42f), 0.75f);
+			}
 		}
-		// mid conduits
-		D.Line(M(-31.2f, 0.f), M(-12.3f, 0.f), WithA(Red, 0.7f), 1.4f);
-		D.Line(M(12.3f, 0.f), M(31.2f, 0.f), WithA(Blue, 0.7f), 1.4f);
-		D.Line(M(0.f, -12.3f), M(0.f, -36.4f), WithA(Cyan, 0.35f), 1.f);
-		D.Line(M(0.f, 12.3f), M(0.f, 36.4f), WithA(Cyan, 0.35f), 1.f);
+		for (int32 K = -7; K <= 7; K += 2)
+		{
+			const float Gy = K * 4.2f;
+			const float MaxX = FMath::Abs(Gy) <= 14.7f ? 52.0f : FMath::Min(35.2f, 50.0f - FMath::Abs(Gy));
+			if (MaxX > 1.f)
+			{
+				D.Line(M(-MaxX, Gy), M(MaxX, Gy), Hex(TEXT("0D182A"), 0.42f), 0.75f);
+			}
+		}
+
+		// 5) Bold crimson 12-vertex outer perimeter outline (split cleanly around the NE & SW boss alcove doorways)
+		const FVector2f PerimNW[8] = {
+			M(-29.02f, 21.38f), M(-35.7f, 14.7f), M(-52.5f, 14.7f), M(-52.5f, -14.7f),
+			M(-35.7f, -14.7f), M(-14.7f, -35.7f), M(14.7f, -35.7f), M(21.38f, -29.02f)
+		};
+		const FVector2f PerimSE[8] = {
+			M(29.02f, -21.38f), M(35.7f, -14.7f), M(52.5f, -14.7f), M(52.5f, 14.7f),
+			M(35.7f, 14.7f), M(14.7f, 35.7f), M(-14.7f, 35.7f), M(-21.38f, 29.02f)
+		};
+		D.Stroke(PerimNW, 8, false, WallCrimson, 2.0f);
+		D.Stroke(PerimSE, 8, false, WallCrimson, 2.0f);
+
+		// 6) Crimson tactical interior bunker walls, flank cover walls & base bulkheads
+		auto WallLine = [&](float X0, float Y0, float X1, float Y1) { D.Line(M(X0, Y0), M(X1, Y1), WallCrimson, 2.1f); };
+		// NW & SE central bunkers + spurs
+		WallLine(-17.64f, -10.08f, 6.72f, -10.08f);
+		WallLine(-17.64f, -10.08f, -17.64f, -2.10f);
+		WallLine(6.72f, -10.08f, 6.72f, -2.10f);
+		WallLine(3.36f, -10.08f, 3.36f, -22.26f);
+		WallLine(-6.72f, 10.08f, 17.64f, 10.08f);
+		WallLine(17.64f, 10.08f, 17.64f, 2.10f);
+		WallLine(-6.72f, 10.08f, -6.72f, 2.10f);
+		WallLine(-3.36f, 10.08f, -3.36f, 22.26f);
+		// Standalone NW & SE flank cover walls
+		WallLine(-15.96f, -24.78f, -15.96f, -16.38f);
+		WallLine(15.96f, 16.38f, 15.96f, 24.78f);
+		// Base angled bulkheads
+		WallLine(-35.7f, -14.7f, -31.0f, -10.0f);
+		WallLine(-31.0f, -10.0f, -31.0f, -5.0f);
+		WallLine(-35.7f, 14.7f, -35.7f, 6.3f);
+		WallLine(35.7f, 14.7f, 31.0f, 10.0f);
+		WallLine(31.0f, 10.0f, 31.0f, 5.0f);
+		WallLine(35.7f, -14.7f, 35.7f, -6.3f);
+
+		// 7) Center inlaid red-and-white PC Worth emblem badge at (0, 0) matching the 3D arena floor medallion
+		const FVector2f CenterP = M(0.f, 0.f);
+		if (BrandMark)
+		{
+			// pcw_mark is 576 x 515: keep exact aspect, framed cleanly inside the 4 central pillars
+			const float LogoW = 20.f;
+			const float LogoH = LogoW * 515.f / 576.f;
+			D.Image(BrandBrush, CenterP.X - LogoW * 0.5f, CenterP.Y - LogoH * 0.5f, LogoW, LogoH, FLinearColor(1.f, 1.f, 1.f, 0.94f));
+		}
+		else
+		{
+			D.Chamfer(CenterP.X - 7.5f, CenterP.Y - 6.5f, 15.f, 13.f, 2.f, 2.f, 2.f, 2.f, Hex(TEXT("0E253B"), 0.94f));
+			D.ChamferStroke(CenterP.X - 7.5f, CenterP.Y - 6.5f, 15.f, 13.f, 2.f, 2.f, 2.f, 2.f, WallCrimson, 1.4f);
+			D.Rect(CenterP.X - 4.f, CenterP.Y - 3.5f, 8.f, 2.2f, Hex(TEXT("F8FAFC"), 0.95f));
+			D.Rect(CenterP.X - 4.f, CenterP.Y - 3.5f, 2.2f, 7.f, Hex(TEXT("F8FAFC"), 0.95f));
+			D.Rect(CenterP.X - 1.f, CenterP.Y + 0.2f, 5.f, 3.3f, WallCrimson);
+		}
 	}
+
+	// Render markers, Fog of War, wards, and units one layer above the floor/center-logo image
+	D.L = BaseL + 1;
 
 	// ---- Fog of War manager lookup (active on 3-lane map; spectators always see full map) ----
 	const AKWFogOfWarManager* Fow = AKWFogOfWarManager::Get(GetWorld());

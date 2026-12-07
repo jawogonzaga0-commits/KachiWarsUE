@@ -201,10 +201,10 @@ void AKWArenaDirector::StartDirector(const FKWArenaMarkers& Markers, float InGro
 	Camps.Reset();
 	if (!bThreeLaneMode)
 	{
-		Camps.Add(MakeCamp(TEXT("NWScouts"), TEXT("NW Husk Scouts"), TEXT("Husk Scout"), -24.f, -18.f, 600, 36, 6, 3.8f, 2.3f, 280, 160, TEXT("A78BFA"), 150.f));
-		Camps.Add(MakeCamp(TEXT("SWSpiders"), TEXT("SW Forest Spiders"), TEXT("Forest Spider"), -24.f, 18.f, 650, 38, 5, 4.1f, 2.2f, 300, 175, TEXT("22C55E"), 140.f));
-		Camps.Add(MakeCamp(TEXT("NEBandits"), TEXT("NE Rogue Bandits"), TEXT("Rogue Bandit"), 24.f, -18.f, 760, 44, 8, 4.2f, 2.3f, 380, 210, TEXT("F59E0B"), 165.f));
-		Camps.Add(MakeCamp(TEXT("SESpiders"), TEXT("SE Forest Spiders"), TEXT("Forest Spider"), 24.f, 18.f, 650, 38, 5, 4.1f, 2.2f, 300, 175, TEXT("22C55E"), 140.f));
+		Camps.Add(MakeCamp(TEXT("NWScouts"), TEXT("NW Husk Scouts"), TEXT("Husk Scout"), -24.8f, -19.2f, 600, 36, 6, 3.8f, 2.3f, 280, 160, TEXT("A78BFA"), 150.f));
+		Camps.Add(MakeCamp(TEXT("SWSpiders"), TEXT("SW Forest Spiders"), TEXT("Forest Spider"), -22.0f, 16.5f, 650, 38, 5, 4.1f, 2.2f, 300, 175, TEXT("22C55E"), 140.f));
+		Camps.Add(MakeCamp(TEXT("NEBandits"), TEXT("NE Rogue Bandits"), TEXT("Rogue Bandit"), 22.0f, -16.5f, 760, 44, 8, 4.2f, 2.3f, 380, 210, TEXT("F59E0B"), 165.f));
+		Camps.Add(MakeCamp(TEXT("SESpiders"), TEXT("SE Forest Spiders"), TEXT("Forest Spider"), 24.8f, 19.2f, 650, 38, 5, 4.1f, 2.2f, 300, 175, TEXT("22C55E"), 140.f));
 		for (int32 i = 0; i < Camps.Num(); ++i)
 		{
 			FVector P;
@@ -238,8 +238,8 @@ void AKWArenaDirector::StartDirector(const FKWArenaMarkers& Markers, float InGro
 	}
 
 	// Rune shrines + pads.
-	RuneShrines.Add(TEXT("North"), Markers.GetOr(TEXT("KW.Rune.North"), FVector(0.f, -2400.f, GroundZ)));
-	RuneShrines.Add(TEXT("South"), Markers.GetOr(TEXT("KW.Rune.South"), FVector(0.f, 2400.f, GroundZ)));
+	RuneShrines.Add(TEXT("North"), Markers.GetOr(TEXT("KW.Rune.North"), FVector(950.f, -2500.f, GroundZ)));
+	RuneShrines.Add(TEXT("South"), Markers.GetOr(TEXT("KW.Rune.South"), FVector(-950.f, 2500.f, GroundZ)));
 	NextRuneTime = StartTime + RuneInterval;
 	for (uint8 T = 0; T < 2; ++T)
 	{
@@ -350,9 +350,11 @@ void AKWArenaDirector::SpawnBoss(bool bAnnounce)
 	FActorSpawnParameters SP;
 	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
 	const float TierScale = 1.f + 0.07f * FMath::Min(BossSouthTier, 4);
-	// South Boss Pit: Boss Jensen faces North (-90 deg) toward the central arena!
+	// South Boss Pit / SW Alcove: Boss Jensen faces straight out toward arena center (0,0) (-45 deg on Tactical Coliseum v2, -90 deg on N/S pits).
 	const FVector P = GroundAt(BossSouthHome, 205.f * TierScale);
-	Boss = GetWorld()->SpawnActor<AKWWorldBoss>(AKWWorldBoss::StaticClass(), P, FRotator(0.f, -90.f, 0.f), SP);
+	const FVector ToCenter(-BossSouthHome.X, -BossSouthHome.Y, 0.f);
+	const float FaceYaw = ToCenter.IsNearlyZero() ? -90.f : ToCenter.Rotation().Yaw;
+	Boss = GetWorld()->SpawnActor<AKWWorldBoss>(AKWWorldBoss::StaticClass(), P, FRotator(0.f, FaceYaw, 0.f), SP);
 	BossRespawnAt = -1.0;
 	if (!Boss)
 	{
@@ -392,9 +394,11 @@ void AKWArenaDirector::SpawnBossSecondary(bool bAnnounce)
 	FActorSpawnParameters SP;
 	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
 	const float TierScale = 1.f + 0.07f * FMath::Min(BossNorthTier, 4);
-	// North Boss Pit: Boss Lisa faces South (+90 deg) toward the central arena!
+	// North Boss Pit / NE Alcove: Boss Lisa faces straight out toward arena center (0,0) (+135 deg on Tactical Coliseum v2, +90 deg on N/S pits).
 	const FVector P = GroundAt(BossNorthHome, 205.f * TierScale);
-	BossSecondary = GetWorld()->SpawnActor<AKWWorldBoss>(AKWWorldBoss::StaticClass(), P, FRotator(0.f, 90.f, 0.f), SP);
+	const FVector ToCenter(-BossNorthHome.X, -BossNorthHome.Y, 0.f);
+	const float FaceYaw = ToCenter.IsNearlyZero() ? 90.f : ToCenter.Rotation().Yaw;
+	BossSecondary = GetWorld()->SpawnActor<AKWWorldBoss>(AKWWorldBoss::StaticClass(), P, FRotator(0.f, FaceYaw, 0.f), SP);
 	BossSecondaryRespawnAt = -1.0;
 	if (!BossSecondary)
 	{

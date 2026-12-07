@@ -666,8 +666,8 @@ void AKWWaveManager::SpawnWave()
 	const int32 Robots = FMath::Min(7, 4 + Escalation);
 	// Spec §5 + immediate visibility: 1 GPU Monster in the back rank on Wave 1, scaling up to 4 per wave (cap 6/team).
 	const int32 Gpus = bInitial ? 1 : FMath::Min(4, 1 + WaveCount + Escalation / 2);
-	static const float RowZ[] = { -3.6f, -1.2f, 1.2f, 3.6f, -5.6f, 5.6f, 0.f };
-	static const float GpuRowZ[] = { -2.6f, 2.6f, -5.2f, 5.2f };
+	static const float RowZ[] = { -3.0f, -1.0f, 1.0f, 3.0f, -4.0f, 4.0f, 0.f };
+	static const float GpuRowZ[] = { -2.2f, 2.2f, -3.8f, 3.8f };
 	auto GroundSpawnAt = [World, this](float X, float Y, float OffsetZ) -> FVector
 	{
 		FVector Spawn(X, Y, GroundZ + OffsetZ + 100.f);
@@ -723,7 +723,8 @@ void AKWWaveManager::SpawnWave()
 	for (uint8 Team = 0; Team < 2; ++Team)
 	{
 		const float Side = Team == KWTeam::Red ? -1.f : 1.f;
-		const float BaseX = bInitial ? Side * KW_M(16.5f) : (Team == KWTeam::Red ? RedSpawnX : BlueSpawnX);
+		// Initial wave spawns in the open approach court (x = +-20.5 m), clear of the central bunker hooks (+-17.64 m) and base bulkheads (+-31.0 m).
+		const float BaseX = bInitial ? Side * KW_M(20.5f) : (Team == KWTeam::Red ? RedSpawnX : BlueSpawnX);
 		const float GoalX = Team == KWTeam::Red ? RedGoalX : BlueGoalX;
 		for (int32 i = 0; i < Robots; ++i)
 		{
@@ -735,7 +736,7 @@ void AKWWaveManager::SpawnWave()
 			const float X = BaseX + Side * (i % 2) * 90.f;
 			if (AKWMinion* M = Acquire(false))
 			{
-				M->Activate(Team, GroundSpawnAt(X, Y, 100.f), Y * 0.85f, GoalX, WaveCount);
+				M->Activate(Team, GroundSpawnAt(X, Y, 100.f), Y * 0.5f, GoalX, WaveCount);
 			}
 		}
 		for (int32 g = 0; g < Gpus; ++g)
@@ -748,7 +749,7 @@ void AKWWaveManager::SpawnWave()
 			const float X = BaseX + Side * (240.f + (g / 2) * 260.f);
 			if (AKWMinion* M = Acquire(true))
 			{
-				M->Activate(Team, GroundSpawnAt(X, Y, 110.f), Y * 0.85f, GoalX, WaveCount);
+				M->Activate(Team, GroundSpawnAt(X, Y, 110.f), Y * 0.5f, GoalX, WaveCount);
 			}
 		}
 	}

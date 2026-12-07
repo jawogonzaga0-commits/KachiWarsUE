@@ -1,4 +1,4 @@
-<#
+﻿<#
 Kachi Wars UE — serialized access to the project.
 
 Several agents work on this project at once. Anything that loads the project (headless
@@ -24,12 +24,19 @@ param(
   [string]$Cam = '',
   [string]$Res = '1600x900',
   [string]$GameArgs = '',
-  [int]$LockWaitMinutes = 30
+  [int]$LockWaitMinutes = 30,
+  [switch]$AllowRender
 )
 $ErrorActionPreference = 'Stop'
 $Project = Split-Path -Parent $PSScriptRoot
 $UProject = Join-Path $Project 'KachiWarsUE.uproject'
-$Engine = 'C:\Program Files\Epic Games\UE_5.8\Engine'
+$EngineCandidates = @(
+  'C:\Users\My PC\Epic Games\UE_5.9\Engine',
+  'C:\Program Files\Epic Games\UE_5.9\Engine',
+  'C:\Program Files\Epic Games\UE_5.8\Engine'
+)
+$Engine = $EngineCandidates | Where-Object { Test-Path (Join-Path $_ 'Binaries\Win64\UnrealEditor-Cmd.exe') } | Select-Object -First 1
+if (-not $Engine) { throw "Could not find Unreal Engine installation (checked UE_5.9 / UE_5.8)." }
 $Lock = Join-Path $Project 'Saved\kw.lock'
 $LogDir = Join-Path $Project 'Saved\KWLogs'
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
@@ -65,7 +72,8 @@ try {
       if (-not (Test-Path $Target)) { throw "script not found: $Target" }
       $cmd = Join-Path $Engine 'Binaries\Win64\UnrealEditor-Cmd.exe'
       $scriptArg = if ($ScriptArgs) { "-script=`"$Target $ScriptArgs`"" } else { "-script=`"$Target`"" }
-      & $cmd $UProject -run=pythonscript $scriptArg -unattended -nop4 -nosplash -NullRHI -stdout -FullStdOutLogOutput *> $Log
+      $rhiArg = if ($AllowRender) { '-AllowCommandletRendering' } else { '-NullRHI' }
+      & $cmd $UProject -run=pythonscript $scriptArg -unattended -nop4 -nosplash $rhiArg -stdout -FullStdOutLogOutput *> $Log
       $code = $LASTEXITCODE
       if (Select-String -Path $Log -Pattern 'Python script executed with errors' -Quiet) { $code = 2 }
       Select-String -Path $Log -Pattern 'LogPython|Error:' | Where-Object { $_.Line -notmatch 'GameFeatureData' } | Select-Object -Last 60 | ForEach-Object { $_.Line }

@@ -111,7 +111,7 @@ protected:
 	int32 WaveCount = 0;
 	double StartTime = 0.0;
 	double NextWaveTime = 0.0;
-	float RedSpawnX = -3220.f, BlueSpawnX = 3220.f, RedGoalX = 3700.f, BlueGoalX = -3700.f, GroundZ = 0.f;
+	float RedSpawnX = -3250.f, BlueSpawnX = 3250.f, RedGoalX = 3750.f, BlueGoalX = -3750.f, GroundZ = 0.f;
 	bool bThreeLaneMode = false;
 	TArray<FVector> ThreeLanes[3];
 };

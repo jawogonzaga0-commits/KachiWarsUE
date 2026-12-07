@@ -52,13 +52,13 @@ def at(tag):
     return tags[tag][0].get_actor_location()
 
 
-# spot-check spec coordinates (cm)
-spec = {'KW.Core.Red': (-4600, 0), 'KW.Core.Blue': (4600, 0), 'KW.Fountain.Red': (-3900, 0), 'KW.Fountain.Blue': (3900, 0),
-        'KW.Turret.Red.1': (-3180, -940), 'KW.Turret.Blue.2': (3180, 940), 'KW.Rune.North': (0, -2400), 'KW.Rune.South': (0, 2400),
-        'KW.SecretShop.West': (-2400, -3000), 'KW.SecretShop.East': (2400, 3000), 'KW.Boss.NorthTitan': (0, -3300),
-        'KW.Boss.SouthWarlord': (0, 3300), 'KW.Pillar.1': (-950, -950), 'KW.Portal.Red': (-4200, 800), 'KW.Portal.Blue': (4200, -800),
-        'KW.Teleport.Red.Base': (-4000, -800), 'KW.Teleport.Blue.Base': (4000, 800), 'KW.MinionGoal.Red': (3700, 0),
-        'KW.CameraBounds.Min': (-5200, -3800), 'KW.CameraBounds.Max': (5200, 3800)}
+# spot-check Tactical Coliseum v2 coordinates (cm)
+spec = {'KW.Core.Red': (-4320, 0), 'KW.Core.Blue': (4320, 0), 'KW.Fountain.Red': (-3820, 0), 'KW.Fountain.Blue': (3820, 0),
+        'KW.Turret.Red.1': (-4200, -880), 'KW.Turret.Blue.2': (4200, -880), 'KW.Rune.North': (950, -2500), 'KW.Rune.South': (-950, 2500),
+        'KW.SecretShop.West': (-950, -3050), 'KW.SecretShop.East': (950, 3050), 'KW.Boss.NorthTitan': (2820, -2820),
+        'KW.Boss.SouthWarlord': (-2820, 2820), 'KW.Pillar.1': (-480, -580), 'KW.Portal.Red': (-4380, 540), 'KW.Portal.Blue': (4380, -540),
+        'KW.Teleport.Red.Base': (-4380, -540), 'KW.Teleport.Blue.Base': (4380, 540), 'KW.MinionGoal.Red': (3750, 0),
+        'KW.CameraBounds.Min': (-5400, -3800), 'KW.CameraBounds.Max': (5400, 3800)}
 for tg, (x, y) in spec.items():
     if tg in tags:
         l = at(tg)
@@ -116,10 +116,10 @@ for tg in ('KW.Turret.Red.1', 'KW.Turret.Blue.2', 'KW.Core.Blue', 'KW.Core.Red')
     on = pr is not None and (pr - l).length() < 30 if isinstance(pr, unreal.Vector) else False
     check(not on, 'no nav mesh inside %s blocker' % tg)
 
-for x, z in ((0, -37.6), (0, 37.6), (-52.8, 0), (52.8, 0), (-51.5, -35.5), (51.5, 35.5)):
+for x, z in ((0, -35.7), (0, 35.7), (-52.5, 0), (52.5, 0), (-51.5, -35.5), (51.5, 35.5), (-5.5, -10.1), (5.5, 10.1)):
     l = unreal.Vector(x * 100, z * 100, 40)
     pr = unreal.NavigationSystemV1.project_point_to_navigation(world, l, None, None, unreal.Vector(20, 20, 150))
-    check(not isinstance(pr, unreal.Vector), 'perimeter is not walkable at (%.1f, %.1f)' % (x, z))
+    check(not isinstance(pr, unreal.Vector), 'perimeter/wall is not walkable at (%.1f, %.1f)' % (x, z))
 
 les.save_current_level()
 log('SUMMARY', 'PASS' if not fails else 'FAIL', '%d failures' % len(fails), fails)

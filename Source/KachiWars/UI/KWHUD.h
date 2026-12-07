@@ -470,5 +470,5 @@ protected:
 	FBox2D ArenaBounds = FBox2D(FVector2D(-5500.0, -4000.0), FVector2D(5500.0, 4000.0));
 	struct FMapMarker { FVector2D P; uint8 Type = 0; FLinearColor Color; };
 	TArray<FMapMarker> MapMarkers;
-	FVector FountainRed = FVector(-3900, 0, 0), FountainBlue = FVector(3900, 0, 0);
+	FVector FountainRed = FVector(-3820, 0, 0), FountainBlue = FVector(3820, 0, 0);
 };

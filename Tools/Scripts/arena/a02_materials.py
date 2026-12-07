@@ -307,13 +307,74 @@ def build_decal():
     return g.done()
 
 
-M_DECK = build_deck()
-M_DECAL = build_decal()
-M_METAL = build_metal()
-M_GLOW = build_glow()
-M_HOLO = build_holo()
-M_LOGO = build_logo()
-M_SKY = build_sky()
+def build_tac_floor():
+    """Procedural crisp square-tiled slate-navy architectural floor (resolution-independent, WebGPU-safe)."""
+    g = G(MAT + '/M_KW_TacFloor')
+    tile = g.scalar('TileSize', 420.0, 'Grid')
+    wp = g.e('WorldPosition')
+    xy = g.mask(wp, 'rg')
+    # Shift by +0.5 tile so grid lines align symmetrically around world origin (0, 0)
+    uv = g.add(g.div(xy, tile), g.scalar('GridOffset', 0.5, 'Grid'))
+    f = g.un('Frac', uv)
+    inv_f = g.sub(g.const(1.0), f)
+    d2 = g.op('Min', f, inv_f)
+    dx = g.mask(d2, 'r')
+    dy = g.mask(d2, 'g')
+    edge = g.op('Min', dx, dy)
+    gw = g.scalar('GroutHalfWidth', 0.013, 'Grid')
+    gs = g.scalar('GroutSoftness', 0.008, 'Grid')
+    # 0 in grout seam, 1 on tile face
+    mask = g.un('Saturate', g.div(g.sub(edge, gw), gs))
+    # Subtle bevel darkening just beside the grout seam
+    bevel_w = g.scalar('BevelWidth', 0.045, 'Grid')
+    bevel_mask = g.un('Saturate', g.div(g.sub(edge, gw), bevel_w))
+    tile_col = g.vec('TileColor', lin('#2B4364'), 'Color')
+    bevel_col = g.mul(tile_col, g.scalar('BevelShade', 0.88, 'Color'))
+    grout_col = g.vec('GroutColor', lin('#0D182A'), 'Color')
+    # Very gentle large-scale tonal modulation so broad expanses feel tactile
+    s1 = g.e('Sine', period=1.0)
+    g.c(g.div(g.mask(xy, 'r'), g.const(3360.0)), s1, 'Input')
+    s2 = g.e('Sine', period=1.0)
+    g.c(g.div(g.mask(xy, 'g'), g.const(3360.0)), s2, 'Input')
+    macro = g.add(g.const(1.0), g.mul(g.mul(s1, s2), g.scalar('MacroAmp', 0.035, 'Color')))
+    surf_col = g.mul(g.lerp(bevel_col, tile_col, bevel_mask), macro)
+    base_col = g.lerp(grout_col, surf_col, mask)
+    g.out(base_col, MP.MP_BASE_COLOR)
+    rough = g.lerp(g.scalar('GroutRoughness', 0.82, 'Surface'), g.scalar('TileRoughness', 0.48, 'Surface'), mask)
+    g.out(rough, MP.MP_ROUGHNESS)
+    met = g.lerp(g.const(0.02), g.scalar('Metallic', 0.08, 'Surface'), mask)
+    g.out(met, MP.MP_METALLIC)
+    g.out(g.scalar('Specular', 0.42, 'Surface'), MP.MP_SPECULAR)
+    return g.done()
+
+
+def build_tac_solid():
+    """Clean matte-satin architectural PBR solid (crimson monolith walls, navy plinths, alcoves, turrets, backdrop)."""
+    g = G(MAT + '/M_KW_TacSolid')
+    bc = g.vec('BaseColor', lin('#C83236'), 'Color')
+    g.out(bc, MP.MP_BASE_COLOR)
+    g.out(g.scalar('Roughness', 0.38, 'Surface'), MP.MP_ROUGHNESS)
+    g.out(g.scalar('Metallic', 0.06, 'Surface'), MP.MP_METALLIC)
+    g.out(g.scalar('Specular', 0.42, 'Surface'), MP.MP_SPECULAR)
+    em = g.mul(g.vec('EmissiveColor', unreal.LinearColor(0, 0, 0, 1), 'Emissive'), g.scalar('EmissiveStrength', 0.0, 'Emissive'))
+    g.out(em, MP.MP_EMISSIVE_COLOR)
+    return g.done()
+
+
+M_TAC_FLOOR = build_tac_floor()
+M_TAC_SOLID = build_tac_solid()
+TAC_ONLY = ('tac_only' in sys.argv[1:])
+if TAC_ONLY:
+    M_SKY = unreal.load_asset(MAT + '/M_KW_Sky')
+    M_LOGO = unreal.load_asset(MAT + '/M_KW_Logo')
+else:
+    M_DECK = build_deck()
+    M_DECAL = build_decal()
+    M_METAL = build_metal()
+    M_GLOW = build_glow()
+    M_HOLO = build_holo()
+    M_LOGO = build_logo()
+    M_SKY = build_sky()
 
 
 # ---------------------------------------------------------------- instances
@@ -336,67 +397,118 @@ def mi(name, parent, scalars=None, vectors=None, textures=None):
     return inst
 
 
-# Decks (spec §2 materials + coliseum theme colours)
-mi('MI_KW_Deck_Main', M_DECK, {'TileSize': 1000, 'Roughness': 0.42, 'Metallic': 0.35, 'NormalStrength': 0.88, 'Brightness': 1.35, 'PipGlow': 25},
-   {'Tint': col('deck')})
-mi('MI_KW_Deck_Plaza', M_DECK, {'TileSize': 1200, 'Roughness': 0.34, 'Metallic': 0.48, 'NormalStrength': 0.95, 'Brightness': 1.1, 'PipGlow': 55, 'PipThreshold': 0.42, 'MacroStrength': 0.05},
-   {'Tint': col('dais')}, {'BaseColorTex': TEX + '/T_KW_TechPlaza_D', 'NormalTex': TEX + '/T_KW_TechPlaza_N'})
-for team, cname in (('Red', 'red'), ('Blue', 'accentBlue')):
-    mi('MI_KW_Deck_Base' + team, M_DECK, {'TileSize': 1100, 'Roughness': 0.40, 'Metallic': 0.44, 'NormalStrength': 0.85, 'Brightness': 1.45,
-                                          'TeamTintAmount': 0.42, 'PipGlow': 40, 'PulseSpeed': 1.0},
-       {'Tint': col('deck'), 'TeamColor': lin(COLORS[cname], mul=1.0)},
-       {'BaseColorTex': TEX + '/T_KW_TechBase_D', 'NormalTex': TEX + '/T_KW_TechBase_N'})
+if not TAC_ONLY:
+    # Decks (spec §2 materials + coliseum theme colours)
+    mi('MI_KW_Deck_Main', M_DECK, {'TileSize': 1000, 'Roughness': 0.42, 'Metallic': 0.35, 'NormalStrength': 0.88, 'Brightness': 1.35, 'PipGlow': 25},
+       {'Tint': col('deck')})
+    mi('MI_KW_Deck_Plaza', M_DECK, {'TileSize': 1200, 'Roughness': 0.34, 'Metallic': 0.48, 'NormalStrength': 0.95, 'Brightness': 1.1, 'PipGlow': 55, 'PipThreshold': 0.42, 'MacroStrength': 0.05},
+       {'Tint': col('dais')}, {'BaseColorTex': TEX + '/T_KW_TechPlaza_D', 'NormalTex': TEX + '/T_KW_TechPlaza_N'})
+    for team, cname in (('Red', 'red'), ('Blue', 'accentBlue')):
+        mi('MI_KW_Deck_Base' + team, M_DECK, {'TileSize': 1100, 'Roughness': 0.40, 'Metallic': 0.44, 'NormalStrength': 0.85, 'Brightness': 1.45,
+                                              'TeamTintAmount': 0.42, 'PipGlow': 40, 'PulseSpeed': 1.0},
+           {'Tint': col('deck'), 'TeamColor': lin(COLORS[cname], mul=1.0)},
+           {'BaseColorTex': TEX + '/T_KW_TechBase_D', 'NormalTex': TEX + '/T_KW_TechBase_N'})
 
-# Metals
-METALS = {
-    'Slate': ('slate', 0.68, 0.36), 'Navy': ('navy', 0.6, 0.34), 'SteelLight': ('steelLight', 0.8, 0.26),
-    'SteelTrim': ('steelTrim', 0.72, 0.30), 'Obsidian': ('obsidian', 0.48, 0.5), 'RelicTrim': ('relicTrim', 0.62, 0.32),
-    'DeepNavy': ('deepNavy', 0.45, 0.6), 'SteelBlue': ('steelBlue', 0.7, 0.3),
-}
-for n, (c, m, r) in METALS.items():
-    mi('MI_KW_Metal_' + n, M_METAL, {'Metallic': m, 'Roughness': r}, {'BaseColor': col(c)})
-mi('MI_KW_SideBay_Navy', M_METAL, {'Metallic': 0.35, 'Roughness': 0.42, 'EmissiveStrength': 1.35},
-   {'BaseColor': col('navy'), 'EmissiveColor': lin('#0D375E')})
+    # Metals
+    METALS = {
+        'Slate': ('slate', 0.68, 0.36), 'Navy': ('navy', 0.6, 0.34), 'SteelLight': ('steelLight', 0.8, 0.26),
+        'SteelTrim': ('steelTrim', 0.72, 0.30), 'Obsidian': ('obsidian', 0.48, 0.5), 'RelicTrim': ('relicTrim', 0.62, 0.32),
+        'DeepNavy': ('deepNavy', 0.45, 0.6), 'SteelBlue': ('steelBlue', 0.7, 0.3),
+    }
+    for n, (c, m, r) in METALS.items():
+        mi('MI_KW_Metal_' + n, M_METAL, {'Metallic': m, 'Roughness': r}, {'BaseColor': col(c)})
+    mi('MI_KW_SideBay_Navy', M_METAL, {'Metallic': 0.35, 'Roughness': 0.42, 'EmissiveStrength': 1.35},
+       {'BaseColor': col('navy'), 'EmissiveColor': lin('#0D375E')})
 
-# Emissive glows (intensity relative to GLOW)
-GLOWS = {
-    'Red': ('red', 1.15), 'Blue': ('accentBlue', 2.0), 'Cyan': ('cyan', 1.6), 'Emerald': ('emerald', 1.6), 'Gold': ('gold', 1.6),
-    'Violet': ('violet', 2.0), 'Orange': ('lavaOrange', 1.6), 'White': ('white', 2.0), 'DeepRed': ('deepRed', 1.2),
-    'RedAccent': ('redAccent', 1.4),
-}
-# red/orange hue-shift toward yellow at high luminance through the filmic tonemapper -> red family is kept lower
-for n, (c, k) in GLOWS.items():
-    mi('MI_KW_Glow_' + n, M_GLOW, {'Intensity': k * GLOW, 'PulseAmp': 0.2, 'PulseSpeed': 2.0}, {'Color': col(c)})
-    mi('MI_KW_GlowDim_' + n, M_GLOW, {'Intensity': k * GLOW * 0.45, 'PulseAmp': 0.3, 'PulseSpeed': 0.8}, {'Color': col(c)})
-    # strong "core" variant for reactor crystals / beacons
-    mi('MI_KW_GlowHot_' + n, M_GLOW, {'Intensity': k * GLOW * 1.7, 'PulseAmp': 0.12, 'PulseSpeed': 1.2}, {'Color': col(c)})
-# Conduits: pulse + travelling flow (spec: emissive 1.35-2.0, amp 0.3-0.45, 1.8-2.4 Hz)
-for n, c in (('Red', 'red'), ('Blue', 'accentBlue'), ('Cyan', 'cyan')):
-    mi('MI_KW_Conduit_' + n, M_GLOW, {'Intensity': (1.0 if n == 'Red' else 1.5) * GLOW, 'PulseAmp': 0.22, 'PulseSpeed': 2.2, 'FlowAmount': 0.75,
-                                      'FlowSpeed': 0.55 if n != 'Blue' else -0.55, 'FlowLength': 1100}, {'Color': col(c)})
+    # Emissive glows (intensity relative to GLOW)
+    GLOWS = {
+        'Red': ('red', 1.15), 'Blue': ('accentBlue', 2.0), 'Cyan': ('cyan', 1.6), 'Emerald': ('emerald', 1.6), 'Gold': ('gold', 1.6),
+        'Violet': ('violet', 2.0), 'Orange': ('lavaOrange', 1.6), 'White': ('white', 2.0), 'DeepRed': ('deepRed', 1.2),
+        'RedAccent': ('redAccent', 1.4),
+    }
+    # red/orange hue-shift toward yellow at high luminance through the filmic tonemapper -> red family is kept lower
+    for n, (c, k) in GLOWS.items():
+        mi('MI_KW_Glow_' + n, M_GLOW, {'Intensity': k * GLOW, 'PulseAmp': 0.2, 'PulseSpeed': 2.0}, {'Color': col(c)})
+        mi('MI_KW_GlowDim_' + n, M_GLOW, {'Intensity': k * GLOW * 0.45, 'PulseAmp': 0.3, 'PulseSpeed': 0.8}, {'Color': col(c)})
+        # strong "core" variant for reactor crystals / beacons
+        mi('MI_KW_GlowHot_' + n, M_GLOW, {'Intensity': k * GLOW * 1.7, 'PulseAmp': 0.12, 'PulseSpeed': 1.2}, {'Color': col(c)})
+    # Conduits: pulse + travelling flow (spec: emissive 1.35-2.0, amp 0.3-0.45, 1.8-2.4 Hz)
+    for n, c in (('Red', 'red'), ('Blue', 'accentBlue'), ('Cyan', 'cyan')):
+        mi('MI_KW_Conduit_' + n, M_GLOW, {'Intensity': (1.0 if n == 'Red' else 1.5) * GLOW, 'PulseAmp': 0.22, 'PulseSpeed': 2.2, 'FlowAmount': 0.75,
+                                          'FlowSpeed': 0.55 if n != 'Blue' else -0.55, 'FlowLength': 1100}, {'Color': col(c)})
 
-# Holograms
-HOLOS = {'Red': 'red', 'Blue': 'accentBlue', 'Cyan': 'cyan', 'Gold': 'gold', 'Emerald': 'emerald', 'Violet': 'violet', 'Orange': 'lavaOrange', 'White': 'white'}
-for n, c in HOLOS.items():
-    mi('MI_KW_Holo_' + n, M_HOLO, {'Opacity': 0.34, 'Intensity': GLOW}, {'Color': col(c)})
-    mi('MI_KW_HoloFade_' + n, M_HOLO, {'Opacity': 0.05, 'Intensity': GLOW, 'VerticalFade': 1.0, 'FadeHeight': 340, 'FresnelAmount': 1.0}, {'Color': col(c)})
-    mi('MI_KW_HoloFlat_' + n, M_HOLO, {'Opacity': 0.8, 'Intensity': GLOW, 'ScanAmount': 0.0, 'FresnelAmount': 0.0, 'PulseAmp': 0.25, 'PulseSpeed': 1.4},
-       {'Color': col(c)})
-mi('MI_KW_HoloRange_Gold', M_HOLO, {'Opacity': 0.16, 'Intensity': GLOW, 'ScanAmount': 0.0, 'FresnelAmount': 0.0, 'PulseAmp': 0.3, 'PulseSpeed': 0.6},
-   {'Color': col('gold')})
-mi('MI_KW_Holo_Spotlight', M_HOLO, {'Opacity': 0.012, 'Intensity': GLOW, 'VerticalFade': 1.0, 'FadeHeight': 820, 'FresnelAmount': 1.0, 'ScanAmount': 0.4},
-   {'Color': col('cyan')})
+    # Holograms
+    HOLOS = {'Red': 'red', 'Blue': 'accentBlue', 'Cyan': 'cyan', 'Gold': 'gold', 'Emerald': 'emerald', 'Violet': 'violet', 'Orange': 'lavaOrange', 'White': 'white'}
+    for n, c in HOLOS.items():
+        mi('MI_KW_Holo_' + n, M_HOLO, {'Opacity': 0.34, 'Intensity': GLOW}, {'Color': col(c)})
+        mi('MI_KW_HoloFade_' + n, M_HOLO, {'Opacity': 0.05, 'Intensity': GLOW, 'VerticalFade': 1.0, 'FadeHeight': 340, 'FresnelAmount': 1.0}, {'Color': col(c)})
+        mi('MI_KW_HoloFlat_' + n, M_HOLO, {'Opacity': 0.8, 'Intensity': GLOW, 'ScanAmount': 0.0, 'FresnelAmount': 0.0, 'PulseAmp': 0.25, 'PulseSpeed': 1.4},
+           {'Color': col(c)})
+    mi('MI_KW_HoloRange_Gold', M_HOLO, {'Opacity': 0.16, 'Intensity': GLOW, 'ScanAmount': 0.0, 'FresnelAmount': 0.0, 'PulseAmp': 0.3, 'PulseSpeed': 0.6},
+       {'Color': col('gold')})
+    mi('MI_KW_Holo_Spotlight', M_HOLO, {'Opacity': 0.012, 'Intensity': GLOW, 'VerticalFade': 1.0, 'FadeHeight': 820, 'FresnelAmount': 1.0, 'ScanAmount': 0.4},
+       {'Color': col('cyan')})
 
-# Decals (painted floor markings)
-mi('MI_KW_Decal_Mark', M_DECAL, {'Opacity': 0.32, 'Roughness': 0.28, 'EmissiveStrength': 0.25}, textures={'DecalTex': TEX + '/T_KW_PCW_Mark'})
-mi('MI_KW_Decal_Logo', M_DECAL, {'Opacity': 0.30, 'Roughness': 0.28, 'EmissiveStrength': 0.25}, textures={'DecalTex': TEX + '/T_KW_PCW_Logo'})
+    # Decals (painted floor markings)
+    mi('MI_KW_Decal_Mark', M_DECAL, {'Opacity': 0.32, 'Roughness': 0.28, 'EmissiveStrength': 0.25}, textures={'DecalTex': TEX + '/T_KW_PCW_Mark'})
+    mi('MI_KW_Decal_Logo', M_DECAL, {'Opacity': 0.30, 'Roughness': 0.28, 'EmissiveStrength': 0.25}, textures={'DecalTex': TEX + '/T_KW_PCW_Logo'})
 
-# Logos / medallion
-mi('MI_KW_Medallion', M_LOGO, {'EmissiveStrength': 0.35 * GLOW, 'Roughness': 0.35, 'Metallic': 0.2, 'PulseAmp': 0.05},
+    # Logos / medallion
+    mi('MI_KW_Medallion', M_LOGO, {'EmissiveStrength': 0.35 * GLOW, 'Roughness': 0.35, 'Metallic': 0.2, 'PulseAmp': 0.05},
+       textures={'LogoTex': TEX + '/T_KW_PCW_Medallion'})
+    mi('MI_KW_LogoMark', M_LOGO, {'EmissiveStrength': 1.2 * GLOW, 'PulseAmp': 0.08},
+       textures={'LogoTex': TEX + '/T_KW_PCW_Mark'})
+    mi('MI_KW_LogoWide', M_LOGO, {'EmissiveStrength': 1.2 * GLOW, 'PulseAmp': 0.06},
+       textures={'LogoTex': TEX + '/T_KW_PCW_Logo'})
+
+# ---------------------------------------------------------------- tactical arena palette (Classic Coliseum v2)
+mi('MI_KW_TacFloor_Navy', M_TAC_FLOOR,
+   {'TileSize': 420.0, 'GridOffset': 0.5, 'GroutHalfWidth': 0.0105, 'GroutSoftness': 0.006, 'BevelWidth': 0.036,
+    'BevelShade': 0.91, 'MacroAmp': 0.02, 'TileRoughness': 0.52, 'GroutRoughness': 0.85, 'Metallic': 0.06, 'Specular': 0.38},
+   {'TileColor': lin('#32496A'), 'GroutColor': lin('#132136')})
+mi('MI_KW_TacFloor_Alcove', M_TAC_FLOOR,
+   {'TileSize': 420.0, 'GridOffset': 0.5, 'GroutHalfWidth': 0.011, 'GroutSoftness': 0.006, 'BevelWidth': 0.036,
+    'BevelShade': 0.90, 'MacroAmp': 0.015, 'TileRoughness': 0.54, 'GroutRoughness': 0.86, 'Metallic': 0.06, 'Specular': 0.34},
+   {'TileColor': lin('#263B57'), 'GroutColor': lin('#0F1B2E')})
+mi('MI_KW_TacWall_Red', M_TAC_SOLID, {'Roughness': 0.46, 'Metallic': 0.04, 'Specular': 0.36}, {'BaseColor': lin('#C83B3D')})
+mi('MI_KW_TacWall_RedBright', M_TAC_SOLID, {'Roughness': 0.42, 'Metallic': 0.04, 'Specular': 0.38}, {'BaseColor': lin('#D34446')})
+mi('MI_KW_TacWall_RedDark', M_TAC_SOLID, {'Roughness': 0.62, 'Metallic': 0.04, 'Specular': 0.22}, {'BaseColor': lin('#68141A')})
+mi('MI_KW_TacPlinth_Navy', M_TAC_SOLID, {'Roughness': 0.48, 'Metallic': 0.10, 'Specular': 0.36}, {'BaseColor': lin('#1A2B45')})
+mi('MI_KW_TacPlinth_Dark', M_TAC_SOLID, {'Roughness': 0.54, 'Metallic': 0.08, 'Specular': 0.30}, {'BaseColor': lin('#111E33')})
+mi('MI_KW_TacSpawnInner', M_TAC_SOLID, {'Roughness': 0.50, 'Metallic': 0.06, 'Specular': 0.36}, {'BaseColor': lin('#263B58')})
+mi('MI_KW_TacSeam_Navy', M_TAC_SOLID, {'Roughness': 0.65, 'Metallic': 0.05, 'Specular': 0.25}, {'BaseColor': lin('#16263E')})
+mi('MI_KW_TacEmblem_White', M_TAC_SOLID,
+   {'Roughness': 0.36, 'Metallic': 0.0, 'Specular': 0.30, 'EmissiveStrength': 0.25},
+   {'BaseColor': lin('#F4F7FB'), 'EmissiveColor': lin('#FFFFFF')})
+mi('MI_KW_TacBackdrop', M_TAC_SOLID, {'Roughness': 0.90, 'Metallic': 0.0, 'Specular': 0.12}, {'BaseColor': lin('#8A94A3')})
+mi('MI_KW_TacSky', M_SKY, {'SkyIntensity': 1.0},
+   {'HorizonColor': lin('#8E98A6'), 'ZenithColor': lin('#97A1AF'), 'GroundColor': lin('#848E9D')})
+
+# Whisper-subtle architectural tactical floor inlays (clean up-close readability, zero neon glare from orbit)
+for rname, bhex, ehex, estr in (
+    ('Emerald', '#264A52', '#2DA884', 0.10),
+    ('Cyan',    '#24435E', '#3A8FB8', 0.10),
+    ('Gold',    '#4D473B', '#A68A45', 0.10),
+    ('Orange',  '#543B3A', '#B55A38', 0.10),
+    ('Violet',  '#3B3457', '#7A55B8', 0.10),
+    ('Red',     '#572A35', '#B83B42', 0.12),
+    ('Blue',    '#243E5C', '#3A78B8', 0.12),
+):
+    mi('MI_KW_TacRing_' + rname, M_TAC_SOLID,
+       {'Roughness': 0.52, 'Metallic': 0.06, 'Specular': 0.32, 'EmissiveStrength': estr},
+       {'BaseColor': lin(bhex), 'EmissiveColor': lin(ehex)})
+
+# Refined tactical core accents (harmonized with matte architectural red/navy palette)
+mi('MI_KW_TacCore_Red', M_TAC_SOLID,
+   {'Roughness': 0.36, 'Metallic': 0.10, 'Specular': 0.40, 'EmissiveStrength': 0.85},
+   {'BaseColor': lin('#D63A3E'), 'EmissiveColor': lin('#E83C40')})
+mi('MI_KW_TacCore_Blue', M_TAC_SOLID,
+   {'Roughness': 0.36, 'Metallic': 0.10, 'Specular': 0.40, 'EmissiveStrength': 0.85},
+   {'BaseColor': lin('#2A82D4'), 'EmissiveColor': lin('#3898F0')})
+
+# Official PC Worth center arena logo (clean matte-crisp inlay, zero pulse/neon bloom)
+mi('MI_KW_TacPCWLogo', M_LOGO,
+   {'EmissiveStrength': 0.25, 'PulseAmp': 0.0, 'Roughness': 0.36, 'Metallic': 0.05},
    textures={'LogoTex': TEX + '/T_KW_PCW_Medallion'})
-mi('MI_KW_LogoMark', M_LOGO, {'EmissiveStrength': 1.2 * GLOW, 'PulseAmp': 0.08},
-   textures={'LogoTex': TEX + '/T_KW_PCW_Mark'})
-mi('MI_KW_LogoWide', M_LOGO, {'EmissiveStrength': 1.2 * GLOW, 'PulseAmp': 0.06},
-   textures={'LogoTex': TEX + '/T_KW_PCW_Logo'})
 
 log('DONE a02_materials')

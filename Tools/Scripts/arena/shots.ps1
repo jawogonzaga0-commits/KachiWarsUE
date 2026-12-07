@@ -13,15 +13,13 @@ function Cam([double]$fx, [double]$fz, [double]$zoom) {
   return ('{0},{1},{2},-53.3,-90' -f $x, $y, $z)
 }
 $shots = [ordered]@{
+  'iso_ref'  = '-4950,4950,5200,-40.0,-45'
   'centre'   = (Cam 0 0 17)
-  'red'      = (Cam -41 0 17)
-  'blue'     = (Cam 41 0 17)
-  'campnw'   = (Cam -22 -20 16)
-  'bossn'    = (Cam 0 -30 16)
-  'gate_n'   = '600,-2200,950,-24,-90'
-  'corner'   = (Cam -44 -28 16)
-  'overview' = '0,9000,8200,-44,-90'
-  'low'      = '-2600,1800,900,-18,-35'
+  'red'      = (Cam -42 0 17)
+  'blue'     = (Cam 42 0 17)
+  'bossn'    = (Cam 24 -24 16)
+  'overview' = '0,6800,6600,-45,-90'
+  'low'      = '-2200,1800,850,-16,-38'
 }
 foreach ($k in $shots.Keys) {
   if ($Names.Count -gt 0 -and -not ($Names -contains $k)) { continue }

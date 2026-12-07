@@ -119,10 +119,10 @@ public:
 	UPROPERTY(Replicated) float HeroSelectDuration = 45.f;
 	UPROPERTY(Replicated) TArray<FKWLobbyPlayer> LobbyPlayers;
 	UPROPERTY(Replicated) TArray<FKWLobbyChatMessage> LobbyChat;
-	UPROPERTY(Replicated) FVector2D CameraBoundsMin = FVector2D(-5200.f, -3800.f);
-	UPROPERTY(Replicated) FVector2D CameraBoundsMax = FVector2D(5200.f, 3800.f);
-	UPROPERTY(Replicated) FVector RedShopLoc = FVector(-3900.f, 0.f, 0.f);
-	UPROPERTY(Replicated) FVector BlueShopLoc = FVector(3900.f, 0.f, 0.f);
+	UPROPERTY(Replicated) FVector2D CameraBoundsMin = FVector2D(-5400.f, -3800.f);
+	UPROPERTY(Replicated) FVector2D CameraBoundsMax = FVector2D(5400.f, 3800.f);
+	UPROPERTY(Replicated) FVector RedShopLoc = FVector(-3820.f, 0.f, 0.f);
+	UPROPERTY(Replicated) FVector BlueShopLoc = FVector(3820.f, 0.f, 0.f);
 	UPROPERTY(Replicated) TArray<FVector> SecretShops;
 	UPROPERTY(Replicated) TObjectPtr<AKWArenaDirector> ArenaDirector;
 	UPROPERTY(Replicated) TObjectPtr<AKWWorldBoss> WorldBoss;

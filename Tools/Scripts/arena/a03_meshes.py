@@ -660,6 +660,281 @@ def b_logoplane(k):
     k.append(t, TF(z=50, roll=90, yaw=180))
 
 
+# =============================================================== tactical coliseum v2 kit (reference image 3D)
+S_TAC_FLOOR = ('Floor', M + 'MI_KW_TacFloor_Navy')
+S_TAC_ALCOVE = ('AlcoveFloor', M + 'MI_KW_TacFloor_Alcove')
+S_TAC_RED = ('Red', M + 'MI_KW_TacWall_Red')
+S_TAC_REDB = ('RedBright', M + 'MI_KW_TacWall_RedBright')
+S_TAC_REDD = ('RedDark', M + 'MI_KW_TacWall_RedDark')
+S_TAC_NAVY = ('Navy', M + 'MI_KW_TacPlinth_Navy')
+S_TAC_DARK = ('Dark', M + 'MI_KW_TacPlinth_Dark')
+S_TAC_SPAWN = ('SpawnInner', M + 'MI_KW_TacSpawnInner')
+S_TAC_SEAM = ('Seam', M + 'MI_KW_TacSeam_Navy')
+S_TAC_WHITE = ('White', M + 'MI_KW_TacEmblem_White')
+S_TAC_BG = ('Backdrop', M + 'MI_KW_TacBackdrop')
+
+
+def _bar2d(k, slot, x0, y0, x1, y1, thick, h, z=0.0, bev=0.4, overshoot=0.0):
+    """Horizontal 2D bar from (x0,y0) to (x1,y1) extruded vertically by h."""
+    dx, dy = x1 - x0, y1 - y0
+    L = math.hypot(dx, dy)
+    if L < 1.0:
+        return
+    yaw = math.degrees(math.atan2(dy, dx))
+    k.box(slot, L + thick * overshoot, thick, h, TF(x=(x0 + x1) * 0.5, y=(y0 + y1) * 0.5, z=z, yaw=yaw), bev=bev)
+
+
+def _extrude_x(k, slot, yz_pts, length_x=100.0):
+    """Extrude a bevelled YZ cross-section along X in [-length_x/2, +length_x/2] with razor-flat X end caps
+    so scaling the wall along X NEVER stretches or pinches the top bevels!"""
+    t = tmp()
+    # Map (y, z) -> (u=-z, v=y); rotating by pitch=-90 maps (u, v, w) -> (w, v, -u) = (x, y, z) with det=+1.
+    uv_pts = [unreal.Vector2D(-z, y) for y, z in yz_pts]
+    GP.append_simple_extrude_polygon(t, O(k.id(slot)), TF(), uv_pts, length_x, 0, True, BASE)
+    k._mat(t, slot)
+    k.append(t, TF(x=-length_x * 0.5, pitch=-90.0))
+
+
+def _bar_xz(k, slot, x0, z0, x1, z1, thick, depth, y=0.0, bev=0.6):
+    """Vertical-plane relief bar in XZ (extruded in +Y by depth) for wall emblems."""
+    dx, dz = x1 - x0, z1 - z0
+    L = math.hypot(dx, dz)
+    if L < 1.0:
+        return
+    pitch = math.degrees(math.atan2(dz, dx))
+    k.box(slot, L + thick * 0.38, depth, thick,
+          TF(x=(x0 + x1) * 0.5, y=y + depth * 0.5, z=(z0 + z1) * 0.5, pitch=pitch), bev=bev, center=True)
+
+
+def _relief_bar_xz(k, x0, z0, x1, z1, thick, depth, bev=0.9):
+    """Sculpted architectural relief bar: recessed dark-crimson crevice lip + raised bevelled crimson bar."""
+    _bar_xz(k, 'RedDark', x0, z0, x1, z1, thick + 8.0, 4.0, y=0.0, bev=0.4)
+    _bar_xz(k, 'RedBright', x0, z0, x1, z1, thick, depth, y=2.5, bev=bev)
+
+
+@builder('SM_KW_TacDeck', [S_TAC_FLOOR, S_TAC_ALCOVE, S_TAC_NAVY, S_TAC_SEAM], nanite=False, collision='complex')
+def b_tac_deck(k):
+    """12-vertex stepped-base regular octagon arena floor + NE/SW protruding boss alcove floors + outer navy foundation."""
+    # Exact 12-vertex outer floor polygon (TILE = 420 cm; R = 8.5*420 = 3570, V_base = 3.5*420 = 1470, U_max = 12.5*420 = 5250)
+    arena_poly = [
+        (-5250, -1470), (-3570, -1470), (-1470, -3570), (1470, -3570),
+        (3570, -1470), (5250, -1470), (5250, 1470), (3570, 1470),
+        (1470, 3570), (-1470, 3570), (-3570, 1470), (-5250, 1470),
+    ]
+    # Stepped dark-navy outer foundation plinth framing the perimeter walls cleanly
+    plinth_poly = [
+        (-5365, -1585), (-3615, -1585), (-1515, -3685), (1515, -3685),
+        (3615, -1585), (5365, -1585), (5365, 1585), (3615, 1585),
+        (1515, 3685), (-1515, 3685), (-3615, 1585), (-5365, 1585),
+    ]
+    k.extrude('Navy', plinth_poly, 38.0, TF(z=-40.0), bev=0.0)
+    k.extrude('Navy', arena_poly, 36.0, TF(z=-36.0), bev=0.0, top_slot='Floor')
+
+    # Protruding NE (+2520, -2520, yaw=-45) and SW (-2520, +2520, yaw=+135) Boss Alcove continuous floors (top flush at Z=0)
+    alcove_local = [(-180, -560), (520, -560), (840, -240), (840, 240), (520, 560), (-180, 560)]
+    alcove_plinth = [(-140, -640), (560, -640), (925, -275), (925, 275), (560, 640), (-140, 640)]
+    for cx, cy, yaw in ((2520.0, -2520.0, -45.0), (-2520.0, 2520.0, 135.0)):
+        k.extrude('Navy', alcove_plinth, 38.0, TF(x=cx, y=cy, z=-40.0, yaw=yaw), bev=0.0)
+        k.extrude('Navy', alcove_local, 36.0, TF(x=cx, y=cy, z=-36.0, yaw=yaw), bev=0.0, top_slot='AlcoveFloor')
+
+    # Crisp flush 45-deg architectural floor grooves aligned EXACTLY to tile-grid intersections (7.5*420=3150, 2.5*420=1050)
+    for (x0, y0, x1, y1) in (
+        (-3150, -1050, -1050, -3150), (1050, -3150, 3150, -1050),
+        (3150, 1050, 1050, 3150), (-1050, 3150, -3150, 1050),
+    ):
+        _bar2d(k, 'Seam', x0, y0, x1, y1, 8.0, 0.35, z=0.0, bev=0.0, overshoot=0.0)
+
+
+@builder('SM_KW_TacStudioGround', [S_TAC_BG], nanite=False)
+def b_tac_studio(k):
+    """Huge seamless cool-slate studio cyclorama ground receiving crisp wall drop shadows with zero horizon edge."""
+    k.box('Backdrop', 320000, 320000, 30, TF(z=-70), bev=0.0)
+
+
+@builder('SM_KW_TacWallOuter', [S_TAC_RED, S_TAC_NAVY], nanite=False)
+def b_tac_wall_outer(k):
+    """Unit-length (100 cm X) perimeter crimson monolith wall (96 cm thick, 375 cm tall) with stepped dark-navy plinth.
+    Extruded along X with flat end caps so X-scaling never stretches or pinches the top bevels."""
+    # Navy plinth: 122 cm wide, 42 cm tall, 2.5 cm top chamfer
+    _extrude_x(k, 'Navy', [(-61, 0), (61, 0), (61, 39.5), (58.5, 42), (-58.5, 42), (-61, 39.5)], 100.0)
+    # Crimson monolith: 96 cm wide, 375 cm tall, 3.5 cm top chamfer
+    _extrude_x(k, 'Red', [(-48, 0), (48, 0), (48, 371.5), (44.5, 375), (-44.5, 375), (-48, 371.5)], 100.0)
+
+
+@builder('SM_KW_TacWallInner', [S_TAC_RED, S_TAC_NAVY], nanite=False)
+def b_tac_wall_inner(k):
+    """Unit-length (100 cm X) interior tactical cover wall (86 cm thick, 295 cm tall) with dark-navy floor skirting."""
+    _extrude_x(k, 'Navy', [(-51, 0), (51, 0), (51, 22.5), (49.5, 24), (-49.5, 24), (-51, 22.5)], 100.0)
+    _extrude_x(k, 'Red', [(-43, 0), (43, 0), (43, 291.5), (39.5, 295), (-39.5, 295), (-43, 291.5)], 100.0)
+
+
+@builder('SM_KW_TacCornerOuter', [S_TAC_RED, S_TAC_NAVY], nanite=False)
+def b_tac_corner_outer(k):
+    """Flush octagonal corner post matching 96 cm outer walls (apothem = 48.0 -> circumradius = 51.96) & 122 cm plinth."""
+    k.prism('Navy', 66.0, 66.0, 42.0, 8, TF(), bev=2.0)
+    k.prism('Red', 52.0, 52.0, 375.0, 8, TF(), bev=3.2)
+
+
+@builder('SM_KW_TacCornerInner', [S_TAC_RED, S_TAC_NAVY], nanite=False)
+def b_tac_corner_inner(k):
+    """Flush square corner/end-cap post matching 86 cm interior walls (295 cm tall) with 102 cm skirting."""
+    k.box('Navy', 102, 102, 24, TF(), bev=1.5)
+    k.box('Red', 86, 86, 295, TF(), bev=3.2)
+
+
+@builder('SM_KW_TacBossAlcove', [S_TAC_NAVY, S_TAC_DARK, S_TAC_RED, S_TAC_REDB], nanite=False)
+def b_tac_boss_alcove(k):
+    """Unified protruding octagonal dark-navy boss bay with continuous crimson exterior wrap & front/inner jamb crimson bars.
+    Origin at doorway center; +X = outward from arena, Y = along chamfer wall. Door opening Y in [-300, +300] (6.0 m wide)."""
+    h_wall = 425.0
+    # Single unified C-octagonal navy fortress shell (strictly CCW so outward normals are guaranteed!)
+    shell_poly = [
+        (115, 300), (115, 425), (485, 425), (740, 170), (740, -170), (485, -425), (115, -425), (115, -300),
+        (-48, -300), (-48, -560), (540, -560), (875, -225), (875, 225), (540, 560), (-48, 560), (-48, 300),
+    ]
+    k.extrude('Navy', shell_poly, h_wall, TF(z=0.0), bev=2.2)
+
+    # Stepped dark-navy exterior base plinth around the protruding alcove perimeter (strictly CCW)
+    plinth_poly = [
+        (120, 296), (120, 415), (480, 415), (730, 165), (730, -165), (480, -415), (120, -415), (120, -296),
+        (-54, -296), (-54, -600), (558, -600), (915, -243), (915, 243), (558, 600), (-54, 600), (-54, 296),
+    ]
+    k.extrude('Dark', plinth_poly, 44.0, TF(z=0.0), bev=1.5)
+
+    # Continuous seamless crimson exterior armor cladding wrapping rear + angled rear corners + outer side walls (strictly CCW)
+    # Sits cleanly above the 44 cm dark-navy plinth and stops at z=375 cm so the navy coping rim crowns the top!
+    armor_poly = [
+        (48, 558), (540, 558), (873, 225), (873, -225), (540, -558), (48, -558),
+        (48, -586), (552, -586), (901, -237), (901, 237), (552, 586), (48, 586),
+    ]
+    k.extrude('Red', armor_poly, 331.0, TF(z=44.0), bev=1.8)
+
+    # Iconic vertical crimson doorway jamb L-bars (single unified L-polygon per jamb — zero box-join seam!)
+    for sy in (-1, 1):
+        # CCW L-bracket hugging the arena-facing front corner + inner reveal of each doorway jamb
+        if sy > 0:
+            l_pts = [(-56, 294), (112, 294), (112, 306), (-44, 306), (-44, 368), (-56, 368)]
+        else:
+            l_pts = [(-56, -368), (-44, -368), (-44, -306), (112, -306), (112, -294), (-56, -294)]
+        k.extrude('Red', l_pts, 368.0, TF(z=0.0), bev=1.2)
+
+
+@builder('SM_KW_TacTurret', [S_TAC_NAVY, S_TAC_DARK, S_TAC_RED, S_TAC_REDB], nanite=False)
+def b_tac_turret(k):
+    """Sleek stepped square dark-navy & crimson tactical turret matching all 14 towers in the reference image."""
+    # Stepped navy & crimson pedestal base
+    k.box('Navy', 184, 184, 22, TF(z=0), bev=2.0)
+    k.box('Red', 160, 160, 18, TF(z=20), bev=1.8)
+    # Taller dark-navy lower armored column (reads predominantly dark-navy like reference!)
+    k.box('Navy', 114, 114, 96, TF(z=36), bev=2.0)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            k.box('Dark', 24, 24, 90, TF(x=sx * 52, y=sy * 52, z=38), bev=1.2)
+    # Subtle crimson side ribs on the lower column
+    k.box('Red', 120, 22, 56, TF(z=54), bev=1.0)
+    k.box('Red', 22, 120, 56, TF(z=54), bev=1.0)
+    # Recessed dark neck collar
+    k.box('Dark', 102, 102, 24, TF(z=130), bev=1.5)
+    # Bold crimson armored upper turret head
+    k.box('Red', 112, 112, 74, TF(z=152), bev=2.4)
+    # Dark optical visor band + compact top cap
+    k.box('Dark', 116, 72, 16, TF(z=188), bev=1.0)
+    k.box('Dark', 72, 116, 16, TF(z=188), bev=1.0)
+    k.box('Navy', 64, 64, 18, TF(z=224), bev=1.5)
+    k.box('RedBright', 36, 36, 14, TF(z=240), bev=1.2)
+
+
+@builder('SM_KW_TacSpawnPad', [S_TAC_RED, S_TAC_DARK, S_TAC_SPAWN], nanite=False)
+def b_tac_spawnpad(k):
+    """Refined flush recessed slate-navy square hero spawn pad framed with crisp crimson trim (272 x 272 cm)."""
+    k.box('Red', 272, 272, 12, TF(z=0), bev=1.6)
+    k.box('Dark', 238, 238, 11, TF(z=2.0), bev=0.8)
+    k.box('SpawnInner', 218, 218, 12, TF(z=2.6), bev=1.0)
+
+
+@builder('SM_KW_TacCenterLogo', [S_TAC_WHITE], nanite=False)
+def b_tac_centerlogo(k):
+    """Razor-sharp mitered pure white layered-V + diamond crown crest at center (0,0), pointing toward +Y in local space."""
+    # Outer mitered V-shield (clean 10-vertex CCW polygon — zero box overlap notches!)
+    outer_v = [
+        (-310, -165), (-252, -223), (-252, 22), (0, 274), (252, 22),
+        (252, -223), (310, -165), (310, 46), (0, 356), (-310, 46),
+    ]
+    k.extrude('White', outer_v, 2.4, TF(z=0.2), bev=0.25)
+
+    # Inner nested mitered V-shield (uniform 62 cm channel gap inside outer V!)
+    inner_v = [
+        (-190, -145), (-134, -201), (-134, -20), (0, 114), (134, -20),
+        (134, -201), (190, -145), (190, 4), (0, 194), (-190, 4),
+    ]
+    k.extrude('White', inner_v, 2.4, TF(z=0.2), bev=0.25)
+
+    # Crisp top diamond/kite crown nestled cleanly inside the inner V pocket
+    diamond = [(0, -245), (86, -152), (0, -58), (-86, -152)]
+    k.extrude('White', diamond, 2.4, TF(z=0.2), bev=0.25)
+
+
+@builder('SM_KW_TacEmblem_Diamond', [S_TAC_REDB, S_TAC_REDD], nanite=False)
+def b_tac_emblem_diamond(k):
+    """Single crisp sculpted geometric diamond <> wall relief in XZ, protruding +Y."""
+    r, t, d = 108.0, 24.0, 14.5
+    _relief_bar_xz(k, 0, r, r, 0, t, d)
+    _relief_bar_xz(k, r, 0, 0, -r, t, d)
+    _relief_bar_xz(k, 0, -r, -r, 0, t, d)
+    _relief_bar_xz(k, -r, 0, 0, r, t, d)
+
+
+@builder('SM_KW_TacEmblem_DoubleDiamond', [S_TAC_REDB, S_TAC_REDD], nanite=False)
+def b_tac_emblem_dbldiamond(k):
+    """Nested sculpted double-diamond wall relief (NW central bunker inner wall) in XZ, protruding +Y."""
+    for r, t, d in ((102.0, 22.0, 14.5), (54.0, 17.0, 13.0)):
+        _relief_bar_xz(k, 0, r, r, 0, t, d)
+        _relief_bar_xz(k, r, 0, 0, -r, t, d)
+        _relief_bar_xz(k, 0, -r, -r, 0, t, d)
+        _relief_bar_xz(k, -r, 0, 0, r, t, d)
+
+
+@builder('SM_KW_TacEmblem_DoubleChevron', [S_TAC_REDB, S_TAC_REDD], nanite=False)
+def b_tac_emblem_dblchev(k):
+    """Sculpted outward double chevron << >> wall relief (South outer long wall) in XZ, protruding +Y."""
+    for sx in (-1, 1):
+        for off in (40.0, 114.0):
+            _relief_bar_xz(k, sx * off, 96.0, sx * (off + 68.0), 0.0, 24.0, 14.5)
+            _relief_bar_xz(k, sx * (off + 68.0), 0.0, sx * off, -96.0, 24.0, 14.5)
+
+
+@builder('SM_KW_TacEmblem_DoubleV', [S_TAC_REDB, S_TAC_REDD], nanite=False)
+def b_tac_emblem_dblv(k):
+    """Sculpted stacked double downward-V wall relief (SE central bunker & Red outer back wall) in XZ, protruding +Y."""
+    # Upper wider V + nested lower V matching reference bunker emblem
+    _relief_bar_xz(k, -112.0, 68.0, 0.0, -34.0, 24.0, 14.5)
+    _relief_bar_xz(k, 112.0, 68.0, 0.0, -34.0, 24.0, 14.5)
+    _relief_bar_xz(k, -80.0, 10.0, 0.0, -72.0, 22.0, 13.5)
+    _relief_bar_xz(k, 80.0, 10.0, 0.0, -72.0, 22.0, 13.5)
+
+
+@builder('SM_KW_TacCore', [S_TAC_NAVY, S_TAC_DARK, ('Team', M + 'MI_KW_TacCore_Red'), ('TeamHot', M + 'MI_KW_TacCore_Red')], nanite=False)
+def b_tac_core(k):
+    """Sleek low-profile armored octagonal team Ancient Core harmonized with the matte tactical red-and-navy aesthetic."""
+    k.prism('Navy', 210, 188, 34, 8, TF(), bev=2.2)
+    k.prism('Dark', 158, 136, 40, 8, TF(z=34), bev=2.0)
+    k.ring('Team', 172, 186, 3.5, TF(z=34), steps=8)
+    for i in range(4):
+        a = i * 90 + 45
+        x, y, _ = polar(128, a)
+        k.box('Navy', 34, 34, 148, TF(x=x, y=y, z=48, yaw=a, pitch=10), bev=2.0)
+        k.box('Team', 9, 9, 112, TF(x=x * 0.9, y=y * 0.9, z=66, yaw=a, pitch=10), bev=0.5)
+    k.octa('TeamHot', 68, 98, TF(z=180))
+    k.torus('Team', 108, 4.0, TF(z=180, roll=55), major=48, minor=6)
+
+
+@builder('SM_KW_TacFloorRing', [S_TAC_DARK, ('Glow', M + 'MI_KW_TacRing_Cyan')], nanite=False)
+def b_tac_floorring(k):
+    """Whisper-subtle flush architectural tactical ground inlay (unit radius 100 cm, zero neon glare)."""
+    k.ring('Dark', 92, 100, 0.8, TF(z=0.15), steps=48)
+    k.ring('Glow', 94.5, 97.5, 1.1, TF(z=0.2), steps=48)
+
+
 # =============================================================== build
 def _sme():
     for getter in (getattr(unreal, 'get_editor_subsystem', None), getattr(unreal, 'get_engine_subsystem', None)):
@@ -741,28 +1016,29 @@ GLB_SLOT_MAP = {
     'TechSlate': 'MI_KW_Metal_Slate', 'PCWorthNavy': 'MI_KW_Metal_Navy', 'NeonCyan': 'MI_KW_Glow_Cyan',
     'PCWorthRed': 'MI_KW_Glow_Red', 'TechTrim': 'MI_KW_Metal_SteelTrim',
 }
-for p in eal.list_assets(MODELS, recursive=True):
-    a = unreal.load_asset(p)
-    if not isinstance(a, unreal.StaticMesh):
-        continue
-    mats = a.get_editor_property('static_materials')
-    new = []
-    for sm in mats:
-        key = str(sm.material_slot_name).split('_')[0]
-        mi_name = GLB_SLOT_MAP.get(key)
-        if mi_name:
-            sm.set_editor_property('material_interface', unreal.load_asset(M + mi_name))
-        new.append(sm)
-    a.set_editor_property('static_materials', new)
-    ns = a.get_editor_property('nanite_settings')
-    ns.set_editor_property('enabled', True)
-    a.set_editor_property('nanite_settings', ns)
-    eal.save_asset(p)
-    log('glb mesh', p, [(str(s.material_slot_name), s.material_interface.get_name()) for s in a.get_editor_property('static_materials')])
-# remove the now-unused glTF material instances
-for p in eal.list_assets(MODELS, recursive=True):
-    a = unreal.load_asset(p)
-    if isinstance(a, unreal.MaterialInstance):
-        eal.delete_asset(p)
+if not args:
+    for p in eal.list_assets(MODELS, recursive=True):
+        a = unreal.load_asset(p)
+        if not isinstance(a, unreal.StaticMesh):
+            continue
+        mats = a.get_editor_property('static_materials')
+        new = []
+        for sm in mats:
+            key = str(sm.material_slot_name).split('_')[0]
+            mi_name = GLB_SLOT_MAP.get(key)
+            if mi_name:
+                sm.set_editor_property('material_interface', unreal.load_asset(M + mi_name))
+            new.append(sm)
+        a.set_editor_property('static_materials', new)
+        ns = a.get_editor_property('nanite_settings')
+        ns.set_editor_property('enabled', True)
+        a.set_editor_property('nanite_settings', ns)
+        eal.save_asset(p)
+        log('glb mesh', p, [(str(s.material_slot_name), s.material_interface.get_name()) for s in a.get_editor_property('static_materials')])
+    # remove the now-unused glTF material instances
+    for p in eal.list_assets(MODELS, recursive=True):
+        a = unreal.load_asset(p)
+        if isinstance(a, unreal.MaterialInstance):
+            eal.delete_asset(p)
 
 log('DONE a03_meshes')

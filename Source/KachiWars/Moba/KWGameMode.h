@@ -211,7 +211,7 @@ protected:
 	float PreMatchGroundZ = 0.f;
 	int32 LastPreMatchCountBeep = 0;
 	float TimeScale = 1.f;
-	FBox2D CameraBounds = FBox2D(FVector2D(-5200.f, -3800.f), FVector2D(5200.f, 3800.f));
+	FBox2D CameraBounds = FBox2D(FVector2D(-5400.f, -3800.f), FVector2D(5400.f, 3800.f));
 	FTimerHandle EconomyTimer;
 	FTimerHandle PerfTimer;
 	FTimerHandle HeroSelectTimer;

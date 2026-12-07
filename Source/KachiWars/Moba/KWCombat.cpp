@@ -9,7 +9,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 
-FBox2D UKWCombat::ArenaBounds(FVector2D(-4800.f, -3550.f), FVector2D(4800.f, 3550.f));
+FBox2D UKWCombat::ArenaBounds(FVector2D(-5400.f, -3800.f), FVector2D(5400.f, 3800.f));
 
 namespace
 {

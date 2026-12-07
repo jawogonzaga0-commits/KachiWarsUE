@@ -22,9 +22,12 @@
 #include "KWStructures.h"
 #include "AbilitySystemGlobals.h"
 #include "Animation/AnimMontage.h"
+#include "Components/StaticMeshComponent.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "EngineUtils.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "GameFramework/HUD.h"
 #include "HAL/PlatformMisc.h"
@@ -845,12 +848,13 @@ void AKWGameMode::EnsureMarkers()
 		{
 			CameraBounds = FBox2D(FVector2D(FMath::Min(Min.X, Max.X), FMath::Min(Min.Y, Max.Y)), FVector2D(FMath::Max(Min.X, Max.X), FMath::Max(Min.Y, Max.Y)));
 		}
+		UKWCombat::ArenaBounds = CameraBounds;
 	}
 }
 
 FVector AKWGameMode::GetFountainLocation(uint8 Team) const
 {
-	const FVector Def(Team == KWTeam::Red ? -3900.f : 3900.f, 0.f, 0.f);
+	const FVector Def(Team == KWTeam::Red ? -3820.f : 3820.f, 0.f, 0.f);
 	return Markers.GetOr(Team == KWTeam::Red ? TEXT("KW.Fountain.Red") : TEXT("KW.Fountain.Blue"), Def);
 }
 
@@ -2577,8 +2581,8 @@ void AKWGameMode::SetupMatch()
 	}
 	else
 	{
-		WaveManager->Configure(AvgX(TEXT("KW.MinionSpawn.Red."), -3220.f), AvgX(TEXT("KW.MinionSpawn.Blue."), 3220.f),
-			Markers.GetOr(TEXT("KW.MinionGoal.Red"), FVector(3700.f, 0, 0)).X, Markers.GetOr(TEXT("KW.MinionGoal.Blue"), FVector(-3700.f, 0, 0)).X, GroundZ);
+		WaveManager->Configure(AvgX(TEXT("KW.MinionSpawn.Red."), -3250.f), AvgX(TEXT("KW.MinionSpawn.Blue."), 3250.f),
+			Markers.GetOr(TEXT("KW.MinionGoal.Red"), FVector(3750.f, 0, 0)).X, Markers.GetOr(TEXT("KW.MinionGoal.Blue"), FVector(-3750.f, 0, 0)).X, GroundZ);
 	}
 	const bool bUsePreMatch = !bAutoPlay && !bForceMatch
 		&& !FString(FCommandLine::Get()).Contains(TEXT("KWAutoShot"), ESearchCase::IgnoreCase);
@@ -2973,14 +2977,40 @@ void AKWGameMode::SpawnStructures()
 	UWorld* World = GetWorld();
 	FActorSpawnParameters SP;
 	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	auto HasAuthoredCoreMeshNear = [World](const FVector& Loc) -> bool
+	{
+		for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
+		{
+			const AStaticMeshActor* SMA = *It;
+			if (!SMA || FVector::DistSquared2D(SMA->GetActorLocation(), Loc) > FMath::Square(450.f))
+			{
+				continue;
+			}
+			const UStaticMeshComponent* Comp = SMA->GetStaticMeshComponent();
+			const UStaticMesh* Mesh = Comp ? Comp->GetStaticMesh() : nullptr;
+			if (Mesh)
+			{
+				const FString MeshName = Mesh->GetName();
+				if (MeshName.Contains(TEXT("Core")) || MeshName.Contains(TEXT("Reactor")))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	};
 	for (uint8 Team = 0; Team < 2; ++Team)
 	{
-		const FVector Def(Team == KWTeam::Red ? -4600.f : 4600.f, 0.f, 0.f);
-		const FVector P = SnapToGround(Markers.GetOr(Team == KWTeam::Red ? TEXT("KW.Core.Red") : TEXT("KW.Core.Blue"), Def), 300.f);
+		const FVector Def(Team == KWTeam::Red ? -4320.f : 4320.f, 0.f, 0.f);
+		FVector RawCore = Def;
+		const bool bHasMarker = Markers.Get(Team == KWTeam::Red ? TEXT("KW.Core.Red") : TEXT("KW.Core.Blue"), RawCore);
+		const bool bUseAuthoredCore = bThreeLaneMap || (bHasMarker && HasAuthoredCoreMeshNear(RawCore));
+		// When an authored 3D Core mesh + Block_Core blocker sits at KW.Core.*, anchor directly to marker Z so SnapToGround doesn't stack on top of the blocker.
+		const FVector P = bUseAuthoredCore ? (RawCore + FVector(0.f, 0.f, 300.f)) : SnapToGround(RawCore, 300.f);
 		if (AKWCore* Core = World->SpawnActor<AKWCore>(AKWCore::StaticClass(), P, FRotator::ZeroRotator, SP))
 		{
 			Core->SetTeam(Team);
-			if (bThreeLaneMap)
+			if (bUseAuthoredCore)
 			{
 				Core->HideFallbackMeshes();
 			}
@@ -3031,7 +3061,7 @@ void AKWGameMode::SpawnStructures()
 	Markers.GetPrefixed(TEXT("KW.Pillar."), Pillars);
 	if (Pillars.Num() == 0)
 	{
-		Pillars = { FVector(-950.f, -950.f, 0.f), FVector(950.f, -950.f, 0.f), FVector(-950.f, 950.f, 0.f), FVector(950.f, 950.f, 0.f) };
+		Pillars = { FVector(-480.f, -580.f, 0.f), FVector(480.f, -580.f, 0.f), FVector(-480.f, 580.f, 0.f), FVector(480.f, 580.f, 0.f) };
 	}
 	for (const FVector& Raw : Pillars)
 	{
