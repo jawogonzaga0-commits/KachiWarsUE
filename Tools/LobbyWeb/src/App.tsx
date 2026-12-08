@@ -5,6 +5,7 @@ import { SocialSidebar } from './components/SocialSidebar';
 import { TopNav } from './components/TopNav';
 import { FALLBACK_STORE_ITEMS, getHeroById, normalizeHeroId } from './data/heroes';
 import {
+  abandonActiveMatch,
   acceptMatchApi,
   addFriendRequest,
   buyStoreItem,
@@ -16,6 +17,7 @@ import {
   fetchProfile,
   fetchRooms,
   fetchStoreItems,
+  getActiveMatch,
   getDefaultRelayHost,
   getSavedFavoriteHero,
   getSavedToken,
@@ -34,6 +36,7 @@ import {
   saveFavoriteHero,
   selectHeroApi,
 } from './services/api';
+import type { ActiveMatchInfo } from './services/api';
 import { LobbySocketClient } from './services/lobbySocket';
 import type {
   ArenaConfig,
@@ -146,6 +149,8 @@ export const App: React.FC = () => {
   const [lockedHeroId, setLockedHeroId] = useState<string | null>(null);
   const [lockingHero, setLockingHero] = useState(false);
   const [pendingHandoff, setPendingHandoff] = useState<MatchHandoffPayload | null>(null);
+  // A running match the server says this player still belongs to (reconnect banner)
+  const [activeMatch, setActiveMatch] = useState<ActiveMatchInfo | null>(null);
 
   // Rooms, Arena Status, Store, History, Post-Game
   const [rooms, setRooms] = useState<CustomRoom[]>([]);
@@ -625,7 +630,41 @@ export const App: React.FC = () => {
         err instanceof Error ? err.message : 'Unable to join matchmaking queue.',
         'error'
       );
+      // A refusal can mean "still in a match": show the reconnect banner right away
+      refreshActiveMatch();
     }
+  };
+
+  // Reconnect: ask the server whether this player is still in a running match. Checked on sign-in, every 15 s
+  // while idle in the lobby, and right after a refused queue attempt.
+  const refreshActiveMatch = useCallback(async () => {
+    if (!user) {
+      setActiveMatch(null);
+      return;
+    }
+    setActiveMatch(await getActiveMatch(token, user));
+  }, [token, user]);
+
+  const lobbyIdle = Boolean(user) && !searching && !champSession && !pendingHandoff;
+  useEffect(() => {
+    if (!lobbyIdle) return undefined;
+    refreshActiveMatch();
+    const timer = window.setInterval(refreshActiveMatch, 15_000);
+    return () => window.clearInterval(timer);
+  }, [lobbyIdle, refreshActiveMatch]);
+
+  const handleReconnect = () => {
+    if (!activeMatch) return;
+    pushToast('Reconnecting to your match...', 'gold');
+    handoffToEngine(activeMatch.handoff);
+  };
+
+  const handleAbandonMatch = async () => {
+    if (!activeMatch || !user) return;
+    const leaving = activeMatch;
+    setActiveMatch(null);
+    await abandonActiveMatch(token, user.playerId, leaving.matchId);
+    pushToast('You left that match. Your hero stays AI-controlled until it ends.', 'info');
   };
 
   const handleCancelQueue = async () => {
@@ -894,6 +933,25 @@ export const App: React.FC = () => {
 
       <div className="kw-body">
         <main className="kw-main">
+          {activeMatch && !pendingHandoff && !champSession && (
+            <div className="kw-reconnect-banner" role="alert">
+              <div className="kw-reconnect-text">
+                <div className="kw-reconnect-title">
+                  {activeMatch.live ? 'MATCH IN PROGRESS' : 'YOUR MATCH IS WAITING'}
+                </div>
+                <div className="kw-reconnect-sub">
+                  {activeMatch.roomName} · rejoin as {getHeroById(activeMatch.handoff.heroId)?.name ?? activeMatch.handoff.heroId}
+                  {activeMatch.live ? ' — position, skills and build are kept' : ''}
+                </div>
+              </div>
+              <button type="button" className="kw-reconnect-go" onClick={handleReconnect}>
+                RECONNECT
+              </button>
+              <button type="button" className="kw-reconnect-leave" onClick={handleAbandonMatch}>
+                LEAVE MATCH
+              </button>
+            </div>
+          )}
           {postGameSummary ? (
             <PostGameView
               summary={postGameSummary}

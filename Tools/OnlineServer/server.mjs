@@ -1856,6 +1856,13 @@ function assignMatchedPlayers(entries, room, message) {
       matchToken = signed.matchToken;
       tokenExpiresAt = signed.expUnixSec;
     }
+    rememberOpenRoomPlayer(room, {
+      playerId: entry.playerId,
+      playerName: entry.playerName,
+      heroId: heroId || normalizeHeroId(entry.classId, 'kachi'),
+      team,
+      signMatchId,
+    });
     matchmakingMatches.set(entry.playerId, {
       mode: 'legacy',
       playerId: entry.playerId,
@@ -1930,6 +1937,153 @@ function clearPlayerMatchRecord(playerId) {
     if (room && room._reservations) room._reservations.delete(playerId);
   }
   return true;
+}
+
+// ----------------------------------------------------------------------------
+// Reconnect to a running match (GET /api/matchmaking/active, POST /api/matchmaking/abandon)
+// ----------------------------------------------------------------------------
+// Two sources say "this player belongs to that room's match":
+//  - activeMatches   : champ-select / allocated matches (keyed by matchId)
+//  - openRoomRosters : queue players matched straight into an open room (keyed by roomId). Kept apart from
+//                      activeMatches because roomAcceptsQueueEntry() treats an activeMatches room as private.
+const openRoomRosters = new Map();
+// A match that never left the host's lobby is only offered for this long (covers allocation + loading).
+const RECONNECT_PRESTART_WINDOW_MS = 10 * 60_000;
+// A host that misses its heartbeats is pruned from the room list after ROOM_STALE_MS. Keep the reconnect
+// record this long so a hiccup (or a host restart under the same room id) does not cost players their slot.
+const RECONNECT_ROOM_MISSING_GRACE_MS = 3 * 60_000;
+
+function forEachReconnectRecord(fn) {
+  for (const [key, rec] of activeMatches.entries()) fn(activeMatches, key, rec);
+  for (const [key, rec] of openRoomRosters.entries()) fn(openRoomRosters, key, rec);
+}
+
+// Follow one record's room: remember once the match went live, and forget the record when the room is gone or
+// the host fell back to its lobby afterwards (everyone left / host reset without a result).
+// Returns the room while the match can still be rejoined, otherwise null.
+function trackReconnectRecord(collection, key, rec, now = Date.now()) {
+  if (!rec || !rec.roomId) return null;
+  if (collection === activeMatches && !rec.dedicatedAvailable) return null;
+  const room = rooms.get(rec.roomId);
+  if (!room) {
+    // Not rejoinable while the room is unlisted, but only forgotten after the grace period
+    if (!rec.roomMissingSince) rec.roomMissingSince = now;
+    if (now - rec.roomMissingSince > RECONNECT_ROOM_MISSING_GRACE_MS) collection.delete(key);
+    return null;
+  }
+  rec.roomMissingSince = 0;
+  const phase = String(room.phase || 'LOBBY').toUpperCase();
+  if (phase === 'ENDED') return null; // the result report (or the host reset) clears the record
+  if (phase !== 'LOBBY') {
+    rec.sawLive = true;
+    return room;
+  }
+  if (rec.sawLive || now - rec.startedAt > RECONNECT_PRESTART_WINDOW_MS) {
+    collection.delete(key);
+    return null;
+  }
+  return room;
+}
+
+function sweepReconnectRecords() {
+  const now = Date.now();
+  forEachReconnectRecord((collection, key, rec) => trackReconnectRecord(collection, key, rec, now));
+}
+
+// The match this player belongs to, has not abandoned and can still rejoin, or null. A running match wins
+// over one that is still in its lobby.
+function findReconnectableMatch(playerId) {
+  if (!playerId) return null;
+  const now = Date.now();
+  let best = null;
+  forEachReconnectRecord((collection, key, rec) => {
+    const me = rec.players.find((p) => p.playerId === playerId && !p.isBot);
+    if (!me || me.abandoned) return;
+    const room = trackReconnectRecord(collection, key, rec, now);
+    if (!room) return;
+    if (!best || (rec.sawLive && !best.rec.sawLive)) best = { rec, me, room };
+  });
+  return best;
+}
+
+// Give up this player's reconnect slots. liveToo=false only drops matches that have not started yet.
+function abandonReconnectSlots(playerId, { matchId = '', liveToo = true } = {}) {
+  let abandoned = 0;
+  forEachReconnectRecord((collection, key, rec) => {
+    if (matchId && rec.matchId !== matchId && key !== matchId) return;
+    if (!liveToo && rec.sawLive) return;
+    const me = rec.players.find((p) => p.playerId === playerId && !p.isBot);
+    if (!me || me.abandoned) return;
+    me.abandoned = true;
+    abandoned += 1;
+  });
+  return abandoned;
+}
+
+// Queue players matched straight into an open room: remember who got which team / hero there.
+function rememberOpenRoomPlayer(room, { playerId, playerName, heroId, team, signMatchId }) {
+  const now = Date.now();
+  let rec = openRoomRosters.get(room.roomId);
+  if (rec && !trackReconnectRecord(openRoomRosters, room.roomId, rec, now)) rec = null;
+  if (!rec) {
+    rec = {
+      matchId: signMatchId,
+      signMatchId,
+      signToken: Boolean(room.isDedicated),
+      roomId: room.roomId,
+      mapName: room.mapName,
+      teamSize: room.teamSize,
+      killLimit: room.killLimit,
+      fillBots: room.fillBots,
+      connectEndpoint: room.connectEndpoint,
+      players: [],
+      startedAt: now,
+    };
+    openRoomRosters.set(room.roomId, rec);
+  }
+  rec.players = rec.players.filter((p) => p.playerId !== playerId);
+  rec.players.push({ playerId, playerName, heroId, team, isBot: false });
+}
+
+// Same shape as the MATCH_START handoff, with a freshly signed match token (the original one expires after
+// MATCH_TOKEN_TTL_SEC, long before a match ends).
+function buildReconnectHandoff({ rec, me, room }, req) {
+  let matchToken = '';
+  let tokenExpiresAt = null;
+  if (rec.signToken !== false && me.heroId && (me.team === 0 || me.team === 1)) {
+    const signed = signMatchToken({
+      matchId: rec.signMatchId || rec.matchId,
+      playerId: me.playerId,
+      heroId: me.heroId,
+      team: me.team,
+    });
+    matchToken = signed.matchToken;
+    tokenExpiresAt = signed.expUnixSec;
+  }
+  return {
+    reconnect: true,
+    matchId: rec.matchId,
+    matchToken,
+    tokenExpiresAt,
+    connectEndpoint: room.connectEndpoint || rec.connectEndpoint,
+    mapName: rec.mapName,
+    heroId: me.heroId,
+    team: me.team,
+    playerId: me.playerId,
+    playerName: me.playerName,
+    relayHost: getEffectiveRelayHost(req),
+    wsRelayUrl: serializeRoom(room, req).wsRelayUrl,
+    dedicatedAvailable: Boolean(room.isDedicated),
+    practiceFallback: false,
+    teamSize: rec.teamSize,
+    killLimit: rec.killLimit,
+    fillBots: rec.fillBots,
+    roomId: room.roomId,
+    roomName: room.roomName,
+    phase: room.phase,
+    live: Boolean(rec.sawLive),
+    startedAt: rec.startedAt,
+  };
 }
 
 // What a pre-locked legacy (UE) player sees while the web players of its champ-select session are still picking.
@@ -2626,6 +2780,11 @@ function pruneMatchmaking() {
       activeMatches.delete(matchId);
     }
   }
+  for (const [roomId, rec] of openRoomRosters.entries()) {
+    if (now - rec.startedAt > 2 * 3_600_000) {
+      openRoomRosters.delete(roomId);
+    }
+  }
 }
 
 function formatQueuedMessage(entry, queueCount, elapsedSec) {
@@ -3282,6 +3441,24 @@ async function handleApiRequest(req, res, urlObj) {
     const playerId =
       sanitizeSingleLine(body.playerId || (authUser && authUser.playerId) || '', 64) ||
       `p-${crypto.randomBytes(4).toString('hex')}`;
+
+    // Still in a running match: no second queue (League-style). The client reconnects or abandons first.
+    // A match that has not started yet does not block: queueing again simply gives that slot up.
+    const liveMatch = findReconnectableMatch(playerId);
+    if (!liveMatch || !liveMatch.rec.sawLive) {
+      abandonReconnectSlots(playerId, { liveToo: false });
+    } else {
+      sendJson(res, 409, {
+        ok: false,
+        status: 'in_match',
+        error: 'You are still in a match - reconnect to it, or leave that match first.',
+        matchId: liveMatch.rec.matchId,
+        handoff: buildReconnectHandoff(liveMatch, req),
+        room: serializeRoom(liveMatch.room, req),
+      });
+      return;
+    }
+
     const playerName =
       sanitizeSingleLine(body.playerName || (authUser && authUser.username) || 'Player', 32) || 'Player';
     const classId = normalizeHeroId(body.classId || body.heroId || 'kachi', 'kachi');
@@ -3603,6 +3780,52 @@ async function handleApiRequest(req, res, urlObj) {
     return;
   }
 
+  // GET /api/matchmaking/active?playerId= : the running match this player can rejoin (fresh token), if any.
+  if (method === 'GET' && pathname === '/api/matchmaking/active') {
+    pruneStaleRooms();
+    const authUser = getAuthenticatedUser(req, urlObj);
+    const playerId = sanitizeSingleLine(
+      urlObj.searchParams.get('playerId') || (authUser && authUser.playerId) || '',
+      64
+    );
+    if (!playerId) {
+      sendJson(res, 400, { ok: false, error: 'Missing playerId query parameter' });
+      return;
+    }
+    const liveMatch = findReconnectableMatch(playerId);
+    if (!liveMatch) {
+      sendJson(res, 200, { ok: true, active: false, status: 'idle' });
+      return;
+    }
+    sendJson(res, 200, {
+      ok: true,
+      active: true,
+      status: 'in_match',
+      matchId: liveMatch.rec.matchId,
+      handoff: buildReconnectHandoff(liveMatch, req),
+      room: serializeRoom(liveMatch.room, req),
+    });
+    return;
+  }
+
+  // POST /api/matchmaking/abandon { playerId, matchId? } : give up the reconnect slot (hero stays AI-controlled).
+  if (method === 'POST' && pathname === '/api/matchmaking/abandon') {
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      sendJson(res, err.statusCode || 400, { ok: false, error: err.message });
+      return;
+    }
+    const authUser = getAuthenticatedUser(req, urlObj);
+    const playerId = sanitizeSingleLine(body.playerId || (authUser && authUser.playerId) || '', 64);
+    const onlyMatchId = sanitizeSingleLine(body.matchId || '', 96);
+    const abandoned = playerId ? abandonReconnectSlots(playerId, { matchId: onlyMatchId }) : 0;
+    if (abandoned > 0) setPlayerPresence(playerId, 'online');
+    sendJson(res, 200, { ok: true, abandoned });
+    return;
+  }
+
   if (method === 'POST' && pathname === '/api/matchmaking/leave') {
     let body;
     try {
@@ -3859,6 +4082,9 @@ async function handleApiRequest(req, res, urlObj) {
       sendJson(res, err.statusCode || 400, { ok: false, error: err.message });
       return;
     }
+
+    // Reconnect bookkeeping: note matches that went live / hosts that fell back to their lobby (one beat behind)
+    sweepReconnectRecords();
 
     let room = rooms.get(roomId);
     const now = Date.now();

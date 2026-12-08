@@ -755,3 +755,74 @@ export function clearPostGameSummary(): void {
     // Ignore
   }
 }
+
+// ---------------------------------------------------------------------------
+// Reconnect to a running match
+// ---------------------------------------------------------------------------
+
+/** A running match this player still belongs to (GET /api/matchmaking/active). */
+export interface ActiveMatchInfo {
+  matchId: string;
+  roomName: string;
+  /** False while the match host is still in its lobby (match not started yet). */
+  live: boolean;
+  /** Same payload as a normal match start, with a freshly signed match token. */
+  handoff: MatchHandoffPayload;
+}
+
+export async function getActiveMatch(
+  token: string | null,
+  user: { playerId: string; username: string }
+): Promise<ActiveMatchInfo | null> {
+  try {
+    const res = await apiRequest<Record<string, unknown>>(
+      `/api/matchmaking/active?playerId=${encodeURIComponent(user.playerId)}`,
+      { token, timeoutMs: 6000 }
+    );
+    const h = res.handoff && typeof res.handoff === 'object' ? (res.handoff as Record<string, unknown>) : null;
+    const endpoint = h ? String(h.connectEndpoint ?? '') : '';
+    if (res.active !== true || !h || !endpoint || endpoint === 'LOCAL_PRACTICE') return null;
+    return {
+      matchId: String(h.matchId ?? res.matchId ?? ''),
+      roomName: String(h.roomName ?? 'Online match'),
+      live: h.live === true,
+      handoff: {
+        matchId: String(h.matchId ?? res.matchId ?? ''),
+        matchToken: String(h.matchToken ?? ''),
+        connectEndpoint: endpoint,
+        mapName: String(h.mapName ?? 'L_Arena'),
+        heroId: normalizeHeroId(String(h.heroId ?? 'kachi')),
+        team: Number(h.team ?? 0) === 1 ? 1 : 0,
+        playerId: String(h.playerId ?? user.playerId),
+        playerName: String(h.playerName ?? user.username),
+        relayHost: String(h.relayHost ?? getDefaultRelayHost()),
+        dedicatedAvailable: true,
+        practiceFallback: false,
+        teamSize: typeof h.teamSize === 'number' ? h.teamSize : undefined,
+        killLimit: typeof h.killLimit === 'number' ? h.killLimit : undefined,
+        fillBots: typeof h.fillBots === 'boolean' ? h.fillBots : undefined,
+      },
+    };
+  } catch {
+    // Older server without this endpoint, or offline: nothing to offer
+    return null;
+  }
+}
+
+/** Give up the reconnect slot; the hero stays AI-controlled for the rest of that match. */
+export async function abandonActiveMatch(
+  token: string | null,
+  playerId: string,
+  matchId: string
+): Promise<void> {
+  try {
+    await apiRequest('/api/matchmaking/abandon', {
+      method: 'POST',
+      token,
+      body: { playerId, matchId },
+      timeoutMs: 5000,
+    });
+  } catch {
+    // Best-effort
+  }
+}

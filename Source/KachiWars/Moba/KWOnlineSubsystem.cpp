@@ -1742,6 +1742,11 @@ void UKWOnlineSubsystem::PollOnlineMenu(float DeltaSeconds)
 		MenuPollAccumulator = 0.f;
 		PingServer();
 		RefreshRooms();
+		// Keeps the RECONNECT banner honest: appears when a match can be rejoined, goes away when it ends
+		if (!bInMatchmakingQueue && !ActiveMatchRequest.IsValid())
+		{
+			QueryActiveMatchFromServer();
+		}
 	}
 }
 
@@ -1859,6 +1864,19 @@ void UKWOnlineSubsystem::JoinMatchmakingQueue(UObject* WorldContext, FName Class
 			if (!bSucceeded || Code < 200 || Code >= 300)
 			{
 				Self->StopMatchmakingLocalState();
+				// 409 in_match: still in a running match. Arm RECONNECT from the handoff instead of queueing.
+				if (Code == 409)
+				{
+					TSharedPtr<FJsonObject> Busy;
+					const TSharedRef<TJsonReader<>> BusyReader = TJsonReaderFactory<>::Create(Body);
+					if (FJsonSerializer::Deserialize(BusyReader, Busy) && Busy.IsValid()
+						&& ReadJsonString(Busy, TEXT("status")).Equals(TEXT("in_match"), ESearchCase::IgnoreCase)
+						&& Self->ApplyReconnectHandoff(Busy))
+					{
+						Self->SetStatus(TEXT("You are still in a match - click RECONNECT to rejoin your hero, or X to leave it."), true);
+						return;
+					}
+				}
 				const FString ServerErr = ExtractJsonErrorMessage(Body);
 				if (Code == 0 || ServerErr.IsEmpty())
 				{
@@ -2658,6 +2676,12 @@ bool UKWOnlineSubsystem::JoinOnlineMatch(APlayerController* PC, const FString& E
 	}
 
 	// Save reconnect state BEFORE ClientTravel so disconnects can 1-click reconnect to exact hero
+	if (LastOnlineEndpoint != Target)
+	{
+		// A different room than the one the server offered: this session is no longer the server's to end
+		bReconnectSessionFromServer = false;
+		ReconnectMatchId.Reset();
+	}
 	LastOnlineEndpoint = Target;
 	LastOnlineRoomName = ResolvedRoomName.IsEmpty() ? Target : ResolvedRoomName;
 	LastWsRelayUrl = ResolvedRelay;
@@ -2735,7 +2759,7 @@ FString UKWOnlineSubsystem::GetReconnectSummary() const
 	return LastOnlineEndpoint;
 }
 
-bool UKWOnlineSubsystem::ReconnectToLastMatch(APlayerController* PC)
+bool UKWOnlineSubsystem::JoinFromReconnectSession(APlayerController* PC)
 {
 	if (!HasReconnectSession() || !PC)
 	{
@@ -2750,15 +2774,194 @@ bool UKWOnlineSubsystem::ReconnectToLastMatch(APlayerController* PC)
 	return JoinOnlineMatch(PC, Endpoint, PendingClassId, PendingPreferredTeam, RoomName, Relay, Token, RawHero);
 }
 
+bool UKWOnlineSubsystem::ReconnectToLastMatch(APlayerController* PC)
+{
+	if (!HasReconnectSession() || !PC)
+	{
+		return false;
+	}
+
+	// Ask the server first: it hands out a freshly signed match token (the original expires after 15 minutes)
+	// and knows whether the match is still running. If the server cannot be reached, try with what we have.
+	SetStatus(FString::Printf(TEXT("Reconnecting to %s..."), *GetReconnectSummary()));
+	TWeakObjectPtr<UKWOnlineSubsystem> WeakThis(this);
+	TWeakObjectPtr<APlayerController> WeakPC(PC);
+	const bool bWasFromServer = bReconnectSessionFromServer;
+	QueryActiveMatchFromServer([WeakThis, WeakPC, bWasFromServer](bool bServerAnswered, bool bActive)
+	{
+		UKWOnlineSubsystem* Self = WeakThis.Get();
+		APlayerController* LocalPC = WeakPC.Get();
+		if (!Self || !LocalPC)
+		{
+			return;
+		}
+		if (bServerAnswered && !bActive && bWasFromServer)
+		{
+			Self->SetStatus(TEXT("That match has ended - nothing to reconnect to."), true);
+			return;
+		}
+		Self->JoinFromReconnectSession(LocalPC);
+	});
+	return true;
+}
+
 void UKWOnlineSubsystem::ClearReconnectSession()
 {
 	bHasActiveReconnectSession = false;
 	bOnlineSessionActive = false;
+	bReconnectSessionFromServer = false;
+	bReconnectFoundNotice = false;
+	ReconnectMatchId.Reset();
 	LastOnlineEndpoint.Reset();
 	LastOnlineRoomName.Reset();
 	LastWsRelayUrl.Reset();
 	LastMatchToken.Reset();
 	LastRawHeroId.Reset();
+}
+
+bool UKWOnlineSubsystem::ConsumeReconnectFoundNotice()
+{
+	const bool bNotice = bReconnectFoundNotice;
+	bReconnectFoundNotice = false;
+	return bNotice;
+}
+
+bool UKWOnlineSubsystem::ApplyReconnectHandoff(const TSharedPtr<FJsonObject>& Root)
+{
+	if (!Root.IsValid())
+	{
+		return false;
+	}
+	const TSharedPtr<FJsonObject>* HandoffPtr = nullptr;
+	if (!Root->TryGetObjectField(TEXT("handoff"), HandoffPtr) || !HandoffPtr || !HandoffPtr->IsValid())
+	{
+		return false;
+	}
+	const TSharedPtr<FJsonObject>& Handoff = *HandoffPtr;
+
+	// Prefer the serialized room (same parsing as the room browser / 'matched' replies), fall back to the handoff fields
+	FString Endpoint = ReadJsonString(Handoff, TEXT("connectEndpoint")).TrimStartAndEnd();
+	FString RoomName = ReadJsonString(Handoff, TEXT("roomName")).TrimStartAndEnd();
+	FString Relay = ReadJsonString(Handoff, TEXT("wsRelayUrl")).TrimStartAndEnd();
+	bool bDedicated = ReadJsonBool(Handoff, TEXT("dedicatedAvailable"), true);
+	const TSharedPtr<FJsonObject>* RoomPtr = nullptr;
+	FKWOnlineRoomInfo Room;
+	if (Root->TryGetObjectField(TEXT("room"), RoomPtr) && RoomPtr && ParseRoomObjectFromJson(*RoomPtr, OnlineProtocolVersion, Room))
+	{
+		if (!Room.IsCompatibleBuild())
+		{
+			return false;
+		}
+		if (!Room.ConnectEndpoint.IsEmpty()) { Endpoint = Room.ConnectEndpoint; }
+		if (!Room.RoomName.IsEmpty()) { RoomName = Room.RoomName; }
+		if (!Room.WsRelayUrl.IsEmpty()) { Relay = Room.WsRelayUrl; }
+		bDedicated = Room.bIsDedicated;
+	}
+	Relay = ResolveWsRelayUrl(Relay);
+
+	if (Endpoint.IsEmpty() || Endpoint.Equals(TEXT("LOCAL_PRACTICE"), ESearchCase::IgnoreCase))
+	{
+		return false;
+	}
+#if PLATFORM_WASM
+	// Browser builds can only reach Dedicated Server rooms through the WS-to-UDP relay
+	if (!bDedicated || Relay.IsEmpty())
+	{
+		return false;
+	}
+#endif
+
+	const FString RawHero = ReadJsonString(Handoff, TEXT("heroId")).TrimStartAndEnd();
+	const int32 Team = ParseSessionTeamValue(Handoff, PendingPreferredTeam);
+
+	const bool bWasArmed = HasReconnectSession();
+	LastOnlineEndpoint = Endpoint;
+	LastOnlineRoomName = RoomName.IsEmpty() ? Endpoint : RoomName;
+	LastWsRelayUrl = Relay;
+	LastMatchToken = ReadJsonString(Handoff, TEXT("matchToken")).TrimStartAndEnd();
+	LastRawHeroId = RawHero;
+	if (!RawHero.IsEmpty())
+	{
+		PendingClassId = ResolveOnlineHeroClassId(RawHero);
+	}
+	if (Team == 0 || Team == 1)
+	{
+		PendingPreferredTeam = Team;
+	}
+	ReconnectMatchId = ReadJsonString(Handoff, TEXT("matchId")).TrimStartAndEnd();
+	bHasActiveReconnectSession = true;
+	bReconnectSessionFromServer = true;
+	if (!bWasArmed)
+	{
+		bReconnectFoundNotice = true;
+		UE_LOG(LogKachiWars, Display, TEXT("KWONLINE: Server reports a match to rejoin: matchId=%s room=%s endpoint=%s hero=%s team=%d"),
+			*ReconnectMatchId, *LastOnlineRoomName, *LastOnlineEndpoint, *RawHero, Team);
+	}
+	return true;
+}
+
+void UKWOnlineSubsystem::QueryActiveMatchFromServer(TFunction<void(bool, bool)> OnDone)
+{
+	// Match hosts never ask; a client that is in a session (or hosting one) already knows where it is.
+	const bool bIsHost = IsRunningDedicatedServer() || FParse::Param(FCommandLine::Get(), TEXT("KWDedicatedServer")) || bHostingListenRoom;
+	if (bIsHost || ServerApiUrl.IsEmpty() || PersistentPlayerId.IsEmpty())
+	{
+		if (OnDone) { OnDone(false, false); }
+		return;
+	}
+
+	CancelHttpRequest(ActiveMatchRequest);
+	TWeakObjectPtr<UKWOnlineSubsystem> WeakThis(this);
+	const FString Url = FString::Printf(TEXT("%s/api/matchmaking/active?playerId=%s"), *ServerApiUrl, *SanitizeUrlOptionValue(PersistentPlayerId));
+	ActiveMatchRequest = SendJsonHttpRequest(TEXT("GET"), Url, FString(), 5.0f,
+		[WeakThis, OnDone](bool bSucceeded, int32 Code, const FString& Body)
+		{
+			UKWOnlineSubsystem* Self = WeakThis.Get();
+			if (!Self)
+			{
+				return;
+			}
+			Self->ActiveMatchRequest.Reset();
+
+			TSharedPtr<FJsonObject> Root;
+			const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Body);
+			// An older server without this endpoint answers 404: treat it as "no answer" and keep the local session
+			const bool bAnswered = bSucceeded && Code >= 200 && Code < 300
+				&& FJsonSerializer::Deserialize(Reader, Root) && Root.IsValid() && ReadJsonBool(Root, TEXT("ok"), false);
+			bool bActive = false;
+			if (bAnswered)
+			{
+				bActive = ReadJsonBool(Root, TEXT("active"), false) && Self->ApplyReconnectHandoff(Root);
+				// The server is the authority for sessions it handed out: no match there means nothing to rejoin.
+				if (!bActive && Self->bReconnectSessionFromServer && !Self->bOnlineSessionActive && !Self->bIsConnecting)
+				{
+					Self->ClearReconnectSession();
+				}
+			}
+			if (OnDone) { OnDone(bAnswered, bActive); }
+		});
+
+	if (!ActiveMatchRequest.IsValid() && OnDone)
+	{
+		OnDone(false, false);
+	}
+}
+
+void UKWOnlineSubsystem::AbandonReconnectSession()
+{
+	if (!ServerApiUrl.IsEmpty() && !PersistentPlayerId.IsEmpty() && !IsEngineExitRequested())
+	{
+		TSharedRef<FJsonObject> Obj = MakeShared<FJsonObject>();
+		Obj->SetStringField(TEXT("playerId"), PersistentPlayerId);
+		if (!ReconnectMatchId.IsEmpty())
+		{
+			Obj->SetStringField(TEXT("matchId"), ReconnectMatchId);
+		}
+		const FString Url = FString::Printf(TEXT("%s/api/matchmaking/abandon"), *ServerApiUrl);
+		SendJsonHttpRequest(TEXT("POST"), Url, SerializeJsonObject(Obj), 4.0f, FKWHttpCallback());
+	}
+	CancelHttpRequest(ActiveMatchRequest);
+	ClearReconnectSession();
 }
 
 bool UKWOnlineSubsystem::TryAutoJoinFromWebLobby(APlayerController* PC)
@@ -3059,6 +3262,9 @@ void UKWOnlineSubsystem::NotifyEnteredMainMenu()
 		bHostingListenRoom = false;
 		StopRoomHeartbeat();
 	}
+
+	// Back at the menu (fresh start, left a match, got dropped): is there a running match to rejoin?
+	QueryActiveMatchFromServer();
 }
 
 void UKWOnlineSubsystem::StartRoomHeartbeat(const FString& InRoomId, const FString& InRoomName, const FString& InEndpoint, const FString& InMapName, int32 InTeamSize, int32 InKillLimit, bool bInFillBots, bool bInDedicated, const FString& InitialPhase)

@@ -28,7 +28,9 @@
 #include "EngineUtils.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
+#include "Engine/NetConnection.h"
 #include "Engine/World.h"
+#include "GameFramework/GameSession.h"
 #include "GameFramework/HUD.h"
 #include "HAL/PlatformMisc.h"
 #include "Kismet/GameplayStatics.h"
@@ -710,6 +712,46 @@ void AKWGameMode::AssignHumanPlayerToMatch(AKWPlayerController* PC)
 		{
 			PC->SetControlledHero(Existing, PC->IsLocalController() && bAutoPlay);
 			return;
+		}
+	}
+
+	// Same player logging in again while the previous connection is still open: after a client crash or a network
+	// drop the host only times the old connection out after about a minute, and a quick restart beats that. Without
+	// this the returning player was treated as a newcomer and handed a different hero. Move the hero from the stale
+	// connection into the reconnect reserve (the block below restores it) and close the stale connection.
+	// Allowed when this login is token-verified, or when the old connection has gone silent; a live connection on
+	// an open (token-less) room keeps its hero, so a made-up player id cannot kick someone.
+	if (!PC->PersistentPlayerId.IsEmpty())
+	{
+		const bool bTokenVerified = IsAuthoritativeDedicatedMode() && bRequireAuthToken && !OnlineAuthSecret.IsEmpty();
+		for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+		{
+			AKWPlayerController* Stale = Cast<AKWPlayerController>(It->Get());
+			if (!Stale || Stale == PC || Stale->IsLocalController() || Stale->IsSpectator()
+				|| Stale->PersistentPlayerId != PC->PersistentPlayerId)
+			{
+				continue;
+			}
+			UNetConnection* StaleConn = Stale->GetNetConnection();
+			const double SilentSec = StaleConn ? (FPlatformTime::Seconds() - StaleConn->LastReceiveRealtime) : 1000.0;
+			if (!bTokenVerified && SilentSec < 3.0)
+			{
+				continue;
+			}
+			AKWHeroCharacter* StaleHero = Stale->GetHero();
+			if (StaleHero && Heroes.Contains(StaleHero))
+			{
+				DisconnectedHeroesByPlayerId.Add(PC->PersistentPlayerId, StaleHero);
+				Stale->SetControlledHero(nullptr, false); // so its Logout does not hand the hero back to the AI
+			}
+			UE_LOG(LogKachiWars, Display, TEXT("KWOnline: key=%s logged in again while the old connection was still open (silent %.1fs, hero=%s) — taking over"),
+				*PC->PersistentPlayerId, SilentSec, StaleHero ? *StaleHero->GetDisplayName().ToString() : TEXT("none"));
+			// Drop the stale connection (runs its Logout now; it no longer owns a hero)
+			if (!GameSession || !GameSession->KickPlayer(Stale, NSLOCTEXT("KW", "ReplacedByNewLogin", "You joined this match from another session.")))
+			{
+				Stale->Destroy();
+			}
+			break;
 		}
 	}
 

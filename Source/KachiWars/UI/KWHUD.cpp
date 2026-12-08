@@ -394,6 +394,16 @@ void AKWHUD::Tick(float DeltaSeconds)
 				}
 				bOnlineMenuNotified = true;
 			}
+			// The server just reported a running match this player can rejoin: show the ONLINE tab's RECONNECT banner
+			if (Online->ConsumeReconnectFoundNotice() && !bMenuForced)
+			{
+				MenuModeTab = 2;
+				// QA: -KWAutoReconnect rejoins straight away (automated disconnect / reconnect tests)
+				if (FParse::Param(FCommandLine::Get(), TEXT("KWAutoReconnect")))
+				{
+					Online->ReconnectToLastMatch(GetOwningPlayerController());
+				}
+			}
 			if ((MenuModeTab == 2 || Online->IsInMatchmakingQueue()) && !Online->bIsConnecting)
 			{
 				Online->PollOnlineMenu(DeltaSeconds);
@@ -1598,7 +1608,8 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 				if (MenuOnlineDismissReconnectRect.GetSize().X > 1.f && MenuOnlineDismissReconnectRect.IsInside(P) && Online)
 				{
 					if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
-					Online->ClearReconnectSession();
+					// Leaving for good: tell the server too, or it would keep offering (and requiring) the reconnect
+					Online->AbandonReconnectSession();
 					return true;
 				}
 				if (MenuOnlineReconnectRect.GetSize().X > 1.f && MenuOnlineReconnectRect.IsInside(P) && Online)

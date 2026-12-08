@@ -152,6 +152,21 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|Online")
 	void ClearReconnectSession();
 
+	/**
+	 * Asks the lobby server (GET /api/matchmaking/active) whether this player still belongs to a running match and,
+	 * if so, arms the RECONNECT session with the room and a freshly signed match token. Works after a restart or a
+	 * page refresh because the server, not this process, remembers the match.
+	 * OnDone(bServerAnswered, bActive) is optional.
+	 */
+	void QueryActiveMatchFromServer(TFunction<void(bool, bool)> OnDone = nullptr);
+
+	/** Gives up the reconnect slot on the server (the hero stays AI-controlled) and clears the local session. */
+	UFUNCTION(BlueprintCallable, Category = "KW|Online")
+	void AbandonReconnectSession();
+
+	/** True once after the server reported a match to rejoin; the main menu uses it to open the ONLINE tab. */
+	bool ConsumeReconnectFoundNotice();
+
 	UFUNCTION(BlueprintCallable, Category = "KW|Online")
 	void MarkMatchEndedCleanly();
 
@@ -283,6 +298,13 @@ private:
 	FString LastWsRelayUrl;
 	FString LastMatchToken;
 	FString LastRawHeroId;
+	/** The reconnect session came from the server's /api/matchmaking/active (so the server can also end it). */
+	bool bReconnectSessionFromServer = false;
+	bool bReconnectFoundNotice = false;
+	FString ReconnectMatchId;
+	/** Arms the reconnect session from a server handoff (+ optional room object). False when it cannot be joined from this client. */
+	bool ApplyReconnectHandoff(const TSharedPtr<class FJsonObject>& Root);
+	bool JoinFromReconnectSession(APlayerController* PC);
 
 	// Web Lobby (App A) Handoff State
 	bool bWebLobbyAutoJoinAttempted = false;
@@ -314,6 +336,7 @@ private:
 	FKWHttpRequestHandle HostRequest;
 	FKWHttpRequestHandle HeartbeatRequest;
 	FKWHttpRequestHandle MatchmakingRequest;
+	FKWHttpRequestHandle ActiveMatchRequest;
 	TArray<FKWPendingWasmHttpRequest> PendingWasmRequests;
 	FTSTicker::FDelegateHandle WasmHttpTickerHandle;
 
