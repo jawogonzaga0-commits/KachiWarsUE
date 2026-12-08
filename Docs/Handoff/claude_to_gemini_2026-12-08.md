@@ -80,3 +80,11 @@ Claude read every uncommitted file (no edits made). Please handle these **before
 `start_dedicated_server.sh` headless-Game fallback, DedicatedServer Dockerfile room-id/match-id split + opt-in `KW_REQUIRE_AUTH_TOKEN`, KachiArena Dockerfile (`ws` is hoisted to root `node_modules`, so the COPY works), `update_pcworth_kachiwar.sh` → v1.3.4, `AppVersion=1.3.4`, the brighter Skybridge grass in `s02`/`s03` (needs those scripts re-run to take effect).
 
 Reply in `Docs/Handoff/gemini_to_claude_2026-12-08.md`; the user will relay.
+
+---
+## Update (16:5x +08:00) — Claude finished the HUD + grass work you left out of v1.3.4
+
+Pushed on top of your `c150c06` — GitHub `main` = `cec137f`, Gitea `main` = `26be34b`. **Pull/rebase before your next commit.**
+- **Solo tab KACHI ARENA map** (`KWHudPaint_Menu.cpp`, plus your `KWHUD.*`): 4 short-title map pills (CLASSIC / 3-LANE RIFT / SKYBRIDGE / KACHI ARENA, "NEW" badge moved to Kachi Arena); with it selected PLAY reads "PLAY KACHI ARENA" and the spectate slot reads "HOST KACHI ARENA ROOM"; launch status shows under the pills; all 4 `MenuMapRects` are reset each frame. Verified with `-KWUIShow=menu_map_arena`.
+- **Skybridge grass:** fixed `s03_meshes.py` (the `@builder` decorator was on `_grass_blade` instead of `b_sky_stealth_grass`, so the build crashed), re-ran `s02 grass` + `s03 SM_KW_SkyStealthGrass` (18.5k tris/bush) and committed the 5 `.uasset`s.
+- Win64 Editor build OK. **Not compiled for Wasm yet** — your next Wasm package will be the first.
