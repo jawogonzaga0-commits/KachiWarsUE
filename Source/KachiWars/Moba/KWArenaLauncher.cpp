@@ -129,7 +129,10 @@ FString FKWArenaLauncher::GetConfiguredArenaUrl()
 		GConfig->GetString(TEXT("KachiWars.Arena"), TEXT("KachiArenaUrl"), Url, GGameIni);
 	}
 	Url.TrimStartAndEndInline();
-	if (Url.IsEmpty())
+	// Empty, or mangled by the ini reader (an unquoted https://... value is read as "https:"): use the built-in URL
+	const bool bHttps = Url.StartsWith(TEXT("https://"), ESearchCase::IgnoreCase) && Url.Len() > 8;
+	const bool bHttp = Url.StartsWith(TEXT("http://"), ESearchCase::IgnoreCase) && Url.Len() > 7;
+	if (!bHttps && !bHttp)
 	{
 		Url = DefaultArenaUrl;
 	}

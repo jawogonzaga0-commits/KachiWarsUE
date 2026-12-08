@@ -452,6 +452,28 @@ namespace
 		return false;
 	}
 
+	// "http(s)://<host>..." with a real host. Rejects what an unquoted ini URL decays to: the engine ini reader
+	// treats // as a comment, so ServerApiUrl=https://game.pcworth.com was read as "https:" and then saved and
+	// re-normalized to "http://https:" (v1.3.3 - v1.3.5 desktop builds).
+	bool IsUsableApiUrl(const FString& Url)
+	{
+		FString Rest;
+		if (Url.StartsWith(TEXT("https://"), ESearchCase::IgnoreCase)) { Rest = Url.Mid(8); }
+		else if (Url.StartsWith(TEXT("http://"), ESearchCase::IgnoreCase)) { Rest = Url.Mid(7); }
+		else { return false; }
+
+		int32 HostEnd = Rest.Len();
+		for (int32 I = 0; I < Rest.Len(); ++I)
+		{
+			const TCHAR C = Rest[I];
+			if (C == TEXT('/') || C == TEXT(':') || C == TEXT('?') || C == TEXT('#')) { HostEnd = I; break; }
+		}
+		const FString Host = Rest.Left(HostEnd);
+		return !Host.IsEmpty()
+			&& !Host.Equals(TEXT("http"), ESearchCase::IgnoreCase)
+			&& !Host.Equals(TEXT("https"), ESearchCase::IgnoreCase);
+	}
+
 	bool IsLegacyMigratedApiUrl(const FString& NormalizedUrl)
 	{
 		return NormalizedUrl.Equals(TEXT("http://100.67.151.48:8090"), ESearchCase::IgnoreCase)
@@ -473,7 +495,8 @@ namespace
 		{
 			ConfiguredUrl.LeftChopInline(1);
 		}
-		return !ConfiguredUrl.IsEmpty() ? ConfiguredUrl : FString(UKWOnlineSubsystem::DefaultServerApiUrl);
+		// Empty or mangled config value (see IsUsableApiUrl): use the compiled-in default
+		return IsUsableApiUrl(ConfiguredUrl) ? ConfiguredUrl : FString(UKWOnlineSubsystem::DefaultServerApiUrl);
 	}
 
 	FString BuildDedicatedRelayRawUrl(const FString& ServerWsRelayPath, const FString& ActiveEndpoint)
@@ -1361,7 +1384,7 @@ void UKWOnlineSubsystem::LoadConfigFromDisk()
 	if (!SavedBrowserUrl.IsEmpty())
 	{
 		const FString NormalizedSaved = NormalizeApiUrl(SavedBrowserUrl, GetEffectiveDefaultServerApiUrl());
-		const bool bLegacyStaleUrl = IsLegacyMigratedApiUrl(NormalizedSaved);
+		const bool bLegacyStaleUrl = IsLegacyMigratedApiUrl(NormalizedSaved) || !IsUsableApiUrl(NormalizedSaved);
 		const bool bBareOriginUnderSubpath =
 			!BrowserOriginApiUrl.IsEmpty() &&
 			!BrowserOriginOnly.IsEmpty() &&
@@ -1405,7 +1428,8 @@ void UKWOnlineSubsystem::LoadConfigFromDisk()
 		if (Cfg.GetString(OnlineConfigSection, TEXT("ServerApiUrl"), SavedUrl) && !SavedUrl.TrimStartAndEnd().IsEmpty())
 		{
 			const FString NormalizedSaved = NormalizeApiUrl(SavedUrl, EffectiveDefaultUrl);
-			if (IsLegacyMigratedApiUrl(NormalizedSaved))
+			// Also repairs installs whose saved URL is the mangled "https:" / "http://https:" from v1.3.3 - v1.3.5
+			if (IsLegacyMigratedApiUrl(NormalizedSaved) || !IsUsableApiUrl(NormalizedSaved))
 			{
 				ServerApiUrl = EffectiveDefaultUrl;
 				bNeedsSave = true;
