@@ -7,11 +7,11 @@
 #
 # Usage:
 #   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar
-#   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar /path/to/KachiWars_Wasm_v1.3.1.zip
+#   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar /path/to/KachiWars_Wasm_v1.3.2.zip
 set -euo pipefail
 
 WEBROOT="${1:-}"
-ZIP_SRC="${2:-https://github.com/jawogonzaga0-commits/KachiWarsUE/releases/download/v1.3.1-wasm/KachiWars_Wasm_v1.3.1.zip}"
+ZIP_SRC="${2:-https://github.com/jawogonzaga0-commits/KachiWarsUE/releases/download/v1.3.2-wasm/KachiWars_Wasm_v1.3.2.zip}"
 
 if [[ -z "$WEBROOT" || ! -d "$WEBROOT" ]]; then
   echo "Usage: $0 <kachiwar_webroot_dir> [zip_url_or_local_path]" >&2
@@ -61,5 +61,5 @@ for f in "$STAGE"/*; do
   cp -a "$f" "$WEBROOT/$base"
 done
 
-echo "[4/4] Done! Updated $WEBROOT with v1.3.1-wasm (Classic Coliseum v2 PBR, 3-Lane Cyber Rift & Skybridge ARAM with ramping/defense-pen tower rules)."
+echo "[4/4] Done! Updated $WEBROOT with v1.3.2-wasm (Classic Coliseum 1-min minion wave scaling, Skybridge & 3-Lane tower rules, all 3 maps)."
 echo "Note: Remember to purge Cloudflare cache for /kachiwar/wasm-manifest.json, /kachiwar/wasm-cache.json, and /kachiwar/sw.js so browsers load the new build immediately."
