@@ -1,0 +1,22 @@
+{
+ "asset": "legend-steam-ring",
+ "priority": 23,
+ "replaces": "legends.js Steam Overlord ring (Torus)",
+ "parts": [
+  {
+   "name": "ring",
+   "concept": "ring.png",
+   "glb": "models/props/legend-steam-ring-ring.glb",
+   "offset": [
+    0,
+    2.7,
+    0.55
+   ],
+   "height": 0.8,
+   "motion": {
+    "spin": 1
+   },
+   "ready": true
+  }
+ ]
+}

@@ -1,5 +1,8 @@
 import { FALLBACK_STORE_ITEMS, getHeroById, normalizeHeroId } from '../data/heroes';
 import type {
+  ArenaLaunchOptions,
+  ArenaRoomSummary,
+  ArenaStatus,
   CustomRoom,
   MatchConfig,
   MatchHandoffPayload,
@@ -243,8 +246,51 @@ export async function fetchHealth(): Promise<ServerHealth> {
     orchestratorMode: String(res.orchestratorMode ?? 'none'),
     onlinePlayers: Number(res.onlinePlayers ?? res.lobbyClients ?? 0) || 0,
     activeRooms: Number(res.activeRooms ?? res.rooms ?? 0) || 0,
+    arenaAvailable: typeof res.arenaAvailable === 'boolean' ? res.arenaAvailable : undefined,
+    arenaActiveRooms: typeof res.arenaActiveRooms === 'number' ? res.arenaActiveRooms : undefined,
     latencyMs,
   };
+}
+
+export async function fetchArenaStatus(): Promise<ArenaStatus> {
+  try {
+    const res = await apiRequest<Record<string, unknown>>('/api/arena/rooms', {
+      method: 'GET',
+      timeoutMs: 5000,
+    });
+    const rawRooms = Array.isArray(res.rooms) ? res.rooms : [];
+    const rooms: ArenaRoomSummary[] = rawRooms.map((item) => {
+      const r = item as Record<string, unknown>;
+      return {
+        code: String(r.code ?? r.roomCode ?? ''),
+        state: String(r.state ?? r.status ?? 'lobby'),
+        players: Number(r.players ?? r.playerCount ?? 0) || 0,
+        maxPlayers: Number(r.maxPlayers ?? 10) || 10,
+        mode: typeof r.mode === 'string' ? r.mode : undefined,
+        duels: typeof r.duels === 'boolean' ? r.duels : undefined,
+      };
+    });
+    const available = typeof res.available === 'boolean' ? res.available : true;
+    const activeRooms =
+      typeof res.activeRooms === 'number' ? res.activeRooms : rooms.length;
+    const onlinePlayers =
+      typeof res.onlinePlayers === 'number'
+        ? res.onlinePlayers
+        : rooms.reduce((sum, r) => sum + r.players, 0);
+    return {
+      available,
+      activeRooms,
+      onlinePlayers,
+      rooms,
+    };
+  } catch {
+    return {
+      available: true,
+      activeRooms: 0,
+      onlinePlayers: 0,
+      rooms: [],
+    };
+  }
 }
 
 export async function fetchRooms(): Promise<CustomRoom[]> {
@@ -584,6 +630,39 @@ export function openDirectEngineMenu(): void {
     // Ignore
   }
   window.location.assign(`${API_BASE}/engine/`);
+}
+
+export function buildKachiArenaUrl(opts: ArenaLaunchOptions): string {
+  const loc = new URL(window.location.href);
+  let dirPath = loc.pathname || '/';
+  if (!dirPath.endsWith('/')) {
+    const lastSeg = dirPath.slice(dirPath.lastIndexOf('/') + 1);
+    if (lastSeg.includes('.')) {
+      dirPath = dirPath.slice(0, dirPath.lastIndexOf('/') + 1);
+    } else {
+      dirPath = `${dirPath}/`;
+    }
+  }
+  const baseDir = `${loc.origin}${dirPath}`;
+  const target = new URL('./arena/', baseDir);
+  const params = target.searchParams;
+  const cleanName = (opts.name || '').trim();
+  if (cleanName) {
+    params.set('name', cleanName);
+  }
+  params.set('mode', opts.mode);
+  params.set('killTarget', String(opts.killTarget));
+  params.set('duels', opts.duels ? '1' : '0');
+  params.set('rpg', opts.rpg ? '1' : '0');
+  params.set('noCd', opts.noCd ? '1' : '0');
+  params.set('pick', opts.pick);
+  params.set('autoCreate', opts.autoCreate ? '1' : '0');
+  params.set('return', opts.returnUrl ?? '../');
+  return target.toString();
+}
+
+export function launchKachiArena(opts: ArenaLaunchOptions): void {
+  window.location.assign(buildKachiArenaUrl(opts));
 }
 
 export function readPostGameSummary(): PostGameSummary | null {

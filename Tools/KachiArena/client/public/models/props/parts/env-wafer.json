@@ -1,0 +1,34 @@
+{
+ "asset": "env-wafer",
+ "note": "Camp-border prop, assembled + animated per part by client/src/render/world/camps.js (instanced). ready mirrors props/ready.json.",
+ "parts": [
+  {
+   "name": "base",
+   "glb": "models/props/env-wafer-base.glb",
+   "ready": true,
+   "motion": {}
+  },
+  {
+   "name": "seams",
+   "glb": "models/props/env-wafer-seams.glb",
+   "ready": true,
+   "motion": {
+    "blink": 0.6
+   },
+   "note": "glow pulse"
+  },
+  {
+   "name": "shard",
+   "glb": "models/props/env-wafer-shard.glb",
+   "ready": true,
+   "motion": {
+    "bob": [
+     0.2,
+     0.27
+    ],
+    "spin": 0.9
+   },
+   "note": "float, spin"
+  }
+ ]
+}

@@ -5,14 +5,17 @@
 # Public URL  : https://www.pcworth.com/kachiwar
 #   - App A (LoL Web Lobby SPA)      -> https://www.pcworth.com/kachiwar/
 #   - App B (UE 5.9 WASM WebGPU)     -> https://www.pcworth.com/kachiwar/engine/
+#   - App C (Kachi Arena 16-Hero)    -> https://www.pcworth.com/kachiwar/arena/
 #   - Real-Time Lobby WebSocket Hub  -> wss://www.pcworth.com/kachiwar/ws-lobby
+#   - Kachi Arena 20-Tick WS Engine  -> wss://www.pcworth.com/kachiwar/arena/ws
 #   - Native UE 5.9 WS-to-UDP Relay  -> wss://www.pcworth.com/kachiwar/udp
 #   - Auth / Matchmaking / Store API -> https://www.pcworth.com/kachiwar/api/*
 #
 # IMPORTANT — Build Context:
 #   `kachiwars-web` builds with `context: ..` (`KachiWarsUE/Tools/`) and
-#   `dockerfile: OnlineServer/Dockerfile` so Stage 1 builds `Tools/LobbyWeb/`
-#   and Stage 2 packages `Tools/OnlineServer/server.mjs` (v2.0.0) + `lobby-dist/`.
+#   `dockerfile: OnlineServer/Dockerfile` so Stage 1 builds `Tools/LobbyWeb/`,
+#   Stage 2 builds `Tools/KachiArena/client/`, and Stage 3 packages
+#   `Tools/OnlineServer/server.mjs` + `arena_bridge.mjs` + `lobby-dist/` + `arena-dist/`.
 #
 # Quick Start 1 — Core Simso Stack (behind existing www.pcworth.com Nginx/Cloudflare):
 #   cd Tools/OnlineServer
@@ -47,7 +50,7 @@ services:
   # ----------------------------------------------------------------------------
   kachiwars-web:
     build:
-      # Build context is KachiWarsUE/Tools/ so both LobbyWeb/ and OnlineServer/ are accessible
+      # Build context is KachiWarsUE/Tools/ so LobbyWeb/, KachiArena/, and OnlineServer/ are accessible
       context: ..
       dockerfile: OnlineServer/Dockerfile
     image: kachiwars-web:latest
@@ -90,6 +93,8 @@ services:
       ROOM_STALE_MS: "${ROOM_STALE_MS:-25000}"
       LOBBY_DIST_DIR: "/app/lobby-dist"
       WASM_DIST_DIR: "/app/wasm-dist"
+      ARENA_DIST_DIR: "/app/arena-dist"
+      ARENA_SERVER_DIR: "/app/kachi-arena/server/src"
       DATA_DIR: "/app/data"
     extra_hosts:
       - "host.docker.internal:host-gateway"

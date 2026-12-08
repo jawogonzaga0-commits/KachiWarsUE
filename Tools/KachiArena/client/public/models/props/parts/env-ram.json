@@ -1,0 +1,27 @@
+{
+ "asset": "env-ram",
+ "note": "Camp-border prop, assembled + animated per part by client/src/render/world/camps.js (instanced). ready mirrors props/ready.json.",
+ "parts": [
+  {
+   "name": "board",
+   "glb": "models/props/env-ram-board.glb",
+   "ready": true,
+   "motion": {}
+  },
+  {
+   "name": "heatspreader",
+   "glb": "models/props/env-ram-heatspreader.glb",
+   "ready": true,
+   "motion": {}
+  },
+  {
+   "name": "ledbar",
+   "glb": "models/props/env-ram-ledbar.glb",
+   "ready": true,
+   "motion": {
+    "blink": 2.5
+   },
+   "note": "glow glitch blink"
+  }
+ ]
+}

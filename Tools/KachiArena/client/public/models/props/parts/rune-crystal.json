@@ -1,0 +1,51 @@
+{
+ "asset": "rune-crystal",
+ "priority": 1,
+ "replaces": "Runes: runes.js makeRune (Octahedron core + wireframe shell + ring)",
+ "parts": [
+  {
+   "name": "base",
+   "concept": "base.png",
+   "glb": "models/props/rune-crystal-base.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 0.3,
+   "motion": {}
+  },
+  {
+   "name": "core",
+   "concept": "core.png",
+   "glb": "models/props/rune-crystal-core.glb",
+   "offset": [
+    0,
+    1.2,
+    0
+   ],
+   "height": 0.9,
+   "motion": {
+    "spin": 1.2,
+    "bob": [
+     0.15,
+     1.6
+    ]
+   }
+  },
+  {
+   "name": "cage",
+   "concept": "cage.png",
+   "glb": "models/props/rune-crystal-cage.glb",
+   "offset": [
+    0,
+    1.2,
+    0
+   ],
+   "height": 1.2,
+   "motion": {
+    "spin": -0.6
+   }
+  }
+ ]
+}

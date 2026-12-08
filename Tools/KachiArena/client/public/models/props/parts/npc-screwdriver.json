@@ -1,0 +1,19 @@
+{
+ "asset": "npc-screwdriver",
+ "priority": 34,
+ "replaces": "shops.js makeProp rico screwdriver",
+ "parts": [
+  {
+   "name": "screwdriver",
+   "concept": "screwdriver.png",
+   "glb": "models/props/npc-screwdriver-screwdriver.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 0.26,
+   "motion": {}
+  }
+ ]
+}

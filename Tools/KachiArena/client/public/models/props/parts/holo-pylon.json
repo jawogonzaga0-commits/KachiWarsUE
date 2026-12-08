@@ -1,0 +1,37 @@
+{
+ "asset": "holo-pylon",
+ "priority": 15,
+ "replaces": "city.js holoScreen (Cylinder + Box strip)",
+ "parts": [
+  {
+   "name": "pillar",
+   "concept": "pillar.png",
+   "glb": "models/props/holo-pylon-pillar.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 12.0,
+   "motion": {}
+  },
+  {
+   "name": "emitter",
+   "concept": "emitter.png",
+   "glb": "models/props/holo-pylon-emitter.glb",
+   "offset": [
+    0,
+    12.4,
+    0
+   ],
+   "height": 0.8,
+   "motion": {
+    "spin": 0.5,
+    "bob": [
+     0.12,
+     1.2
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,11 @@
+<!doctype html><html><head><link rel="icon" href="data:,"></head><body style="margin:0;background:#000"><div id="g"></div>
+<script type="module">
+// Dev-only world-prop capture page (not in the build): ?cam=x,y,z&look=x,y,z
+import { createScene, animateProps } from '/src/render/scene.js';
+const q = new URLSearchParams(location.search);
+const { camera, post } = createScene(document.getElementById('g'));
+const [cx, cy, cz] = (q.get('cam') || '95,18,40').split(',').map(Number), [lx, ly, lz] = (q.get('look') || '110,0,12').split(',').map(Number);
+camera.position.set(cx, cy, cz); camera.userData.target = { x: lx, z: lz }; camera.lookAt(lx, ly, lz);
+let last = performance.now(), n = 0;
+(function loop(now) { animateProps(Math.min(0.05, (now - last) / 1000)); last = now; post.render(); if (++n > 90) window.__ready = true; requestAnimationFrame(loop); })(last);
+</script></body></html>

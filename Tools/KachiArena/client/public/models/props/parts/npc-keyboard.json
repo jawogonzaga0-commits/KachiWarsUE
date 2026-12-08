@@ -1,0 +1,19 @@
+{
+ "asset": "npc-keyboard",
+ "priority": 35,
+ "replaces": "shops.js makeProp ate kb",
+ "parts": [
+  {
+   "name": "keyboard",
+   "concept": "keyboard.png",
+   "glb": "models/props/npc-keyboard-keyboard.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 0.04,
+   "motion": {}
+  }
+ ]
+}

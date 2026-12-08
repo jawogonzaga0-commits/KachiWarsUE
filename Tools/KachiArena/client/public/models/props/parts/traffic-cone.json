@@ -1,0 +1,19 @@
+{
+ "asset": "traffic-cone",
+ "priority": 0.1,
+ "replaces": "city.js cones (Cone + Cylinder)",
+ "parts": [
+  {
+   "name": "cone",
+   "concept": "cone.png",
+   "glb": "models/props/traffic-cone-cone.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 0.8,
+   "motion": {}
+  }
+ ]
+}

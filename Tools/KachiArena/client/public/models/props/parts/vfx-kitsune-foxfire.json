@@ -1,0 +1,39 @@
+{
+ "asset": "vfx-kitsune-foxfire",
+ "replaces": "Kitsune R Nine-Tail Cache: nine foxfires orbit her",
+ "parts": [
+  {
+   "name": "lantern",
+   "concept": "lantern.png",
+   "glb": "models/props/vfx-kitsune-foxfire-lantern.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 0.45,
+   "motion": {
+    "bob": [
+     0.05,
+     2
+    ]
+   },
+   "ready": true
+  },
+  {
+   "name": "flame",
+   "concept": "flame.png",
+   "glb": "models/props/vfx-kitsune-foxfire-flame.glb",
+   "offset": [
+    0,
+    0.3,
+    0
+   ],
+   "height": 0.8,
+   "motion": {
+    "spin": 3
+   },
+   "ready": true
+  }
+ ]
+}

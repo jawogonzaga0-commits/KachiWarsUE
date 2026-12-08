@@ -1,0 +1,2 @@
+{ "asset": "world-rooftop-crown", "replaces": "city.js skyline neon crowns on near-square roofs (code fallback)", "parts": [
+  { "name": "crown-ring", "concept": "art/tripo-src/world/rooftop-kit/crown-ring.png", "glb": "models/props/world-rooftop-crown-ring.glb", "offset": [0, 0, 0], "height": 0.12, "motion": {} } ] }

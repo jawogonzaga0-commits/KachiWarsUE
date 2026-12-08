@@ -1,0 +1,31 @@
+{
+ "asset": "env-fan",
+ "note": "Camp-border prop, assembled + animated per part by client/src/render/world/camps.js (instanced). ready mirrors props/ready.json.",
+ "parts": [
+  {
+   "name": "frame",
+   "glb": "models/props/env-fan-frame.glb",
+   "ready": true,
+   "motion": {},
+   "note": "static"
+  },
+  {
+   "name": "blades",
+   "glb": "models/props/env-fan-blades.glb",
+   "ready": true,
+   "motion": {
+    "spin": 9
+   },
+   "note": "spin"
+  },
+  {
+   "name": "ledring",
+   "glb": "models/props/env-fan-ledring.glb",
+   "ready": true,
+   "motion": {
+    "blink": 1.2
+   },
+   "note": "glow pulse"
+  }
+ ]
+}

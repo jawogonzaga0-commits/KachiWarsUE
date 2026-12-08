@@ -1,0 +1,33 @@
+{
+ "asset": "data-projectile",
+ "priority": 2,
+ "replaces": "actions.js projectile head (Sphere + glow sphere)",
+ "parts": [
+  {
+   "name": "core",
+   "concept": "core.png",
+   "glb": "models/props/data-projectile-core.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 0.4,
+   "motion": {}
+  },
+  {
+   "name": "fins",
+   "concept": "fins.png",
+   "glb": "models/props/data-projectile-fins.glb",
+   "offset": [
+    0,
+    0,
+    -0.15
+   ],
+   "height": 0.35,
+   "motion": {
+    "spin": 8
+   }
+  }
+ ]
+}

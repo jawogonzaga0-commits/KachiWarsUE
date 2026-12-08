@@ -1,0 +1,19 @@
+{
+ "asset": "npc-gpu",
+ "priority": 32,
+ "replaces": "shops.js makeProp jun gpu",
+ "parts": [
+  {
+   "name": "gpu",
+   "concept": "gpu.png",
+   "glb": "models/props/npc-gpu-gpu.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 0.1,
+   "motion": {}
+  }
+ ]
+}

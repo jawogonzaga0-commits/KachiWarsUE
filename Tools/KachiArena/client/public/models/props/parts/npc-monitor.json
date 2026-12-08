@@ -1,0 +1,19 @@
+{
+ "asset": "npc-monitor",
+ "priority": 33,
+ "replaces": "shops.js makeProp ate monitor",
+ "parts": [
+  {
+   "name": "monitor",
+   "concept": "monitor.png",
+   "glb": "models/props/npc-monitor-monitor.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 0.32,
+   "motion": {}
+  }
+ ]
+}

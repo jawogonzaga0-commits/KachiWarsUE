@@ -1,0 +1,56 @@
+{
+ "asset": "vfx-rewind-clock",
+ "replaces": "Rewind W save point / F: clock dial with hands spinning backwards",
+ "parts": [
+  {
+   "name": "dial",
+   "concept": "dial.png",
+   "glb": "models/props/vfx-rewind-clock-dial.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 2,
+   "motion": {},
+   "ready": true,
+   "pivot": "center"
+  },
+  {
+   "name": "hour-hand",
+   "concept": "hour-hand.png",
+   "glb": "models/props/vfx-rewind-clock-hour-hand.glb",
+   "offset": [
+    0,
+    0,
+    0.05
+   ],
+   "height": 0.5,
+   "motion": {},
+   "ready": true,
+   "rot": [
+    0,
+    0,
+    1.5708
+   ]
+  },
+  {
+   "name": "minute-hand",
+   "concept": "minute-hand.png",
+   "glb": "models/props/vfx-rewind-clock-minute-hand.glb",
+   "offset": [
+    0,
+    0,
+    0.08
+   ],
+   "height": 0.8,
+   "motion": {},
+   "ready": true,
+   "rot": [
+    0,
+    0,
+    1.5708
+   ]
+  }
+ ]
+}

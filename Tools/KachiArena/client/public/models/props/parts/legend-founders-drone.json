@@ -1,0 +1,40 @@
+{
+ "asset": "legend-founders-drone",
+ "priority": 28,
+ "replaces": "creeps.js fallback for legend-founders-drone",
+ "parts": [
+  {
+   "name": "body",
+   "concept": "body.png",
+   "glb": "models/props/legend-founders-drone-body.glb",
+   "offset": [
+    0,
+    1.4,
+    0
+   ],
+   "height": 0.6,
+   "motion": {
+    "bob": [
+     0.15,
+     1.1
+    ]
+   },
+   "ready": true
+  },
+  {
+   "name": "rotor",
+   "concept": "rotor.png",
+   "glb": "models/props/legend-founders-drone-rotor.glb",
+   "offset": [
+    0,
+    1.75,
+    0
+   ],
+   "height": 0.15,
+   "motion": {
+    "spin": 25
+   },
+   "ready": true
+  }
+ ]
+}

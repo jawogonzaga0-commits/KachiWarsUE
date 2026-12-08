@@ -1,0 +1,21 @@
+{
+ "asset": "env-webcam",
+ "note": "Camp-border prop, assembled + animated per part by client/src/render/world/camps.js (instanced). ready mirrors props/ready.json.",
+ "parts": [
+  {
+   "name": "body",
+   "glb": "models/props/env-webcam-body.glb",
+   "ready": true,
+   "motion": {}
+  },
+  {
+   "name": "lens",
+   "glb": "models/props/env-webcam-lens.glb",
+   "ready": true,
+   "motion": {
+    "blink": 0.7
+   },
+   "note": "glow blink, looks around"
+  }
+ ]
+}

@@ -1,0 +1,41 @@
+{
+ "asset": "legend-gpu-drones",
+ "priority": 20,
+ "replaces": "legends.js GPU King drones (Box + Torus)",
+ "parts": [
+  {
+   "name": "drone",
+   "concept": "drone.png",
+   "glb": "models/props/legend-gpu-drones-drone.glb",
+   "offset": [
+    1.6,
+    3.2,
+    0
+   ],
+   "height": 0.4,
+   "motion": {
+    "spin": 1.5,
+    "bob": [
+     0.15,
+     1.2
+    ]
+   },
+   "ready": true
+  },
+  {
+   "name": "fan",
+   "concept": "fan.png",
+   "glb": "models/props/legend-gpu-drones-fan.glb",
+   "offset": [
+    1.6,
+    3.05,
+    0
+   ],
+   "height": 0.1,
+   "motion": {
+    "spin": 20
+   },
+   "ready": true
+  }
+ ]
+}

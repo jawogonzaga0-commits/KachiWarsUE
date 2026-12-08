@@ -1,0 +1,19 @@
+{
+ "asset": "store-podium",
+ "replaces": "city.js store() window podium PCs",
+ "parts": [
+  {
+   "name": "podium-pc",
+   "concept": "art/tripo-src/world/store-shell/podium-pc.png",
+   "glb": "models/props/world-store-podium-pc.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 2.4,
+   "motion": {},
+   "ready": true
+  }
+ ]
+}

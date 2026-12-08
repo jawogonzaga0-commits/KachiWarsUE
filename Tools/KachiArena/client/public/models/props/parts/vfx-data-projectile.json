@@ -1,0 +1,8 @@
+{
+ "asset": "vfx-data-projectile",
+ "replaces": "actions.js followProj head (Sphere + glow sphere); concepts art/tripo-src/vfx/data-projectile",
+ "parts": [
+  { "name": "core", "concept": "core.png", "glb": "models/props/vfx-data-projectile-core.glb", "offset": [0, -0.2, 0], "height": 0.4, "motion": {} },
+  { "name": "fins", "concept": "fins.png", "glb": "models/props/vfx-data-projectile-fins.glb", "offset": [0, -0.25, 0], "height": 0.35, "motion": { "spin": 8 } }
+ ]
+}

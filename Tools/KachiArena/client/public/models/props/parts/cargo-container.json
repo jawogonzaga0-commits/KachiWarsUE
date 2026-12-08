@@ -1,0 +1,19 @@
+{
+ "asset": "cargo-container",
+ "priority": 0.3,
+ "replaces": "city.js containers (Box)",
+ "parts": [
+  {
+   "name": "container",
+   "concept": "container.png",
+   "glb": "models/props/cargo-container-container.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 2.6,
+   "motion": {}
+  }
+ ]
+}

@@ -1,0 +1,38 @@
+{
+ "asset": "env-pcb",
+ "note": "Camp-border prop, assembled + animated per part by client/src/render/world/camps.js (instanced). ready mirrors props/ready.json.",
+ "parts": [
+  {
+   "name": "board",
+   "glb": "models/props/env-pcb-board.glb",
+   "ready": true,
+   "motion": {}
+  },
+  {
+   "name": "chip",
+   "glb": "models/props/env-pcb-chip.glb",
+   "ready": true,
+   "motion": {
+    "bob": [
+     0.12,
+     0.27
+    ],
+    "spin": 0.6
+   },
+   "note": "hover, slow spin"
+  },
+  {
+   "name": "chipglow",
+   "glb": "models/props/env-pcb-chipglow.glb",
+   "ready": true,
+   "motion": {
+    "bob": [
+     0.12,
+     0.27
+    ],
+    "blink": 1.6
+   },
+   "note": "glow hover"
+  }
+ ]
+}

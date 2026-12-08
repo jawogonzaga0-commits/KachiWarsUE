@@ -1,0 +1,18 @@
+{
+ "asset": "env-heatsink",
+ "note": "Camp-border prop, assembled + animated per part by client/src/render/world/camps.js (instanced). ready mirrors props/ready.json.",
+ "parts": [
+  {
+   "name": "base",
+   "glb": "models/props/env-heatsink-base.glb",
+   "ready": true,
+   "motion": {}
+  },
+  {
+   "name": "fins",
+   "glb": "models/props/env-heatsink-fins.glb",
+   "ready": true,
+   "motion": {}
+  }
+ ]
+}

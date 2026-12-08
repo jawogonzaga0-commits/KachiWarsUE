@@ -14,9 +14,11 @@ node_modules/
 Tools/OnlineServer/wasm-dist/*
 !Tools/OnlineServer/wasm-dist/.gitkeep
 
-# Runtime OnlineServer persisted user/match data & LobbyWeb node_modules
+# Runtime OnlineServer persisted user/match data & web build node_modules/dist
 Tools/OnlineServer/data/
 Tools/LobbyWeb/node_modules/
+Tools/KachiArena/node_modules/
+Tools/KachiArena/client/dist/
 
 # Unrelated starter template folder
 MyProject2/

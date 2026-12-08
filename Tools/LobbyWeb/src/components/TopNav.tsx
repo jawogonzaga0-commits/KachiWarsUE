@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   Coins,
+  Flame,
   Gem,
   History,
   LogOut,
@@ -11,12 +12,14 @@ import {
   Users,
 } from 'lucide-react';
 import { getHeroById, getRankDisplay } from '../data/heroes';
-import type { MainTab, UserProfile } from '../types';
+import type { MainTab, PlayEngineMode, UserProfile } from '../types';
 
 interface TopNavProps {
   user: UserProfile;
   favoriteHeroId: string;
   activeTab: MainTab;
+  playMode: PlayEngineMode;
+  arenaActiveRooms: number;
   inChampSelect: boolean;
   searching: boolean;
   queueSeconds: number;
@@ -24,6 +27,7 @@ interface TopNavProps {
   latencyMs: number;
   onlineCount: number;
   onSelectTab: (tab: MainTab) => void;
+  onSelectArena: () => void;
   onPlayButtonClick: () => void;
   onSignOut: () => void;
   onToggleSidebar: () => void;
@@ -39,6 +43,8 @@ export const TopNav: React.FC<TopNavProps> = ({
   user,
   favoriteHeroId,
   activeTab,
+  playMode,
+  arenaActiveRooms,
   inChampSelect,
   searching,
   queueSeconds,
@@ -46,12 +52,15 @@ export const TopNav: React.FC<TopNavProps> = ({
   latencyMs,
   onlineCount,
   onSelectTab,
+  onSelectArena,
   onPlayButtonClick,
   onSignOut,
   onToggleSidebar,
 }) => {
   const hero = getHeroById(favoriteHeroId);
   const rank = getRankDisplay(user.mmr, user.rank);
+  const isArenaActive = activeTab === 'play' && !inChampSelect && playMode === 'arena' && !searching;
+  const isHomeActive = activeTab === 'play' && !inChampSelect && (playMode === 'ue' || searching);
 
   return (
     <header className="kw-topbar">
@@ -59,11 +68,11 @@ export const TopNav: React.FC<TopNavProps> = ({
       <div className="kw-topbar-left">
         <div
           className="kw-brand"
-          onClick={() => onSelectTab('play')}
+          onClick={onPlayButtonClick}
           role="button"
           tabIndex={0}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') onSelectTab('play');
+            if (e.key === 'Enter' || e.key === ' ') onPlayButtonClick();
           }}
         >
           <img src="./brand/pcw_mark.png" alt="PC Worth" className="kw-brand-mark" />
@@ -89,10 +98,22 @@ export const TopNav: React.FC<TopNavProps> = ({
         <nav className="kw-nav-tabs" aria-label="Primary Navigation">
           <button
             type="button"
-            className={`kw-nav-tab ${activeTab === 'play' && !inChampSelect ? 'active' : ''}`}
+            className={`kw-nav-tab ${isHomeActive ? 'active' : ''}`}
             onClick={() => onSelectTab('play')}
           >
             <Swords size={15} /> HOME / PLAY
+          </button>
+          <button
+            type="button"
+            className={`kw-nav-tab kw-nav-tab-arena ${isArenaActive ? 'active' : ''}`}
+            onClick={onSelectArena}
+            title="Jump to Kachi Arena · 16-Hero Instant 3D Browser Brawl"
+          >
+            <Flame size={15} />
+            <span>KACHI ARENA</span>
+            <span className="kw-nav-arena-badge">
+              {arenaActiveRooms > 0 ? `${arenaActiveRooms} LIVE` : 'NEW'}
+            </span>
           </button>
           <button
             type="button"

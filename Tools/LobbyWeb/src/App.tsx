@@ -10,6 +10,7 @@ import {
   buyStoreItem,
   clearAuthSession,
   clearPostGameSummary,
+  fetchArenaStatus,
   fetchHealth,
   fetchMatchHistory,
   fetchProfile,
@@ -21,6 +22,7 @@ import {
   getSavedUser,
   handoffToEngine,
   joinMatchmaking,
+  launchKachiArena,
   launchPracticeEngine,
   leaveMatchmaking,
   lockHeroApi,
@@ -33,6 +35,8 @@ import {
 } from './services/api';
 import { LobbySocketClient } from './services/lobbySocket';
 import type {
+  ArenaConfig,
+  ArenaStatus,
   ChampSelectPlayer,
   ChampSelectSession,
   ChatMessage,
@@ -42,6 +46,7 @@ import type {
   MatchHandoffPayload,
   MatchHistoryEntry,
   OnlinePlayerPresence,
+  PlayEngineMode,
   PostGameSummary,
   ServerHealth,
   StoreItem,
@@ -111,6 +116,8 @@ export const App: React.FC = () => {
   const [favoriteHeroId, setFavoriteHeroId] = useState<string>(() => getSavedFavoriteHero());
 
   const [activeTab, setActiveTab] = useState<MainTab>('play');
+  const [playMode, setPlayMode] = useState<PlayEngineMode>('arena');
+  const [arenaFocusSignal, setArenaFocusSignal] = useState(0);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   // Server health & WebSocket connectivity
@@ -135,9 +142,16 @@ export const App: React.FC = () => {
   const [lockingHero, setLockingHero] = useState(false);
   const [pendingHandoff, setPendingHandoff] = useState<MatchHandoffPayload | null>(null);
 
-  // Rooms, Store, History, Post-Game
+  // Rooms, Arena Status, Store, History, Post-Game
   const [rooms, setRooms] = useState<CustomRoom[]>([]);
   const [roomsLoading, setRoomsLoading] = useState(false);
+  const [arenaStatus, setArenaStatus] = useState<ArenaStatus>({
+    available: true,
+    activeRooms: 0,
+    onlinePlayers: 0,
+    rooms: [],
+  });
+  const [arenaLoading, setArenaLoading] = useState(false);
   const [storeItems, setStoreItems] = useState<StoreItem[]>(FALLBACK_STORE_ITEMS);
   const [storeFromServer, setStoreFromServer] = useState(false);
   const [buyingItemId, setBuyingItemId] = useState<string | null>(null);
@@ -270,6 +284,18 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  const refreshArenaStatus = useCallback(async () => {
+    setArenaLoading(true);
+    try {
+      const status = await fetchArenaStatus();
+      setArenaStatus(status);
+    } catch {
+      // Non-fatal
+    } finally {
+      setArenaLoading(false);
+    }
+  }, []);
+
   const refreshHistory = useCallback(async () => {
     if (!token) return;
     setHistoryLoading(true);
@@ -302,6 +328,7 @@ export const App: React.FC = () => {
     if (!token || !user) return;
     refreshProfile();
     refreshRooms();
+    refreshArenaStatus();
     refreshHistory();
     fetchStoreItems(token).then(({ items, fromServer }) => {
       setStoreItems(items);
@@ -309,14 +336,15 @@ export const App: React.FC = () => {
     });
   }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Periodic room refresh while on Play tab
+  // Periodic room & Kachi Arena status refresh while on Play tab
   useEffect(() => {
     if (!token || activeTab !== 'play' || champSession) return;
     const id = window.setInterval(() => {
       refreshRooms();
+      refreshArenaStatus();
     }, 6000);
     return () => window.clearInterval(id);
-  }, [token, activeTab, champSession, refreshRooms]);
+  }, [token, activeTab, champSession, refreshRooms, refreshArenaStatus]);
 
   // Real-time /ws-lobby WebSocket connection
   useEffect(() => {
@@ -461,6 +489,7 @@ export const App: React.FC = () => {
 
   const handleFindMatch = async () => {
     if (!user) return;
+    setPlayMode('ue');
     setQueueSeconds(0);
     setQueuePlayers(1);
     setSearching(true);
@@ -589,6 +618,16 @@ export const App: React.FC = () => {
     } finally {
       setLockingHero(false);
     }
+  };
+
+  const handleLaunchKachiArena = (arenaConfig: ArenaConfig, autoCreate: boolean) => {
+    if (!user) return;
+    launchKachiArena({
+      ...arenaConfig,
+      name: user.username,
+      autoCreate,
+      returnUrl: '../',
+    });
   };
 
   const handleJoinCustomRoom = (room: CustomRoom, spectator: boolean) => {
@@ -737,6 +776,8 @@ export const App: React.FC = () => {
         user={user}
         favoriteHeroId={favoriteHeroId}
         activeTab={activeTab}
+        playMode={playMode}
+        arenaActiveRooms={arenaStatus.activeRooms}
         inChampSelect={showChampSelect}
         searching={searching}
         queueSeconds={queueSeconds}
@@ -746,6 +787,17 @@ export const App: React.FC = () => {
         onSelectTab={(tab) => {
           if (postGameSummary) clearPostGameUrlAndClose();
           setActiveTab(tab);
+          if (tab === 'play') {
+            setPlayMode('ue');
+          }
+        }}
+        onSelectArena={() => {
+          if (postGameSummary) clearPostGameUrlAndClose();
+          setActiveTab('play');
+          if (!searching) {
+            setPlayMode('arena');
+            setArenaFocusSignal((n) => n + 1);
+          }
         }}
         onPlayButtonClick={() => {
           if (postGameSummary) clearPostGameUrlAndClose();
@@ -787,6 +839,13 @@ export const App: React.FC = () => {
               favoriteHeroId={favoriteHeroId}
               config={matchConfig}
               onConfigChange={setMatchConfig}
+              playMode={playMode}
+              onPlayModeChange={setPlayMode}
+              arenaStatus={arenaStatus}
+              arenaLoading={arenaLoading}
+              onRefreshArena={refreshArenaStatus}
+              onLaunchArena={handleLaunchKachiArena}
+              arenaFocusSignal={arenaFocusSignal}
               searching={searching}
               queueSeconds={queueSeconds}
               queuePlayers={queuePlayers}

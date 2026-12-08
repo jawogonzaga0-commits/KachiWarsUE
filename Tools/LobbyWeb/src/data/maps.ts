@@ -1,4 +1,4 @@
-import type { MapId } from '../types';
+import type { ArenaConfig, MapId } from '../types';
 
 export interface MapDef {
   id: MapId;
@@ -38,9 +38,97 @@ export const MAPS: MapDef[] = [
   },
 ];
 
+export interface ArenaPresetDef {
+  id: 'brawl' | 'kills' | 'score' | 'rpg';
+  name: string;
+  badge: string;
+  subtitle: string;
+  config: ArenaConfig;
+}
+
+export const DEFAULT_ARENA_CONFIG: ArenaConfig = {
+  mode: 'kills',
+  killTarget: 30,
+  duels: true,
+  rpg: false,
+  noCd: false,
+  pick: 'normal',
+};
+
+export const KACHI_ARENA_PRESETS: ArenaPresetDef[] = [
+  {
+    id: 'brawl',
+    name: 'KachiWar Brawl',
+    badge: 'SIGNATURE',
+    subtitle: 'Kills 30 + 5-Min 1v1 Duels ON — signature mode!',
+    config: {
+      mode: 'kills',
+      killTarget: 30,
+      duels: true,
+      rpg: false,
+      noCd: false,
+      pick: 'normal',
+    },
+  },
+  {
+    id: 'kills',
+    name: 'Kill Race',
+    badge: 'CLASSIC FoC',
+    subtitle: 'First to 30 Kills, Classic FoC',
+    config: {
+      mode: 'kills',
+      killTarget: 30,
+      duels: false,
+      rpg: false,
+      noCd: false,
+      pick: 'normal',
+    },
+  },
+  {
+    id: 'score',
+    name: 'Score Battle',
+    badge: '24-MIN POINTS',
+    subtitle: '24-Min Points · Bosses & Duels',
+    config: {
+      mode: 'score',
+      killTarget: 30,
+      duels: true,
+      rpg: false,
+      noCd: false,
+      pick: 'normal',
+    },
+  },
+  {
+    id: 'rpg',
+    name: 'RPG Overdrive',
+    badge: 'LVL 100 CAP',
+    subtitle: 'Level 100 Cap + Fast Action',
+    config: {
+      mode: 'kills',
+      killTarget: 50,
+      duels: true,
+      rpg: true,
+      noCd: false,
+      pick: 'normal',
+    },
+  },
+];
+
+export const KACHI_ARENA_HIGHLIGHTS: string[] = [
+  '16 Original Kachi Heroes',
+  'Rank-4 Evolved Skills',
+  'Awakening (D) & Secret Ult (F)',
+  'Evolving Top Boss & Guardians',
+  'AI Bots Supported',
+  'Instant Load (No Wasm Wait)',
+];
+
 export function formatMapName(mapName?: string, uppercase = true): string {
   const raw = String(mapName || 'L_Arena');
   const low = raw.toLowerCase();
+  if (low.includes('kachi_arena') || low.includes('kachi-arena')) {
+    return uppercase ? 'KACHI ARENA' : 'Kachi Arena';
+  }
   if (low.includes('skybridge')) {
     return uppercase ? 'SKYBRIDGE ARAM' : 'Skybridge ARAM';
   }

@@ -239,7 +239,46 @@ export interface ServerHealth {
   orchestratorMode?: string;
   onlinePlayers?: number;
   activeRooms?: number;
+  arenaAvailable?: boolean;
+  arenaActiveRooms?: number;
   latencyMs: number;
 }
+
+export type ArenaMode = 'kills' | 'score';
+export type ArenaKillTarget = 20 | 30 | 50 | 100;
+export type ArenaPickMode = 'normal' | 'random' | 'select';
+
+export interface ArenaRoomSummary {
+  code: string;
+  state: string;
+  players: number;
+  maxPlayers: number;
+  mode?: string;
+  duels?: boolean;
+}
+
+export interface ArenaStatus {
+  available: boolean;
+  activeRooms: number;
+  onlinePlayers: number;
+  rooms: ArenaRoomSummary[];
+}
+
+export interface ArenaConfig {
+  mode: ArenaMode;
+  killTarget: ArenaKillTarget;
+  duels: boolean;
+  rpg: boolean;
+  noCd: boolean;
+  pick: ArenaPickMode;
+}
+
+export interface ArenaLaunchOptions extends ArenaConfig {
+  name: string;
+  autoCreate?: boolean;
+  returnUrl?: string;
+}
+
+export type PlayEngineMode = 'arena' | 'ue';
 
 export type MainTab = 'play' | 'champions' | 'store' | 'history';

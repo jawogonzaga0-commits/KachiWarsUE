@@ -1,0 +1,31 @@
+{
+ "asset": "planter",
+ "priority": 8,
+ "replaces": "city.js planters (2 Box)",
+ "parts": [
+  {
+   "name": "box",
+   "concept": "box.png",
+   "glb": "models/props/planter-box.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 0.6,
+   "motion": {}
+  },
+  {
+   "name": "hedge",
+   "concept": "hedge.png",
+   "glb": "models/props/planter-hedge.glb",
+   "offset": [
+    0,
+    0.6,
+    0
+   ],
+   "height": 0.6,
+   "motion": {}
+  }
+ ]
+}

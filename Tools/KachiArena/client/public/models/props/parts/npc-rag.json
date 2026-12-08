@@ -1,0 +1,19 @@
+{
+ "asset": "npc-rag",
+ "priority": 31,
+ "replaces": "shops.js makeProp mika rag",
+ "parts": [
+  {
+   "name": "rag",
+   "concept": "rag.png",
+   "glb": "models/props/npc-rag-rag.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 0.04,
+   "motion": {}
+  }
+ ]
+}

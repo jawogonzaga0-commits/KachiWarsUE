@@ -1,0 +1,29 @@
+{
+ "asset": "vfx-paste-syringe",
+ "parts": [
+  {
+   "name": "body",
+   "concept": "body.png",
+   "glb": "models/props/vfx-paste-syringe-body.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 0.8,
+   "motion": {}
+  },
+  {
+   "name": "plunger",
+   "concept": "plunger.png",
+   "glb": "models/props/vfx-paste-syringe-plunger.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 0.4,
+   "motion": {}
+  }
+ ]
+}

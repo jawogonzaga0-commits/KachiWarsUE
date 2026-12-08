@@ -1,0 +1,31 @@
+{
+ "asset": "street-lamp",
+ "priority": 4,
+ "replaces": "city.js street lamps (Cylinder + 2 Box)",
+ "parts": [
+  {
+   "name": "pole",
+   "concept": "pole.png",
+   "glb": "models/props/street-lamp-pole.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 6.2,
+   "motion": {}
+  },
+  {
+   "name": "head",
+   "concept": "head.png",
+   "glb": "models/props/street-lamp-head.glb",
+   "offset": [
+    0,
+    6.0,
+    -0.9
+   ],
+   "height": 0.6,
+   "motion": {}
+  }
+ ]
+}

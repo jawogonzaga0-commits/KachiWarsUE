@@ -1,0 +1,31 @@
+{
+ "asset": "vfx-ribbon-hook",
+ "parts": [
+  {
+   "name": "blade",
+   "concept": "blade.png",
+   "glb": "models/props/vfx-ribbon-hook-blade.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 0.5,
+   "motion": {}
+  },
+  {
+   "name": "knot",
+   "concept": "knot.png",
+   "glb": "models/props/vfx-ribbon-hook-knot.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 0.3,
+   "motion": {
+    "spin": 4
+   }
+  }
+ ]
+}

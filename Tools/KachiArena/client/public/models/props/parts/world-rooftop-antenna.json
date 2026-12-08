@@ -1,0 +1,1 @@
+{ "asset": "world-rooftop-antenna", "replaces": "city.js (world agent) code fallback", "parts": [ { "name": "antenna-mast", "concept": "art/tripo-src/world/rooftop-kit/antenna-mast.png", "glb": "models/props/world-rooftop-antenna-mast.glb", "offset": [0, 0, 0], "height": 6, "motion": {} } ] }

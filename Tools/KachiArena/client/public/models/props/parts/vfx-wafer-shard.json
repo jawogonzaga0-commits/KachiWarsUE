@@ -1,0 +1,19 @@
+{
+ "asset": "vfx-wafer-shard",
+ "parts": [
+  {
+   "name": "shard",
+   "concept": "shard.png",
+   "glb": "models/props/vfx-wafer-shard-shard.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 0.6,
+   "motion": {
+    "spin": 3
+   }
+  }
+ ]
+}

@@ -1,0 +1,107 @@
+/* Astra HUD skin (PC-hardware: brushed steel, smoked acrylic, circuit traces). Pieces: /ui/astra/*.png (concepts in D:/kachi-tmp/hudart).
+   Skin only: every element, text and behaviour comes from hud.js / console.js / controls.js. No yellow/gold. */
+:root { --ua: url(./ui/astra/); }
+
+/* bottom console: steel base strip + acrylic panel per section */
+#hud #console { background:url(./ui/astra/console-base.png) center bottom / 100% 34px no-repeat, linear-gradient(180deg, rgba(10,20,46,.82), rgba(5,11,29,.94));
+  border:0; border-radius:0; box-shadow:0 -10px 40px rgba(0,0,0,.5); }
+#hud #console::before { display:none; }
+#hud .c-hero, #hud .c-stats, #hud .c-inv, #hud .c-cmd { background:none; border-radius:0; border-style:solid; border-width:16px;
+  border-image:url(./ui/astra/panel.png) 128 fill / 16px / 0 stretch; padding:2px; }
+#hud .c-stats { padding:0 4px; gap:6px; }
+#hud .c-map { background:#060d22; border-radius:0; border-style:solid; border-width:18px; padding:0;
+  border-image:url(./ui/astra/minimap-frame.png) 70 / 18px / 0 stretch; }
+#hud #minimap { border-radius:0; }
+
+/* portrait: heatsink frame over the image */
+#hud .c-port { border-radius:0; overflow:visible; }
+#hud .c-port::before { content:''; position:absolute; inset:-6px -9px; z-index:2; pointer-events:none;
+  border-style:solid; border-width:18px 20px; border-image:url(./ui/astra/portrait-frame.png) 76 84 / 18px 20px / 0 stretch; }
+#hud .c-port img { border-radius:2px; }
+#hud .c-port .c-lvl { z-index:3; }
+
+/* HP / MP bars: steel capsule frame */
+#hud .vbar { border:0; border-radius:3px; background:#060d22; overflow:visible; }
+#hud .vbar::after { content:''; position:absolute; inset:-3px -4px; pointer-events:none; z-index:1;
+  border-style:solid; border-width:6px 18px; border-image:url(./ui/astra/bar-frame.png) 12 66 / 6px 18px / 0 stretch; }
+#hud .vbar i { border-radius:2px; } #hud .vbar .v, #hud .vbar .rg { z-index:2; }
+#hud .xpbar { border:0; border-radius:0; overflow:visible; }
+#hud .xpbar::after { content:''; position:absolute; inset:-3px -4px; pointer-events:none;
+  border-style:solid; border-width:6px 16px; border-image:url(./ui/astra/bar-frame.png) 12 66 / 6px 16px / 0 stretch; }
+
+/* stat cells + attributes: small acrylic item sockets */
+#hud .sc { border:0; border-radius:0; background:none; border-style:solid; border-width:6px; border-image:url(./ui/astra/slot-item.png) 30 fill / 6px / 0 stretch; padding:1px 6px; }
+#hud .sc:hover { filter:drop-shadow(0 0 4px #3fd6ff); }
+
+/* item slots: RAM/M.2 bay sockets */
+#hud #items .islot { border:0; border-radius:0; overflow:visible; background:url(./ui/astra/slot-item.png) center / 100% 100% no-repeat; }
+#hud #items .islot.empty { background:url(./ui/astra/slot-item.png) center / 100% 100% no-repeat; }
+#hud #items .islot > span { inset:4px; position:absolute !important; width:auto !important; height:auto !important; }
+#hud #items .islot .hk { z-index:3; }
+
+/* skill slots: steel frame over the icon, crimson for the ultimate */
+#hud #abil .slot { border:0; border-radius:0; box-shadow:none; background:#0b1530; }
+#hud #abil .slot::before { content:''; position:absolute; inset:-5px; z-index:3; pointer-events:none;
+  border-style:solid; border-width:12px; border-image:url(./ui/astra/slot-skill.png) 32 / 12px / 0 stretch; }
+#hud #abil .slot[data-s=R]::before, #hud #abil .slot.evolved::before { border-image:url(./ui/astra/slot-skill-ult.png) 38 / 12px / 0 stretch; }
+#hud #abil .slot .ic, #hud #abil .slot .cd { border-radius:0; }
+#hud #abil .slot kbd, #hud #abil .slot .mana, #hud #abil .slot .t, #hud #abil .slot .pips { z-index:4; }
+#hud #abil .slot .lvup { z-index:5; }
+#hud #abil .slot.learn { animation:none; }
+#hud #abil .slot.learn::before { animation:cPulse 1.4s ease-in-out infinite; filter:drop-shadow(0 0 6px #3fd6ff); }
+#hud #abil .slot:hover::before { filter:brightness(1.4); }
+
+/* +STATS (cyan acrylic) / STASH (crimson acrylic) buttons */
+#hud #abil > button { border:0; border-radius:0; box-shadow:none; background:none; border-style:solid; border-width:12px;
+  border-image:url(./ui/astra/btn-cyan.png) 42 fill / 12px / 0 stretch; color:#fff; text-shadow:0 1px 3px #000; }
+#hud #abil > button.stats-btn:not(.can) { filter:saturate(.35) brightness(.7); }
+#hud #abil > button.stats-btn.can { animation:none; filter:drop-shadow(0 0 6px #3fd6ff); }
+#hud #abil > #stashBtn { border-image:url(./ui/astra/btn-red.png) 46 52 fill / 12px / 0 stretch; }
+#hud #abil > button:hover { filter:brightness(1.2); }
+
+/* top: score plaque, resource plates, team strip */
+#hud #score.panel { background:none; border:0; border-radius:0; border-style:solid; border-width:10px 46px;
+  border-image:url(./ui/astra/plaque-top.png) 30 188 fill / 10px 46px / 0 stretch; padding:0 6px; }
+#hud #topres > div { background:none; border:0; border-radius:0; border-style:solid; border-width:6px 16px; padding:0 2px;
+  border-image:url(./ui/astra/plate-top.png) 28 82 fill / 6px 16px / 0 stretch; }
+#hud #teamBar .tm { border:0; border-radius:0; overflow:visible; }
+#hud #teamBar .tm::after { content:''; position:absolute; inset:-3px; pointer-events:none; z-index:2;
+  border-style:solid; border-width:8px; border-image:url(./ui/astra/slot-skill.png) 32 / 8px / 0 stretch; }
+#hud #teamBar .tm.me::after { filter:drop-shadow(0 0 4px #3fe6ff); }
+#hud #teamBar .tm .lv, #hud #teamBar .tm .rs { z-index:3; }
+
+/* tooltips, popups, buyback, shop, scoreboard, help/settings, selection card */
+#hud #skillTip, body #itemTip, body #selPanel, body #scoreboard, body #helpOv .box, #hud #allyTp.panel {
+  background:none; border:0; border-radius:0; box-shadow:0 12px 40px rgba(0,0,0,.5); border-style:solid; border-width:18px 22px;
+  border-image:url(./ui/astra/tooltip.png) 66 96 fill / 18px 22px / 0 stretch; }
+#hud #skillTip, #itemTip { padding:2px 4px; }
+#hud #shop { border-radius:0; border-style:solid; border-width:22px; border-image:url(./ui/astra/panel.png) 128 fill / 22px / 0 stretch; background:none; }
+#hud #buyback button { background:none; border:0; border-radius:0; border-style:solid; border-width:14px 18px; padding:0 8px;
+  border-image:url(./ui/astra/btn-red.png) 46 52 fill / 14px 18px / 0 stretch; text-shadow:0 1px 3px #000; }
+#hud #buyback > span { display:inline-block; margin-top:2px; padding:0 8px; border-style:solid; border-width:5px 14px;
+  border-image:url(./ui/astra/plate-top.png) 28 82 fill / 5px 14px / 0 stretch; }
+
+/* lobby / hero select glass cards */
+#lobby .glass { background:none; border:0; border-radius:0; backdrop-filter:none; border-style:solid; border-width:22px;
+  border-image:url(./ui/astra/panel.png) 128 fill / 22px / 0 stretch; }
+/* stats block fit */
+#hud .c-stats { border-width:12px; }
+#hud .sc { border-width:4px; padding:0 6px; }
+#hud .sgrid { gap:4px; }
+
+/* hero select strip: thumbnail as a left portrait, name to its right, PICKED tag in the top-right corner */
+#lobby .hstrip .hport { right:auto; width:38%; }
+#lobby .hstrip .hport img.hthumb { object-position:50% 22%; }
+#lobby .hstrip .hmeta { left:38%; padding:4px 8px; top:0; background:linear-gradient(90deg, rgba(13,27,61,.92), rgba(13,27,61,.6)); }
+#lobby .hstrip .hcard.sel::after { left:auto; right:6px; top:3px; z-index:3; font-size:8px; padding:1px 5px; }
+
+/* top-right: sound controls sit below the resource plates instead of over them */
+#ka-audio { top:46px !important; }
+#helpBtn { top:84px !important; }
+/* hero strip: centre each bust thumb on the eyes (eyes sit ~48% down the square Astra thumbs), slight zoom; names fit the card */
+#lobby .hstrip .hport img.hthumb { object-position:50% 46%; scale:1.35; transform-origin:50% 48%; }
+#lobby .hstrip .hname { font-size:clamp(9px, .7vw, 15px); letter-spacing:0; white-space:nowrap; min-width:0; }
+#lobby .hstrip .hmeta { gap:4px; padding:4px 6px; }
+#lobby .hstrip .hname { font-size:clamp(8px, .64vw, 15px); }
+#lobby .hstrip .hcard.sel::after { right:auto; left:4px; top:auto; bottom:3px; font-size:7px; letter-spacing:1px; } /* tag sits on the thumbnail, never on the name */
+@media (max-width: 1500px) { #lobby .hstrip .hrole .role-ic { display:none; } }

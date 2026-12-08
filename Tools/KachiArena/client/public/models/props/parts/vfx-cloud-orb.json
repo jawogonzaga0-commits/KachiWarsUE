@@ -1,0 +1,39 @@
+{
+ "asset": "vfx-cloud-orb",
+ "replaces": "Cloud R Server Mirror: cloud orb floating over the shielded ally",
+ "parts": [
+  {
+   "name": "core",
+   "concept": "core.png",
+   "glb": "models/props/vfx-cloud-orb-core.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 0.7,
+   "motion": {
+    "bob": [
+     0.08,
+     1.5
+    ]
+   },
+   "ready": true
+  },
+  {
+   "name": "ring",
+   "concept": "ring.png",
+   "glb": "models/props/vfx-cloud-orb-ring.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 0.3,
+   "motion": {
+    "spin": 2
+   },
+   "ready": true
+  }
+ ]
+}

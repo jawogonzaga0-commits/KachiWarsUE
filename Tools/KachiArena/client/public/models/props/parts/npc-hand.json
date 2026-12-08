@@ -1,0 +1,19 @@
+{
+ "asset": "npc-hand",
+ "priority": 37,
+ "replaces": "shops.js makeProp hand",
+ "parts": [
+  {
+   "name": "hand",
+   "concept": "hand.png",
+   "glb": "models/props/npc-hand-hand.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 0.2,
+   "motion": {}
+  }
+ ]
+}

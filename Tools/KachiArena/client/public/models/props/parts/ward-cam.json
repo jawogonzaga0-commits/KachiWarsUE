@@ -1,0 +1,37 @@
+{
+ "asset": "ward-cam",
+ "priority": 27,
+ "replaces": "vfx/statuses.js syncWards (generic ring + rune + emblem decals only)",
+ "parts": [
+  {
+   "name": "base",
+   "concept": "base.png",
+   "glb": "models/props/ward-cam-base.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 0.7,
+   "motion": {}
+  },
+  {
+   "name": "eye",
+   "concept": "eye.png",
+   "glb": "models/props/ward-cam-eye.glb",
+   "offset": [
+    0,
+    1.0,
+    0
+   ],
+   "height": 0.45,
+   "motion": {
+    "spin": 0.8,
+    "bob": [
+     0.08,
+     0.9
+    ]
+   }
+  }
+ ]
+}

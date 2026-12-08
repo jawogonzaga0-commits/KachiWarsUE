@@ -1,0 +1,26 @@
+{
+ "asset": "legend-loading-crown",
+ "priority": 21,
+ "replaces": "legends.js Window Emperor crown (Torus arc)",
+ "parts": [
+  {
+   "name": "crown",
+   "concept": "crown.png",
+   "glb": "models/props/legend-loading-crown-crown.glb",
+   "offset": [
+    0,
+    4.8,
+    0
+   ],
+   "height": 0.5,
+   "motion": {
+    "spin": 2,
+    "bob": [
+     0.08,
+     0.8
+    ]
+   },
+   "ready": true
+  }
+ ]
+}

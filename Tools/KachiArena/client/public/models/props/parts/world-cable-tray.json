@@ -1,0 +1,1 @@
+{ "asset": "world-cable-tray", "replaces": "city.js (world agent) code fallback", "parts": [ { "name": "tray", "concept": "art/tripo-src/world/cable-tray/tray.png", "glb": "models/props/world-cable-tray-tray.glb", "offset": [0, 0, 0], "height": 0.3, "motion": {} } ] }

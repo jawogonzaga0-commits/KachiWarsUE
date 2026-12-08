@@ -1,0 +1,37 @@
+{
+ "asset": "item-beacon",
+ "priority": 3,
+ "replaces": "shops.js ground items (Octahedron sparks + Cylinder beam)",
+ "parts": [
+  {
+   "name": "pad",
+   "concept": "pad.png",
+   "glb": "models/props/item-beacon-pad.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 0.15,
+   "motion": {}
+  },
+  {
+   "name": "capsule",
+   "concept": "capsule.png",
+   "glb": "models/props/item-beacon-capsule.glb",
+   "offset": [
+    0,
+    0.9,
+    0
+   ],
+   "height": 0.6,
+   "motion": {
+    "spin": 0.8,
+    "bob": [
+     0.1,
+     2
+    ]
+   }
+  }
+ ]
+}

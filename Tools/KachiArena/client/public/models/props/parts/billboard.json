@@ -1,0 +1,31 @@
+{
+ "asset": "billboard",
+ "priority": 14,
+ "replaces": "city.js billboard (Box posts + back + lip)",
+ "parts": [
+  {
+   "name": "frame",
+   "concept": "frame.png",
+   "glb": "models/props/billboard-frame.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 10.6,
+   "motion": {}
+  },
+  {
+   "name": "lip",
+   "concept": "lip.png",
+   "glb": "models/props/billboard-lip.glb",
+   "offset": [
+    0,
+    6.15,
+    0.1
+   ],
+   "height": 0.2,
+   "motion": {}
+  }
+ ]
+}

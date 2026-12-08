@@ -1,0 +1,3974 @@
+{
+ "heroes": {
+  "kachi-feudal": {
+   "Q": {
+    "text": [
+     "Hiwa!"
+    ],
+    "files": [
+     "kachi-feudal/Q.ogg"
+    ]
+   },
+   "W": {
+    "text": [
+     "Subukan mo."
+    ],
+    "files": [
+     "kachi-feudal/W.ogg"
+    ]
+   },
+   "E": {
+    "text": [
+     "Halika rito!"
+    ],
+    "files": [
+     "kachi-feudal/E.ogg"
+    ]
+   },
+   "R": {
+    "text": [
+     "Thousand Petal Cut!"
+    ],
+    "files": [
+     "kachi-feudal/R-2.ogg",
+     "kachi-feudal/R-3.ogg",
+     "kachi-feudal/R.ogg"
+    ]
+   },
+   "D": {
+    "text": [
+     "GISING NA ANG ESPADA KOOOOO!!"
+    ],
+    "files": [
+     "kachi-feudal/D-2.ogg",
+     "kachi-feudal/D-3.ogg",
+     "kachi-feudal/D-4.ogg",
+     "kachi-feudal/D-5.ogg",
+     "kachi-feudal/D.ogg"
+    ]
+   },
+   "F": {
+    "text": [
+     "THOUSAND SAKURA… REQUIEEEEEM!!"
+    ],
+    "files": [
+     "kachi-feudal/F-2.ogg",
+     "kachi-feudal/F-3.ogg",
+     "kachi-feudal/F-4.ogg",
+     "kachi-feudal/F-5.ogg",
+     "kachi-feudal/F.ogg"
+    ]
+   },
+   "kill": {
+    "text": [
+     "Isang hiwa lang.",
+     "UMUWI KA NA, BOSSING!!",
+     "Next customer, please!",
+     "Sulit 'yan, bossing!",
+     "Ayan, upgraded ka na sa respawn!"
+    ],
+    "files": [
+     "kachi-feudal/kill-10.ogg",
+     "kachi-feudal/kill-11.ogg",
+     "kachi-feudal/kill-12.ogg",
+     "kachi-feudal/kill-13.ogg",
+     "kachi-feudal/kill-14.ogg",
+     "kachi-feudal/kill-15.ogg",
+     "kachi-feudal/kill-2.ogg",
+     "kachi-feudal/kill-3.ogg",
+     "kachi-feudal/kill-4.ogg",
+     "kachi-feudal/kill-5.ogg",
+     "kachi-feudal/kill-6.ogg",
+     "kachi-feudal/kill-7.ogg",
+     "kachi-feudal/kill-8.ogg",
+     "kachi-feudal/kill-9.ogg",
+     "kachi-feudal/kill.ogg"
+    ]
+   },
+   "death": {
+    "text": [
+     "Hindi pa… tapos…",
+     "Ay… blue screen…",
+     "Teka lang, magre-restart ako…",
+     "Huhu, low battery…"
+    ],
+    "files": [
+     "kachi-feudal/death-2.ogg",
+     "kachi-feudal/death-3.ogg",
+     "kachi-feudal/death-4.ogg",
+     "kachi-feudal/death.ogg"
+    ]
+   },
+   "D-end": {
+    "text": [
+     "Tapos na…"
+    ],
+    "files": [
+     "kachi-feudal/D-end.ogg"
+    ]
+   },
+   "taunt": {
+    "text": [
+     "BOBO KA BAAAAA?!",
+     "'Di ka pasok sa budget ko!",
+     "Below Gilmore price 'yang galawan mo!"
+    ],
+    "files": [
+     "kachi-feudal/taunt-2.ogg",
+     "kachi-feudal/taunt-3.ogg",
+     "kachi-feudal/taunt-4.ogg",
+     "kachi-feudal/taunt-5.ogg",
+     "kachi-feudal/taunt-6.ogg",
+     "kachi-feudal/taunt-7.ogg",
+     "kachi-feudal/taunt-8.ogg",
+     "kachi-feudal/taunt-9.ogg",
+     "kachi-feudal/taunt.ogg"
+    ]
+   },
+   "respawn": {
+    "text": [
+     "Back online, bossing!"
+    ],
+    "files": [
+     "kachi-feudal/respawn.ogg"
+    ]
+   },
+   "max": {
+    "text": [
+     "MAX SPECS NA AKO!"
+    ],
+    "files": [
+     "kachi-feudal/max.ogg"
+    ]
+   },
+   "boss": {
+    "text": [
+     "Boss na-patch na!"
+    ],
+    "files": [
+     "kachi-feudal/boss.ogg"
+    ]
+   },
+   "item": {
+    "text": [
+     "Build complete, sulit!"
+    ],
+    "files": [
+     "kachi-feudal/item.ogg"
+    ]
+   },
+   "Q-evo": {
+    "text": [
+     "Hiwa!"
+    ],
+    "files": [
+     "kachi-feudal/Q-evo.ogg"
+    ]
+   },
+   "W-evo": {
+    "text": [
+     "Subukan mo."
+    ],
+    "files": [
+     "kachi-feudal/W-evo.ogg"
+    ]
+   },
+   "E-evo": {
+    "text": [
+     "Halika rito!"
+    ],
+    "files": [
+     "kachi-feudal/E-evo.ogg"
+    ]
+   },
+   "err-mana": {
+    "text": [
+     "WALANG MANA, TEKA LANG BOSSING!!",
+     "Low batt pa ako, bossing!",
+     "Nagre-recharge pa, saglit!"
+    ],
+    "files": [
+     "kachi-feudal/err-mana-2.ogg",
+     "kachi-feudal/err-mana-3.ogg",
+     "kachi-feudal/err-mana-4.ogg",
+     "kachi-feudal/err-mana-5.ogg",
+     "kachi-feudal/err-mana-6.ogg",
+     "kachi-feudal/err-mana.ogg"
+    ]
+   },
+   "err-cd": {
+    "text": [
+     "Hindi pa ready, bossing!",
+     "Loading pa…"
+    ],
+    "files": [
+     "kachi-feudal/err-cd-2.ogg",
+     "kachi-feudal/err-cd-3.ogg",
+     "kachi-feudal/err-cd-4.ogg",
+     "kachi-feudal/err-cd-5.ogg",
+     "kachi-feudal/err-cd.ogg"
+    ]
+   },
+   "err-range": {
+    "text": [
+     "Ang layo naman, bossing!"
+    ],
+    "files": [
+     "kachi-feudal/err-range-2.ogg",
+     "kachi-feudal/err-range.ogg"
+    ]
+   },
+   "err-target": {
+    "text": [
+     "Hindi pwede 'yan!"
+    ],
+    "files": [
+     "kachi-feudal/err-target-2.ogg",
+     "kachi-feudal/err-target.ogg"
+    ]
+   },
+   "err-full": {
+    "text": [
+     "Puno na bag ko!"
+    ],
+    "files": [
+     "kachi-feudal/err-full-2.ogg",
+     "kachi-feudal/err-full.ogg"
+    ]
+   },
+   "err-gold": {
+    "text": [
+     "Kulang ang budget, bossing!"
+    ],
+    "files": [
+     "kachi-feudal/err-gold-2.ogg",
+     "kachi-feudal/err-gold.ogg"
+    ]
+   },
+   "attack": {
+    "text": [
+     "Hah!",
+     "Hup!",
+     "Tsk!",
+     "Hyah!"
+    ],
+    "files": [
+     "kachi-feudal/attack-2.ogg",
+     "kachi-feudal/attack-3.ogg",
+     "kachi-feudal/attack-4.ogg",
+     "kachi-feudal/attack.ogg"
+    ]
+   }
+  },
+  "kachi-mage": {
+   "Q": {
+    "text": [
+     "Circuit bolt!"
+    ],
+    "files": [
+     "kachi-mage/Q.ogg"
+    ]
+   },
+   "W": {
+    "text": [
+     "Protected ka na."
+    ],
+    "files": [
+     "kachi-mage/W.ogg"
+    ]
+   },
+   "E": {
+    "text": [
+     "Blink!"
+    ],
+    "files": [
+     "kachi-mage/E.ogg"
+    ]
+   },
+   "R": {
+    "text": [
+     "Overclock Storm!"
+    ],
+    "files": [
+     "kachi-mage/R-2.ogg",
+     "kachi-mage/R-3.ogg",
+     "kachi-mage/R.ogg"
+    ]
+   },
+   "D": {
+    "text": [
+     "FULL POWER, WALANG THROTTLE!!!"
+    ],
+    "files": [
+     "kachi-mage/D-2.ogg",
+     "kachi-mage/D-3.ogg",
+     "kachi-mage/D-4.ogg",
+     "kachi-mage/D-5.ogg",
+     "kachi-mage/D.ogg"
+    ]
+   },
+   "F": {
+    "text": [
+     "CTRL… Z! FREEEEEZE!!"
+    ],
+    "files": [
+     "kachi-mage/F-2.ogg",
+     "kachi-mage/F-3.ogg",
+     "kachi-mage/F-4.ogg",
+     "kachi-mage/F-5.ogg",
+     "kachi-mage/F.ogg"
+    ]
+   },
+   "kill": {
+    "text": [
+     "Na-debug ka na.",
+     "UMUWI KA NA, BOSSING!!",
+     "Next customer, please!",
+     "Sulit 'yan, bossing!",
+     "Ayan, upgraded ka na sa respawn!"
+    ],
+    "files": [
+     "kachi-mage/kill-10.ogg",
+     "kachi-mage/kill-11.ogg",
+     "kachi-mage/kill-12.ogg",
+     "kachi-mage/kill-13.ogg",
+     "kachi-mage/kill-14.ogg",
+     "kachi-mage/kill-15.ogg",
+     "kachi-mage/kill-2.ogg",
+     "kachi-mage/kill-3.ogg",
+     "kachi-mage/kill-4.ogg",
+     "kachi-mage/kill-5.ogg",
+     "kachi-mage/kill-6.ogg",
+     "kachi-mage/kill-7.ogg",
+     "kachi-mage/kill-8.ogg",
+     "kachi-mage/kill-9.ogg",
+     "kachi-mage/kill.ogg"
+    ]
+   },
+   "death": {
+    "text": [
+     "Nag-overheat ako…",
+     "Ay… blue screen…",
+     "Teka lang, magre-restart ako…",
+     "Huhu, low battery…"
+    ],
+    "files": [
+     "kachi-mage/death-2.ogg",
+     "kachi-mage/death-3.ogg",
+     "kachi-mage/death-4.ogg",
+     "kachi-mage/death.ogg"
+    ]
+   },
+   "D-end": {
+    "text": [
+     "Cooldown muna."
+    ],
+    "files": [
+     "kachi-mage/D-end.ogg"
+    ]
+   },
+   "taunt": {
+    "text": [
+     "BOBO KA BAAAAA?!",
+     "'Di ka pasok sa budget ko!",
+     "Below Gilmore price 'yang galawan mo!"
+    ],
+    "files": [
+     "kachi-mage/taunt-2.ogg",
+     "kachi-mage/taunt-3.ogg",
+     "kachi-mage/taunt-4.ogg",
+     "kachi-mage/taunt-5.ogg",
+     "kachi-mage/taunt-6.ogg",
+     "kachi-mage/taunt-7.ogg",
+     "kachi-mage/taunt-8.ogg",
+     "kachi-mage/taunt-9.ogg",
+     "kachi-mage/taunt.ogg"
+    ]
+   },
+   "respawn": {
+    "text": [
+     "Back online, bossing!"
+    ],
+    "files": [
+     "kachi-mage/respawn.ogg"
+    ]
+   },
+   "max": {
+    "text": [
+     "MAX SPECS NA AKO!"
+    ],
+    "files": [
+     "kachi-mage/max.ogg"
+    ]
+   },
+   "boss": {
+    "text": [
+     "Boss na-patch na!"
+    ],
+    "files": [
+     "kachi-mage/boss.ogg"
+    ]
+   },
+   "item": {
+    "text": [
+     "Build complete, sulit!"
+    ],
+    "files": [
+     "kachi-mage/item.ogg"
+    ]
+   },
+   "Q-evo": {
+    "text": [
+     "Circuit bolt!"
+    ],
+    "files": [
+     "kachi-mage/Q-evo.ogg"
+    ]
+   },
+   "W-evo": {
+    "text": [
+     "Protected ka na."
+    ],
+    "files": [
+     "kachi-mage/W-evo.ogg"
+    ]
+   },
+   "E-evo": {
+    "text": [
+     "Blink!"
+    ],
+    "files": [
+     "kachi-mage/E-evo.ogg"
+    ]
+   },
+   "err-mana": {
+    "text": [
+     "WALANG MANA, TEKA LANG BOSSING!!",
+     "Low batt pa ako, bossing!",
+     "Nagre-recharge pa, saglit!"
+    ],
+    "files": [
+     "kachi-mage/err-mana-2.ogg",
+     "kachi-mage/err-mana-3.ogg",
+     "kachi-mage/err-mana-4.ogg",
+     "kachi-mage/err-mana-5.ogg",
+     "kachi-mage/err-mana-6.ogg",
+     "kachi-mage/err-mana-7.ogg",
+     "kachi-mage/err-mana.ogg"
+    ]
+   },
+   "err-cd": {
+    "text": [
+     "Hindi pa ready, bossing!",
+     "Loading pa…"
+    ],
+    "files": [
+     "kachi-mage/err-cd-2.ogg",
+     "kachi-mage/err-cd-3.ogg",
+     "kachi-mage/err-cd-4.ogg",
+     "kachi-mage/err-cd.ogg"
+    ]
+   },
+   "err-range": {
+    "text": [
+     "Ang layo naman, bossing!"
+    ],
+    "files": [
+     "kachi-mage/err-range-2.ogg",
+     "kachi-mage/err-range.ogg"
+    ]
+   },
+   "err-target": {
+    "text": [
+     "Hindi pwede 'yan!"
+    ],
+    "files": [
+     "kachi-mage/err-target-2.ogg",
+     "kachi-mage/err-target.ogg"
+    ]
+   },
+   "err-full": {
+    "text": [
+     "Puno na bag ko!"
+    ],
+    "files": [
+     "kachi-mage/err-full-2.ogg",
+     "kachi-mage/err-full.ogg"
+    ]
+   },
+   "err-gold": {
+    "text": [
+     "Kulang ang budget, bossing!"
+    ],
+    "files": [
+     "kachi-mage/err-gold-2.ogg",
+     "kachi-mage/err-gold.ogg"
+    ]
+   },
+   "attack": {
+    "text": [
+     "Hah!",
+     "Hup!",
+     "Tsk!",
+     "Hyah!"
+    ],
+    "files": [
+     "kachi-mage/attack-2.ogg",
+     "kachi-mage/attack-3.ogg",
+     "kachi-mage/attack-4.ogg",
+     "kachi-mage/attack.ogg"
+    ]
+   }
+  },
+  "kachi-engineer": {
+   "Q": {
+    "text": [
+     "Turret, deploy!"
+    ],
+    "files": [
+     "kachi-engineer/Q.ogg"
+    ]
+   },
+   "W": {
+    "text": [
+     "Ingat, madulas!"
+    ],
+    "files": [
+     "kachi-engineer/W.ogg"
+    ]
+   },
+   "E": {
+    "text": [
+     "Surge protect!"
+    ],
+    "files": [
+     "kachi-engineer/E.ogg"
+    ]
+   },
+   "R": {
+    "text": [
+     "Server Rack, incoming!"
+    ],
+    "files": [
+     "kachi-engineer/R-2.ogg",
+     "kachi-engineer/R-3.ogg",
+     "kachi-engineer/R.ogg"
+    ]
+   },
+   "D": {
+    "text": [
+     "TOOLBOX MODE, ACTIVATEEEED!!"
+    ],
+    "files": [
+     "kachi-engineer/D-2.ogg",
+     "kachi-engineer/D-3.ogg",
+     "kachi-engineer/D-4.ogg",
+     "kachi-engineer/D-5.ogg",
+     "kachi-engineer/D.ogg"
+    ]
+   },
+   "F": {
+    "text": [
+     "DATA CENTER… DEPLOOOOOY!!"
+    ],
+    "files": [
+     "kachi-engineer/F-2.ogg",
+     "kachi-engineer/F-3.ogg",
+     "kachi-engineer/F-4.ogg",
+     "kachi-engineer/F-5.ogg",
+     "kachi-engineer/F.ogg"
+    ]
+   },
+   "kill": {
+    "text": [
+     "Na-fix ko na ang problema — ikaw 'yon.",
+     "UMUWI KA NA, BOSSING!!",
+     "Next customer, please!",
+     "Sulit 'yan, bossing!",
+     "Ayan, upgraded ka na sa respawn!"
+    ],
+    "files": [
+     "kachi-engineer/kill-10.ogg",
+     "kachi-engineer/kill-11.ogg",
+     "kachi-engineer/kill-12.ogg",
+     "kachi-engineer/kill-13.ogg",
+     "kachi-engineer/kill-14.ogg",
+     "kachi-engineer/kill-15.ogg",
+     "kachi-engineer/kill-2.ogg",
+     "kachi-engineer/kill-3.ogg",
+     "kachi-engineer/kill-4.ogg",
+     "kachi-engineer/kill-5.ogg",
+     "kachi-engineer/kill-6.ogg",
+     "kachi-engineer/kill-7.ogg",
+     "kachi-engineer/kill-8.ogg",
+     "kachi-engineer/kill-9.ogg",
+     "kachi-engineer/kill.ogg"
+    ]
+   },
+   "death": {
+    "text": [
+     "Nasira ang build ko…",
+     "Ay… blue screen…",
+     "Teka lang, magre-restart ako…",
+     "Huhu, low battery…"
+    ],
+    "files": [
+     "kachi-engineer/death-2.ogg",
+     "kachi-engineer/death-3.ogg",
+     "kachi-engineer/death-4.ogg",
+     "kachi-engineer/death.ogg"
+    ]
+   },
+   "D-end": {
+    "text": [
+     "Battery low…"
+    ],
+    "files": [
+     "kachi-engineer/D-end.ogg"
+    ]
+   },
+   "taunt": {
+    "text": [
+     "BOBO KA BAAAAA?!",
+     "'Di ka pasok sa budget ko!",
+     "Below Gilmore price 'yang galawan mo!"
+    ],
+    "files": [
+     "kachi-engineer/taunt-2.ogg",
+     "kachi-engineer/taunt-3.ogg",
+     "kachi-engineer/taunt-4.ogg",
+     "kachi-engineer/taunt-5.ogg",
+     "kachi-engineer/taunt-6.ogg",
+     "kachi-engineer/taunt-7.ogg",
+     "kachi-engineer/taunt-8.ogg",
+     "kachi-engineer/taunt-9.ogg",
+     "kachi-engineer/taunt.ogg"
+    ]
+   },
+   "respawn": {
+    "text": [
+     "Back online, bossing!"
+    ],
+    "files": [
+     "kachi-engineer/respawn.ogg"
+    ]
+   },
+   "max": {
+    "text": [
+     "MAX SPECS NA AKO!"
+    ],
+    "files": [
+     "kachi-engineer/max.ogg"
+    ]
+   },
+   "boss": {
+    "text": [
+     "Boss na-patch na!"
+    ],
+    "files": [
+     "kachi-engineer/boss.ogg"
+    ]
+   },
+   "item": {
+    "text": [
+     "Build complete, sulit!"
+    ],
+    "files": [
+     "kachi-engineer/item.ogg"
+    ]
+   },
+   "Q-evo": {
+    "text": [
+     "Turret, deploy!"
+    ],
+    "files": [
+     "kachi-engineer/Q-evo.ogg"
+    ]
+   },
+   "W-evo": {
+    "text": [
+     "Ingat, madulas!"
+    ],
+    "files": [
+     "kachi-engineer/W-evo.ogg"
+    ]
+   },
+   "E-evo": {
+    "text": [
+     "Surge protect!"
+    ],
+    "files": [
+     "kachi-engineer/E-evo.ogg"
+    ]
+   },
+   "err-mana": {
+    "text": [
+     "WALANG MANA, TEKA LANG BOSSING!!",
+     "Low batt pa ako, bossing!",
+     "Nagre-recharge pa, saglit!"
+    ],
+    "files": [
+     "kachi-engineer/err-mana-2.ogg",
+     "kachi-engineer/err-mana-3.ogg",
+     "kachi-engineer/err-mana-4.ogg",
+     "kachi-engineer/err-mana-5.ogg",
+     "kachi-engineer/err-mana-6.ogg",
+     "kachi-engineer/err-mana.ogg"
+    ]
+   },
+   "err-cd": {
+    "text": [
+     "Hindi pa ready, bossing!",
+     "Loading pa…"
+    ],
+    "files": [
+     "kachi-engineer/err-cd-2.ogg",
+     "kachi-engineer/err-cd-3.ogg",
+     "kachi-engineer/err-cd-4.ogg",
+     "kachi-engineer/err-cd-5.ogg",
+     "kachi-engineer/err-cd.ogg"
+    ]
+   },
+   "err-range": {
+    "text": [
+     "Ang layo naman, bossing!"
+    ],
+    "files": [
+     "kachi-engineer/err-range-2.ogg",
+     "kachi-engineer/err-range.ogg"
+    ]
+   },
+   "err-target": {
+    "text": [
+     "Hindi pwede 'yan!"
+    ],
+    "files": [
+     "kachi-engineer/err-target-2.ogg",
+     "kachi-engineer/err-target.ogg"
+    ]
+   },
+   "err-full": {
+    "text": [
+     "Puno na bag ko!"
+    ],
+    "files": [
+     "kachi-engineer/err-full-2.ogg",
+     "kachi-engineer/err-full.ogg"
+    ]
+   },
+   "err-gold": {
+    "text": [
+     "Kulang ang budget, bossing!"
+    ],
+    "files": [
+     "kachi-engineer/err-gold-2.ogg",
+     "kachi-engineer/err-gold.ogg"
+    ]
+   },
+   "attack": {
+    "text": [
+     "Hah!",
+     "Hup!",
+     "Tsk!",
+     "Hyah!"
+    ],
+    "files": [
+     "kachi-engineer/attack-2.ogg",
+     "kachi-engineer/attack-3.ogg",
+     "kachi-engineer/attack-4.ogg",
+     "kachi-engineer/attack.ogg"
+    ]
+   }
+  },
+  "kachi-ranger": {
+   "Q": {
+    "text": [
+     "Fiber arrow!"
+    ],
+    "files": [
+     "kachi-ranger/Q.ogg"
+    ]
+   },
+   "W": {
+    "text": [
+     "Ping!"
+    ],
+    "files": [
+     "kachi-ranger/W.ogg"
+    ]
+   },
+   "E": {
+    "text": [
+     "Hop!"
+    ],
+    "files": [
+     "kachi-ranger/E.ogg"
+    ]
+   },
+   "R": {
+    "text": [
+     "Gigabit Lance!"
+    ],
+    "files": [
+     "kachi-ranger/R-2.ogg",
+     "kachi-ranger/R-3.ogg",
+     "kachi-ranger/R.ogg"
+    ]
+   },
+   "D": {
+    "text": [
+     "LOCKED ON, WALANG LAG!!!"
+    ],
+    "files": [
+     "kachi-ranger/D-2.ogg",
+     "kachi-ranger/D-3.ogg",
+     "kachi-ranger/D-4.ogg",
+     "kachi-ranger/D-5.ogg",
+     "kachi-ranger/D.ogg"
+    ]
+   },
+   "F": {
+    "text": [
+     "ORBITAL… UPLIIIIINK!!"
+    ],
+    "files": [
+     "kachi-ranger/F-2.ogg",
+     "kachi-ranger/F-3.ogg",
+     "kachi-ranger/F-4.ogg",
+     "kachi-ranger/F-5.ogg",
+     "kachi-ranger/F.ogg"
+    ]
+   },
+   "kill": {
+    "text": [
+     "Headshot, bossing.",
+     "UMUWI KA NA, BOSSING!!",
+     "Next customer, please!",
+     "Sulit 'yan, bossing!",
+     "Ayan, upgraded ka na sa respawn!"
+    ],
+    "files": [
+     "kachi-ranger/kill-10.ogg",
+     "kachi-ranger/kill-11.ogg",
+     "kachi-ranger/kill-12.ogg",
+     "kachi-ranger/kill-13.ogg",
+     "kachi-ranger/kill-14.ogg",
+     "kachi-ranger/kill-15.ogg",
+     "kachi-ranger/kill-2.ogg",
+     "kachi-ranger/kill-3.ogg",
+     "kachi-ranger/kill-4.ogg",
+     "kachi-ranger/kill-5.ogg",
+     "kachi-ranger/kill-6.ogg",
+     "kachi-ranger/kill-7.ogg",
+     "kachi-ranger/kill-8.ogg",
+     "kachi-ranger/kill-9.ogg",
+     "kachi-ranger/kill.ogg"
+    ]
+   },
+   "death": {
+    "text": [
+     "Na-disconnect…",
+     "Ay… blue screen…",
+     "Teka lang, magre-restart ako…",
+     "Huhu, low battery…"
+    ],
+    "files": [
+     "kachi-ranger/death-2.ogg",
+     "kachi-ranger/death-3.ogg",
+     "kachi-ranger/death-4.ogg",
+     "kachi-ranger/death.ogg"
+    ]
+   },
+   "D-end": {
+    "text": [
+     "Signal lost."
+    ],
+    "files": [
+     "kachi-ranger/D-end.ogg"
+    ]
+   },
+   "taunt": {
+    "text": [
+     "BOBO KA BAAAAA?!",
+     "'Di ka pasok sa budget ko!",
+     "Below Gilmore price 'yang galawan mo!"
+    ],
+    "files": [
+     "kachi-ranger/taunt-2.ogg",
+     "kachi-ranger/taunt-3.ogg",
+     "kachi-ranger/taunt-4.ogg",
+     "kachi-ranger/taunt-5.ogg",
+     "kachi-ranger/taunt-6.ogg",
+     "kachi-ranger/taunt-7.ogg",
+     "kachi-ranger/taunt-8.ogg",
+     "kachi-ranger/taunt-9.ogg",
+     "kachi-ranger/taunt.ogg"
+    ]
+   },
+   "respawn": {
+    "text": [
+     "Back online, bossing!"
+    ],
+    "files": [
+     "kachi-ranger/respawn.ogg"
+    ]
+   },
+   "max": {
+    "text": [
+     "MAX SPECS NA AKO!"
+    ],
+    "files": [
+     "kachi-ranger/max.ogg"
+    ]
+   },
+   "boss": {
+    "text": [
+     "Boss na-patch na!"
+    ],
+    "files": [
+     "kachi-ranger/boss.ogg"
+    ]
+   },
+   "item": {
+    "text": [
+     "Build complete, sulit!"
+    ],
+    "files": [
+     "kachi-ranger/item.ogg"
+    ]
+   },
+   "Q-evo": {
+    "text": [
+     "Fiber arrow!"
+    ],
+    "files": [
+     "kachi-ranger/Q-evo.ogg"
+    ]
+   },
+   "W-evo": {
+    "text": [
+     "Ping!"
+    ],
+    "files": [
+     "kachi-ranger/W-evo.ogg"
+    ]
+   },
+   "E-evo": {
+    "text": [
+     "Hop!"
+    ],
+    "files": [
+     "kachi-ranger/E-evo.ogg"
+    ]
+   },
+   "err-mana": {
+    "text": [
+     "WALANG MANA, TEKA LANG BOSSING!!",
+     "Low batt pa ako, bossing!",
+     "Nagre-recharge pa, saglit!"
+    ],
+    "files": [
+     "kachi-ranger/err-mana-2.ogg",
+     "kachi-ranger/err-mana-3.ogg",
+     "kachi-ranger/err-mana-4.ogg",
+     "kachi-ranger/err-mana-5.ogg",
+     "kachi-ranger/err-mana-6.ogg",
+     "kachi-ranger/err-mana.ogg"
+    ]
+   },
+   "err-cd": {
+    "text": [
+     "Hindi pa ready, bossing!",
+     "Loading pa…"
+    ],
+    "files": [
+     "kachi-ranger/err-cd-2.ogg",
+     "kachi-ranger/err-cd-3.ogg",
+     "kachi-ranger/err-cd-4.ogg",
+     "kachi-ranger/err-cd.ogg"
+    ]
+   },
+   "err-range": {
+    "text": [
+     "Ang layo naman, bossing!"
+    ],
+    "files": [
+     "kachi-ranger/err-range-2.ogg",
+     "kachi-ranger/err-range-3.ogg",
+     "kachi-ranger/err-range.ogg"
+    ]
+   },
+   "err-target": {
+    "text": [
+     "Hindi pwede 'yan!"
+    ],
+    "files": [
+     "kachi-ranger/err-target-2.ogg",
+     "kachi-ranger/err-target.ogg"
+    ]
+   },
+   "err-full": {
+    "text": [
+     "Puno na bag ko!"
+    ],
+    "files": [
+     "kachi-ranger/err-full-2.ogg",
+     "kachi-ranger/err-full.ogg"
+    ]
+   },
+   "err-gold": {
+    "text": [
+     "Kulang ang budget, bossing!"
+    ],
+    "files": [
+     "kachi-ranger/err-gold-2.ogg",
+     "kachi-ranger/err-gold.ogg"
+    ]
+   },
+   "attack": {
+    "text": [
+     "Hah!",
+     "Hup!",
+     "Tsk!",
+     "Hyah!"
+    ],
+    "files": [
+     "kachi-ranger/attack-2.ogg",
+     "kachi-ranger/attack-3.ogg",
+     "kachi-ranger/attack-4.ogg",
+     "kachi-ranger/attack.ogg"
+    ]
+   }
+  },
+  "kachi-brawler": {
+   "Q": {
+    "text": [
+     "SLAM!"
+    ],
+    "files": [
+     "kachi-brawler/Q.ogg"
+    ]
+   },
+   "W": {
+    "text": [
+     "Sige, tira ka!"
+    ],
+    "files": [
+     "kachi-brawler/W.ogg"
+    ]
+   },
+   "E": {
+    "text": [
+     "Hook!"
+    ],
+    "files": [
+     "kachi-brawler/E.ogg"
+    ]
+   },
+   "R": {
+    "text": [
+     "Overvolt Rampage!"
+    ],
+    "files": [
+     "kachi-brawler/R-2.ogg",
+     "kachi-brawler/R-3.ogg",
+     "kachi-brawler/R.ogg"
+    ]
+   },
+   "D": {
+    "text": [
+     "BOBO KA BAAAAA?! LAPIT KAAAA!!"
+    ],
+    "files": [
+     "kachi-brawler/D-2.ogg",
+     "kachi-brawler/D-3.ogg",
+     "kachi-brawler/D-4.ogg",
+     "kachi-brawler/D-5.ogg",
+     "kachi-brawler/D.ogg"
+    ]
+   },
+   "F": {
+    "text": [
+     "MELTDOWN… TITAAAAAN!!"
+    ],
+    "files": [
+     "kachi-brawler/F-2.ogg",
+     "kachi-brawler/F-3.ogg",
+     "kachi-brawler/F-4.ogg",
+     "kachi-brawler/F-5.ogg",
+     "kachi-brawler/F.ogg"
+    ]
+   },
+   "kill": {
+    "text": [
+     "UMUWI KA NA, BOSSING!!",
+     "UMUWI KA NA, BOSSING!!",
+     "Next customer, please!",
+     "Sulit 'yan, bossing!",
+     "Ayan, upgraded ka na sa respawn!"
+    ],
+    "files": [
+     "kachi-brawler/kill-10.ogg",
+     "kachi-brawler/kill-11.ogg",
+     "kachi-brawler/kill-12.ogg",
+     "kachi-brawler/kill-13.ogg",
+     "kachi-brawler/kill-14.ogg",
+     "kachi-brawler/kill-15.ogg",
+     "kachi-brawler/kill-2.ogg",
+     "kachi-brawler/kill-3.ogg",
+     "kachi-brawler/kill-4.ogg",
+     "kachi-brawler/kill-5.ogg",
+     "kachi-brawler/kill-6.ogg",
+     "kachi-brawler/kill-7.ogg",
+     "kachi-brawler/kill-8.ogg",
+     "kachi-brawler/kill-9.ogg",
+     "kachi-brawler/kill.ogg"
+    ]
+   },
+   "death": {
+    "text": [
+     "Ouch… sulit pa rin…",
+     "Ay… blue screen…",
+     "Teka lang, magre-restart ako…",
+     "Huhu, low battery…"
+    ],
+    "files": [
+     "kachi-brawler/death-2.ogg",
+     "kachi-brawler/death-3.ogg",
+     "kachi-brawler/death-4.ogg",
+     "kachi-brawler/death.ogg"
+    ]
+   },
+   "D-end": {
+    "text": [
+     "Hingal… sulit!"
+    ],
+    "files": [
+     "kachi-brawler/D-end.ogg"
+    ]
+   },
+   "taunt": {
+    "text": [
+     "BOBO KA BAAAAA?!",
+     "'Di ka pasok sa budget ko!",
+     "Below Gilmore price 'yang galawan mo!"
+    ],
+    "files": [
+     "kachi-brawler/taunt-2.ogg",
+     "kachi-brawler/taunt-3.ogg",
+     "kachi-brawler/taunt-4.ogg",
+     "kachi-brawler/taunt-5.ogg",
+     "kachi-brawler/taunt-6.ogg",
+     "kachi-brawler/taunt-7.ogg",
+     "kachi-brawler/taunt-8.ogg",
+     "kachi-brawler/taunt-9.ogg",
+     "kachi-brawler/taunt.ogg"
+    ]
+   },
+   "respawn": {
+    "text": [
+     "Back online, bossing!"
+    ],
+    "files": [
+     "kachi-brawler/respawn.ogg"
+    ]
+   },
+   "max": {
+    "text": [
+     "MAX SPECS NA AKO!"
+    ],
+    "files": [
+     "kachi-brawler/max.ogg"
+    ]
+   },
+   "boss": {
+    "text": [
+     "Boss na-patch na!"
+    ],
+    "files": [
+     "kachi-brawler/boss.ogg"
+    ]
+   },
+   "item": {
+    "text": [
+     "Build complete, sulit!"
+    ],
+    "files": [
+     "kachi-brawler/item.ogg"
+    ]
+   },
+   "Q-evo": {
+    "text": [
+     "SLAM!"
+    ],
+    "files": [
+     "kachi-brawler/Q-evo.ogg"
+    ]
+   },
+   "W-evo": {
+    "text": [
+     "Sige, tira ka!"
+    ],
+    "files": [
+     "kachi-brawler/W-evo.ogg"
+    ]
+   },
+   "E-evo": {
+    "text": [
+     "Hook!"
+    ],
+    "files": [
+     "kachi-brawler/E-evo.ogg"
+    ]
+   },
+   "err-mana": {
+    "text": [
+     "WALANG MANA, TEKA LANG BOSSING!!",
+     "Low batt pa ako, bossing!",
+     "Nagre-recharge pa, saglit!"
+    ],
+    "files": [
+     "kachi-brawler/err-mana-2.ogg",
+     "kachi-brawler/err-mana-3.ogg",
+     "kachi-brawler/err-mana-4.ogg",
+     "kachi-brawler/err-mana-5.ogg",
+     "kachi-brawler/err-mana-6.ogg",
+     "kachi-brawler/err-mana.ogg"
+    ]
+   },
+   "err-cd": {
+    "text": [
+     "Hindi pa ready, bossing!",
+     "Loading pa…"
+    ],
+    "files": [
+     "kachi-brawler/err-cd-2.ogg",
+     "kachi-brawler/err-cd-3.ogg",
+     "kachi-brawler/err-cd-4.ogg",
+     "kachi-brawler/err-cd.ogg"
+    ]
+   },
+   "err-range": {
+    "text": [
+     "Ang layo naman, bossing!"
+    ],
+    "files": [
+     "kachi-brawler/err-range-2.ogg",
+     "kachi-brawler/err-range.ogg"
+    ]
+   },
+   "err-target": {
+    "text": [
+     "Hindi pwede 'yan!"
+    ],
+    "files": [
+     "kachi-brawler/err-target-2.ogg",
+     "kachi-brawler/err-target.ogg"
+    ]
+   },
+   "err-full": {
+    "text": [
+     "Puno na bag ko!"
+    ],
+    "files": [
+     "kachi-brawler/err-full-2.ogg",
+     "kachi-brawler/err-full.ogg"
+    ]
+   },
+   "err-gold": {
+    "text": [
+     "Kulang ang budget, bossing!"
+    ],
+    "files": [
+     "kachi-brawler/err-gold-2.ogg",
+     "kachi-brawler/err-gold-3.ogg",
+     "kachi-brawler/err-gold.ogg"
+    ]
+   },
+   "attack": {
+    "text": [
+     "Hah!",
+     "Hup!",
+     "Tsk!",
+     "Hyah!"
+    ],
+    "files": [
+     "kachi-brawler/attack-2.ogg",
+     "kachi-brawler/attack-3.ogg",
+     "kachi-brawler/attack-4.ogg",
+     "kachi-brawler/attack.ogg"
+    ]
+   }
+  },
+  "kachi-shadow": {
+   "Q": {
+    "text": [
+     "Sa likod mo."
+    ],
+    "files": [
+     "kachi-shadow/Q.ogg"
+    ]
+   },
+   "W": {
+    "text": [
+     "Wala ako."
+    ],
+    "files": [
+     "kachi-shadow/W.ogg"
+    ]
+   },
+   "E": {
+    "text": [
+     "Shuriken."
+    ],
+    "files": [
+     "kachi-shadow/E.ogg"
+    ]
+   },
+   "R": {
+    "text": [
+     "Blackout."
+    ],
+    "files": [
+     "kachi-shadow/R-2.ogg",
+     "kachi-shadow/R-3.ogg",
+     "kachi-shadow/R.ogg"
+    ]
+   },
+   "D": {
+    "text": [
+     "ANG DILIM… AKIN NA KAYONG LAHAAAAT!!"
+    ],
+    "files": [
+     "kachi-shadow/D-2.ogg",
+     "kachi-shadow/D-3.ogg",
+     "kachi-shadow/D-4.ogg",
+     "kachi-shadow/D-5.ogg",
+     "kachi-shadow/D.ogg"
+    ]
+   },
+   "F": {
+    "text": [
+     "TOTAL… BLACKOOOOOUT!!"
+    ],
+    "files": [
+     "kachi-shadow/F-2.ogg",
+     "kachi-shadow/F-3.ogg",
+     "kachi-shadow/F-4.ogg",
+     "kachi-shadow/F-5.ogg",
+     "kachi-shadow/F.ogg"
+    ]
+   },
+   "kill": {
+    "text": [
+     "Tahimik lang.",
+     "UMUWI KA NA, BOSSING!!",
+     "Next customer, please!",
+     "Sulit 'yan, bossing!",
+     "Ayan, upgraded ka na sa respawn!"
+    ],
+    "files": [
+     "kachi-shadow/kill-10.ogg",
+     "kachi-shadow/kill-11.ogg",
+     "kachi-shadow/kill-12.ogg",
+     "kachi-shadow/kill-13.ogg",
+     "kachi-shadow/kill-14.ogg",
+     "kachi-shadow/kill-15.ogg",
+     "kachi-shadow/kill-2.ogg",
+     "kachi-shadow/kill-3.ogg",
+     "kachi-shadow/kill-4.ogg",
+     "kachi-shadow/kill-5.ogg",
+     "kachi-shadow/kill-6.ogg",
+     "kachi-shadow/kill-7.ogg",
+     "kachi-shadow/kill-8.ogg",
+     "kachi-shadow/kill-9.ogg",
+     "kachi-shadow/kill.ogg"
+    ]
+   },
+   "death": {
+    "text": [
+     "Nakita mo ako…?",
+     "Ay… blue screen…",
+     "Teka lang, magre-restart ako…",
+     "Huhu, low battery…"
+    ],
+    "files": [
+     "kachi-shadow/death-2.ogg",
+     "kachi-shadow/death-3.ogg",
+     "kachi-shadow/death-4.ogg",
+     "kachi-shadow/death.ogg"
+    ]
+   },
+   "D-end": {
+    "text": [
+     "…babalik ako."
+    ],
+    "files": [
+     "kachi-shadow/D-end.ogg"
+    ]
+   },
+   "taunt": {
+    "text": [
+     "BOBO KA BAAAAA?!",
+     "'Di ka pasok sa budget ko!",
+     "Below Gilmore price 'yang galawan mo!"
+    ],
+    "files": [
+     "kachi-shadow/taunt-2.ogg",
+     "kachi-shadow/taunt-3.ogg",
+     "kachi-shadow/taunt-4.ogg",
+     "kachi-shadow/taunt-5.ogg",
+     "kachi-shadow/taunt-6.ogg",
+     "kachi-shadow/taunt-7.ogg",
+     "kachi-shadow/taunt-8.ogg",
+     "kachi-shadow/taunt-9.ogg",
+     "kachi-shadow/taunt.ogg"
+    ]
+   },
+   "respawn": {
+    "text": [
+     "Back online, bossing!"
+    ],
+    "files": [
+     "kachi-shadow/respawn.ogg"
+    ]
+   },
+   "max": {
+    "text": [
+     "MAX SPECS NA AKO!"
+    ],
+    "files": [
+     "kachi-shadow/max.ogg"
+    ]
+   },
+   "boss": {
+    "text": [
+     "Boss na-patch na!"
+    ],
+    "files": [
+     "kachi-shadow/boss.ogg"
+    ]
+   },
+   "item": {
+    "text": [
+     "Build complete, sulit!"
+    ],
+    "files": [
+     "kachi-shadow/item.ogg"
+    ]
+   },
+   "Q-evo": {
+    "text": [
+     "Sa likod mo."
+    ],
+    "files": [
+     "kachi-shadow/Q-evo.ogg"
+    ]
+   },
+   "W-evo": {
+    "text": [
+     "Wala ako."
+    ],
+    "files": [
+     "kachi-shadow/W-evo.ogg"
+    ]
+   },
+   "E-evo": {
+    "text": [
+     "Shuriken."
+    ],
+    "files": [
+     "kachi-shadow/E-evo.ogg"
+    ]
+   },
+   "err-mana": {
+    "text": [
+     "WALANG MANA, TEKA LANG BOSSING!!",
+     "Low batt pa ako, bossing!",
+     "Nagre-recharge pa, saglit!"
+    ],
+    "files": [
+     "kachi-shadow/err-mana-2.ogg",
+     "kachi-shadow/err-mana-3.ogg",
+     "kachi-shadow/err-mana-4.ogg",
+     "kachi-shadow/err-mana-5.ogg",
+     "kachi-shadow/err-mana-6.ogg",
+     "kachi-shadow/err-mana.ogg"
+    ]
+   },
+   "err-cd": {
+    "text": [
+     "Hindi pa ready, bossing!",
+     "Loading pa…"
+    ],
+    "files": [
+     "kachi-shadow/err-cd-2.ogg",
+     "kachi-shadow/err-cd-3.ogg",
+     "kachi-shadow/err-cd-4.ogg",
+     "kachi-shadow/err-cd.ogg"
+    ]
+   },
+   "err-range": {
+    "text": [
+     "Ang layo naman, bossing!"
+    ],
+    "files": [
+     "kachi-shadow/err-range-2.ogg",
+     "kachi-shadow/err-range.ogg"
+    ]
+   },
+   "err-target": {
+    "text": [
+     "Hindi pwede 'yan!"
+    ],
+    "files": [
+     "kachi-shadow/err-target-2.ogg",
+     "kachi-shadow/err-target-3.ogg",
+     "kachi-shadow/err-target.ogg"
+    ]
+   },
+   "err-full": {
+    "text": [
+     "Puno na bag ko!"
+    ],
+    "files": [
+     "kachi-shadow/err-full-2.ogg",
+     "kachi-shadow/err-full.ogg"
+    ]
+   },
+   "err-gold": {
+    "text": [
+     "Kulang ang budget, bossing!"
+    ],
+    "files": [
+     "kachi-shadow/err-gold-2.ogg",
+     "kachi-shadow/err-gold.ogg"
+    ]
+   },
+   "attack": {
+    "text": [
+     "Hah!",
+     "Hup!",
+     "Tsk!",
+     "Hyah!"
+    ],
+    "files": [
+     "kachi-shadow/attack-2.ogg",
+     "kachi-shadow/attack-3.ogg",
+     "kachi-shadow/attack-4.ogg",
+     "kachi-shadow/attack.ogg"
+    ]
+   }
+  },
+  "kachi-firewall": {
+   "Q": {
+    "text": [
+     "Blocked!"
+    ],
+    "files": [
+     "kachi-firewall/Q.ogg"
+    ]
+   },
+   "W": {
+    "text": [
+     "Protected ka."
+    ],
+    "files": [
+     "kachi-firewall/W.ogg"
+    ]
+   },
+   "E": {
+    "text": [
+     "Scanning..."
+    ],
+    "files": [
+     "kachi-firewall/E.ogg"
+    ]
+   },
+   "R": {
+    "text": [
+     "Lockdown Protocol!"
+    ],
+    "files": [
+     "kachi-firewall/R-2.ogg",
+     "kachi-firewall/R.ogg"
+    ]
+   },
+   "D": {
+    "text": [
+     "AEGIS ONLINE, WALANG MAKAKALUSOOOT!!"
+    ],
+    "files": [
+     "kachi-firewall/D-2.ogg",
+     "kachi-firewall/D.ogg"
+    ]
+   },
+   "F": {
+    "text": [
+     "FIREWALL... WAAAAALL!!"
+    ],
+    "files": [
+     "kachi-firewall/F-2.ogg",
+     "kachi-firewall/F.ogg"
+    ]
+   },
+   "kill": {
+    "text": [
+     "Access denied, bossing.",
+     "UMUWI KA NA, BOSSING!!",
+     "Next customer, please!",
+     "Sulit 'yan, bossing!",
+     "Ayan, upgraded ka na sa respawn!"
+    ],
+    "files": [
+     "kachi-firewall/kill-2.ogg",
+     "kachi-firewall/kill.ogg"
+    ]
+   },
+   "death": {
+    "text": [
+     "Na-breach ako...",
+     "Ay… blue screen…",
+     "Teka lang, magre-restart ako…",
+     "Huhu, low battery…"
+    ],
+    "files": [
+     "kachi-firewall/death.ogg"
+    ]
+   },
+   "taunt": {
+    "text": [
+     "BOBO KA BAAAAA?!",
+     "'Di ka pasok sa budget ko!",
+     "Below Gilmore price 'yang galawan mo!"
+    ],
+    "files": []
+   },
+   "respawn": {
+    "text": [
+     "Back online, bossing!"
+    ],
+    "files": []
+   },
+   "max": {
+    "text": [
+     "MAX SPECS NA AKO!"
+    ],
+    "files": []
+   },
+   "boss": {
+    "text": [
+     "Boss na-patch na!"
+    ],
+    "files": []
+   },
+   "item": {
+    "text": [
+     "Build complete, sulit!"
+    ],
+    "files": []
+   },
+   "Q-evo": {
+    "text": [
+     "Blocked!"
+    ],
+    "files": [
+     "kachi-firewall/Q-evo.ogg"
+    ]
+   },
+   "W-evo": {
+    "text": [
+     "Protected ka."
+    ],
+    "files": [
+     "kachi-firewall/W-evo.ogg"
+    ]
+   },
+   "E-evo": {
+    "text": [
+     "Scanning..."
+    ],
+    "files": [
+     "kachi-firewall/E-evo.ogg"
+    ]
+   },
+   "err-mana": {
+    "text": [
+     "WALANG MANA, TEKA LANG BOSSING!!",
+     "Low batt pa ako, bossing!",
+     "Nagre-recharge pa, saglit!"
+    ],
+    "files": []
+   },
+   "err-cd": {
+    "text": [
+     "Hindi pa ready, bossing!",
+     "Loading pa…"
+    ],
+    "files": []
+   },
+   "err-range": {
+    "text": [
+     "Ang layo naman, bossing!"
+    ],
+    "files": []
+   },
+   "err-target": {
+    "text": [
+     "Hindi pwede 'yan!"
+    ],
+    "files": []
+   },
+   "err-full": {
+    "text": [
+     "Puno na bag ko!"
+    ],
+    "files": []
+   },
+   "err-gold": {
+    "text": [
+     "Kulang ang budget, bossing!"
+    ],
+    "files": []
+   },
+   "attack": {
+    "text": [
+     "Hah!",
+     "Hup!",
+     "Tsk!",
+     "Hyah!"
+    ],
+    "files": []
+   }
+  },
+  "kachi-defrag": {
+   "Q": {
+    "text": [
+     "Ayusin natin!"
+    ],
+    "files": [
+     "kachi-defrag/Q.ogg"
+    ]
+   },
+   "W": {
+    "text": [
+     "Spin up!"
+    ],
+    "files": [
+     "kachi-defrag/W.ogg"
+    ]
+   },
+   "E": {
+    "text": [
+     "Lapit kayo!"
+    ],
+    "files": [
+     "kachi-defrag/E.ogg"
+    ]
+   },
+   "R": {
+    "text": [
+     "Head Crash!"
+    ],
+    "files": [
+     "kachi-defrag/R-2.ogg",
+     "kachi-defrag/R.ogg"
+    ]
+   },
+   "D": {
+    "text": [
+     "MAX RPM, LINISIN ANG LAHAAAAT!!"
+    ],
+    "files": [
+     "kachi-defrag/D-2.ogg",
+     "kachi-defrag/D.ogg"
+    ]
+   },
+   "F": {
+    "text": [
+     "DEEEEE-FRAAAAAG!!"
+    ],
+    "files": [
+     "kachi-defrag/F-2.ogg",
+     "kachi-defrag/F.ogg"
+    ]
+   },
+   "kill": {
+    "text": [
+     "Organized na, bossing.",
+     "UMUWI KA NA, BOSSING!!",
+     "Next customer, please!",
+     "Sulit 'yan, bossing!",
+     "Ayan, upgraded ka na sa respawn!"
+    ],
+    "files": [
+     "kachi-defrag/kill-2.ogg",
+     "kachi-defrag/kill.ogg"
+    ]
+   },
+   "death": {
+    "text": [
+     "Bad sector...",
+     "Ay… blue screen…",
+     "Teka lang, magre-restart ako…",
+     "Huhu, low battery…"
+    ],
+    "files": [
+     "kachi-defrag/death.ogg"
+    ]
+   },
+   "taunt": {
+    "text": [
+     "BOBO KA BAAAAA?!",
+     "'Di ka pasok sa budget ko!",
+     "Below Gilmore price 'yang galawan mo!"
+    ],
+    "files": []
+   },
+   "respawn": {
+    "text": [
+     "Back online, bossing!"
+    ],
+    "files": []
+   },
+   "max": {
+    "text": [
+     "MAX SPECS NA AKO!"
+    ],
+    "files": []
+   },
+   "boss": {
+    "text": [
+     "Boss na-patch na!"
+    ],
+    "files": []
+   },
+   "item": {
+    "text": [
+     "Build complete, sulit!"
+    ],
+    "files": []
+   },
+   "Q-evo": {
+    "text": [
+     "Ayusin natin!"
+    ],
+    "files": [
+     "kachi-defrag/Q-evo.ogg"
+    ]
+   },
+   "W-evo": {
+    "text": [
+     "Spin up!"
+    ],
+    "files": [
+     "kachi-defrag/W-evo.ogg"
+    ]
+   },
+   "E-evo": {
+    "text": [
+     "Lapit kayo!"
+    ],
+    "files": [
+     "kachi-defrag/E-evo.ogg"
+    ]
+   },
+   "err-mana": {
+    "text": [
+     "WALANG MANA, TEKA LANG BOSSING!!",
+     "Low batt pa ako, bossing!",
+     "Nagre-recharge pa, saglit!"
+    ],
+    "files": []
+   },
+   "err-cd": {
+    "text": [
+     "Hindi pa ready, bossing!",
+     "Loading pa…"
+    ],
+    "files": []
+   },
+   "err-range": {
+    "text": [
+     "Ang layo naman, bossing!"
+    ],
+    "files": []
+   },
+   "err-target": {
+    "text": [
+     "Hindi pwede 'yan!"
+    ],
+    "files": []
+   },
+   "err-full": {
+    "text": [
+     "Puno na bag ko!"
+    ],
+    "files": []
+   },
+   "err-gold": {
+    "text": [
+     "Kulang ang budget, bossing!"
+    ],
+    "files": []
+   },
+   "attack": {
+    "text": [
+     "Hah!",
+     "Hup!",
+     "Tsk!",
+     "Hyah!"
+    ],
+    "files": []
+   }
+  },
+  "kachi-cloud": {
+   "Q": {
+    "text": [
+     "Uploading!"
+    ],
+    "files": [
+     "kachi-cloud/Q.ogg"
+    ]
+   },
+   "W": {
+    "text": [
+     "Data burst!"
+    ],
+    "files": [
+     "kachi-cloud/W.ogg"
+    ]
+   },
+   "E": {
+    "text": [
+     "Papunta na ako!"
+    ],
+    "files": [
+     "kachi-cloud/E.ogg"
+    ]
+   },
+   "R": {
+    "text": [
+     "Server Mirror!"
+    ],
+    "files": [
+     "kachi-cloud/R-2.ogg",
+     "kachi-cloud/R.ogg"
+    ]
+   },
+   "D": {
+    "text": [
+     "DATACENTER MEDIC, FULL BANDWIDTH NA!!"
+    ],
+    "files": [
+     "kachi-cloud/D-2.ogg",
+     "kachi-cloud/D.ogg"
+    ]
+   },
+   "F": {
+    "text": [
+     "CLOUD... SYYYYNC!!"
+    ],
+    "files": [
+     "kachi-cloud/F-2.ogg",
+     "kachi-cloud/F.ogg"
+    ]
+   },
+   "kill": {
+    "text": [
+     "Backed up na kita, bossing.",
+     "UMUWI KA NA, BOSSING!!",
+     "Next customer, please!",
+     "Sulit 'yan, bossing!",
+     "Ayan, upgraded ka na sa respawn!"
+    ],
+    "files": [
+     "kachi-cloud/kill-2.ogg",
+     "kachi-cloud/kill.ogg"
+    ]
+   },
+   "death": {
+    "text": [
+     "Connection lost...",
+     "Ay… blue screen…",
+     "Teka lang, magre-restart ako…",
+     "Huhu, low battery…"
+    ],
+    "files": [
+     "kachi-cloud/death.ogg"
+    ]
+   },
+   "taunt": {
+    "text": [
+     "BOBO KA BAAAAA?!",
+     "'Di ka pasok sa budget ko!",
+     "Below Gilmore price 'yang galawan mo!"
+    ],
+    "files": []
+   },
+   "respawn": {
+    "text": [
+     "Back online, bossing!"
+    ],
+    "files": []
+   },
+   "max": {
+    "text": [
+     "MAX SPECS NA AKO!"
+    ],
+    "files": []
+   },
+   "boss": {
+    "text": [
+     "Boss na-patch na!"
+    ],
+    "files": []
+   },
+   "item": {
+    "text": [
+     "Build complete, sulit!"
+    ],
+    "files": []
+   },
+   "Q-evo": {
+    "text": [
+     "Uploading!"
+    ],
+    "files": [
+     "kachi-cloud/Q-evo.ogg"
+    ]
+   },
+   "W-evo": {
+    "text": [
+     "Data burst!"
+    ],
+    "files": [
+     "kachi-cloud/W-evo.ogg"
+    ]
+   },
+   "E-evo": {
+    "text": [
+     "Papunta na ako!"
+    ],
+    "files": [
+     "kachi-cloud/E-evo.ogg"
+    ]
+   },
+   "err-mana": {
+    "text": [
+     "WALANG MANA, TEKA LANG BOSSING!!",
+     "Low batt pa ako, bossing!",
+     "Nagre-recharge pa, saglit!"
+    ],
+    "files": []
+   },
+   "err-cd": {
+    "text": [
+     "Hindi pa ready, bossing!",
+     "Loading pa…"
+    ],
+    "files": []
+   },
+   "err-range": {
+    "text": [
+     "Ang layo naman, bossing!"
+    ],
+    "files": []
+   },
+   "err-target": {
+    "text": [
+     "Hindi pwede 'yan!"
+    ],
+    "files": []
+   },
+   "err-full": {
+    "text": [
+     "Puno na bag ko!"
+    ],
+    "files": []
+   },
+   "err-gold": {
+    "text": [
+     "Kulang ang budget, bossing!"
+    ],
+    "files": []
+   },
+   "attack": {
+    "text": [
+     "Hah!",
+     "Hup!",
+     "Tsk!",
+     "Hyah!"
+    ],
+    "files": []
+   }
+  },
+  "kachi-kitsune": {
+   "Q": {
+    "text": [
+     "Tag!"
+    ],
+    "files": [
+     "kachi-kitsune/Q.ogg"
+    ]
+   },
+   "W": {
+    "text": [
+     "Bantay ka."
+    ],
+    "files": [
+     "kachi-kitsune/W.ogg"
+    ]
+   },
+   "E": {
+    "text": [
+     "Hehe, dito!"
+    ],
+    "files": [
+     "kachi-kitsune/E.ogg"
+    ]
+   },
+   "R": {
+    "text": [
+     "Nine-Tail Cache!"
+    ],
+    "files": [
+     "kachi-kitsune/R-2.ogg",
+     "kachi-kitsune/R.ogg"
+    ]
+   },
+   "D": {
+    "text": [
+     "Kitsune mode~!"
+    ],
+    "files": [
+     "kachi-kitsune/D-2.ogg",
+     "kachi-kitsune/D.ogg"
+    ]
+   },
+   "F": {
+    "text": [
+     "DUAL MONITOOOOR, DOBLE AKOOO!!"
+    ],
+    "files": [
+     "kachi-kitsune/F-2.ogg",
+     "kachi-kitsune/F.ogg"
+    ]
+   },
+   "kill": {
+    "text": [
+     "Naloko ka, bossing~",
+     "UMUWI KA NA, BOSSING!!",
+     "Next customer, please!",
+     "Sulit 'yan, bossing!",
+     "Ayan, upgraded ka na sa respawn!"
+    ],
+    "files": [
+     "kachi-kitsune/kill-2.ogg",
+     "kachi-kitsune/kill.ogg"
+    ]
+   },
+   "death": {
+    "text": [
+     "Ay... nahuli ang buntot...",
+     "Ay… blue screen…",
+     "Teka lang, magre-restart ako…",
+     "Huhu, low battery…"
+    ],
+    "files": [
+     "kachi-kitsune/death.ogg"
+    ]
+   },
+   "taunt": {
+    "text": [
+     "BOBO KA BAAAAA?!",
+     "'Di ka pasok sa budget ko!",
+     "Below Gilmore price 'yang galawan mo!"
+    ],
+    "files": []
+   },
+   "respawn": {
+    "text": [
+     "Back online, bossing!"
+    ],
+    "files": []
+   },
+   "max": {
+    "text": [
+     "MAX SPECS NA AKO!"
+    ],
+    "files": []
+   },
+   "boss": {
+    "text": [
+     "Boss na-patch na!"
+    ],
+    "files": []
+   },
+   "item": {
+    "text": [
+     "Build complete, sulit!"
+    ],
+    "files": []
+   },
+   "Q-evo": {
+    "text": [
+     "Tag!"
+    ],
+    "files": [
+     "kachi-kitsune/Q-evo.ogg"
+    ]
+   },
+   "W-evo": {
+    "text": [
+     "Bantay ka."
+    ],
+    "files": [
+     "kachi-kitsune/W-evo.ogg"
+    ]
+   },
+   "E-evo": {
+    "text": [
+     "Hehe, dito!"
+    ],
+    "files": [
+     "kachi-kitsune/E-evo.ogg"
+    ]
+   },
+   "err-mana": {
+    "text": [
+     "WALANG MANA, TEKA LANG BOSSING!!",
+     "Low batt pa ako, bossing!",
+     "Nagre-recharge pa, saglit!"
+    ],
+    "files": []
+   },
+   "err-cd": {
+    "text": [
+     "Hindi pa ready, bossing!",
+     "Loading pa…"
+    ],
+    "files": []
+   },
+   "err-range": {
+    "text": [
+     "Ang layo naman, bossing!"
+    ],
+    "files": []
+   },
+   "err-target": {
+    "text": [
+     "Hindi pwede 'yan!"
+    ],
+    "files": []
+   },
+   "err-full": {
+    "text": [
+     "Puno na bag ko!"
+    ],
+    "files": []
+   },
+   "err-gold": {
+    "text": [
+     "Kulang ang budget, bossing!"
+    ],
+    "files": []
+   },
+   "attack": {
+    "text": [
+     "Hah!",
+     "Hup!",
+     "Tsk!",
+     "Hyah!"
+    ],
+    "files": []
+   }
+  },
+  "kachi-overclocker": {
+   "Q": {
+    "text": [
+     "Turbo!"
+    ],
+    "files": [
+     "kachi-overclocker/Q.ogg"
+    ]
+   },
+   "W": {
+    "text": [
+     "Vent!"
+    ],
+    "files": [
+     "kachi-overclocker/W.ogg"
+    ]
+   },
+   "E": {
+    "text": [
+     "Slide!"
+    ],
+    "files": [
+     "kachi-overclocker/E.ogg"
+    ]
+   },
+   "R": {
+    "text": [
+     "Liquid Nitrogen!"
+    ],
+    "files": [
+     "kachi-overclocker/R-2.ogg",
+     "kachi-overclocker/R.ogg"
+    ]
+   },
+   "D": {
+    "text": [
+     "VOLTAGE MAX, WALANG LIMIT!!!"
+    ],
+    "files": [
+     "kachi-overclocker/D-2.ogg",
+     "kachi-overclocker/D.ogg"
+    ]
+   },
+   "F": {
+    "text": [
+     "OVERCLOCK... GAAAAAMBLE!!"
+    ],
+    "files": [
+     "kachi-overclocker/F-2.ogg",
+     "kachi-overclocker/F.ogg"
+    ]
+   },
+   "kill": {
+    "text": [
+     "Benchmark: panalo.",
+     "UMUWI KA NA, BOSSING!!",
+     "Next customer, please!",
+     "Sulit 'yan, bossing!",
+     "Ayan, upgraded ka na sa respawn!"
+    ],
+    "files": [
+     "kachi-overclocker/kill-2.ogg",
+     "kachi-overclocker/kill.ogg"
+    ]
+   },
+   "death": {
+    "text": [
+     "Thermal shutdown...",
+     "Ay… blue screen…",
+     "Teka lang, magre-restart ako…",
+     "Huhu, low battery…"
+    ],
+    "files": [
+     "kachi-overclocker/death.ogg"
+    ]
+   },
+   "taunt": {
+    "text": [
+     "BOBO KA BAAAAA?!",
+     "'Di ka pasok sa budget ko!",
+     "Below Gilmore price 'yang galawan mo!"
+    ],
+    "files": []
+   },
+   "respawn": {
+    "text": [
+     "Back online, bossing!"
+    ],
+    "files": []
+   },
+   "max": {
+    "text": [
+     "MAX SPECS NA AKO!"
+    ],
+    "files": []
+   },
+   "boss": {
+    "text": [
+     "Boss na-patch na!"
+    ],
+    "files": []
+   },
+   "item": {
+    "text": [
+     "Build complete, sulit!"
+    ],
+    "files": []
+   },
+   "Q-evo": {
+    "text": [
+     "Turbo!"
+    ],
+    "files": [
+     "kachi-overclocker/Q-evo.ogg"
+    ]
+   },
+   "W-evo": {
+    "text": [
+     "Vent!"
+    ],
+    "files": [
+     "kachi-overclocker/W-evo.ogg"
+    ]
+   },
+   "E-evo": {
+    "text": [
+     "Slide!"
+    ],
+    "files": [
+     "kachi-overclocker/E-evo.ogg"
+    ]
+   },
+   "err-mana": {
+    "text": [
+     "WALANG MANA, TEKA LANG BOSSING!!",
+     "Low batt pa ako, bossing!",
+     "Nagre-recharge pa, saglit!"
+    ],
+    "files": []
+   },
+   "err-cd": {
+    "text": [
+     "Hindi pa ready, bossing!",
+     "Loading pa…"
+    ],
+    "files": []
+   },
+   "err-range": {
+    "text": [
+     "Ang layo naman, bossing!"
+    ],
+    "files": []
+   },
+   "err-target": {
+    "text": [
+     "Hindi pwede 'yan!"
+    ],
+    "files": []
+   },
+   "err-full": {
+    "text": [
+     "Puno na bag ko!"
+    ],
+    "files": []
+   },
+   "err-gold": {
+    "text": [
+     "Kulang ang budget, bossing!"
+    ],
+    "files": []
+   },
+   "attack": {
+    "text": [
+     "Hah!",
+     "Hup!",
+     "Tsk!",
+     "Hyah!"
+    ],
+    "files": []
+   }
+  },
+  "kachi-rewind": {
+   "Q": {
+    "text": [
+     "Lash!"
+    ],
+    "files": [
+     "kachi-rewind/Q.ogg"
+    ]
+   },
+   "W": {
+    "text": [
+     "Save!"
+    ],
+    "files": [
+     "kachi-rewind/W.ogg"
+    ]
+   },
+   "E": {
+    "text": [
+     "Grind!"
+    ],
+    "files": [
+     "kachi-rewind/E.ogg"
+    ]
+   },
+   "R": {
+    "text": [
+     "Speedrun!"
+    ],
+    "files": [
+     "kachi-rewind/R-2.ogg",
+     "kachi-rewind/R.ogg"
+    ]
+   },
+   "D": {
+    "text": [
+     "ANY PERCENT, WORLD RECORD PACE!!"
+    ],
+    "files": [
+     "kachi-rewind/D-2.ogg",
+     "kachi-rewind/D.ogg"
+    ]
+   },
+   "F": {
+    "text": [
+     "LATENCY... REWIIIIIND!!"
+    ],
+    "files": [
+     "kachi-rewind/F-2.ogg",
+     "kachi-rewind/F.ogg"
+    ]
+   },
+   "kill": {
+    "text": [
+     "GG, chat. Clip that.",
+     "UMUWI KA NA, BOSSING!!",
+     "Next customer, please!",
+     "Sulit 'yan, bossing!",
+     "Ayan, upgraded ka na sa respawn!"
+    ],
+    "files": [
+     "kachi-rewind/kill-2.ogg",
+     "kachi-rewind/kill.ogg"
+    ]
+   },
+   "death": {
+    "text": [
+     "Lag... lag talaga...",
+     "Ay… blue screen…",
+     "Teka lang, magre-restart ako…",
+     "Huhu, low battery…"
+    ],
+    "files": [
+     "kachi-rewind/death.ogg"
+    ]
+   },
+   "taunt": {
+    "text": [
+     "BOBO KA BAAAAA?!",
+     "'Di ka pasok sa budget ko!",
+     "Below Gilmore price 'yang galawan mo!"
+    ],
+    "files": []
+   },
+   "respawn": {
+    "text": [
+     "Back online, bossing!"
+    ],
+    "files": []
+   },
+   "max": {
+    "text": [
+     "MAX SPECS NA AKO!"
+    ],
+    "files": []
+   },
+   "boss": {
+    "text": [
+     "Boss na-patch na!"
+    ],
+    "files": []
+   },
+   "item": {
+    "text": [
+     "Build complete, sulit!"
+    ],
+    "files": []
+   },
+   "Q-evo": {
+    "text": [
+     "Lash!"
+    ],
+    "files": [
+     "kachi-rewind/Q-evo.ogg"
+    ]
+   },
+   "W-evo": {
+    "text": [
+     "Save!"
+    ],
+    "files": [
+     "kachi-rewind/W-evo.ogg"
+    ]
+   },
+   "E-evo": {
+    "text": [
+     "Grind!"
+    ],
+    "files": [
+     "kachi-rewind/E-evo.ogg"
+    ]
+   },
+   "err-mana": {
+    "text": [
+     "WALANG MANA, TEKA LANG BOSSING!!",
+     "Low batt pa ako, bossing!",
+     "Nagre-recharge pa, saglit!"
+    ],
+    "files": []
+   },
+   "err-cd": {
+    "text": [
+     "Hindi pa ready, bossing!",
+     "Loading pa…"
+    ],
+    "files": []
+   },
+   "err-range": {
+    "text": [
+     "Ang layo naman, bossing!"
+    ],
+    "files": []
+   },
+   "err-target": {
+    "text": [
+     "Hindi pwede 'yan!"
+    ],
+    "files": []
+   },
+   "err-full": {
+    "text": [
+     "Puno na bag ko!"
+    ],
+    "files": []
+   },
+   "err-gold": {
+    "text": [
+     "Kulang ang budget, bossing!"
+    ],
+    "files": []
+   },
+   "attack": {
+    "text": [
+     "Hah!",
+     "Hup!",
+     "Tsk!",
+     "Hyah!"
+    ],
+    "files": []
+   }
+  },
+  "kachi-rgb": {
+   "Q": {
+    "text": [
+     "Ring!"
+    ],
+    "files": [
+     "kachi-rgb/Q.ogg"
+    ]
+   },
+   "W": {
+    "text": [
+     "Spotlight!"
+    ],
+    "files": [
+     "kachi-rgb/W.ogg"
+    ]
+   },
+   "E": {
+    "text": [
+     "Dive!"
+    ],
+    "files": [
+     "kachi-rgb/E.ogg"
+    ]
+   },
+   "R": {
+    "text": [
+     "Encore!"
+    ],
+    "files": [
+     "kachi-rgb/R-2.ogg",
+     "kachi-rgb/R.ogg"
+    ]
+   },
+   "D": {
+    "text": [
+     "IDOL MODE, FULL BRIGHTNESS!!"
+    ],
+    "files": [
+     "kachi-rgb/D-2.ogg",
+     "kachi-rgb/D.ogg"
+    ]
+   },
+   "F": {
+    "text": [
+     "RGB... OVERDRIIIIIVE!!"
+    ],
+    "files": [
+     "kachi-rgb/F-2.ogg",
+     "kachi-rgb/F.ogg"
+    ]
+   },
+   "kill": {
+    "text": [
+     "Salamat sa panonood~",
+     "UMUWI KA NA, BOSSING!!",
+     "Next customer, please!",
+     "Sulit 'yan, bossing!",
+     "Ayan, upgraded ka na sa respawn!"
+    ],
+    "files": [
+     "kachi-rgb/kill-2.ogg",
+     "kachi-rgb/kill.ogg"
+    ]
+   },
+   "death": {
+    "text": [
+     "Show's over...",
+     "Ay… blue screen…",
+     "Teka lang, magre-restart ako…",
+     "Huhu, low battery…"
+    ],
+    "files": [
+     "kachi-rgb/death.ogg"
+    ]
+   },
+   "taunt": {
+    "text": [
+     "BOBO KA BAAAAA?!",
+     "'Di ka pasok sa budget ko!",
+     "Below Gilmore price 'yang galawan mo!"
+    ],
+    "files": []
+   },
+   "respawn": {
+    "text": [
+     "Back online, bossing!"
+    ],
+    "files": []
+   },
+   "max": {
+    "text": [
+     "MAX SPECS NA AKO!"
+    ],
+    "files": []
+   },
+   "boss": {
+    "text": [
+     "Boss na-patch na!"
+    ],
+    "files": []
+   },
+   "item": {
+    "text": [
+     "Build complete, sulit!"
+    ],
+    "files": []
+   },
+   "Q-evo": {
+    "text": [
+     "Ring!"
+    ],
+    "files": [
+     "kachi-rgb/Q-evo.ogg"
+    ]
+   },
+   "W-evo": {
+    "text": [
+     "Spotlight!"
+    ],
+    "files": [
+     "kachi-rgb/W-evo.ogg"
+    ]
+   },
+   "E-evo": {
+    "text": [
+     "Dive!"
+    ],
+    "files": [
+     "kachi-rgb/E-evo.ogg"
+    ]
+   },
+   "err-mana": {
+    "text": [
+     "WALANG MANA, TEKA LANG BOSSING!!",
+     "Low batt pa ako, bossing!",
+     "Nagre-recharge pa, saglit!"
+    ],
+    "files": []
+   },
+   "err-cd": {
+    "text": [
+     "Hindi pa ready, bossing!",
+     "Loading pa…"
+    ],
+    "files": []
+   },
+   "err-range": {
+    "text": [
+     "Ang layo naman, bossing!"
+    ],
+    "files": []
+   },
+   "err-target": {
+    "text": [
+     "Hindi pwede 'yan!"
+    ],
+    "files": []
+   },
+   "err-full": {
+    "text": [
+     "Puno na bag ko!"
+    ],
+    "files": []
+   },
+   "err-gold": {
+    "text": [
+     "Kulang ang budget, bossing!"
+    ],
+    "files": []
+   },
+   "attack": {
+    "text": [
+     "Hah!",
+     "Hup!",
+     "Tsk!",
+     "Hyah!"
+    ],
+    "files": []
+   }
+  },
+  "kachi-sysadmin": {
+   "Q": {
+    "text": [
+     "Ping."
+    ],
+    "files": [
+     "kachi-sysadmin/Q.ogg"
+    ]
+   },
+   "W": {
+    "text": [
+     "Denied."
+    ],
+    "files": [
+     "kachi-sysadmin/W.ogg"
+    ]
+   },
+   "E": {
+    "text": [
+     "Patched."
+    ],
+    "files": [
+     "kachi-sysadmin/E.ogg"
+    ]
+   },
+   "R": {
+    "text": [
+     "Forced restart!"
+    ],
+    "files": [
+     "kachi-sysadmin/R-2.ogg",
+     "kachi-sysadmin/R.ogg"
+    ]
+   },
+   "D": {
+    "text": [
+     "ROOT ACCESS GRANTED, SUDO LAHAT!!"
+    ],
+    "files": [
+     "kachi-sysadmin/D-2.ogg",
+     "kachi-sysadmin/D.ogg"
+    ]
+   },
+   "F": {
+    "text": [
+     "BLUE SCREEEEEN... OF DOOOOM!!"
+    ],
+    "files": [
+     "kachi-sysadmin/F-2.ogg",
+     "kachi-sysadmin/F.ogg"
+    ]
+   },
+   "kill": {
+    "text": [
+     "Ticket closed.",
+     "UMUWI KA NA, BOSSING!!",
+     "Next customer, please!",
+     "Sulit 'yan, bossing!",
+     "Ayan, upgraded ka na sa respawn!"
+    ],
+    "files": [
+     "kachi-sysadmin/kill-2.ogg",
+     "kachi-sysadmin/kill.ogg"
+    ]
+   },
+   "death": {
+    "text": [
+     "Kernel panic...",
+     "Ay… blue screen…",
+     "Teka lang, magre-restart ako…",
+     "Huhu, low battery…"
+    ],
+    "files": [
+     "kachi-sysadmin/death.ogg"
+    ]
+   },
+   "taunt": {
+    "text": [
+     "BOBO KA BAAAAA?!",
+     "'Di ka pasok sa budget ko!",
+     "Below Gilmore price 'yang galawan mo!"
+    ],
+    "files": []
+   },
+   "respawn": {
+    "text": [
+     "Back online, bossing!"
+    ],
+    "files": []
+   },
+   "max": {
+    "text": [
+     "MAX SPECS NA AKO!"
+    ],
+    "files": []
+   },
+   "boss": {
+    "text": [
+     "Boss na-patch na!"
+    ],
+    "files": []
+   },
+   "item": {
+    "text": [
+     "Build complete, sulit!"
+    ],
+    "files": []
+   },
+   "Q-evo": {
+    "text": [
+     "Ping."
+    ],
+    "files": [
+     "kachi-sysadmin/Q-evo.ogg"
+    ]
+   },
+   "W-evo": {
+    "text": [
+     "Denied."
+    ],
+    "files": [
+     "kachi-sysadmin/W-evo.ogg"
+    ]
+   },
+   "E-evo": {
+    "text": [
+     "Patched."
+    ],
+    "files": [
+     "kachi-sysadmin/E-evo.ogg"
+    ]
+   },
+   "err-mana": {
+    "text": [
+     "WALANG MANA, TEKA LANG BOSSING!!",
+     "Low batt pa ako, bossing!",
+     "Nagre-recharge pa, saglit!"
+    ],
+    "files": []
+   },
+   "err-cd": {
+    "text": [
+     "Hindi pa ready, bossing!",
+     "Loading pa…"
+    ],
+    "files": []
+   },
+   "err-range": {
+    "text": [
+     "Ang layo naman, bossing!"
+    ],
+    "files": []
+   },
+   "err-target": {
+    "text": [
+     "Hindi pwede 'yan!"
+    ],
+    "files": []
+   },
+   "err-full": {
+    "text": [
+     "Puno na bag ko!"
+    ],
+    "files": []
+   },
+   "err-gold": {
+    "text": [
+     "Kulang ang budget, bossing!"
+    ],
+    "files": []
+   },
+   "attack": {
+    "text": [
+     "Hah!",
+     "Hup!",
+     "Tsk!",
+     "Hyah!"
+    ],
+    "files": []
+   }
+  },
+  "kachi-clipboard": {
+   "Q": {
+    "text": [
+     "Sketch!"
+    ],
+    "files": [
+     "kachi-clipboard/Q.ogg"
+    ]
+   },
+   "W": {
+    "text": [
+     "Cut... paste!"
+    ],
+    "files": [
+     "kachi-clipboard/W.ogg"
+    ]
+   },
+   "E": {
+    "text": [
+     "Undo!"
+    ],
+    "files": [
+     "kachi-clipboard/E.ogg"
+    ]
+   },
+   "R": {
+    "text": [
+     "Layer swap!"
+    ],
+    "files": [
+     "kachi-clipboard/R-2.ogg",
+     "kachi-clipboard/R.ogg"
+    ]
+   },
+   "D": {
+    "text": [
+     "MASTERPIECE MODE, ON!!"
+    ],
+    "files": [
+     "kachi-clipboard/D-2.ogg",
+     "kachi-clipboard/D.ogg"
+    ]
+   },
+   "F": {
+    "text": [
+     "CONTROL C... CONTROL VEEEEE!!"
+    ],
+    "files": [
+     "kachi-clipboard/F-2.ogg",
+     "kachi-clipboard/F.ogg"
+    ]
+   },
+   "kill": {
+    "text": [
+     "Erased, bossing.",
+     "UMUWI KA NA, BOSSING!!",
+     "Next customer, please!",
+     "Sulit 'yan, bossing!",
+     "Ayan, upgraded ka na sa respawn!"
+    ],
+    "files": [
+     "kachi-clipboard/kill-2.ogg",
+     "kachi-clipboard/kill.ogg"
+    ]
+   },
+   "death": {
+    "text": [
+     "Unsaved work...",
+     "Ay… blue screen…",
+     "Teka lang, magre-restart ako…",
+     "Huhu, low battery…"
+    ],
+    "files": [
+     "kachi-clipboard/death.ogg"
+    ]
+   },
+   "taunt": {
+    "text": [
+     "BOBO KA BAAAAA?!",
+     "'Di ka pasok sa budget ko!",
+     "Below Gilmore price 'yang galawan mo!"
+    ],
+    "files": []
+   },
+   "respawn": {
+    "text": [
+     "Back online, bossing!"
+    ],
+    "files": []
+   },
+   "max": {
+    "text": [
+     "MAX SPECS NA AKO!"
+    ],
+    "files": []
+   },
+   "boss": {
+    "text": [
+     "Boss na-patch na!"
+    ],
+    "files": []
+   },
+   "item": {
+    "text": [
+     "Build complete, sulit!"
+    ],
+    "files": []
+   },
+   "Q-evo": {
+    "text": [
+     "Sketch!"
+    ],
+    "files": [
+     "kachi-clipboard/Q-evo.ogg"
+    ]
+   },
+   "W-evo": {
+    "text": [
+     "Cut... paste!"
+    ],
+    "files": [
+     "kachi-clipboard/W-evo.ogg"
+    ]
+   },
+   "E-evo": {
+    "text": [
+     "Undo!"
+    ],
+    "files": [
+     "kachi-clipboard/E-evo.ogg"
+    ]
+   },
+   "err-mana": {
+    "text": [
+     "WALANG MANA, TEKA LANG BOSSING!!",
+     "Low batt pa ako, bossing!",
+     "Nagre-recharge pa, saglit!"
+    ],
+    "files": []
+   },
+   "err-cd": {
+    "text": [
+     "Hindi pa ready, bossing!",
+     "Loading pa…"
+    ],
+    "files": []
+   },
+   "err-range": {
+    "text": [
+     "Ang layo naman, bossing!"
+    ],
+    "files": []
+   },
+   "err-target": {
+    "text": [
+     "Hindi pwede 'yan!"
+    ],
+    "files": []
+   },
+   "err-full": {
+    "text": [
+     "Puno na bag ko!"
+    ],
+    "files": []
+   },
+   "err-gold": {
+    "text": [
+     "Kulang ang budget, bossing!"
+    ],
+    "files": []
+   },
+   "attack": {
+    "text": [
+     "Hah!",
+     "Hup!",
+     "Tsk!",
+     "Hyah!"
+    ],
+    "files": []
+   }
+  },
+  "kachi-dronemaster": {
+   "Q": {
+    "text": [
+     "Strike!"
+    ],
+    "files": [
+     "kachi-dronemaster/Q.ogg"
+    ]
+   },
+   "W": {
+    "text": [
+     "Recon up."
+    ],
+    "files": [
+     "kachi-dronemaster/W.ogg"
+    ]
+   },
+   "E": {
+    "text": [
+     "Shields, team!"
+    ],
+    "files": [
+     "kachi-dronemaster/E.ogg"
+    ]
+   },
+   "R": {
+    "text": [
+     "Carpet bomb!"
+    ],
+    "files": [
+     "kachi-dronemaster/R-2.ogg",
+     "kachi-dronemaster/R.ogg"
+    ]
+   },
+   "D": {
+    "text": [
+     "COMMAND CORE, ALL UNITS, LAUNCH!!"
+    ],
+    "files": [
+     "kachi-dronemaster/D-2.ogg",
+     "kachi-dronemaster/D.ogg"
+    ]
+   },
+   "F": {
+    "text": [
+     "BOTNET... SWAAAAARM!!"
+    ],
+    "files": [
+     "kachi-dronemaster/F-2.ogg",
+     "kachi-dronemaster/F.ogg"
+    ]
+   },
+   "kill": {
+    "text": [
+     "Target down. Good job, squad.",
+     "UMUWI KA NA, BOSSING!!",
+     "Next customer, please!",
+     "Sulit 'yan, bossing!",
+     "Ayan, upgraded ka na sa respawn!"
+    ],
+    "files": [
+     "kachi-dronemaster/kill-2.ogg",
+     "kachi-dronemaster/kill.ogg"
+    ]
+   },
+   "death": {
+    "text": [
+     "Signal lost...",
+     "Ay… blue screen…",
+     "Teka lang, magre-restart ako…",
+     "Huhu, low battery…"
+    ],
+    "files": [
+     "kachi-dronemaster/death.ogg"
+    ]
+   },
+   "taunt": {
+    "text": [
+     "BOBO KA BAAAAA?!",
+     "'Di ka pasok sa budget ko!",
+     "Below Gilmore price 'yang galawan mo!"
+    ],
+    "files": []
+   },
+   "respawn": {
+    "text": [
+     "Back online, bossing!"
+    ],
+    "files": []
+   },
+   "max": {
+    "text": [
+     "MAX SPECS NA AKO!"
+    ],
+    "files": []
+   },
+   "boss": {
+    "text": [
+     "Boss na-patch na!"
+    ],
+    "files": []
+   },
+   "item": {
+    "text": [
+     "Build complete, sulit!"
+    ],
+    "files": []
+   },
+   "Q-evo": {
+    "text": [
+     "Strike!"
+    ],
+    "files": [
+     "kachi-dronemaster/Q-evo.ogg"
+    ]
+   },
+   "W-evo": {
+    "text": [
+     "Recon up."
+    ],
+    "files": [
+     "kachi-dronemaster/W-evo.ogg"
+    ]
+   },
+   "E-evo": {
+    "text": [
+     "Shields, team!"
+    ],
+    "files": [
+     "kachi-dronemaster/E-evo.ogg"
+    ]
+   },
+   "err-mana": {
+    "text": [
+     "WALANG MANA, TEKA LANG BOSSING!!",
+     "Low batt pa ako, bossing!",
+     "Nagre-recharge pa, saglit!"
+    ],
+    "files": []
+   },
+   "err-cd": {
+    "text": [
+     "Hindi pa ready, bossing!",
+     "Loading pa…"
+    ],
+    "files": []
+   },
+   "err-range": {
+    "text": [
+     "Ang layo naman, bossing!"
+    ],
+    "files": []
+   },
+   "err-target": {
+    "text": [
+     "Hindi pwede 'yan!"
+    ],
+    "files": []
+   },
+   "err-full": {
+    "text": [
+     "Puno na bag ko!"
+    ],
+    "files": []
+   },
+   "err-gold": {
+    "text": [
+     "Kulang ang budget, bossing!"
+    ],
+    "files": []
+   },
+   "attack": {
+    "text": [
+     "Hah!",
+     "Hup!",
+     "Tsk!",
+     "Hyah!"
+    ],
+    "files": []
+   }
+  },
+  "legend-leather-jacket-gpu-king": {
+   "taunt": {
+    "text": [
+     "The more you buy, the more you lose!",
+     "Behold. My leather is ray-traced.",
+     "Founders Edition drones, deploy! Price on request.",
+     "Sold out in three seconds. Just like your health.",
+     "Your frames are mine now."
+    ],
+    "files": [
+     "legend-leather-jacket-gpu-king/taunt-2.ogg",
+     "legend-leather-jacket-gpu-king/taunt-3.ogg",
+     "legend-leather-jacket-gpu-king/taunt-4.ogg",
+     "legend-leather-jacket-gpu-king/taunt-5.ogg",
+     "legend-leather-jacket-gpu-king/taunt.ogg"
+    ]
+   }
+  },
+  "legend-turtleneck-visionary": {
+   "taunt": {
+    "text": [
+     "Oh... and one more thing.",
+     "It just works. On you.",
+     "Think different. Lose the same.",
+     "Introducing your defeat. Now in rose gold.",
+     "Courage. Also, no charger in the box."
+    ],
+    "files": [
+     "legend-turtleneck-visionary/taunt-2.ogg",
+     "legend-turtleneck-visionary/taunt-3.ogg",
+     "legend-turtleneck-visionary/taunt-4.ogg",
+     "legend-turtleneck-visionary/taunt-5.ogg",
+     "legend-turtleneck-visionary/taunt.ogg"
+    ]
+   }
+  },
+  "legend-steam-overlord": {
+   "taunt": {
+    "text": [
+     "Part three? Coming soon.",
+     "Summer Sale! Your gold, ninety percent off!",
+     "Your wallet has been added to my library.",
+     "Three is a number I simply cannot count to.",
+     "Refund window: closed."
+    ],
+    "files": [
+     "legend-steam-overlord/taunt-2.ogg",
+     "legend-steam-overlord/taunt-3.ogg",
+     "legend-steam-overlord/taunt-4.ogg",
+     "legend-steam-overlord/taunt-5.ogg",
+     "legend-steam-overlord/taunt.ogg"
+    ]
+   }
+  },
+  "legend-window-emperor": {
+   "taunt": {
+    "text": [
+     "Please do not turn off your hero.",
+     "Updating. One of one hundred and twelve.",
+     "Have you tried restarting? Allow me.",
+     "A pop-up appears. Click OK to lose.",
+     "Your licence has expired. So have you."
+    ],
+    "files": [
+     "legend-window-emperor/taunt-2.ogg",
+     "legend-window-emperor/taunt-3.ogg",
+     "legend-window-emperor/taunt-4.ogg",
+     "legend-window-emperor/taunt-5.ogg",
+     "legend-window-emperor/taunt.ogg"
+    ]
+   }
+  },
+  "legend-rocket-baron": {
+   "taunt": {
+    "text": [
+     "To the moon! Then Mars! Then your base!",
+     "Funding secured. Your survival? Not secured.",
+     "Autopilot engaged. Beta. Good luck!",
+     "I'll post about this at three in the morning.",
+     "Hold my rocket fuel."
+    ],
+    "files": [
+     "legend-rocket-baron/taunt-2.ogg",
+     "legend-rocket-baron/taunt-3.ogg",
+     "legend-rocket-baron/taunt-4.ogg",
+     "legend-rocket-baron/taunt-5.ogg",
+     "legend-rocket-baron/taunt.ogg"
+    ]
+   }
+  },
+  "legend-penguin-sage": {
+   "taunt": {
+    "text": [
+     "It's not a bug. It's a feature!",
+     "git fork. Now there are three of me.",
+     "Read the manual. Oh wait, there is none.",
+     "Free as in freedom. And free as in pain.",
+     "Compile this, youngling!"
+    ],
+    "files": [
+     "legend-penguin-sage/taunt-2.ogg",
+     "legend-penguin-sage/taunt-3.ogg",
+     "legend-penguin-sage/taunt-4.ogg",
+     "legend-penguin-sage/taunt-5.ogg",
+     "legend-penguin-sage/taunt.ogg"
+    ]
+   }
+  }
+ },
+ "announcer": {
+  "FIRST BLOOD": {
+   "text": [
+    "FIRST BLOOD! May unang nag-RMA, bossing!"
+   ],
+   "files": [
+    "announcer/first-blood-2.ogg",
+    "announcer/first-blood-3.ogg",
+    "announcer/first-blood.ogg"
+   ]
+  },
+  "KILLING SPREE": {
+   "text": [
+    "SULIT SPREE! Tatlo na, wala pang warranty claim!"
+   ],
+   "files": [
+    "announcer/killing-spree-2.ogg",
+    "announcer/killing-spree-3.ogg",
+    "announcer/killing-spree.ogg"
+   ]
+  },
+  "DOMINATING": {
+   "text": [
+    "DOMINATING! Parang 50% OFF, walang kalaban-laban!"
+   ],
+   "files": [
+    "announcer/dominating-2.ogg",
+    "announcer/dominating-3.ogg",
+    "announcer/dominating.ogg"
+   ]
+  },
+  "MEGA KILL": {
+   "text": [
+    "MEGA SULIT! Lima na! Sale pa more!"
+   ],
+   "files": [
+    "announcer/mega-kill-2.ogg",
+    "announcer/mega-kill-3.ogg",
+    "announcer/mega-kill.ogg"
+   ]
+  },
+  "UNSTOPPABLE": {
+   "text": [
+    "UNSTOPPABLE! Parang RTX 5090 na walang bottleneck!"
+   ],
+   "files": [
+    "announcer/unstoppable-2.ogg",
+    "announcer/unstoppable-3.ogg",
+    "announcer/unstoppable.ogg"
+   ]
+  },
+  "WICKED SICK": {
+   "text": [
+    "WICKED SALE! Ubos na ang stocks ng kalaban!"
+   ],
+   "files": [
+    "announcer/wicked-sick-2.ogg",
+    "announcer/wicked-sick-3.ogg",
+    "announcer/wicked-sick.ogg"
+   ]
+  },
+  "MONSTER KILL": {
+   "text": [
+    "MONSTER KILL! Grabe, pang-Kachi Friday ang pagwalis!"
+   ],
+   "files": [
+    "announcer/monster-kill-2.ogg",
+    "announcer/monster-kill-3.ogg",
+    "announcer/monster-kill.ogg"
+   ]
+  },
+  "GODLIKE": {
+   "text": [
+    "GODLIKE! PINAKAMALAKAS SA BUONG UNIVERSE!"
+   ],
+   "files": [
+    "announcer/godlike-2.ogg",
+    "announcer/godlike-3.ogg",
+    "announcer/godlike.ogg"
+   ]
+  },
+  "BEYOND GODLIKE": {
+   "text": [
+    "BEYOND GODLIKE! Tama na, bossing, wala nang stock sa respawn!"
+   ],
+   "files": [
+    "announcer/beyond-godlike-2.ogg",
+    "announcer/beyond-godlike-3.ogg",
+    "announcer/beyond-godlike.ogg"
+   ]
+  },
+  "SHUT DOWN": {
+   "text": [
+    "SHUT DOWN! Na-OUT OF STOCK ang streak mo!"
+   ],
+   "files": [
+    "announcer/shut-down-2.ogg",
+    "announcer/shut-down-3.ogg",
+    "announcer/shut-down.ogg"
+   ]
+  },
+  "DOUBLE KILL": {
+   "text": [
+    "DOUBLE KILL! Buy one, take one!"
+   ],
+   "files": [
+    "announcer/double-kill-2.ogg",
+    "announcer/double-kill-3.ogg",
+    "announcer/double-kill.ogg"
+   ]
+  },
+  "TRIPLE KILL": {
+   "text": [
+    "TRIPLE KILL! Bundle deal 'yan, bossing!"
+   ],
+   "files": [
+    "announcer/triple-kill-2.ogg",
+    "announcer/triple-kill-3.ogg",
+    "announcer/triple-kill.ogg"
+   ]
+  },
+  "ULTRA KILL": {
+   "text": [
+    "ULTRA KILL! Ultra sulit, ultra sakit!"
+   ],
+   "files": [
+    "announcer/ultra-kill-2.ogg",
+    "announcer/ultra-kill-3.ogg",
+    "announcer/ultra-kill.ogg"
+   ]
+  },
+  "RAMPAGE": {
+   "text": [
+    "RAMPAAAGE! Clearance sale, LAHAT KASAMA!"
+   ],
+   "files": [
+    "announcer/rampage-2.ogg",
+    "announcer/rampage-3.ogg",
+    "announcer/rampage.ogg"
+   ]
+  }
+ },
+ "npcs": {
+  "npc-mika": {
+   "hi-1": {
+    "text": [
+     "Uy bossing! Snacks muna bago laban?"
+    ],
+    "files": [
+     "npc-mika/hi-1.ogg"
+    ]
+   },
+   "hi-2": {
+    "text": [
+     "Potion before push, para sulit ang respawn!"
+    ],
+    "files": [
+     "npc-mika/hi-2.ogg"
+    ]
+   },
+   "tip-1": {
+    "text": [
+     "Low HP? Dito ka muna, libre ang ngiti."
+    ],
+    "files": [
+     "npc-mika/tip-1.ogg"
+    ]
+   },
+   "tip-2": {
+    "text": [
+     "Pro tip: dalawang potion lagi sa bag, bossing."
+    ],
+    "files": [
+     "npc-mika/tip-2.ogg"
+    ]
+   },
+   "buy": {
+    "text": [
+     "Thank you, bossing! Enjoy!"
+    ],
+    "files": [
+     "npc-mika/buy.ogg"
+    ]
+   },
+   "sell": {
+    "text": [
+     "Sige, bibilhin ko 'yan!"
+    ],
+    "files": [
+     "npc-mika/sell.ogg"
+    ]
+   },
+   "bye": {
+    "text": [
+     "Balik ka ha!"
+    ],
+    "files": [
+     "npc-mika/bye.ogg"
+    ]
+   }
+  },
+  "npc-jun": {
+   "hi-1": {
+    "text": [
+     "Bossing! Anong parts natin today?"
+    ],
+    "files": [
+     "npc-jun/hi-1.ogg"
+    ]
+   },
+   "hi-2": {
+    "text": [
+     "GPU check muna, tapos laban."
+    ],
+    "files": [
+     "npc-jun/hi-2.ogg"
+    ]
+   },
+   "tip-1": {
+    "text": [
+     "Damage build? Start ka sa sword parts."
+    ],
+    "files": [
+     "npc-jun/tip-1.ogg"
+    ]
+   },
+   "tip-2": {
+    "text": [
+     "Pro tip: armor muna kung puro physical ang kalaban."
+    ],
+    "files": [
+     "npc-jun/tip-2.ogg"
+    ]
+   },
+   "buy": {
+    "text": [
+     "Thank you, bossing! Solid na build mo!"
+    ],
+    "files": [
+     "npc-jun/buy.ogg"
+    ]
+   },
+   "sell": {
+    "text": [
+     "Sige, bibilhin ko 'yan!"
+    ],
+    "files": [
+     "npc-jun/sell.ogg"
+    ]
+   },
+   "bye": {
+    "text": [
+     "Balik ka ha!"
+    ],
+    "files": [
+     "npc-jun/bye.ogg"
+    ]
+   }
+  },
+  "npc-ate": {
+   "hi-1": {
+    "text": [
+     "Hi bossing! Tulungan kita sa build mo."
+    ],
+    "files": [
+     "npc-ate/hi-1.ogg"
+    ]
+   },
+   "hi-2": {
+    "text": [
+     "Pin mo ang goal mo, ako bahala sa listahan."
+    ],
+    "files": [
+     "npc-ate/hi-2.ogg"
+    ]
+   },
+   "tip-1": {
+    "text": [
+     "Recipe scroll lang ang kulang, auto-combine na."
+    ],
+    "files": [
+     "npc-ate/tip-1.ogg"
+    ]
+   },
+   "tip-2": {
+    "text": [
+     "Tip: kumpletuhin mo muna ang isang item bago mag-iba."
+    ],
+    "files": [
+     "npc-ate/tip-2.ogg"
+    ]
+   },
+   "buy": {
+    "text": [
+     "Thank you, bossing! Isang step na lang!"
+    ],
+    "files": [
+     "npc-ate/buy.ogg"
+    ]
+   },
+   "sell": {
+    "text": [
+     "Sige, bibilhin ko 'yan!"
+    ],
+    "files": [
+     "npc-ate/sell.ogg"
+    ]
+   },
+   "bye": {
+    "text": [
+     "Balik ka ha!"
+    ],
+    "files": [
+     "npc-ate/bye.ogg"
+    ]
+   }
+  },
+  "npc-rico": {
+   "hi-1": {
+    "text": [
+     "Pro builds lang dito, bossing."
+    ],
+    "files": [
+     "npc-rico/hi-1.ogg"
+    ]
+   },
+   "hi-2": {
+    "text": [
+     "Ready ka na sa tier three?"
+    ],
+    "files": [
+     "npc-rico/hi-2.ogg"
+    ]
+   },
+   "tip-1": {
+    "text": [
+     "Pang-late game ang mga 'to, ipon muna."
+    ],
+    "files": [
+     "npc-rico/tip-1.ogg"
+    ]
+   },
+   "tip-2": {
+    "text": [
+     "Tip: isang malakas na item, mas sulit kaysa tatlong mahina."
+    ],
+    "files": [
+     "npc-rico/tip-2.ogg"
+    ]
+   },
+   "buy": {
+    "text": [
+     "Thank you, bossing! Pro build ka na!"
+    ],
+    "files": [
+     "npc-rico/buy.ogg"
+    ]
+   },
+   "sell": {
+    "text": [
+     "Sige, bibilhin ko 'yan!"
+    ],
+    "files": [
+     "npc-rico/sell.ogg"
+    ]
+   },
+   "bye": {
+    "text": [
+     "Balik ka ha!"
+    ],
+    "files": [
+     "npc-rico/bye.ogg"
+    ]
+   }
+  },
+  "npc-lola": {
+   "hi-1": {
+    "text": [
+     "Halika, apo, tingnan mo ang flagship ko."
+    ],
+    "files": [
+     "npc-lola/hi-1.ogg"
+    ]
+   },
+   "hi-2": {
+    "text": [
+     "Pinakamagandang build, dito lang sa akin."
+    ],
+    "files": [
+     "npc-lola/hi-2.ogg"
+    ]
+   },
+   "tip-1": {
+    "text": [
+     "Apo, legendary items ay pinag-iipunan."
+    ],
+    "files": [
+     "npc-lola/tip-1.ogg"
+    ]
+   },
+   "tip-2": {
+    "text": [
+     "Payo ni Lola: huwag kang magmadali sa end game."
+    ],
+    "files": [
+     "npc-lola/tip-2.ogg"
+    ]
+   },
+   "buy": {
+    "text": [
+     "Salamat, apo! Ingatan mo 'yan!"
+    ],
+    "files": [
+     "npc-lola/buy.ogg"
+    ]
+   },
+   "sell": {
+    "text": [
+     "Sige, bibilhin ko 'yan, apo!"
+    ],
+    "files": [
+     "npc-lola/sell.ogg"
+    ]
+   },
+   "bye": {
+    "text": [
+     "Balik ka ha, apo!"
+    ],
+    "files": [
+     "npc-lola/bye.ogg"
+    ]
+   }
+  },
+  "npc-paco": {
+   "hi-1": {
+    "text": [
+     "Psst, bossing! Rare stock, dito lang!"
+    ],
+    "files": [
+     "npc-paco/hi-1.ogg"
+    ]
+   },
+   "hi-2": {
+    "text": [
+     "Bilang ko pa stocks, pero sige, tingin ka."
+    ],
+    "files": [
+     "npc-paco/hi-2.ogg"
+    ]
+   },
+   "tip-1": {
+    "text": [
+     "Rare components, pang-boss build 'to."
+    ],
+    "files": [
+     "npc-paco/tip-1.ogg"
+    ]
+   },
+   "tip-2": {
+    "text": [
+     "Tip: lumabas ka lang pag may kasama, delikado sa mid."
+    ],
+    "files": [
+     "npc-paco/tip-2.ogg"
+    ]
+   },
+   "buy": {
+    "text": [
+     "Thank you, bossing! Solid deal!"
+    ],
+    "files": [
+     "npc-paco/buy.ogg"
+    ]
+   },
+   "sell": {
+    "text": [
+     "Sige, bibilhin ko 'yan!"
+    ],
+    "files": [
+     "npc-paco/sell.ogg"
+    ]
+   },
+   "bye": {
+    "text": [
+     "Balik ka ha!"
+    ],
+    "files": [
+     "npc-paco/bye.ogg"
+    ]
+   }
+  }
+ }
+}

@@ -1,0 +1,31 @@
+{
+ "asset": "bench",
+ "priority": 7,
+ "replaces": "city.js benches (3 Box)",
+ "parts": [
+  {
+   "name": "frame",
+   "concept": "frame.png",
+   "glb": "models/props/bench-frame.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 0.9,
+   "motion": {}
+  },
+  {
+   "name": "seat",
+   "concept": "seat.png",
+   "glb": "models/props/bench-seat.glb",
+   "offset": [
+    0,
+    0.45,
+    0
+   ],
+   "height": 0.5,
+   "motion": {}
+  }
+ ]
+}

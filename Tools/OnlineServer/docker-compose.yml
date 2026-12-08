@@ -31,8 +31,9 @@
 services:
   kachiwars-online:
     build:
-      context: .
-      dockerfile: Dockerfile
+      # Build context is KachiWarsUE/Tools/ so OnlineServer/, LobbyWeb/, and KachiArena/ are included
+      context: ..
+      dockerfile: OnlineServer/Dockerfile
     container_name: kachiwars-online
     restart: unless-stopped
     ports:
@@ -58,7 +59,11 @@ services:
       WS_RELAY_ALLOWED_HOSTS: "${WS_RELAY_ALLOWED_HOSTS:-127.0.0.1,localhost,::1,host.docker.internal}"
       WS_RELAY_IDLE_MS: "${WS_RELAY_IDLE_MS:-60000}"
       ROOM_STALE_MS: "${ROOM_STALE_MS:-25000}"
+      LOBBY_DIST_DIR: "/app/lobby-dist"
       WASM_DIST_DIR: "/app/wasm-dist"
+      ARENA_DIST_DIR: "/app/arena-dist"
+      ARENA_SERVER_DIR: "/app/kachi-arena/server/src"
+      DATA_DIR: "/app/data"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

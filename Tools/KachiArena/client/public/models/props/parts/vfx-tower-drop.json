@@ -1,0 +1,114 @@
+{
+ "asset": "vfx-tower-drop",
+ "replaces": "Sysadmin R Forced Restart: PC tower dropped from the sky, shatters into parts on impact (newheroes.js towerDrop)",
+ "parts": [
+  {
+   "name": "shell",
+   "concept": "shell.png",
+   "glb": "models/props/vfx-tower-drop-shell.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 2.6,
+   "motion": {},
+   "ready": true
+  },
+  {
+   "name": "glass",
+   "concept": "glass.png",
+   "glb": "models/props/vfx-tower-drop-glass.glb",
+   "offset": [
+    0.6,
+    0.2,
+    0
+   ],
+   "height": 2.2,
+   "motion": {},
+   "ready": true
+  },
+  {
+   "name": "board",
+   "concept": "board.png",
+   "glb": "models/props/vfx-tower-drop-board.glb",
+   "offset": [
+    -0.4,
+    0.6,
+    0
+   ],
+   "height": 1.4,
+   "motion": {},
+   "ready": true,
+   "rot": [
+    0,
+    1.5708,
+    0
+   ]
+  },
+  {
+   "name": "gpu",
+   "concept": "gpu.png",
+   "glb": "models/props/vfx-tower-drop-gpu.glb",
+   "offset": [
+    0.05,
+    0.9,
+    0
+   ],
+   "height": 0.5,
+   "motion": {},
+   "ready": true,
+   "rot": [
+    0,
+    1.5708,
+    0
+   ]
+  },
+  {
+   "name": "psu",
+   "concept": "psu.png",
+   "glb": "models/props/vfx-tower-drop-psu.glb",
+   "offset": [
+    0,
+    0.1,
+    -0.5
+   ],
+   "height": 0.6,
+   "motion": {},
+   "ready": true
+  },
+  {
+   "name": "fan",
+   "concept": "fan.png",
+   "glb": "models/props/vfx-tower-drop-fan.glb",
+   "offset": [
+    0,
+    1.9,
+    -0.95
+   ],
+   "height": 0.6,
+   "motion": {
+    "spinZ": 12
+   },
+   "ready": true
+  },
+  {
+   "name": "ram",
+   "concept": "ram.png",
+   "glb": "models/props/vfx-tower-drop-ram.glb",
+   "offset": [
+    -0.25,
+    1.6,
+    0.2
+   ],
+   "height": 0.15,
+   "motion": {},
+   "ready": true,
+   "rot": [
+    0,
+    1.5708,
+    0
+   ]
+  }
+ ]
+}

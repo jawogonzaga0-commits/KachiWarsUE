@@ -1,0 +1,40 @@
+{
+ "asset": "legend-rocket",
+ "priority": 22,
+ "replaces": "legends.js Rocket Baron rocket + flame (Cylinder + 2 Cone)",
+ "parts": [
+  {
+   "name": "rocket",
+   "concept": "rocket.png",
+   "glb": "models/props/legend-rocket-rocket.glb",
+   "offset": [
+    0,
+    2.5,
+    -1.5
+   ],
+   "height": 1.2,
+   "motion": {
+    "bob": [
+     0.2,
+     0.6
+    ]
+   },
+   "ready": true
+  },
+  {
+   "name": "flame",
+   "concept": "flame.png",
+   "glb": "models/props/legend-rocket-flame.glb",
+   "offset": [
+    -2.3,
+    2.5,
+    -1.5
+   ],
+   "height": 0.7,
+   "motion": {
+    "blink": 12
+   },
+   "ready": true
+  }
+ ]
+}

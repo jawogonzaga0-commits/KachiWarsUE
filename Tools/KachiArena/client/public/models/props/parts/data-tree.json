@@ -1,0 +1,36 @@
+{
+ "asset": "data-tree",
+ "priority": 5,
+ "replaces": "city.js trees (Cylinder + 2 Icosahedron)",
+ "parts": [
+  {
+   "name": "trunk",
+   "concept": "trunk.png",
+   "glb": "models/props/data-tree-trunk.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 2.6,
+   "motion": {}
+  },
+  {
+   "name": "canopy",
+   "concept": "canopy.png",
+   "glb": "models/props/data-tree-canopy.glb",
+   "offset": [
+    0,
+    3.2,
+    0
+   ],
+   "height": 2.8,
+   "motion": {
+    "sway": [
+     0.04,
+     0.8
+    ]
+   }
+  }
+ ]
+}

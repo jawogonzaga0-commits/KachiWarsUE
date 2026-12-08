@@ -1,0 +1,31 @@
+{
+ "asset": "dumpster",
+ "priority": 10,
+ "replaces": "city.js dumpsters (2 Box)",
+ "parts": [
+  {
+   "name": "bin",
+   "concept": "bin.png",
+   "glb": "models/props/dumpster-bin.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 1.4,
+   "motion": {}
+  },
+  {
+   "name": "lid",
+   "concept": "lid.png",
+   "glb": "models/props/dumpster-lid.glb",
+   "offset": [
+    0,
+    1.45,
+    0
+   ],
+   "height": 0.15,
+   "motion": {}
+  }
+ ]
+}

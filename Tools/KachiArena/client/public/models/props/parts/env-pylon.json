@@ -1,0 +1,38 @@
+{
+ "asset": "env-pylon",
+ "note": "Camp-border prop, assembled + animated per part by client/src/render/world/camps.js (instanced). ready mirrors props/ready.json.",
+ "parts": [
+  {
+   "name": "base",
+   "glb": "models/props/env-pylon-base.glb",
+   "ready": true,
+   "motion": {}
+  },
+  {
+   "name": "ring",
+   "glb": "models/props/env-pylon-ring.glb",
+   "ready": true,
+   "motion": {
+    "bob": [
+     0.1,
+     0.27
+    ],
+    "spin": 1.5
+   },
+   "note": "float, spin, tilt"
+  },
+  {
+   "name": "orb",
+   "glb": "models/props/env-pylon-orb.glb",
+   "ready": true,
+   "motion": {
+    "bob": [
+     0.14,
+     0.27
+    ],
+    "blink": 1.4
+   },
+   "note": "float, pulse"
+  }
+ ]
+}

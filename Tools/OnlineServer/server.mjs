@@ -11,6 +11,7 @@
  *   5. League-of-Legends Matchmaking + Interactive Champ Select + HMAC-SHA256 Match Token Signer (/api/matchmaking/*)
  *   6. Pluggable Dedicated Server Orchestrator (none | endpoint | process | docker | agones) + Room Registry (/api/rooms*)
  *   7. Built-in RFC-6455 WebSocket-to-UDP Binary Relay (/kachiwar/udp, /udp, /kachiwar/ws-relay, /ws-relay)
+ *   8. Embedded Kachi Arena 16-Hero Three.js Client & 20-Tick Authoritative Engine (/kachiwar/arena/, /arena/, /kachiwar/arena/ws, /arena/ws)
  */
 
 import http from 'node:http';
@@ -20,6 +21,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import {
+  initArenaBridge,
+  isArenaAvailable,
+  isArenaClientReady,
+  isArenaEngineReady,
+  getEffectiveArenaDistDir,
+  getArenaClientVersion,
+  getArenaRoomsStatus,
+  getArenaDiagnostics,
+  handleArenaWsUpgrade,
+  shutdownArenaBridge,
+} from './arena_bridge.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -2421,6 +2434,7 @@ async function handleApiRequest(req, res, urlObj) {
   if ((method === 'GET' || method === 'HEAD') && pathname === '/api/health') {
     pruneStaleRooms();
     pruneMatchmaking();
+    const arenaStatus = getArenaRoomsStatus();
     const payload = {
       ok: true,
       serverTime: Date.now(),
@@ -2438,6 +2452,15 @@ async function handleApiRequest(req, res, urlObj) {
       orchestratorMode: ORCHESTRATOR_MODE,
       lobbyReady: isLobbyReady(),
       wasmReady: isWasmReady(),
+      arenaAvailable: isArenaAvailable(),
+      arenaActiveRooms: arenaStatus.activeRooms,
+      arenaOnlinePlayers: arenaStatus.onlinePlayers,
+      arenaEngineReady: isArenaEngineReady(),
+      arenaClientReady: isArenaClientReady(),
+      arenaWsPath: BASE_PATH ? `${BASE_PATH}/arena/ws` : '/arena/ws',
+      arenaWsPaths: BASE_PATH
+        ? [`${BASE_PATH}/arena/ws`, `${BASE_PATH}/arena-ws`, '/arena/ws', '/arena-ws']
+        : ['/arena/ws', '/arena-ws'],
       wsLobbyPath: BASE_PATH ? `${BASE_PATH}/ws-lobby` : '/ws-lobby',
       wsLobbyPaths: BASE_PATH ? [`${BASE_PATH}/ws-lobby`, '/ws-lobby'] : ['/ws-lobby'],
       wsRelayPath: BASE_PATH ? `${BASE_PATH}/udp` : '/udp',
@@ -2458,6 +2481,24 @@ async function handleApiRequest(req, res, urlObj) {
       return;
     }
     sendJson(res, 200, payload);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // GET /api/arena/rooms (Embedded Kachi Arena live room & player status)
+  // --------------------------------------------------------------------------
+  if ((method === 'GET' || method === 'HEAD') && pathname === '/api/arena/rooms') {
+    const status = getArenaRoomsStatus();
+    if (method === 'HEAD') {
+      res.writeHead(200, {
+        ...getBaseCorsHeaders(),
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+      });
+      res.end();
+      return;
+    }
+    sendJson(res, 200, status);
     return;
   }
 
@@ -3855,6 +3896,28 @@ function handleWsUpgrade(req, socket, head) {
   const isNativeUdpPath = effectiveWsPath === '/udp' || effectiveWsPath === '/udp/';
   const isLegacyRelayPath = effectiveWsPath === '/ws-relay' || effectiveWsPath === '/ws-relay/';
   const isLobbyPath = effectiveWsPath === '/ws-lobby' || effectiveWsPath === '/ws-lobby/';
+  const isArenaWsPath =
+    effectiveWsPath === '/arena/ws' ||
+    effectiveWsPath === '/arena/ws/' ||
+    effectiveWsPath === '/arena-ws' ||
+    effectiveWsPath === '/arena-ws/';
+
+  if (isArenaWsPath) {
+    handleArenaWsUpgrade(
+      req,
+      socket,
+      head,
+      {
+        encodeWsFrame,
+        buildCloseFrame,
+        rejectUpgrade,
+        completeWsHandshake,
+        attachWsFrameParser,
+      },
+      { maxFrameBytes: WS_MAX_FRAME_BYTES }
+    );
+    return;
+  }
 
   if (isLobbyPath) {
     handleWsLobbyUpgrade(req, socket, head, urlObj);
@@ -3867,8 +3930,8 @@ function handleWsUpgrade(req, socket, head) {
   }
 
   const supported = BASE_PATH
-    ? `${BASE_PATH}/udp, ${BASE_PATH}/ws-relay, ${BASE_PATH}/ws-lobby, /udp, /ws-relay, /ws-lobby`
-    : '/udp, /ws-relay, /ws-lobby';
+    ? `${BASE_PATH}/udp, ${BASE_PATH}/ws-relay, ${BASE_PATH}/ws-lobby, ${BASE_PATH}/arena/ws, ${BASE_PATH}/arena-ws, /udp, /ws-relay, /ws-lobby, /arena/ws, /arena-ws`
+    : '/udp, /ws-relay, /ws-lobby, /arena/ws, /arena-ws';
   rejectUpgrade(socket, '404 Not Found', `WebSocket endpoints are: ${supported}`);
 }
 
@@ -4246,6 +4309,13 @@ const MIME_TYPES = {
   '.mp3': 'audio/mpeg',
   '.ogg': 'audio/ogg',
   '.wav': 'audio/wav',
+  '.m4a': 'audio/mp4',
+  '.aac': 'audio/aac',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json',
+  '.ktx2': 'image/ktx2',
   '.txt': 'text/plain; charset=utf-8',
 };
 
@@ -4281,7 +4351,7 @@ function resolveSafeFileInDir(rootDir, relUrlPath) {
   return candidate;
 }
 
-function serveFileFromRoot(req, res, rootDir, relPath, { forceNoCache = false } = {}) {
+function serveFileFromRoot(req, res, rootDir, relPath, { forceNoCache = false, extraHeaders = {} } = {}) {
   const targetPath = resolveSafeFileInDir(rootDir, relPath);
   if (!targetPath) return false;
 
@@ -4360,6 +4430,7 @@ function serveFileFromRoot(req, res, rootDir, relPath, { forceNoCache = false } 
     ETag: etag,
     'Last-Modified': stat.mtime.toUTCString(),
     Vary: 'Accept-Encoding',
+    ...extraHeaders,
   };
 
   if (isRangeReq) {
@@ -4422,6 +4493,60 @@ function serveFileFromRoot(req, res, rootDir, relPath, { forceNoCache = false } 
   return true;
 }
 
+function getArenaIsolationHeaders() {
+  return {
+    'Cross-Origin-Opener-Policy': 'same-origin',
+    'Cross-Origin-Embedder-Policy': 'require-corp',
+    'Cross-Origin-Resource-Policy': 'same-origin',
+  };
+}
+
+function sendArenaVersion(req, res) {
+  const versionInfo = getArenaClientVersion();
+  const body = Buffer.from(JSON.stringify(versionInfo), 'utf8');
+  const headers = {
+    ...getBaseCorsHeaders(),
+    ...getArenaIsolationHeaders(),
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': String(body.length),
+    'Cache-Control': 'no-store',
+  };
+  res.writeHead(200, headers);
+  res.end((req.method || 'GET').toUpperCase() === 'HEAD' ? undefined : body);
+}
+
+function tryServeArenaFile(req, res, relPath) {
+  const arenaDir = getEffectiveArenaDistDir();
+  const extraHeaders = getArenaIsolationHeaders();
+  if (serveFileFromRoot(req, res, arenaDir, relPath, { forceNoCache: false, extraHeaders })) {
+    return true;
+  }
+  const cleanRel = (relPath || '').replace(/^\/+/, '');
+  const hasExt = path.extname(cleanRel).length > 0;
+  if (!hasExt && isArenaClientReady()) {
+    return serveFileFromRoot(req, res, arenaDir, 'index.html', { forceNoCache: true, extraHeaders });
+  }
+  return false;
+}
+
+function handleArenaSubpath(req, res, rel) {
+  if (tryServeArenaFile(req, res, rel)) return;
+  if (!isArenaClientReady() && (rel === 'index.html' || !path.extname(rel))) {
+    res.writeHead(503, {
+      ...getArenaIsolationHeaders(),
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'no-store',
+    });
+    res.end('Kachi Arena client is not built yet (run npm run build -w client in Tools/KachiArena).');
+    return;
+  }
+  res.writeHead(404, {
+    ...getArenaIsolationHeaders(),
+    'Content-Type': 'text/plain; charset=utf-8',
+  });
+  res.end('Arena asset not found');
+}
+
 function tryServeWasmFile(req, res, relPath) {
   return serveFileFromRoot(req, res, WASM_DIST_DIR, relPath, { forceNoCache: true });
 }
@@ -4457,7 +4582,9 @@ function renderStatusLandingHtml(req) {
   const publicHost = getEffectivePublicHost(req);
   const lobbyReady = isLobbyReady();
   const wasmReady = isWasmReady();
+  const arenaReady = isArenaAvailable();
   const engineUrl = `${BASE_PATH || ''}/engine/`;
+  const arenaUrl = `${BASE_PATH || ''}/arena/`;
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -4510,6 +4637,7 @@ function renderStatusLandingHtml(req) {
       <div class="card"><div class="label">Server Health</div><div class="val ok">ONLINE</div></div>
       <div class="card"><div class="label">App A Lobby SPA</div><div class="val ${lobbyReady ? 'ok' : 'warn'}">${lobbyReady ? 'READY' : 'NOT BUILT'}</div></div>
       <div class="card"><div class="label">App B UE 5.9 Wasm</div><div class="val ${wasmReady ? 'ok' : 'warn'}">${wasmReady ? 'READY' : 'NOT DEPLOYED'}</div></div>
+      <div class="card"><div class="label">App C Kachi Arena</div><div class="val ${arenaReady ? 'ok' : 'warn'}">${arenaReady ? 'READY' : 'NOT BUILT'}</div></div>
       <div class="card"><div class="label">Orchestrator</div><div class="val accent">${escapeHtml(ORCHESTRATOR_MODE.toUpperCase())}</div></div>
       <div class="card"><div class="label">Online Lobby Users</div><div class="val accent">${lobbyClientsByPlayer.size}</div></div>
     </div>
@@ -4517,14 +4645,17 @@ function renderStatusLandingHtml(req) {
     <div class="card" style="margin-bottom:20px;">
       <div class="label">Quick Launch &amp; Endpoints</div>
       <div style="margin:10px 0 14px;">
+        ${arenaReady ? `<a class="btn" href="${escapeHtml(arenaUrl)}">Launch Kachi Arena (16-Hero Brawl)</a>` : ''}
         ${wasmReady ? `<a class="btn" href="${escapeHtml(engineUrl)}">Launch 3D UE 5.9 Arena</a>` : ''}
       </div>
       <div style="color:var(--muted);font-size:13px;line-height:1.7;">
         Host: <code>${escapeHtml(publicHost)}</code> &middot; Uptime: <code>${uptimeSec}s</code><br/>
         App A Lobby: <code>${escapeHtml(BASE_PATH || '')}/</code> &middot;
         App B Engine: <code>${escapeHtml(engineUrl)}</code> &middot;
+        App C Arena: <code>${escapeHtml(arenaUrl)}</code> &middot;
         Health: <code>${escapeHtml(BASE_PATH || '')}/api/health</code><br/>
         WS Lobby: <code>${escapeHtml(BASE_PATH || '')}/ws-lobby</code> &middot;
+        WS Arena: <code>${escapeHtml(BASE_PATH || '')}/arena/ws</code> &middot;
         WS UDP Relay: <code>${escapeHtml(BASE_PATH || '')}/udp</code>
       </div>
     </div>
@@ -4597,12 +4728,40 @@ function handleStaticRequest(req, res, urlObj) {
   const pathname = (urlObj.pathname || '/').replace(/\/{2,}/g, '/');
   const method = (req.method || 'GET').toUpperCase();
 
+  if (
+    method === 'OPTIONS' &&
+    (pathname === '/arena/version' || (BASE_PATH && pathname === `${BASE_PATH}/arena/version`))
+  ) {
+    res.writeHead(204, { ...getBaseCorsHeaders(), ...getArenaIsolationHeaders() });
+    res.end();
+    return;
+  }
+
   if (method !== 'GET' && method !== 'HEAD') {
     res.writeHead(405, {
       ...getCrossOriginIsolationHeaders(),
       'Content-Type': 'text/plain; charset=utf-8',
     });
     res.end('Method Not Allowed');
+    return;
+  }
+
+  // 0. App C (Kachi Arena) under BASE_PATH: /kachiwar/arena -> 302 /kachiwar/arena/, /kachiwar/arena/version, /kachiwar/arena/*
+  if (BASE_PATH && pathname === `${BASE_PATH}/arena`) {
+    res.writeHead(302, {
+      ...getArenaIsolationHeaders(),
+      Location: `${BASE_PATH}/arena/${urlObj.search || ''}`,
+    });
+    res.end();
+    return;
+  }
+  if (BASE_PATH && pathname === `${BASE_PATH}/arena/version`) {
+    sendArenaVersion(req, res);
+    return;
+  }
+  if (BASE_PATH && pathname.startsWith(`${BASE_PATH}/arena/`)) {
+    const rel = pathname.slice(`${BASE_PATH}/arena/`.length) || 'index.html';
+    handleArenaSubpath(req, res, rel);
     return;
   }
 
@@ -4633,6 +4792,25 @@ function handleStaticRequest(req, res, urlObj) {
   if (BASE_PATH && pathname.startsWith(`${BASE_PATH}/`)) {
     const rel = pathname.slice(BASE_PATH.length + 1) || 'index.html';
     handleLobbySubpath(req, res, rel);
+    return;
+  }
+
+  // 2b. App C (Kachi Arena) at root: /arena -> 302 /arena/, /arena/version, /arena/*
+  if (pathname === '/arena') {
+    res.writeHead(302, {
+      ...getArenaIsolationHeaders(),
+      Location: `/arena/${urlObj.search || ''}`,
+    });
+    res.end();
+    return;
+  }
+  if (pathname === '/arena/version') {
+    sendArenaVersion(req, res);
+    return;
+  }
+  if (pathname.startsWith('/arena/')) {
+    const rel = pathname.slice('/arena/'.length) || 'index.html';
+    handleArenaSubpath(req, res, rel);
     return;
   }
 
@@ -4713,23 +4891,31 @@ server.on('upgrade', (req, socket, head) => {
   handleWsUpgrade(req, socket, head);
 });
 
+await initArenaBridge();
+
 server.listen(PORT, HOST, () => {
+  const arenaDiag = getArenaDiagnostics();
   console.log(`====================================================================`);
   console.log(` Kachi Wars Simso Backend v${SERVER_VERSION} (Node ${process.version})`);
   console.log(` Listening        : http://${HOST}:${PORT}`);
   if (BASE_PATH) {
     console.log(` App A Lobby URL  : http://127.0.0.1:${PORT}${BASE_PATH}/ (lobbyReady=${isLobbyReady()})`);
     console.log(` App B Engine URL : http://127.0.0.1:${PORT}${BASE_PATH}/engine/ (wasmReady=${isWasmReady()})`);
+    console.log(` App C Arena URL  : http://127.0.0.1:${PORT}${BASE_PATH}/arena/ (arenaAvailable=${arenaDiag.available}, engine=${arenaDiag.engineReady}, client=${arenaDiag.clientReady})`);
     console.log(` Subpath Health   : http://127.0.0.1:${PORT}${BASE_PATH}/api/health`);
     console.log(` Subpath WS Lobby : ws://127.0.0.1:${PORT}${BASE_PATH}/ws-lobby?token=<jwt>`);
+    console.log(` Subpath WS Arena : ws://127.0.0.1:${PORT}${BASE_PATH}/arena/ws`);
     console.log(` Subpath UDP Rly  : ws://127.0.0.1:${PORT}${BASE_PATH}/udp?to=127.0.0.1:${WS_RELAY_DEFAULT_PORT}`);
   }
+  console.log(` Root Arena URL   : http://127.0.0.1:${PORT}/arena/ (ws://127.0.0.1:${PORT}/arena/ws)`);
   console.log(` Root Health API  : http://127.0.0.1:${PORT}/api/health`);
   console.log(` Legacy Wasm URL  : http://127.0.0.1:${PORT}/play/ (wasmReady=${isWasmReady()})`);
   console.log(` Orchestrator     : ${ORCHESTRATOR_MODE} (dedicatedCapable=${isDedicatedCapable()}, ports ${DEDICATED_PORT_MIN}-${DEDICATED_PORT_MAX})`);
   console.log(` Data Store       : ${STORE_FILE_PATH}`);
   console.log(` Lobby Dist Dir   : ${getEffectiveLobbyDistDir()}`);
   console.log(` Wasm Dist Dir    : ${WASM_DIST_DIR}`);
+  console.log(` Arena Dist Dir   : ${arenaDiag.distDir}`);
+  console.log(` Arena Server Src : ${arenaDiag.serverSrcDir}`);
   console.log(` Relay Allowlist  : ${Array.from(ALLOWED_RELAY_HOSTS).join(', ')} (ports ${DEDICATED_PORT_MIN}-${DEDICATED_PORT_MAX})`);
   if (PUBLIC_ORIGIN_ENV) {
     console.log(` Public Origin    : ${PUBLIC_ORIGIN_ENV}`);
@@ -4746,6 +4932,8 @@ server.listen(PORT, HOST, () => {
 function shutdown(signal) {
   console.log(`\n[server] Received ${signal}, shutting down cleanly...`);
   clearInterval(pruneInterval);
+
+  shutdownArenaBridge();
 
   for (const timer of bucketPopTimers.values()) {
     clearTimeout(timer);

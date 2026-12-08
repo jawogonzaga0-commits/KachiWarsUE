@@ -1,0 +1,37 @@
+{
+ "asset": "vfx-overclocker-vent",
+ "replaces": "Overclocker W Vent / Vent Gamble: heatsink + fan rise, fan spins up, Astra vent blast",
+ "parts": [
+  {
+   "name": "heatsink",
+   "concept": "heatsink.png",
+   "glb": "models/props/vfx-overclocker-vent-heatsink.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 0.6,
+   "motion": {},
+   "ready": true
+  },
+  {
+   "name": "fan",
+   "concept": "fan.png",
+   "glb": "models/props/vfx-overclocker-vent-fan.glb",
+   "offset": [
+    0,
+    0.6,
+    0
+   ],
+   "height": 0.15,
+   "motion": {},
+   "ready": true,
+   "rot": [
+    -1.5708,
+    0,
+    0
+   ]
+  }
+ ]
+}

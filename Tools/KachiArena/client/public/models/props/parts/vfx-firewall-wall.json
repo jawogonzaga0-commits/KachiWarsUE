@@ -1,0 +1,37 @@
+{
+ "asset": "vfx-firewall-wall",
+ "replaces": "Firewall F Firewall Wall: brick segments rise along the wall line, flame tongues on top (newheroes.js hexWall)",
+ "parts": [
+  {
+   "name": "brick",
+   "concept": "brick.png",
+   "glb": "models/props/vfx-firewall-wall-brick.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 0.7,
+   "motion": {},
+   "ready": true
+  },
+  {
+   "name": "flame",
+   "concept": "flame.png",
+   "glb": "models/props/vfx-firewall-wall-flame.glb",
+   "offset": [
+    0,
+    1.1,
+    0
+   ],
+   "height": 0.9,
+   "motion": {
+    "bob": [
+     0.06,
+     3
+    ]
+   },
+   "ready": true
+  }
+ ]
+}

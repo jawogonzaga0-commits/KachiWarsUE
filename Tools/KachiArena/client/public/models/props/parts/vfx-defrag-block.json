@@ -1,0 +1,32 @@
+{
+ "asset": "vfx-defrag-block",
+ "replaces": "Defrag F/R sorted data blocks dropping into the grid; W spinning platter under the feet (newheroes.js defragBlocks)",
+ "parts": [
+  {
+   "name": "block",
+   "concept": "block.png",
+   "glb": "models/props/vfx-defrag-block-block.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 0.8,
+   "motion": {},
+   "ready": true
+  },
+  {
+   "name": "platter",
+   "concept": "platter.png",
+   "glb": "models/props/vfx-defrag-block-platter.glb",
+   "offset": [
+    0,
+    0.05,
+    0
+   ],
+   "height": 0.1,
+   "motion": {},
+   "ready": true
+  }
+ ]
+}

@@ -1,0 +1,25 @@
+{
+ "asset": "need-marker",
+ "priority": 25,
+ "replaces": "shops.js need marker (Cone)",
+ "parts": [
+  {
+   "name": "marker",
+   "concept": "marker.png",
+   "glb": "models/props/need-marker-marker.glb",
+   "offset": [
+    0,
+    4.5,
+    0
+   ],
+   "height": 0.7,
+   "motion": {
+    "spin": 1.5,
+    "bob": [
+     0.15,
+     1
+    ]
+   }
+  }
+ ]
+}

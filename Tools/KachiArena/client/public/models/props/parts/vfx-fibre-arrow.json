@@ -1,0 +1,43 @@
+{
+ "asset": "vfx-fibre-arrow",
+ "parts": [
+  {
+   "name": "shaft",
+   "concept": "shaft.png",
+   "glb": "models/props/vfx-fibre-arrow-shaft.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 1.4,
+   "motion": {}
+  },
+  {
+   "name": "head",
+   "concept": "head.png",
+   "glb": "models/props/vfx-fibre-arrow-head.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 0.35,
+   "motion": {}
+  },
+  {
+   "name": "fletch",
+   "concept": "fletch.png",
+   "glb": "models/props/vfx-fibre-arrow-fletch.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 0.4,
+   "motion": {
+    "spin": 10
+   }
+  }
+ ]
+}

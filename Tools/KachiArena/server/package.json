@@ -1,0 +1,15 @@
+{
+  "name": "@kachi/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node test-bot.js && node test-guardian.js && node test-runes.js && node test-legends.js && node test-newheroes.js && node test-bot-jitter.js && node test-map.js"
+  },
+  "dependencies": {
+    "@kachi/shared": "*",
+    "ws": "^8.18.0"
+  }
+}

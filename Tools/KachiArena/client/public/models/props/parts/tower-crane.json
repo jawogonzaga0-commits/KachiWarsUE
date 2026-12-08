@@ -1,0 +1,50 @@
+{
+ "asset": "tower-crane",
+ "priority": 0.4,
+ "replaces": "city.js crane() (5 Box + Sphere)",
+ "parts": [
+  {
+   "name": "mast",
+   "concept": "mast.png",
+   "glb": "models/props/tower-crane-mast.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 30,
+   "motion": {}
+  },
+  {
+   "name": "jib",
+   "concept": "jib.png",
+   "glb": "models/props/tower-crane-jib.glb",
+   "offset": [
+    0,
+    29.5,
+    0
+   ],
+   "height": 3,
+   "motion": {
+    "spin": 0.05
+   }
+  },
+  {
+   "name": "hook",
+   "concept": "hook.png",
+   "glb": "models/props/tower-crane-hook.glb",
+   "offset": [
+    0,
+    22,
+    -20
+   ],
+   "height": 3,
+   "motion": {
+    "sway": [
+     0.05,
+     0.3
+    ]
+   }
+  }
+ ]
+}

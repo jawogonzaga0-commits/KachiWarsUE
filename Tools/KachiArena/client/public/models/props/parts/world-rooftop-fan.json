@@ -1,0 +1,3 @@
+{ "asset": "world-rooftop-fan", "replaces": "city.js skyline rooftop fan units (code fallback)", "parts": [
+  { "name": "housing", "concept": "art/tripo-src/world/rooftop-kit/fan-housing.png", "glb": "models/props/world-rooftop-fan-housing.glb", "offset": [0, 0, 0], "height": 1.0, "motion": {} },
+  { "name": "blades", "concept": "art/tripo-src/world/rooftop-kit/fan-blades.png", "glb": "models/props/world-rooftop-fan-blades.glb", "offset": [0, 0.72, 0], "height": 0.25, "motion": { "spin": 3 } } ] }

@@ -1,0 +1,33 @@
+{
+ "asset": "yard-rack",
+ "priority": 13,
+ "replaces": "city.js server racks (Box + LED plane)",
+ "parts": [
+  {
+   "name": "cabinet",
+   "concept": "cabinet.png",
+   "glb": "models/props/yard-rack-cabinet.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 2.4,
+   "motion": {}
+  },
+  {
+   "name": "ledpanel",
+   "concept": "ledpanel.png",
+   "glb": "models/props/yard-rack-ledpanel.glb",
+   "offset": [
+    0,
+    1.2,
+    0.61
+   ],
+   "height": 2.3,
+   "motion": {
+    "blink": 2
+   }
+  }
+ ]
+}

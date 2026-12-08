@@ -1,0 +1,19 @@
+{
+ "asset": "road-barrier",
+ "priority": 0.2,
+ "replaces": "city.js barriers (2 Box)",
+ "parts": [
+  {
+   "name": "barrier",
+   "concept": "barrier.png",
+   "glb": "models/props/road-barrier-barrier.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 0.9,
+   "motion": {}
+  }
+ ]
+}

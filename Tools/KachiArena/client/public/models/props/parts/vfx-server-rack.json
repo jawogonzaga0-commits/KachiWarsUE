@@ -1,0 +1,103 @@
+{
+ "asset": "vfx-server-rack",
+ "replaces": "falling server rack (vfx/drone.js buildRack/fallingRack); queue V38-V39",
+ "parts": [
+  {
+   "name": "frame",
+   "concept": "frame.png",
+   "glb": "models/props/vfx-server-rack-frame.glb",
+   "ready": true,
+   "offset": [
+    0,
+    -1.1,
+    0
+   ],
+   "height": 2.2,
+   "motion": {}
+  },
+  {
+   "name": "sled-0",
+   "concept": "sled.png",
+   "glb": "models/props/vfx-server-rack-sled.glb",
+   "ready": true,
+   "offset": [
+    0,
+    -0.8,
+    0.02
+   ],
+   "height": 0.12,
+   "pivot": "center",
+   "motion": {}
+  },
+  {
+   "name": "sled-1",
+   "concept": "sled.png",
+   "glb": "models/props/vfx-server-rack-sled.glb",
+   "ready": true,
+   "offset": [
+    0,
+    -0.48,
+    0.02
+   ],
+   "height": 0.12,
+   "pivot": "center",
+   "motion": {}
+  },
+  {
+   "name": "sled-2",
+   "concept": "sled.png",
+   "glb": "models/props/vfx-server-rack-sled.glb",
+   "ready": true,
+   "offset": [
+    0,
+    -0.16,
+    0.02
+   ],
+   "height": 0.12,
+   "pivot": "center",
+   "motion": {}
+  },
+  {
+   "name": "sled-3",
+   "concept": "sled.png",
+   "glb": "models/props/vfx-server-rack-sled.glb",
+   "ready": true,
+   "offset": [
+    0,
+    0.16,
+    0.02
+   ],
+   "height": 0.12,
+   "pivot": "center",
+   "motion": {}
+  },
+  {
+   "name": "sled-4",
+   "concept": "sled.png",
+   "glb": "models/props/vfx-server-rack-sled.glb",
+   "ready": true,
+   "offset": [
+    0,
+    0.48,
+    0.02
+   ],
+   "height": 0.12,
+   "pivot": "center",
+   "motion": {}
+  },
+  {
+   "name": "sled-5",
+   "concept": "sled.png",
+   "glb": "models/props/vfx-server-rack-sled.glb",
+   "ready": true,
+   "offset": [
+    0,
+    0.8,
+    0.02
+   ],
+   "height": 0.12,
+   "pivot": "center",
+   "motion": {}
+  }
+ ]
+}

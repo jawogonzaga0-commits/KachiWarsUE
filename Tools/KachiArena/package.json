@@ -1,0 +1,9 @@
+{
+  "name": "kachi-arena",
+  "private": true,
+  "type": "module",
+  "workspaces": ["shared", "server", "client"],
+  "scripts": {
+    "test:shared": "node shared/test.js"
+  }
+}

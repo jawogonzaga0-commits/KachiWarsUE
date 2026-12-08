@@ -1,0 +1,19 @@
+{
+ "asset": "npc-crate",
+ "priority": 36,
+ "replaces": "shops.js makeProp paco crates",
+ "parts": [
+  {
+   "name": "crate",
+   "concept": "crate.png",
+   "glb": "models/props/npc-crate-crate.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 0.14,
+   "motion": {}
+  }
+ ]
+}

@@ -126,13 +126,15 @@
 #   KACHIWARS_DOMAIN=100-84-133-34.sslip.io caddy run --config Caddyfile
 # ==============================================================================
 {$KACHIWARS_DOMAIN:localhost} {
-	# Canonical trailing slashes for /kachiwar and /kachiwar/engine subpaths
+	# Canonical trailing slashes for /kachiwar, /kachiwar/engine, and /kachiwar/arena subpaths
 	redir /kachiwar /kachiwar/ 301
 	redir /kachiwar/engine /kachiwar/engine/ 301
+	redir /kachiwar/arena /kachiwar/arena/ 301
 	redir /engine /engine/ 301
+	redir /arena /arena/ 301
 
-	# 1. WebSocket Hubs: Native UE 5.9 UDP Relay & Real-Time LoL Lobby Hub
-	@ws_endpoints path /kachiwar/udp /kachiwar/udp/ /kachiwar/ws-relay /kachiwar/ws-relay/ /kachiwar/ws-lobby /kachiwar/ws-lobby/ /udp /udp/ /ws-relay /ws-relay/ /ws-lobby /ws-lobby/
+	# 1. WebSocket Hubs: Native UE 5.9 UDP Relay, Real-Time LoL Lobby Hub & Kachi Arena Engine
+	@ws_endpoints path /kachiwar/udp /kachiwar/udp/ /kachiwar/ws-relay /kachiwar/ws-relay/ /kachiwar/ws-lobby /kachiwar/ws-lobby/ /kachiwar/arena/ws /kachiwar/arena/ws/ /kachiwar/arena-ws /kachiwar/arena-ws/ /udp /udp/ /ws-relay /ws-relay/ /ws-lobby /ws-lobby/ /arena/ws /arena/ws/ /arena-ws /arena-ws/
 	handle @ws_endpoints {
 		reverse_proxy {$KACHIWARS_UPSTREAM:127.0.0.1:8090} {
 			flush_interval -1

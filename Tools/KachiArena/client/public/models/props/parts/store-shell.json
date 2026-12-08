@@ -1,0 +1,45 @@
+{
+ "asset": "store-shell",
+ "replaces": "city.js store() shell (logos stay official files, added in code)",
+ "parts": [
+  {
+   "name": "body",
+   "concept": "art/tripo-src/world/store-shell/body.png",
+   "glb": "models/props/world-store-body.glb",
+   "offset": [
+    0,
+    0,
+    0
+   ],
+   "height": 7.3,
+   "motion": {},
+   "ready": true
+  },
+  {
+   "name": "canopy",
+   "concept": "art/tripo-src/world/store-shell/canopy.png",
+   "glb": "models/props/world-store-canopy.glb",
+   "offset": [
+    0,
+    3.2,
+    6.9
+   ],
+   "height": 1.9,
+   "motion": {},
+   "ready": true
+  },
+  {
+   "name": "pylon",
+   "concept": "art/tripo-src/world/store-shell/pylon.png",
+   "glb": "models/props/world-store-pylon.glb",
+   "offset": [
+    0,
+    7.3,
+    0
+   ],
+   "height": 8.6,
+   "motion": {},
+   "ready": true
+  }
+ ]
+}

@@ -1,0 +1,21 @@
+{
+ "asset": "env-rack",
+ "note": "Camp-border prop, assembled + animated per part by client/src/render/world/camps.js (instanced). ready mirrors props/ready.json.",
+ "parts": [
+  {
+   "name": "frame",
+   "glb": "models/props/env-rack-frame.glb",
+   "ready": true,
+   "motion": {}
+  },
+  {
+   "name": "ledpanel",
+   "glb": "models/props/env-rack-ledpanel.glb",
+   "ready": true,
+   "motion": {
+    "blink": 3.3
+   },
+   "note": "glow blink"
+  }
+ ]
+}

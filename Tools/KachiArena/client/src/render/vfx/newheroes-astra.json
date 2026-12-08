@@ -1,0 +1,93 @@
+{
+ "clipboard": [
+  "aura",
+  "frame",
+  "impact",
+  "mark",
+  "sig",
+  "trail"
+ ],
+ "cloud": [
+  "aura",
+  "impact",
+  "mark",
+  "orb",
+  "sig",
+  "trail"
+ ],
+ "defrag": [
+  "aura",
+  "blocks",
+  "impact",
+  "mark",
+  "sig",
+  "trail"
+ ],
+ "dronemaster": [
+  "aura",
+  "impact",
+  "mark",
+  "reticle",
+  "sig",
+  "trail"
+ ],
+ "firewall": [
+  "aura",
+  "impact",
+  "mark",
+  "sig",
+  "trail",
+  "wall"
+ ],
+ "kitsune": [
+  "aura",
+  "fox",
+  "foxfire",
+  "impact",
+  "mark",
+  "sig",
+  "trail"
+ ],
+ "overclocker": [
+  "aura",
+  "impact",
+  "mark",
+  "sig",
+  "trail",
+  "vent"
+ ],
+ "rewind": [
+  "aura",
+  "clock",
+  "impact",
+  "mark",
+  "sig",
+  "trail"
+ ],
+ "rgb": [
+  "aura",
+  "impact",
+  "mark",
+  "prism",
+  "sig",
+  "trail"
+ ],
+ "statuses": [
+  "fragmented",
+  "glitch",
+  "link",
+  "overheat",
+  "phase",
+  "savepoint",
+  "taunt",
+  "tether"
+ ],
+ "sysadmin": [
+  "aura",
+  "impact",
+  "mark",
+  "restart",
+  "sig",
+  "trail"
+ ]
+}
