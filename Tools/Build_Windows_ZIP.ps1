@@ -1,39 +1,54 @@
 ﻿<#
 .SYNOPSIS
-  Build, cook, stage, and package KachiWarsUE for Windows (Win64 Development) and create Builds\KachiWars_Win64.zip.
+  Build, cook, stage, and package KachiWarsUE for Windows (UE 5.9 Win64) and create Builds\KachiWars_Win64_UE59.zip
+  (supports both interactive PC play and headless dedicated server mode via -KWDedicatedServer -nullrhi -nosound).
 .USAGE
   powershell -ExecutionPolicy Bypass -File Tools\Build_Windows_ZIP.ps1
+  powershell -ExecutionPolicy Bypass -File Tools\Build_Windows_ZIP.ps1 -Config Shipping
   powershell -ExecutionPolicy Bypass -File Tools\Build_Windows_ZIP.ps1 -ZipOnly
 #>
 param(
   [switch]$ZipOnly,
   [ValidateSet('Development','Shipping')][string]$Config = 'Development',
-  [string]$EngineRoot = 'C:\Program Files\Epic Games\UE_5.8'
+  [string]$EngineRoot = '',
+  [string]$Maps = '/Game/KachiWars/Maps/L_Arena+/Game/KachiWars/Maps/L_Arena_3Lane+/Game/KachiWars/Maps/L_Arena_Skybridge'
 )
 
 $ErrorActionPreference = 'Stop'
 $ProjectDir = Split-Path -Parent $PSScriptRoot
 $UProject   = Join-Path $ProjectDir 'KachiWarsUE.uproject'
+if (-not $EngineRoot) {
+  $candidates = @(
+    (Join-Path $env:USERPROFILE 'Epic Games\UE_5.9'),
+    'C:\Program Files\Epic Games\UE_5.9',
+    'C:\Program Files\Epic Games\UE_5.8'
+  )
+  $EngineRoot = $candidates | Where-Object { Test-Path (Join-Path $_ 'Engine\Build\BatchFiles\RunUAT.bat') } | Select-Object -First 1
+}
 $RunUAT     = Join-Path $EngineRoot 'Engine\Build\BatchFiles\RunUAT.bat'
 $ArchiveDir = Join-Path $ProjectDir 'Builds'
 $WinOutDir  = Join-Path $ArchiveDir 'Windows'
-$ZipOutPath = Join-Path $ArchiveDir 'KachiWars_Win64.zip'
+$ZipOutPath = Join-Path $ArchiveDir 'KachiWars_Win64_UE59.zip'
 
 if (-not $ZipOnly) {
   if (-not (Test-Path $RunUAT)) {
     throw "RunUAT.bat not found at $RunUAT"
   }
-  Write-Host "=== Packaging KachiWarsUE (Win64 $Config) ===" -ForegroundColor Cyan
+  Write-Host "=== Packaging KachiWarsUE (UE 5.9 Win64 $Config) ===" -ForegroundColor Cyan
+  Write-Host "  Engine : $EngineRoot" -ForegroundColor DarkCyan
+  Write-Host "  Maps   : $Maps" -ForegroundColor DarkCyan
   & $RunUAT BuildCookRun `
     "-project=$UProject" `
     -noP4 `
     -platform=Win64 `
     "-clientconfig=$Config" `
     "-serverconfig=$Config" `
+    "-map=$Maps" `
     -build `
     -cook `
     -stage `
     -pak `
+    -iostore `
     -archive `
     "-archivedirectory=$ArchiveDir" `
     -utf8output `
@@ -53,24 +68,69 @@ if (Test-Path $SavedInPkg) {
   Remove-Item -Path $SavedInPkg -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-# Drop a short LAN setup README next to KachiWars.exe
+# Drop a LAN + Headless Dedicated Server README and helper script next to KachiWars.exe
 $ReadmeText = @"
-KACHI WARS (UE 5.8 - Windows 64-bit)
-====================================
-1. Extract this ENTIRE folder (or use KachiWars_Setup.exe) before playing.
-2. Double-click KachiWars.exe to launch.
-3. AUTOMATIC GITHUB OTA UPDATES:
-   - On launch, Kachi Wars automatically checks GitHub for new versions.
-   - When a new version is pushed to GitHub, it auto-downloads in the background
-     in the top-right corner of the Main Menu.
-   - Click "INSTALL & RESTART" when ready — the game updates itself and relaunches!
-4. LAN Multiplayer (Windows <-> Windows or Windows <-> Mac):
-   - Make sure ALL computers are on the same Wi-Fi/LAN and running the same version.
-   - Allow KachiWars.exe through Windows Defender Firewall when prompted (UDP ports 7777 and 17777).
-   - Host: LAN LOBBY -> HOST LAN LOBBY -> share the IP shown in the lobby.
-   - Joiner: LAN LOBBY -> click the discovered room OR type the Host IP and click JOIN.
+KACHI WARS (UE 5.9 - Windows 64-bit Client & Headless Dedicated Server)
+=======================================================================
+1. Extract this ENTIRE folder before playing or hosting.
+2. INTERACTIVE PC CLIENT (Cross-play compatible with UE 5.9 WebGPU browser build):
+   - Double-click KachiWars.exe to launch.
+   - Includes all 3 maps: Classic Coliseum v2, 3-Lane Cyber Rift, and Skybridge ARAM.
+3. HEADLESS DEDICATED GAME SERVER (registers automatically to Online Lobby API):
+   - Run start_headless_server.ps1 (defaults: UDP 7777, https://game.pcworth.com):
+       powershell -ExecutionPolicy Bypass -File .\start_headless_server.ps1 ^
+         -ApiUrl https://game.pcworth.com ^
+         -PublicEndpoint 127.0.0.1:7777 ^
+         -MapName L_Arena -Port 7777
+   - Or invoke KachiWars.exe directly:
+       KachiWars.exe "/Game/KachiWars/Maps/L_Arena?listen?KWDedicated=1" -KWDedicatedServer -nullrhi -nosound -unattended -nop4 -log -Port=7777 -KWOnline=1 -KWLobby=1 -KWOnlineApi=https://game.pcworth.com -KWRoomId=kw-ded-7777 -KWRoomName="Kachi_Wars_Dedicated_Arena" -KWPublicEndpoint=127.0.0.1:7777 -KWTeamSize=4 -KWKillLimit=50 -KWFillBots=1
+   - Only the /ws-relay bridge talks UDP (default port 7777) to this server; browsers need no public UDP.
 "@
 Set-Content -Path (Join-Path $WinOutDir 'README_LAN.txt') -Value $ReadmeText -Encoding UTF8
+
+$HeadlessScript = @'
+param(
+  [string]$MapName = 'L_Arena',
+  [int]$Port = 7777,
+  [string]$ApiUrl = 'https://game.pcworth.com',
+  [string]$RoomId = '',
+  [string]$RoomName = 'Kachi_Wars_Dedicated_Arena',
+  [string]$PublicEndpoint = '',
+  [ValidateRange(1,5)][int]$TeamSize = 4,
+  [ValidateRange(5,500)][int]$KillLimit = 50,
+  [switch]$NoBots
+)
+$ErrorActionPreference = 'Stop'
+$ApiUrl = $ApiUrl.TrimEnd('/')
+if (-not $RoomId) { $RoomId = "kw-ded-$Port" }
+if (-not $PublicEndpoint) { $PublicEndpoint = "127.0.0.1:$Port" }
+$MapPath = if ($MapName.StartsWith('/Game/')) { $MapName } else { "/Game/KachiWars/Maps/$MapName" }
+$FillBots = if ($NoBots) { 0 } else { 1 }
+$Exe = Join-Path $PSScriptRoot 'KachiWars.exe'
+if (-not (Test-Path $Exe)) { throw "KachiWars.exe not found next to script ($Exe)" }
+
+Write-Host "Starting Kachi Wars UE 5.9 Headless Dedicated Server on UDP $Port -> $ApiUrl (Room=$RoomId, Map=$MapPath)" -ForegroundColor Cyan
+& $Exe `
+  "${MapPath}?listen?KWDedicated=1" `
+  -KWDedicatedServer `
+  -nullrhi `
+  -nosound `
+  -unattended `
+  -nop4 `
+  -log `
+  "-Port=$Port" `
+  -KWOnline=1 `
+  -KWLobby=1 `
+  "-KWTeamSize=$TeamSize" `
+  "-KWKillLimit=$KillLimit" `
+  "-KWFillBots=$FillBots" `
+  "-KWOnlineApi=$ApiUrl" `
+  "-KWApiUrl=$ApiUrl" `
+  "-KWRoomId=$RoomId" `
+  "-KWRoomName=$RoomName" `
+  "-KWPublicEndpoint=$PublicEndpoint"
+'@
+Set-Content -Path (Join-Path $WinOutDir 'start_headless_server.ps1') -Value $HeadlessScript -Encoding UTF8
 
 # Create clean ZIP archive directly via .NET ZipArchive (zero temp dirs, zero junctions, handles >2GB cleanly)
 if (Test-Path $ZipOutPath) {

@@ -31,7 +31,7 @@ param(
   [ValidateSet('Shipping', 'Development', 'Test')][string]$Config = 'Shipping',
   [string]$EngineRoot = '',
   [string]$ArchiveDir = '',
-  [string]$Maps = '/Game/KachiWars/Maps/L_Arena+/Game/KachiWars/Maps/L_Arena_3Lane',
+  [string]$Maps = '/Game/KachiWars/Maps/L_Arena+/Game/KachiWars/Maps/L_Arena_3Lane+/Game/KachiWars/Maps/L_Arena_Skybridge',
   [switch]$HeadlessGame,
   [switch]$SkipSdkCheck,
   [switch]$SkipCook,

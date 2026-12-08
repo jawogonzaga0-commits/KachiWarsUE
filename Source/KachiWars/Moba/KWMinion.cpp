@@ -578,8 +578,9 @@ void AKWWaveManager::ConfigureThreeLanes(const TArray<FVector>& TopPts, const TA
 void AKWWaveManager::StartWaves()
 {
 	StartTime = GetWorld()->GetTimeSeconds();
-	Pool.Reserve(MaxActivePerTeam * 2);
-	Active.Reserve(MaxActivePerTeam * 2);
+	const int32 ReservePerTeam = (!bThreeLaneMode && !bSkybridgeMode) ? ClassicMaxActivePerTeam : MaxActivePerTeam;
+	Pool.Reserve(ReservePerTeam * 2);
+	Active.Reserve(ReservePerTeam * 2);
 	SpawnWave();
 	NextWaveTime = GetWorld()->GetTimeSeconds() + WaveInterval;
 	GetWorldTimerManager().SetTimer(WaveTimer, this, &AKWWaveManager::SpawnWave, WaveInterval, true);
@@ -675,12 +676,21 @@ void AKWWaveManager::SpawnWave()
 	const double Now = World->GetTimeSeconds();
 	NextWaveTime = Now + WaveInterval;
 	const bool bInitial = WaveCount == 0;
+	const bool bClassicColiseum = !bThreeLaneMode && !bSkybridgeMode;
 	const int32 Escalation = FMath::FloorToInt((Now - StartTime) / EscalationInterval);
-	const int32 Robots = FMath::Min(7, 4 + Escalation);
-	// Spec §5 + immediate visibility: 1 GPU Monster in the back rank on Wave 1, scaling up to 4 per wave (cap 6/team).
-	const int32 Gpus = bInitial ? 1 : FMath::Min(4, 1 + WaveCount + Escalation / 2);
+	const int32 ClassicMinuteTier = FMath::Max(0, FMath::FloorToInt((Now - StartTime) / ClassicEscalationInterval));
+	// Classic Coliseum: heavier minion clashes from Wave 1 (6 robots + 2 GPUs/team), escalating every 1 minute (+2 robots, +1 GPU per minute up to 14 + 6 = 20/team).
+	const int32 Robots = bClassicColiseum
+		? FMath::Min(ClassicMaxRobotsPerWave, 6 + ClassicMinuteTier * 2)
+		: FMath::Min(7, 4 + Escalation);
+	const int32 Gpus = bClassicColiseum
+		? FMath::Min(ClassicMaxGpusPerWave, 2 + ClassicMinuteTier)
+		: (bInitial ? 1 : FMath::Min(4, 1 + WaveCount + Escalation / 2));
+	const int32 TeamActiveCap = bClassicColiseum ? ClassicMaxActivePerTeam : MaxActivePerTeam;
+	const int32 TeamGpuCap = bClassicColiseum ? ClassicMaxGpuPerTeam : MaxGpuPerTeam;
 	static const float RowZ[] = { -3.0f, -1.0f, 1.0f, 3.0f, -4.0f, 4.0f, 0.f };
 	static const float GpuRowZ[] = { -2.2f, 2.2f, -3.8f, 3.8f };
+	static const float ClassicGpuRowZ[] = { -2.2f, 2.2f, -3.8f, 3.8f, -0.9f, 0.9f };
 	auto GroundSpawnAt = [World, this](float X, float Y, float OffsetZ) -> FVector
 	{
 		FVector Spawn(X, Y, GroundZ + OffsetZ + 100.f);
@@ -748,13 +758,14 @@ void AKWWaveManager::SpawnWave()
 		const float LaneYScale = bSkybridgeMode ? 0.4f : 0.5f;
 		for (int32 i = 0; i < Robots; ++i)
 		{
-			if (GetActiveCount(Team) >= MaxActivePerTeam)
+			if (GetActiveCount(Team) >= TeamActiveCap)
 			{
 				break;
 			}
 			const float RowVal = bSkybridgeMode ? (bInitial ? SkyInitRowZ[i % 7] : SkyRowZ[i % 7]) : RowZ[i % 7];
 			const float Y = KW_M(RowVal);
-			const float X = BaseX + Side * (i % 2) * (bSkybridgeMode ? 85.f : 90.f);
+			const int32 RankDepth = bClassicColiseum ? (i / 7) : 0;
+			const float X = BaseX + Side * ((i % 2) * (bSkybridgeMode ? 85.f : 90.f) + RankDepth * 155.f);
 			if (AKWMinion* M = Acquire(false))
 			{
 				M->Activate(Team, GroundSpawnAt(X, Y, 100.f), Y * LaneYScale, GoalX, WaveCount);
@@ -762,17 +773,25 @@ void AKWWaveManager::SpawnWave()
 		}
 		for (int32 g = 0; g < Gpus; ++g)
 		{
-			if (GetActiveCount(Team) >= MaxActivePerTeam || GetActiveGpuCount(Team) >= MaxGpuPerTeam)
+			if (GetActiveCount(Team) >= TeamActiveCap || GetActiveGpuCount(Team) >= TeamGpuCap)
 			{
 				break;
 			}
-			const float Y = bInitial ? 0.f : KW_M(bSkybridgeMode ? SkyGpuRowZ[g % 4] : GpuRowZ[g % 4]);
-			const float X = BaseX + Side * ((bSkybridgeMode && bInitial ? 180.f : 240.f) + (g / 2) * 240.f);
+			const float Y = bClassicColiseum
+				? KW_M(ClassicGpuRowZ[g % 6])
+				: (bInitial ? 0.f : KW_M(bSkybridgeMode ? SkyGpuRowZ[g % 4] : GpuRowZ[g % 4]));
+			const float GpuFrontOffset = bClassicColiseum ? (250.f + ((Robots - 1) / 7) * 155.f) : (bSkybridgeMode && bInitial ? 180.f : 240.f);
+			const float X = BaseX + Side * (GpuFrontOffset + (g / 2) * 220.f);
 			if (AKWMinion* M = Acquire(true))
 			{
 				M->Activate(Team, GroundSpawnAt(X, Y, 110.f), Y * LaneYScale, GoalX, WaveCount);
 			}
 		}
+	}
+	if (bClassicColiseum)
+	{
+		UE_LOG(LogKachiWars, Display, TEXT("KWWaves: Classic Coliseum wave %d (min %d): %d robots + %d GPUs per team (active R=%d B=%d)"),
+			WaveCount, ClassicMinuteTier, Robots, Gpus, GetActiveCount(KWTeam::Red), GetActiveCount(KWTeam::Blue));
 	}
 	++WaveCount;
 }

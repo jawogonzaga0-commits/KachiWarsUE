@@ -462,6 +462,10 @@ void AKWGameMode::PostLogin(APlayerController* NewPlayer)
 	{
 		return;
 	}
+	if (IsAuthoritativeDedicatedMode() && !IsRunningDedicatedServer() && PC->IsLocalController())
+	{
+		return;
+	}
 	CancelDedicatedReset();
 	if (IsInMainMenu())
 	{
@@ -630,12 +634,17 @@ void AKWGameMode::Logout(AController* Exiting)
 int32 AKWGameMode::CountActiveHumanPlayers(const AController* Exclude) const
 {
 	int32 Count = 0;
+	const bool bIgnoreLocalDummy = IsAuthoritativeDedicatedMode() && !IsRunningDedicatedServer();
 	if (const UWorld* World = GetWorld())
 	{
 		for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
 		{
 			if (const AKWPlayerController* PC = Cast<AKWPlayerController>(It->Get()))
 			{
+				if (bIgnoreLocalDummy && PC->IsLocalController())
+				{
+					continue;
+				}
 				if (PC != Exclude && IsValid(PC) && !PC->IsSpectator())
 				{
 					++Count;
@@ -649,12 +658,17 @@ int32 AKWGameMode::CountActiveHumanPlayers(const AController* Exclude) const
 int32 AKWGameMode::CountSpectators(const AController* Exclude) const
 {
 	int32 Count = 0;
+	const bool bIgnoreLocalDummy = IsAuthoritativeDedicatedMode() && !IsRunningDedicatedServer();
 	if (const UWorld* World = GetWorld())
 	{
 		for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
 		{
 			if (const AKWPlayerController* PC = Cast<AKWPlayerController>(It->Get()))
 			{
+				if (bIgnoreLocalDummy && PC->IsLocalController())
+				{
+					continue;
+				}
 				if (PC != Exclude && IsValid(PC) && PC->IsSpectator())
 				{
 					++Count;
@@ -668,6 +682,10 @@ int32 AKWGameMode::CountSpectators(const AController* Exclude) const
 void AKWGameMode::AssignHumanPlayerToMatch(AKWPlayerController* PC)
 {
 	if (!PC || Heroes.Num() == 0)
+	{
+		return;
+	}
+	if (IsAuthoritativeDedicatedMode() && !IsRunningDedicatedServer() && PC->IsLocalController())
 	{
 		return;
 	}
@@ -1646,6 +1664,10 @@ void AKWGameMode::RegisterLobbyPlayer(AKWPlayerController* PC)
 {
 	AKWGameState* GS = GetGameState<AKWGameState>();
 	if (!PC || !GS)
+	{
+		return;
+	}
+	if (IsAuthoritativeDedicatedMode() && !IsRunningDedicatedServer() && PC->IsLocalController())
 	{
 		return;
 	}
@@ -2739,6 +2761,10 @@ void AKWGameMode::SetupMatch()
 				{
 					if (AKWPlayerController* PC = Cast<AKWPlayerController>(It->Get()))
 					{
+						if (bIsDedicated && !IsRunningDedicatedServer() && PC->IsLocalController())
+						{
+							continue;
+						}
 						if (PC->LobbyPlayerId == 0) { PC->LobbyPlayerId = NextLobbyPlayerId++; }
 						FKWLobbyPlayer Entry;
 						Entry.PlayerId = PC->LobbyPlayerId;
@@ -3295,6 +3321,10 @@ void AKWGameMode::SpawnHeroes()
 		{
 			if (AKWPlayerController* PC = Cast<AKWPlayerController>(It->Get()))
 			{
+				if (IsAuthoritativeDedicatedMode() && !IsRunningDedicatedServer() && PC->IsLocalController())
+				{
+					continue;
+				}
 				if (AKWCameraPawn* Cam = PC->GetCameraPawn())
 				{
 					Cam->ClearMenuShowcaseView();
@@ -3313,9 +3343,9 @@ void AKWGameMode::SpawnHeroes()
 		return;
 	}
 
-	if (bSpectateOption)
+	if (bSpectateOption || IsAuthoritativeDedicatedMode())
 	{
-		// All-AI exhibition match: every hero on both teams is driven by the AI brain while the viewer spectates.
+		// All-AI exhibition match or dedicated server pre-join: every hero on both teams is driven by the AI brain until humans take over.
 		PlayerHero = nullptr;
 		SpawnHero(PlayerClass, KWTeam::Red, 0, false);
 	}

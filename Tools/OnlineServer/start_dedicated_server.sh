@@ -98,10 +98,12 @@ exec "${SERVER_BIN}" \
   "-Port=${PORT}" \
   -KWOnline=1 \
   -KWLobby=1 \
+  -KWDedicatedServer \
   -KWDedicatedLobby \
   "-KWTeamSize=${TEAM_SIZE}" \
   "-KWKillLimit=${KILL_LIMIT}" \
   "-KWFillBots=${FILL_BOTS}" \
+  "-KWOnlineApi=${API_URL}" \
   "-KWApiUrl=${API_URL}" \
   "-KWRoomId=${ROOM_ID}" \
   "-KWRoomName=${ROOM_NAME}" \

@@ -97,8 +97,13 @@ public:
 
 	static constexpr float WaveInterval = 18.f;
 	static constexpr float EscalationInterval = 35.f;
+	static constexpr float ClassicEscalationInterval = 60.f;
 	static constexpr int32 MaxActivePerTeam = 18;
 	static constexpr int32 MaxGpuPerTeam = 6;
+	static constexpr int32 ClassicMaxActivePerTeam = 36;
+	static constexpr int32 ClassicMaxGpuPerTeam = 12;
+	static constexpr int32 ClassicMaxRobotsPerWave = 14;
+	static constexpr int32 ClassicMaxGpusPerWave = 6;
 
 protected:
 	void SpawnWave();

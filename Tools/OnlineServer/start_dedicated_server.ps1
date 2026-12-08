@@ -45,18 +45,29 @@ if (-not $PublicEndpoint) {
 $MapPath = if ($MapName.StartsWith('/Game/')) { $MapName } else { "/Game/KachiWars/Maps/$MapName" }
 $FillBotsVal = if ($NoBots) { 0 } else { 1 }
 
-# Locate packaged KachiWarsServer.exe if not explicitly provided
+# Locate packaged KachiWarsServer.exe or headless UE 5.9 KachiWars.exe if not explicitly provided
 $UseEditorMode = $false
+$UseHeadlessGameMode = $false
 if (-not $ServerBin) {
   $candidates = @(
     (Join-Path $ProjectDir 'Builds\WindowsServer\KachiWarsServer.exe'),
     (Join-Path $ProjectDir 'Builds\WindowsServer\KachiWars\Binaries\Win64\KachiWarsServer.exe'),
     (Join-Path $ProjectDir 'Binaries\Win64\KachiWarsServer.exe'),
-    (Join-Path $ProjectDir 'Saved\StagedBuilds\WindowsServer\KachiWarsServer.exe')
+    (Join-Path $ProjectDir 'Saved\StagedBuilds\WindowsServer\KachiWarsServer.exe'),
+    (Join-Path $ProjectDir 'Builds\Windows\KachiWars.exe'),
+    (Join-Path $ProjectDir 'Builds\Windows\KachiWarsUE\Binaries\Win64\KachiWars.exe')
   )
   foreach ($c in $candidates) {
-    if (Test-Path $c) { $ServerBin = $c; break }
+    if (Test-Path $c) {
+      $ServerBin = $c
+      if ([System.IO.Path]::GetFileNameWithoutExtension($c) -notmatch 'Server$') {
+        $UseHeadlessGameMode = $true
+      }
+      break
+    }
   }
+} elseif ([System.IO.Path]::GetFileNameWithoutExtension($ServerBin) -notmatch 'Server$|UnrealEditor-Cmd$') {
+  $UseHeadlessGameMode = $true
 }
 
 if (-not $ServerBin -or -not (Test-Path $ServerBin)) {
@@ -65,6 +76,7 @@ if (-not $ServerBin -or -not (Test-Path $ServerBin)) {
     $engineCandidates = @()
     if ($EngineRoot) { $engineCandidates += $EngineRoot }
     $engineCandidates += @(
+      (Join-Path $env:USERPROFILE 'Epic Games\UE_5.9'),
       'C:\Program Files\Epic Games\UE_5.9',
       'C:\Program Files\Epic Games\UE_5.8'
     )
@@ -115,6 +127,11 @@ if ($UseEditorMode) {
   $argList += $UProject
   $argList += $MapPath
   $argList += '-server'
+} elseif ($UseHeadlessGameMode) {
+  $argList += "${MapPath}?listen?KWDedicated=1"
+  $argList += '-KWDedicatedServer'
+  $argList += '-nullrhi'
+  $argList += '-nosound'
 } else {
   $argList += $MapPath
 }
@@ -130,6 +147,7 @@ $argList += @(
   "-KWTeamSize=$TeamSize",
   "-KWKillLimit=$KillLimit",
   "-KWFillBots=$FillBotsVal",
+  "-KWOnlineApi=$ApiUrl",
   "-KWApiUrl=$ApiUrl",
   "-KWRoomId=$RoomId",
   "-KWRoomName=$RoomName",
@@ -139,7 +157,7 @@ $argList += @(
 Write-Host "================================================================" -ForegroundColor Cyan
 Write-Host " Launching Kachi Wars Dedicated Server (Windows)" -ForegroundColor Cyan
 Write-Host " Binary   : $ServerBin" -ForegroundColor Gray
-Write-Host " Mode     : $(if ($UseEditorMode) { 'UnrealEditor-Cmd -server (dev)' } else { 'Packaged KachiWarsServer' })" -ForegroundColor Gray
+Write-Host " Mode     : $(if ($UseEditorMode) { 'UnrealEditor-Cmd -server (dev)' } elseif ($UseHeadlessGameMode) { 'Packaged UE 5.9 KachiWars.exe (Headless Dedicated -nullrhi)' } else { 'Packaged KachiWarsServer' })" -ForegroundColor Gray
 Write-Host " Map      : $MapPath" -ForegroundColor Gray
 Write-Host " UDP Port : $Port  |  Endpoint: $PublicEndpoint" -ForegroundColor Gray
 Write-Host " Lobby API: $ApiUrl  |  RoomId: $RoomId" -ForegroundColor Gray
