@@ -160,6 +160,15 @@ void UKWOtaUpdateSubsystem::LoadConfig()
 		bAutoCheckOnStartup = false;
 		bAutoDownloadUpdate = false;
 	}
+
+	// Match hosts never self-update: Linux builds (kachiwars-dedi) and any headless -KWDedicatedServer process
+	// would otherwise poll GitHub and auto-download the 500+ MB Win64 client zip. Ship a new server image instead.
+	if (PLATFORM_LINUX || IsRunningDedicatedServer() || FParse::Param(FCommandLine::Get(), TEXT("KWDedicatedServer")))
+	{
+		bAutoCheckOnStartup = false;
+		bAutoDownloadUpdate = false;
+		UE_LOG(LogKWOta, Log, TEXT("OTA: disabled on match host (Linux or -KWDedicatedServer)."));
+	}
 }
 
 void UKWOtaUpdateSubsystem::Initialize(FSubsystemCollectionBase& Collection)
