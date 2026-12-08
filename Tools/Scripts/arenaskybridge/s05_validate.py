@@ -63,14 +63,15 @@ for tag, ex_m, ey_m, ez_m, _ in expected:
             check(False, 'marker %s at (%.0f, %.0f) != (%.0f, %.0f)' % (tag, loc.x, loc.y, ex_m * 100.0, ey_m * 100.0))
 
 foliage = tags.get('KW.Foliage', [])
-check(len(foliage) == 4, '4 KW.Foliage crystal stealth bushes present (found %d)' % len(foliage))
+expected_foliage = len(CRYSTAL_BUSHES) + len(STEALTH_GRASS_PATCHES)
+check(len(foliage) == expected_foliage, '%d KW.Foliage stealth bushes/grass present (found %d)' % (expected_foliage, len(foliage)))
 
 navvols = [a for a in actors if isinstance(a, unreal.NavMeshBoundsVolume)]
 check(len(navvols) == 1, 'one NavMeshBoundsVolume')
 if navvols:
     o, e = navvols[0].get_actor_bounds(False)
-    check(e.x >= 6800 and e.y >= 1800 and o.z + e.z >= 900,
-          'nav bounds cover skybridge & blockers (origin %.0f, extent %.0f x %.0f x %.0f)' % (o.z, e.x, e.y, e.z))
+    check(e.x >= 6800 and e.y >= 2800 and o.z + e.z >= 900,
+          'nav bounds cover extended skybridge & blockers (origin %.0f, extent %.0f x %.0f x %.0f)' % (o.z, e.x, e.y, e.z))
 
 ppv = [a for a in actors if isinstance(a, unreal.PostProcessVolume)]
 check(len(ppv) == 1 and ppv[0].get_editor_property('unbound'), 'unbound PostProcessVolume')
@@ -117,10 +118,19 @@ for team, tier, tx, _, _ in TOWER_POSITIONS:
         valid, npts, length = find_path(start, P(tx, sy, 0.6))
         check(valid, 'walkable around %s T%d %s flank (%.1f, %.1f)' % (team, tier, side, tx, sy))
 
-# Verify Crystal Stealth Bushes are walkable inside (NoCollision)!
+# Verify Crystal Stealth Bushes & Extended Top/Bottom Stealth Grass patches are walkable inside (NoCollision)!
 for bname, bx, by, _, _ in CRYSTAL_BUSHES:
     valid, npts, length = find_path(start, P(bx, by, 0.6))
-    check(valid, 'walkable inside KW.Foliage %s (%.1f, %.1f)' % (bname, bx, by))
+    check(valid, 'walkable inside CrystalBush %s (%.1f, %.1f)' % (bname, bx, by))
+
+for gname, gx, gy, _, _ in STEALTH_GRASS_PATCHES:
+    valid, npts, length = find_path(start, P(gx, gy, 0.6))
+    check(valid, 'walkable inside StealthGrass %s (%.1f, %.1f)' % (gname, gx, gy))
+
+# Verify extended Top (-Y) & Bottom (+Y) wing battle zones are smoothly walkable!
+for wx, wy in ((0.0, -21.0), (0.0, 21.0), (-15.0, -20.0), (15.0, 20.0)):
+    valid, npts, length = find_path(start, P(wx, wy, 0.6))
+    check(valid, 'walkable in extended wing (%.1f, %.1f)' % (wx, wy))
 
 # Verify Tower & Core interiors are NOT walkable
 for tg in ('KW.Core.Red', 'KW.Core.Blue', 'KW.Tower.Red.Mid.1', 'KW.Tower.Red.Mid.2',
@@ -130,8 +140,8 @@ for tg in ('KW.Core.Red', 'KW.Core.Blue', 'KW.Tower.Red.Mid.1', 'KW.Tower.Red.Mi
     on = isinstance(pr, unreal.Vector) and (pr - loc).length() < 30.0
     check(not on, 'no navmesh inside %s blocker' % tg)
 
-# Verify void off the floating bridge is NOT walkable!
-for vx, vy in ((0.0, -16.5), (0.0, 16.5), (-30.0, -15.5), (30.0, 15.5), (-69.0, 0.0), (69.0, 0.0)):
+# Verify void off the extended floating bridge is NOT walkable!
+for vx, vy in ((0.0, -27.5), (0.0, 27.5), (-30.0, -15.5), (30.0, 15.5), (-69.0, 0.0), (69.0, 0.0)):
     loc = P(vx, vy, 0.4)
     pr = unreal.NavigationSystemV1.project_point_to_navigation(world, loc, None, None, unreal.Vector(20, 20, 150))
     check(not isinstance(pr, unreal.Vector), 'void off-bridge NOT walkable at (%.1f, %.1f)' % (vx, vy))

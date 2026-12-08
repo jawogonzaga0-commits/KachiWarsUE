@@ -6,6 +6,7 @@
 #include "KWEventsSubsystem.h"
 #include "KWGameMode.h"
 #include "KWHeroCharacter.h"
+#include "KWFogOfWar.h"
 #include "AbilitySystemComponent.h"
 #include "AIController.h"
 #include "Animation/AnimMontage.h"
@@ -292,8 +293,9 @@ void AKWMinion::Think(double Now)
 	const FVector Loc = GetActorLocation();
 	const float AggroR = bGpuMonster ? GpuAggro : MinionAggro;
 	const float MeleeR = bGpuMonster ? GpuRange : MinionRange;
+	const AKWFogOfWarManager* Fow = AKWFogOfWarManager::Get(this);
 	AKWUnitBase* T = Target.Get();
-	if (T && (!T->IsTargetable() || DistanceTo2D(T) > AggroR * 1.5f))
+	if (T && (!T->IsTargetable() || DistanceTo2D(T) > AggroR * 1.5f || (Fow && !Fow->IsUnitVisibleToTeam(T, TeamId))))
 	{
 		T = nullptr;
 	}
@@ -309,7 +311,8 @@ void AKWMinion::Think(double Now)
 			if (const AKWGameMode* GM = GetWorld()->GetAuthGameMode<AKWGameMode>())
 			{
 				AKWHeroCharacter* PlayerHero = GM->GetPlayerHero();
-				if (PlayerHero && PlayerHero->GetTeam() != TeamId && PlayerHero->IsTargetable() && DistanceTo2D(PlayerHero) <= AggroR)
+				if (PlayerHero && PlayerHero->GetTeam() != TeamId && PlayerHero->IsTargetable() && DistanceTo2D(PlayerHero) <= AggroR
+					&& (!Fow || Fow->IsUnitVisibleToTeam(PlayerHero, TeamId)))
 				{
 					T = PlayerHero;
 				}

@@ -1638,6 +1638,29 @@ select {
   text-align: right;
 }
 
+/* Column placement: team 0 (Red) sits in the left column, team 1 (Blue) in the right column. */
+.kw-cs-team-head.side-left {
+  border-right: none;
+  border-left-width: 3px;
+  border-left-style: solid;
+  text-align: left;
+}
+
+.kw-cs-team-head.red.side-left {
+  border-left-color: var(--crimson);
+}
+
+.kw-cs-team-head.side-right {
+  border-left: none;
+  border-right-width: 3px;
+  border-right-style: solid;
+  text-align: right;
+}
+
+.kw-cs-team-head.blue.side-right {
+  border-right-color: var(--cyan);
+}
+
 .kw-cs-slot {
   display: flex;
   align-items: center;

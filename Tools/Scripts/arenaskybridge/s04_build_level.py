@@ -203,6 +203,12 @@ for bname, bx, by, byaw, theme in CRYSTAL_BUSHES:
        label='CrystalBrush_' + bname, folder=F + '/Bushes', mats=bmats,
        shadow=True, collide=False, tags=['KW.Foliage'])
 
+# 10 Lush Tall Stealth Grass Patches hiding heroes in Top (-Y) & Bottom (+Y) extended wings + mid flanks!
+for gname, gx, gy, gyaw, gsc in STEALTH_GRASS_PATCHES:
+    sm('SM_KW_SkyStealthGrass', P(gx, gy, 0.0), yaw=gyaw, scale=(gsc, gsc, 1.05),
+       label='StealthGrass_' + gname, folder=F + '/Grass',
+       shadow=True, collide=False, nav=False, tags=['KW.Foliage', 'KW.Grass'])
+
 # ==============================================================================
 # 5. 6 CASCADING HOLOGRAPHIC DATA-WATERFALLS
 # ==============================================================================
@@ -462,9 +468,9 @@ ps = eas.spawn_actor_from_class(unreal.PlayerStart, P(-60.5, 0.0, 1.2), unreal.R
 ps.set_editor_property('player_start_tag', unreal.Name('Red'))
 _finish(ps, 'PlayerStart_Red_Fountain', 'Markers')
 
-# NavMeshBoundsVolume enclosing the full skybridge deck (+-66m x +-13.4m) + all 6m blockers cleanly!
+# NavMeshBoundsVolume enclosing the full extended skybridge deck (+-66m x +-25m) + all 6m blockers cleanly!
 nav = eas.spawn_actor_from_class(unreal.NavMeshBoundsVolume, unreal.Vector(0, 0, 400))
-nav.set_actor_scale3d(unreal.Vector(70.0, 20.0, 6.0))  # default brush 200 uu -> +-7000 x +-2000 x (-200..1000)
+nav.set_actor_scale3d(unreal.Vector(70.0, 30.0, 6.0))  # default brush 200 uu -> +-7000 x +-3000 x (-200..1000)
 _finish(nav, 'NavMeshBounds_Skybridge', 'Navigation')
 o, e = nav.get_actor_bounds(False)
 log('navbounds origin', o, 'extent', e)

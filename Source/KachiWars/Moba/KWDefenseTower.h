@@ -75,6 +75,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|Tower") int32 GetConsecutiveHitStacks() const { return ConsecutiveHitStacks; }
 	UFUNCTION(BlueprintCallable, Category = "KW|Tower") float GetCurrentRampMultiplier() const { return bSkybridgeRules ? (1.f + (float)ConsecutiveHitStacks * SameTargetRampPerHit) : 1.f; }
 	UFUNCTION(BlueprintCallable, Category = "KW|Tower") float GetDefensePenetrationPct() const { return DefensePenetrationPct; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Tower") bool IsFortifiedNoMinions() const { return bFortifiedNoMinions; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Tower") float GetNoMinionDamageMultiplier() const { return NoMinionDamageMultiplier; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Tower") float GetNoMinionDamageReductionPct() const { return NoMinionDamageReductionPct; }
 	UFUNCTION(BlueprintCallable, Category = "KW|Tower") float GetTeamGoldBounty() const { return TeamGoldBounty; }
 	UFUNCTION(BlueprintCallable, Category = "KW|Tower") FVector GetMuzzleWorldLocation() const;
 
@@ -119,6 +122,18 @@ public:
 	UPROPERTY(Replicated, EditAnywhere, BlueprintReadWrite, Category = "KW|Tower")
 	int32 MaxRampStacks = 3;
 
+	/** Radius in cm checked for live enemy minions; when zero live enemy minions are within range, Backdoor Fortification activates. */
+	UPROPERTY(Replicated, EditAnywhere, BlueprintReadWrite, Category = "KW|Tower")
+	float NoMinionCheckRadiusCm = 1250.f;
+
+	/** Outgoing plasma bolt damage multiplier while fortified with no enemy minions nearby (1.75 = +75% damage on top of base/ramp). */
+	UPROPERTY(Replicated, EditAnywhere, BlueprintReadWrite, Category = "KW|Tower")
+	float NoMinionDamageMultiplier = 1.75f;
+
+	/** Fractional incoming damage reduction (0..1) while fortified with no enemy minions nearby (0.70 = 70% reduced damage taken). */
+	UPROPERTY(Replicated, EditAnywhere, BlueprintReadWrite, Category = "KW|Tower")
+	float NoMinionDamageReductionPct = 0.70f;
+
 protected:
 	virtual void ApplyTint(const FLinearColor& Tint) override;
 	virtual void OnRep_Dead() override;
@@ -131,6 +146,7 @@ protected:
 	AKWUnitBase* AcquireTarget(double Now);
 	void FirePlasmaBolt(AKWUnitBase* Target);
 	void UpdateTrueSightScan();
+	void UpdateNoMinionFortification();
 	void ApplyTierScaleAndMaterials();
 	void ApplyAuthoredVisualState();
 	void UpdateRangeRingVisual(float DeltaSeconds);
@@ -174,6 +190,10 @@ protected:
 
 	UPROPERTY(Replicated)
 	int32 ConsecutiveHitStacks = 0;
+
+	/** True when no live enemy minions are within NoMinionCheckRadiusCm (Backdoor Fortification active). */
+	UPROPERTY(Replicated)
+	bool bFortifiedNoMinions = true;
 
 	UPROPERTY(ReplicatedUsing = OnRep_UseAuthoredVisuals)
 	bool bUseAuthoredVisuals = false;

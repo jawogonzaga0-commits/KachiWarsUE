@@ -29,6 +29,7 @@ import {
   openDirectEngineMenu,
   pollMatchmakingStatus,
   readPostGameSummary,
+  readQueueCount,
   saveAuthSession,
   saveFavoriteHero,
   selectHeroApi,
@@ -89,12 +90,15 @@ function parseHandoff(
   fallbackMap: string
 ): MatchHandoffPayload {
   const payload = (raw.handoff as Record<string, unknown>) ?? (raw.payload as Record<string, unknown>) ?? raw;
-  const connectEndpoint = String(payload.connectEndpoint ?? 'LOCAL_PRACTICE');
+  // Legacy 'matched' replies carry the target in a nested room object.
+  const room =
+    payload.room && typeof payload.room === 'object' ? (payload.room as Record<string, unknown>) : null;
+  const connectEndpoint = String(payload.connectEndpoint ?? room?.connectEndpoint ?? 'LOCAL_PRACTICE');
   return {
-    matchId: String(payload.matchId ?? `m_${Date.now()}`),
+    matchId: String(payload.matchId ?? room?.matchId ?? `m_${Date.now()}`),
     matchToken: String(payload.matchToken ?? ''),
     connectEndpoint,
-    mapName: String(payload.mapName ?? fallbackMap),
+    mapName: String(payload.mapName ?? room?.mapName ?? fallbackMap),
     heroId: normalizeHeroId(String(payload.heroId ?? payload.classId ?? fallbackHeroId)),
     team: Number(payload.team ?? 0) || 0,
     playerId: String(payload.playerId ?? fallbackUser.playerId),
@@ -104,6 +108,7 @@ function parseHandoff(
       typeof payload.dedicatedAvailable === 'boolean'
         ? payload.dedicatedAvailable
         : connectEndpoint !== 'LOCAL_PRACTICE' && Boolean(connectEndpoint),
+    practiceFallback: payload.practiceFallback === true || raw.practiceFallback === true,
     teamSize: typeof payload.teamSize === 'number' ? payload.teamSize : undefined,
     killLimit: typeof payload.killLimit === 'number' ? payload.killLimit : undefined,
     fillBots: typeof payload.fillBots === 'boolean' ? payload.fillBots : undefined,
@@ -171,6 +176,8 @@ export const App: React.FC = () => {
   const socketRef = useRef<LobbySocketClient | null>(null);
   const handoffTimerRef = useRef<number | null>(null);
   const seenReadyCheckMatchRef = useRef<string | null>(null);
+  // True once /join was answered for the current search, so a later 'idle' status means the queue entry is gone.
+  const queueJoinAckedRef = useRef(false);
 
   const pushToast = useCallback((text: string, tone: ToastItem['tone'] = 'info') => {
     const id = `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -182,14 +189,24 @@ export const App: React.FC = () => {
 
   const triggerMatchHandoff = useCallback((payload: MatchHandoffPayload) => {
     setSearching(false);
+    queueJoinAckedRef.current = false;
+    // The same MATCH_START can arrive over WS, the lock reply and the REST status poll.
+    // The first one wins; later duplicates must not restart the launch timer or swap the payload.
+    if (handoffTimerRef.current !== null) return;
     setPendingHandoff((existing) => existing ?? payload);
-    if (handoffTimerRef.current !== null) {
-      window.clearTimeout(handoffTimerRef.current);
-    }
+    // Give the player time to read the practice-fallback notice before the page navigates.
+    const delayMs = payload.practiceFallback ? 4500 : 1250;
     handoffTimerRef.current = window.setTimeout(() => {
       handoffToEngine(payload);
-    }, 1250);
+    }, delayMs);
   }, []);
+
+  // When the handoff is dismissed (match ended, sign-out), allow the next handoff to start a new timer.
+  useEffect(() => {
+    if (pendingHandoff || handoffTimerRef.current === null) return;
+    window.clearTimeout(handoffTimerRef.current);
+    handoffTimerRef.current = null;
+  }, [pendingHandoff]);
 
   const openChampSelectFromPayload = useCallback(
     (raw: {
@@ -418,14 +435,25 @@ export const App: React.FC = () => {
       setQueueSeconds((s) => s + 1);
     }, 1000);
 
+    let cancelled = false;
     const pollId = window.setInterval(async () => {
       try {
+        // Snapshot the join ack before sending: a poll sent before /join finished can be answered 'idle'.
+        const ackedAtSend = queueJoinAckedRef.current;
         const res = await pollMatchmakingStatus(token, user.playerId);
-        if (typeof res.queueSize === 'number') setQueuePlayers(res.queueSize);
-        if (typeof res.playersInQueue === 'number') setQueuePlayers(res.playersInQueue);
+        if (cancelled) return;
+        const queueCount = readQueueCount(res);
+        if (queueCount !== null) setQueuePlayers(queueCount);
 
         const status = String(res.status ?? '').toLowerCase();
-        if (status === 'champ_select' || res.champSelect) {
+        if (res.ok === false || status === 'unavailable') {
+          // The server cannot serve this queue (e.g. no online game server); it already removed the entry.
+          cancelled = true;
+          queueJoinAckedRef.current = false;
+          setSearching(false);
+          setQueueSeconds(0);
+          pushToast(res.error || res.message || 'Matchmaking is unavailable right now.', 'error');
+        } else if (status === 'champ_select' || res.champSelect) {
           const cs = (res.champSelect as Record<string, unknown>) ?? (res as unknown as Record<string, unknown>);
           openChampSelectFromPayload({
             matchId: String(cs.matchId ?? res.matchId ?? `m_${Date.now()}`),
@@ -445,6 +473,13 @@ export const App: React.FC = () => {
             matchConfig.mapName
           );
           triggerMatchHandoff(handoff);
+        } else if (status === 'idle' && ackedAtSend && queueJoinAckedRef.current) {
+          // The server no longer has us queued (restart, prune, leave from another tab, expired match).
+          cancelled = true;
+          queueJoinAckedRef.current = false;
+          setSearching(false);
+          setQueueSeconds(0);
+          pushToast('Matchmaking queue ended - click Find Match to queue again.', 'info');
         }
       } catch {
         // Keep polling gracefully
@@ -452,10 +487,56 @@ export const App: React.FC = () => {
     }, 1400);
 
     return () => {
+      cancelled = true;
       window.clearInterval(timerId);
       window.clearInterval(pollId);
     };
-  }, [searching, token, user, favoriteHeroId, matchConfig, openChampSelectFromPayload, triggerMatchHandoff]);
+  }, [searching, token, user, favoriteHeroId, matchConfig, openChampSelectFromPayload, triggerMatchHandoff, pushToast]);
+
+  // REST fallback for MATCH_START while in ready check / champ select: the queue poll above stops once
+  // champ select opens, and the WS push is lost if the lobby socket is reconnecting or half-open.
+  const champMatchId = champSession?.matchId ?? null;
+  const champMapName = champSession?.mapName ?? matchConfig.mapName;
+  useEffect(() => {
+    if (!champMatchId || pendingHandoff || !user) return;
+    let cancelled = false;
+    let inFlight = false;
+    const pollId = window.setInterval(async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const res = await pollMatchmakingStatus(token, user.playerId);
+        if (cancelled) return;
+        const status = String(res.status ?? '').toLowerCase();
+        if (status === 'match_start' || status === 'matched') {
+          // Ignore a cached handoff for a different (older) champ-select match.
+          const raw = res as unknown as Record<string, unknown>;
+          const handoffRaw = (raw.handoff as Record<string, unknown> | undefined) ?? raw;
+          const resMatchId = handoffRaw.matchId ? String(handoffRaw.matchId) : '';
+          if (status === 'match_start' && resMatchId && resMatchId !== champMatchId) return;
+          // Stop this poll at once; triggerMatchHandoff ignores a duplicate from the WS or lock reply.
+          cancelled = true;
+          window.clearInterval(pollId);
+          triggerMatchHandoff(
+            parseHandoff(
+              res as unknown as Record<string, unknown>,
+              user,
+              lockedHeroId ?? favoriteHeroId,
+              champMapName
+            )
+          );
+        }
+      } catch {
+        // Keep polling; the WS push may still arrive.
+      } finally {
+        inFlight = false;
+      }
+    }, 2000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(pollId);
+    };
+  }, [champMatchId, champMapName, pendingHandoff, token, user, lockedHeroId, favoriteHeroId, triggerMatchHandoff]);
 
   // Handlers
   const handleAuthenticated = (newToken: string, newUser: UserProfile) => {
@@ -496,6 +577,7 @@ export const App: React.FC = () => {
     setLockedHeroId(null);
     setLockingHero(false);
     seenReadyCheckMatchRef.current = null;
+    queueJoinAckedRef.current = false;
 
     try {
       const res = await joinMatchmaking(token, {
@@ -508,9 +590,10 @@ export const App: React.FC = () => {
         mapName: matchConfig.mapName,
         useChampSelect: true,
       });
+      queueJoinAckedRef.current = true;
 
-      if (typeof res.queueSize === 'number') setQueuePlayers(res.queueSize);
-      if (typeof res.playersInQueue === 'number') setQueuePlayers(res.playersInQueue);
+      const queueCount = readQueueCount(res);
+      if (queueCount !== null) setQueuePlayers(queueCount);
 
       const status = String(res.status ?? '').toLowerCase();
       if (status === 'champ_select' || res.champSelect) {
@@ -546,6 +629,7 @@ export const App: React.FC = () => {
   };
 
   const handleCancelQueue = async () => {
+    queueJoinAckedRef.current = false;
     setSearching(false);
     setQueueSeconds(0);
     if (user) {
@@ -566,6 +650,7 @@ export const App: React.FC = () => {
     if (user) {
       await leaveMatchmaking(token, user.playerId);
     }
+    queueJoinAckedRef.current = false;
     setChampSession(null);
     setLockedHeroId(null);
     setSearching(false);

@@ -558,7 +558,46 @@ def build_sky_overcast():
 
 
 # ==============================================================================
-# Build all 10 master materials
+# 11. M_KW_SkyGrass — Lush bioluminescent cyber-emerald tall stealth grass blades
+# ==============================================================================
+def build_sky_grass():
+    g = G(MAT + '/M_KW_SkyGrass', two_sided=True)
+    wp = g.e('WorldPosition')
+    wx = g.mask(wp, 'r')
+    wy = g.mask(wp, 'g')
+    wz = g.mask(wp, 'b')
+    t = g.e('Time')
+
+    # Vertical gradient from lush deep-emerald root (Z=0) to vibrant sunlit mint-emerald tips (Z=185 cm)
+    h_frac = g.un('Saturate', g.div(wz, g.scalar('BladeHeight', 180.0, 'Grass')))
+    c_root = g.vec('RootColor', col('grassDark'), 'Grass')
+    c_mid = g.vec('MidColor', col('grassMid'), 'Grass')
+    c_tip = g.vec('TipColor', col('grassTip'), 'Grass')
+    c1 = g.lerp(c_root, c_mid, g.un('Saturate', g.mul(h_frac, g.const(1.8))))
+    base_col = g.lerp(c1, c_tip, g.power(h_frac, g.const(1.6)))
+
+    # Organic dappled color variation across each tuft using world XY sine ripples
+    wave_in = g.add(g.div(g.add(wx, wy), g.const(220.0)), g.mul(t, g.const(0.28)))
+    w_s = g.e('Sine', period=1.0)
+    g.c(wave_in, w_s, 'Input')
+    dapple = g.add(g.const(0.90), g.mul(w_s, g.const(0.14)))
+
+    g.out(g.mul(base_col, dapple), MP.MP_BASE_COLOR)
+    g.out(g.scalar('Roughness', 0.44, 'Surface'), MP.MP_ROUGHNESS)
+    g.out(g.scalar('Metallic', 0.04, 'Surface'), MP.MP_METALLIC)
+    g.out(g.scalar('Specular', 0.48, 'Surface'), MP.MP_SPECULAR)
+
+    # Gentle cyber-emerald bioluminescent tip glow so stealth grass pops unmistakably against dark steel & fog!
+    fres = g.e('Fresnel')
+    g.c(g.const(2.4), fres, 'ExponentIn')
+    tip_glow = g.mul(c_tip, g.mul(g.add(g.mul(g.power(h_frac, g.const(2.0)), g.const(0.45)), g.mul(fres, g.const(0.35))),
+                                  g.scalar('TipGlow', 0.65, 'Grass')))
+    g.out(g.mul(tip_glow, pulse_term(g, 0.9, 0.08)), MP.MP_EMISSIVE_COLOR)
+    return g.done()
+
+
+# ==============================================================================
+# Build all 11 master materials
 # ==============================================================================
 M_DECK = build_sky_deck()
 M_HULL = build_sky_hull()
@@ -570,6 +609,7 @@ M_WATERFALL = build_sky_waterfall()
 M_CLOUDS = build_sky_clouds()
 M_WISP = build_sky_cloud_wisp()
 M_SKY = build_sky_overcast()
+M_GRASS = build_sky_grass()
 
 
 # ==============================================================================
@@ -697,5 +737,17 @@ mi('MI_KW_SkyCloudWisp', M_WISP,
 mi('MI_KW_SkyOvercast', M_SKY,
    {'SkyIntensity': 0.94},
    {'HorizonColor': lin('#C2D3E6'), 'ZenithColor': lin('#8EA7C2'), 'GroundColor': lin('#A9BDD4')})
+
+# Stealth Grass instances (lush emerald-jade hiding bushes + dark mossy base pad)
+mi('MI_KW_SkyGrass_Lush', M_GRASS,
+   {'BladeHeight': 175.0, 'Roughness': 0.42, 'TipGlow': 0.58},
+   {'RootColor': lin('#072E20'), 'MidColor': lin('#127A3E'), 'TipColor': lin('#38F28A')})
+mi('MI_KW_SkyGrass_TealTip', M_GRASS,
+   {'BladeHeight': 185.0, 'Roughness': 0.38, 'TipGlow': 0.72},
+   {'RootColor': lin('#06342C'), 'MidColor': lin('#0D8A6A'), 'TipColor': lin('#38F8CE')})
+mi('MI_KW_SkyGrass_Soil', M_HULL,
+   {'TileSize': 340.0, 'TexStrength': 0.65, 'DetailGain': 22.0, 'NormalStrength': 0.50,
+    'Roughness': 0.82, 'RoughnessDetail': 0.40, 'Metallic': 0.12, 'Specular': 0.24},
+   {'BaseColor': lin('#0E231D')})
 
 log('DONE s02_materials')

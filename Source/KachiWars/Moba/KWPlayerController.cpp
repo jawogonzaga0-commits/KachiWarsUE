@@ -11,6 +11,7 @@
 #include "KWItems.h"
 #include "KWArenaDirector.h"
 #include "KWNeutralUnit.h"
+#include "KWFogOfWar.h"
 #include "KWSettingsSubsystem.h"
 #include "UI/KWHUD.h"
 #include "EnhancedInputComponent.h"
@@ -705,6 +706,43 @@ void AKWPlayerController::ClientPlayUiSfx_Implementation(FName CueId)
 	}
 }
 
+void AKWPlayerController::RequestSendMatchChat(const FString& Text, bool bTeamOnly)
+{
+	const FString Trimmed = Text.TrimStartAndEnd();
+	if (Trimmed.IsEmpty())
+	{
+		return;
+	}
+	if (HasAuthority())
+	{
+		ServerSendMatchChat_Implementation(Trimmed, bTeamOnly);
+	}
+	else
+	{
+		ServerSendMatchChat(Trimmed, bTeamOnly);
+	}
+}
+
+void AKWPlayerController::ServerSendMatchChat_Implementation(const FString& Text, bool bTeamOnly)
+{
+	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
+	{
+		GM->HandleMatchChat(this, Text, bTeamOnly);
+	}
+}
+
+void AKWPlayerController::ClientReceiveMatchChat_Implementation(const FKWMatchChatMessage& Message)
+{
+	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+	{
+		Events->OnMatchChat.Broadcast(Message);
+	}
+	if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this))
+	{
+		Audio->PlayUiSfx(TEXT("lobby_chat"));
+	}
+}
+
 // ------------------------------------------------------------------------------- Lobby & Hero Select Unified RPCs
 
 void AKWPlayerController::RequestLobbyJoinSlot(uint8 Team, int32 SlotIndex)
@@ -1119,7 +1157,7 @@ bool AKWPlayerController::IsHudBlockingGameplay() const
 {
 	if (const AKWHUD* Hud = Cast<AKWHUD>(GetHUD()))
 	{
-		return Hud->IsInMainMenu() || Hud->IsInRoomLobby() || Hud->IsInHeroSelect() || Hud->IsPauseMenuOpen() || Hud->IsOptionsOpen() || Hud->IsEndScreenVisible();
+		return Hud->IsInMainMenu() || Hud->IsInRoomLobby() || Hud->IsInHeroSelect() || Hud->IsPauseMenuOpen() || Hud->IsOptionsOpen() || Hud->IsEndScreenVisible() || Hud->IsMatchChatOpen();
 	}
 	return false;
 }
@@ -1199,11 +1237,16 @@ AKWUnitBase* AKWPlayerController::PickUnitAtCursor(float PixelRadius, bool bEnem
 	}
 	const uint8 MyTeam = GetHero() ? GetHero()->GetTeam() : KWTeam::Red;
 	const bool bHeroesOnly = bEnemiesOnly && IsTargetHeroesOnlyActive();
+	const AKWFogOfWarManager* Fow = AKWFogOfWarManager::Get(this);
 	AKWUnitBase* Best = nullptr;
 	float BestD = PixelRadius * PixelRadius;
 	for (AKWUnitBase* U : Events->GetUnits())
 	{
-		if (!U || !U->IsTargetable() || (bEnemiesOnly && U->GetTeam() == MyTeam) || (bHeroesOnly && !U->IsHero()))
+		if (!U || !U->IsTargetable() || U->IsHidden() || (bEnemiesOnly && U->GetTeam() == MyTeam) || (bHeroesOnly && !U->IsHero()))
+		{
+			continue;
+		}
+		if (bEnemiesOnly && Fow && !Fow->IsUnitVisibleToTeam(U, MyTeam))
 		{
 			continue;
 		}
@@ -1375,6 +1418,11 @@ void AKWPlayerController::OnZoom(const FInputActionValue& V)
 
 void AKWPlayerController::OnPanKeys(const FInputActionValue& V)
 {
+	if (IsGameplayInputBlocked())
+	{
+		PanKeys = FVector2D::ZeroVector;
+		return;
+	}
 	PanKeys = V.Get<FVector2D>();
 }
 
@@ -1584,6 +1632,11 @@ void AKWPlayerController::OnSkillKeyPressed(EKWSkillSlot Slot)
 
 void AKWPlayerController::OnSkillKeyReleased(EKWSkillSlot Slot)
 {
+	if (IsGameplayInputBlocked())
+	{
+		CancelTargeting();
+		return;
+	}
 	if (bTargetingActive && bTargetingHoldRelease && !bTargetingAttackMove && TargetingSlot == Slot)
 	{
 		ConfirmTargetingAtCursor();
@@ -1771,6 +1824,7 @@ void AKWPlayerController::PlayerTick(float DeltaTime)
 	}
 	if (!Cam || IsGameplayInputBlocked())
 	{
+		PanKeys = FVector2D::ZeroVector;
 		if (bTargetingActive)
 		{
 			CancelTargeting();
@@ -1894,7 +1948,7 @@ void AKWPlayerController::PlayerTick(float DeltaTime)
 	}
 	// Dota 2 viewport-border edge pan (works smoothly in both windowed and fullscreen when foreground)
 	const AKWHUD* Hud = Cast<AKWHUD>(GetHUD());
-	const bool bHudBusy = Hud && (Hud->IsMinimapDragging() || Hud->IsOptionsOpen() || Hud->IsPauseMenuOpen() || Hud->IsInMainMenu() || Hud->IsEndScreenVisible());
+	const bool bHudBusy = Hud && (Hud->IsMinimapDragging() || Hud->IsOptionsOpen() || Hud->IsPauseMenuOpen() || Hud->IsInMainMenu() || Hud->IsEndScreenVisible() || Hud->IsMatchChatOpen());
 	if (bEdgePanEnabled && S.bEdgePanEnabled && MouseSpeedCm > 0.f && !bMmbDown && !bF1Down && !bSpaceHoldFollow && !bHudBusy)
 	{
 		ULocalPlayer* LP = GetLocalPlayer();

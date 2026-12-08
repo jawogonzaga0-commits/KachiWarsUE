@@ -293,6 +293,99 @@ namespace
 	constexpr float MatchmakingPollIntervalSeconds = 1.5f;
 	constexpr float MatchmakingTickerStepSeconds = 0.25f;
 
+	bool ParseIPv4Octets(const FString& Host, int32 (&OutOctets)[4])
+	{
+		FString CleanHost = Host.TrimStartAndEnd();
+		FString HostOnly;
+		FString UnusedPort;
+		if (CleanHost.Split(TEXT(":"), &HostOnly, &UnusedPort))
+		{
+			CleanHost = HostOnly;
+		}
+		TArray<FString> Parts;
+		CleanHost.ParseIntoArray(Parts, TEXT("."), false);
+		if (Parts.Num() != 4)
+		{
+			return false;
+		}
+		for (int32 Idx = 0; Idx < 4; ++Idx)
+		{
+			const FString& Part = Parts[Idx];
+			if (Part.IsEmpty() || Part.Len() > 3)
+			{
+				return false;
+			}
+			for (const TCHAR Ch : Part)
+			{
+				if (!FChar::IsDigit(Ch))
+				{
+					return false;
+				}
+			}
+			const int32 ByteVal = FCString::Atoi(*Part);
+			if (ByteVal < 0 || ByteVal > 255)
+			{
+				return false;
+			}
+			OutOctets[Idx] = ByteVal;
+		}
+		return true;
+	}
+
+	bool IsPrivateLanIPv4Host(const FString& Host)
+	{
+		int32 Octets[4];
+		if (!ParseIPv4Octets(Host, Octets))
+		{
+			return false;
+		}
+		if (Octets[0] == 10)
+		{
+			return true; // 10.0.0.0/8
+		}
+		if (Octets[0] == 192 && Octets[1] == 168)
+		{
+			return true; // 192.168.0.0/16
+		}
+		if (Octets[0] == 172 && Octets[1] >= 16 && Octets[1] <= 31)
+		{
+			return true; // 172.16.0.0/12
+		}
+		if (Octets[0] == 169 && Octets[1] == 254)
+		{
+			return true; // 169.254.0.0/16 link-local
+		}
+		return false;
+	}
+
+	FString BuildDedicatedRelayRawUrl(const FString& ServerWsRelayPath, const FString& ActiveEndpoint)
+	{
+		FString CliRelayUrl;
+		if (FParse::Value(FCommandLine::Get(), TEXT("KWWsRelayUrl="), CliRelayUrl))
+		{
+			CliRelayUrl.TrimStartAndEndInline();
+			if (!CliRelayUrl.IsEmpty())
+			{
+				return CliRelayUrl;
+			}
+		}
+
+		FString RelayPath = ServerWsRelayPath.TrimStartAndEnd();
+		if (RelayPath.IsEmpty())
+		{
+			return FString();
+		}
+
+		if (!RelayPath.Contains(TEXT("?")) && !ActiveEndpoint.IsEmpty())
+		{
+			FString EncodedEndpoint = ActiveEndpoint.TrimStartAndEnd();
+			EncodedEndpoint.ReplaceInline(TEXT(" "), TEXT(""));
+			EncodedEndpoint.ReplaceInline(TEXT(":"), TEXT("%3A"));
+			RelayPath += FString::Printf(TEXT("?to=%s"), *EncodedEndpoint);
+		}
+		return RelayPath;
+	}
+
 #if PLATFORM_WASM
 	constexpr float WasmHttpPollIntervalSeconds = 0.05f;
 	constexpr int32 WasmHttpMaxBodyBytes = 4 * 1024 * 1024;
@@ -426,25 +519,8 @@ namespace
 
 	bool IsNumericIPv4Host(const FString& Host)
 	{
-		TArray<FString> Parts;
-		Host.ParseIntoArray(Parts, TEXT("."), false);
-		if (Parts.Num() != 4)
-		{
-			return false;
-		}
-		for (const FString& Part : Parts)
-		{
-			if (Part.IsEmpty() || !Part.IsNumeric())
-			{
-				return false;
-			}
-			const int32 ByteVal = FCString::Atoi(*Part);
-			if (ByteVal < 0 || ByteVal > 255)
-			{
-				return false;
-			}
-		}
-		return true;
+		int32 Octets[4];
+		return !Host.Contains(TEXT(":")) && ParseIPv4Octets(Host, Octets);
 	}
 
 	FString SimplePercentDecode(const FString& Raw)
@@ -1549,8 +1625,9 @@ void UKWOnlineSubsystem::JoinMatchmakingQueue(UObject* WorldContext, FName Class
 	MatchmakingTargetCount = FMath::Min(2, ClampedTeamSize * 2);
 	MatchmakingElapsedSec = 0.f;
 	MatchmakingQueueStartWallTime = FPlatformTime::Seconds();
-	MatchmakingPollAccumulator = 0.f;
+	LastMatchmakingPollWallTime = MatchmakingQueueStartWallTime;
 	MatchmakingConsecutiveFailures = 0;
+	MatchmakingUnreachableSinceWallTime = 0.0;
 	MatchmakingStatusText = TEXT("Entering matchmaking queue...");
 
 	SetStatus(FString::Printf(TEXT("Searching for %dv%d match on %s..."), ClampedTeamSize, ClampedTeamSize, *CleanMap));
@@ -1570,6 +1647,18 @@ void UKWOnlineSubsystem::JoinMatchmakingQueue(UObject* WorldContext, FName Class
 	BodyObj->SetNumberField(TEXT("killLimit"), ClampedKillLimit);
 	BodyObj->SetBoolField(TEXT("fillBots"), bFillBots);
 	BodyObj->SetStringField(TEXT("mapName"), CleanMap);
+	BodyObj->SetNumberField(TEXT("protocolVersion"), OnlineProtocolVersion);
+#if PLATFORM_WASM
+	BodyObj->SetStringField(TEXT("platform"), TEXT("wasm"));
+	// Browser builds can only reach Dedicated Server rooms through the WS-to-UDP relay
+	BodyObj->SetBoolField(TEXT("requireDedicated"), true);
+#elif PLATFORM_MAC
+	BodyObj->SetStringField(TEXT("platform"), TEXT("mac"));
+	BodyObj->SetBoolField(TEXT("requireDedicated"), false);
+#else
+	BodyObj->SetStringField(TEXT("platform"), TEXT("win64"));
+	BodyObj->SetBoolField(TEXT("requireDedicated"), false);
+#endif
 
 	CancelHttpRequest(MatchmakingRequest);
 	TWeakObjectPtr<UKWOnlineSubsystem> WeakThis(this);
@@ -1620,6 +1709,8 @@ void UKWOnlineSubsystem::JoinMatchmakingQueue(UObject* WorldContext, FName Class
 
 			Self->MatchmakingConsecutiveFailures = 0;
 			Self->bServerReachable = true;
+			// Make the next ticker call (within MatchmakingTickerStepSeconds) poll /status right away
+			Self->LastMatchmakingPollWallTime = 0.0;
 			Self->HandleMatchmakingResponse(Body, true);
 		});
 
@@ -1660,8 +1751,9 @@ void UKWOnlineSubsystem::StopMatchmakingLocalState()
 	bIsPollingMatchmaking = false;
 	MatchmakingQueueCount = 0;
 	MatchmakingElapsedSec = 0.f;
-	MatchmakingPollAccumulator = 0.f;
+	LastMatchmakingPollWallTime = 0.0;
 	MatchmakingConsecutiveFailures = 0;
+	MatchmakingUnreachableSinceWallTime = 0.0;
 	MatchmakingStatusText.Reset();
 	MatchmakingWorld.Reset();
 
@@ -1682,16 +1774,17 @@ bool UKWOnlineSubsystem::TickMatchmakingQueue(float DeltaTime)
 		return false;
 	}
 
-	const float LocalElapsed = static_cast<float>(FMath::Max(0.0, FPlatformTime::Seconds() - MatchmakingQueueStartWallTime));
+	const double NowWall = FPlatformTime::Seconds();
+	const float LocalElapsed = static_cast<float>(FMath::Max(0.0, NowWall - MatchmakingQueueStartWallTime));
 	if (LocalElapsed > MatchmakingElapsedSec)
 	{
 		MatchmakingElapsedSec = LocalElapsed;
 	}
 
-	MatchmakingPollAccumulator += FMath::Max(0.f, DeltaTime);
-	if (MatchmakingPollAccumulator >= MatchmakingPollIntervalSeconds && !bIsPollingMatchmaking)
+	// DeltaTime here is the frame delta, not the time since this ticker last fired, so pace polls by wall clock
+	if (!bIsPollingMatchmaking && (NowWall - LastMatchmakingPollWallTime) >= static_cast<double>(MatchmakingPollIntervalSeconds))
 	{
-		MatchmakingPollAccumulator = 0.f;
+		LastMatchmakingPollWallTime = NowWall;
 		PollMatchmakingStatus();
 	}
 
@@ -1728,6 +1821,21 @@ void UKWOnlineSubsystem::PollMatchmakingStatus()
 
 			if (!bSucceeded || Code < 200 || Code >= 300)
 			{
+				// A non-2xx reply that still carries status 'unavailable' is a final server verdict, not a network blip
+				if (bSucceeded && Code >= 400 && !Body.IsEmpty())
+				{
+					TSharedPtr<FJsonObject> ErrRoot;
+					const TSharedRef<TJsonReader<>> ErrReader = TJsonReaderFactory<>::Create(Body);
+					if (FJsonSerializer::Deserialize(ErrReader, ErrRoot) && ErrRoot.IsValid() &&
+						ReadJsonString(ErrRoot, TEXT("status")).Equals(TEXT("unavailable"), ESearchCase::IgnoreCase))
+					{
+						Self->MatchmakingConsecutiveFailures = 0;
+						Self->bServerReachable = true;
+						Self->HandleMatchmakingResponse(Body, false);
+						return;
+					}
+				}
+
 				Self->MatchmakingConsecutiveFailures++;
 				if (Self->MatchmakingConsecutiveFailures >= 4)
 				{
@@ -1768,15 +1876,21 @@ void UKWOnlineSubsystem::HandleMatchmakingResponse(const FString& ResponseBody, 
 		return;
 	}
 
-	if (!ReadJsonBool(Root, TEXT("ok"), true))
+	const FString QueueStatus = ReadJsonString(Root, TEXT("status"), TEXT("queued")).ToLower();
+
+	// ok:false (e.g. status 'unavailable' when the server cannot host this queue) ends the queue with the server's text
+	if (!ReadJsonBool(Root, TEXT("ok"), true) || QueueStatus == TEXT("unavailable"))
 	{
-		const FString Err = ReadJsonString(Root, TEXT("error"), TEXT("Matchmaking request declined"));
+		FString Err = ReadJsonString(Root, TEXT("error")).TrimStartAndEnd();
+		if (Err.IsEmpty())
+		{
+			Err = TEXT("Matchmaking request declined");
+		}
 		StopMatchmakingLocalState();
 		SetStatus(Err, true);
 		return;
 	}
 
-	const FString QueueStatus = ReadJsonString(Root, TEXT("status"), TEXT("queued")).ToLower();
 	MatchmakingQueueCount = FMath::Max(0, ReadJsonInt(Root, TEXT("queueCount"), MatchmakingQueueCount));
 	MatchmakingTargetCount = FMath::Max(1, ReadJsonInt(Root, TEXT("targetPlayers"), MatchmakingTargetCount));
 	const float ServerElapsed = ReadJsonFloat(Root, TEXT("elapsedSec"), -1.f);
@@ -1798,37 +1912,87 @@ void UKWOnlineSubsystem::HandleMatchmakingResponse(const FString& ResponseBody, 
 			RoomObjPtr &&
 			ParseRoomObjectFromJson(*RoomObjPtr, OnlineProtocolVersion, MatchedRoom);
 
-		if (bHasRoom && !MatchedRoom.ConnectEndpoint.IsEmpty())
+		bool bRoomReachable = bHasRoom && !MatchedRoom.ConnectEndpoint.IsEmpty() && MatchedRoom.IsCompatibleBuild();
+		if (bRoomReachable)
 		{
 			MatchedRoom.WsRelayUrl = ResolveWsRelayUrl(MatchedRoom.WsRelayUrl);
-			UWorld* TargetWorld = MatchmakingWorld.Get();
-			if (!TargetWorld && GetGameInstance())
-			{
-				TargetWorld = GetGameInstance()->GetWorld();
-			}
+		}
+#if PLATFORM_WASM
+		// Browser builds can only reach Dedicated Server rooms through the WS-to-UDP relay
+		bRoomReachable = bRoomReachable && MatchedRoom.bIsDedicated && !MatchedRoom.WsRelayUrl.IsEmpty();
+#endif
 
-			StopMatchmakingLocalState();
-
-			const FString FoundMsg = FString::Printf(TEXT("Match found! Connecting to %s..."), *MatchedRoom.RoomName);
-			MatchmakingStatusText = FoundMsg;
-			SetStatus(FoundMsg);
-
-			APlayerController* PC = TargetWorld ? TargetWorld->GetFirstPlayerController() : nullptr;
-			if (!PC && GetGameInstance())
+		if (!bRoomReachable)
+		{
+			UE_LOG(LogKachiWars, Log, TEXT("KWONLINE: Ignoring matched room '%s' (hasRoom=%d endpoint='%s' protocol=%d dedicated=%d relay=%d) - still searching"),
+				*MatchedRoom.RoomName, bHasRoom ? 1 : 0, *MatchedRoom.ConnectEndpoint, MatchedRoom.ProtocolVersion,
+				MatchedRoom.bIsDedicated ? 1 : 0, MatchedRoom.WsRelayUrl.IsEmpty() ? 0 : 1);
+			// The server has already moved this player out of its queue and returns the same record on every
+			// /status poll, so waiting would never succeed: after a grace period leave the queue and report it.
+			constexpr double UnreachableGiveUpSeconds = 12.0;
+			const double NowWall = FPlatformTime::Seconds();
+			if (MatchmakingUnreachableSinceWallTime <= 0.0)
 			{
-				PC = GetGameInstance()->GetFirstLocalPlayerController();
+				MatchmakingUnreachableSinceWallTime = NowWall;
 			}
-			if (PC)
+			else if (NowWall - MatchmakingUnreachableSinceWallTime >= UnreachableGiveUpSeconds)
 			{
-				JoinOnlineMatch(PC, MatchedRoom.ConnectEndpoint, PendingClassId, PendingPreferredTeam, MatchedRoom.RoomName, MatchedRoom.WsRelayUrl);
+				UE_LOG(LogKachiWars, Warning, TEXT("KWONLINE: Matched room '%s' stayed unreachable for %.0fs - leaving matchmaking"),
+					*MatchedRoom.RoomName, NowWall - MatchmakingUnreachableSinceWallTime);
+				// Sends /api/matchmaking/leave (clears the server's matched record) and stops the local queue
+				CancelMatchmakingQueueInternal(false);
+				SetStatus(TEXT("Matched room is not reachable from this client. Click FIND MATCH to try again."), true);
+				return;
 			}
-			else
-			{
-				SetStatus(TEXT("Match found, but no local PlayerController found to connect."), true);
-			}
+			MatchmakingStatusText = TEXT("Matched room is not reachable from this client - still searching...");
 			return;
 		}
+
+		// Same handoff fields as the champ-select path: matchToken (KWToken), heroId (sent as KWHero) and team
+		const FString MatchId = ReadJsonString(Root, TEXT("matchId")).TrimStartAndEnd();
+		const FString MatchToken = ReadJsonString(Root, TEXT("matchToken")).TrimStartAndEnd();
+		const FString RawHeroId = ReadJsonString(Root, TEXT("heroId")).TrimStartAndEnd();
+		const FName MatchedClassId = RawHeroId.IsEmpty() ? PendingClassId : ResolveOnlineHeroClassId(RawHeroId);
+		// team: 0 = Red, 1 = Blue, null/missing for non-dedicated rooms (keep the local preference)
+		int32 MatchedTeam = ParseSessionTeamValue(Root, PendingPreferredTeam);
+		if (MatchedTeam != 0 && MatchedTeam != 1)
+		{
+			MatchedTeam = PendingPreferredTeam;
+		}
+
+		UE_LOG(LogKachiWars, Display, TEXT("KWONLINE: Matchmaking matched matchId=%s room=%s hero=%s(%s) team=%d token=%d"),
+			*MatchId, *MatchedRoom.RoomName, *RawHeroId, *MatchedClassId.ToString(), MatchedTeam, MatchToken.IsEmpty() ? 0 : 1);
+
+		UWorld* TargetWorld = MatchmakingWorld.Get();
+		if (!TargetWorld && GetGameInstance())
+		{
+			TargetWorld = GetGameInstance()->GetWorld();
+		}
+
+		StopMatchmakingLocalState();
+
+		const FString FoundMsg = FString::Printf(TEXT("Match found! Connecting to %s..."), *MatchedRoom.RoomName);
+		MatchmakingStatusText = FoundMsg;
+		SetStatus(FoundMsg);
+
+		APlayerController* PC = TargetWorld ? TargetWorld->GetFirstPlayerController() : nullptr;
+		if (!PC && GetGameInstance())
+		{
+			PC = GetGameInstance()->GetFirstLocalPlayerController();
+		}
+		if (PC)
+		{
+			JoinOnlineMatch(PC, MatchedRoom.ConnectEndpoint, MatchedClassId, MatchedTeam, MatchedRoom.RoomName, MatchedRoom.WsRelayUrl, MatchToken, RawHeroId);
+		}
+		else
+		{
+			SetStatus(TEXT("Match found, but no local PlayerController found to connect."), true);
+		}
+		return;
 	}
+
+	// Any non-'matched' reply ends a run of unreachable matches
+	MatchmakingUnreachableSinceWallTime = 0.0;
 
 	if (QueueStatus == TEXT("idle") && !bFromJoin)
 	{
@@ -1856,13 +2020,63 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 		CancelMatchmakingQueueInternal(false);
 	}
 
-#if PLATFORM_WASM
-	if (bServerReachable && !bServerDedicatedCapable)
+	auto TryClaimOpenDedicatedRoom = [&]() -> bool
 	{
-		SetStatus(TEXT("Browser play requires a Dedicated Server to host — join a room or start the server with DEDICATED_SERVER_BIN"), true);
-		return;
-	}
+		const FKWOnlineRoomInfo* BestRoom = nullptr;
+		for (const FKWOnlineRoomInfo& Rm : Rooms)
+		{
+			if (!Rm.bIsDedicated || !Rm.IsCompatibleBuild() || Rm.ConnectEndpoint.IsEmpty())
+			{
+				continue;
+			}
+			if (!Rm.Phase.Equals(TEXT("LOBBY"), ESearchCase::IgnoreCase) || Rm.PlayerCount >= Rm.MaxPlayers)
+			{
+				continue;
+			}
+#if PLATFORM_WASM
+			if (IsPrivateLanIPv4Host(Rm.ConnectEndpoint) && ResolveWsRelayUrl(Rm.WsRelayUrl).IsEmpty())
+			{
+				continue;
+			}
 #endif
+			if (!BestRoom || (Rm.PlayerCount == 0 && BestRoom->PlayerCount > 0))
+			{
+				BestRoom = &Rm;
+			}
+		}
+		if (!BestRoom)
+		{
+			return false;
+		}
+		UWorld* ClaimWorld = WorldContext ? WorldContext->GetWorld() : nullptr;
+		APlayerController* ClaimPC = ClaimWorld ? ClaimWorld->GetFirstPlayerController() : nullptr;
+		if (!ClaimPC && GetGameInstance())
+		{
+			ClaimPC = GetGameInstance()->GetFirstLocalPlayerController();
+		}
+		if (!ClaimPC)
+		{
+			return false;
+		}
+		const FString ClaimName = !BestRoom->RoomName.IsEmpty() ? BestRoom->RoomName : BestRoom->RoomId;
+		SetStatus(FString::Printf(TEXT("Claiming open Dedicated Server (%s)..."), *ClaimName));
+		return JoinOnlineMatch(ClaimPC, BestRoom->ConnectEndpoint, ClassId, PreferredTeam, ClaimName, ResolveWsRelayUrl(BestRoom->WsRelayUrl));
+	};
+
+	if (!bServerDedicatedCapable)
+	{
+		if (TryClaimOpenDedicatedRoom())
+		{
+			return;
+		}
+#if PLATFORM_WASM
+		if (bServerReachable)
+		{
+			SetStatus(TEXT("No Dedicated Server online yet — join a room or switch to LOCAL SOLO."), true);
+			return;
+		}
+#endif
+	}
 
 	UWorld* W = WorldContext ? WorldContext->GetWorld() : nullptr;
 	if (!W)
@@ -1983,14 +2197,51 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 			}
 
 			// Registry / Listen Server fallback mode
+			// First, if a standalone dedicated server self-registered into Rooms while orchestrator mode is 'none', claim it seamlessly on BOTH desktop and Wasm
+			Self->bServerDedicatedCapable = false;
+			const FKWOnlineRoomInfo* OpenDed = nullptr;
+			for (const FKWOnlineRoomInfo& Rm : Self->Rooms)
+			{
+				if (Rm.bIsDedicated && Rm.IsCompatibleBuild() && !Rm.ConnectEndpoint.IsEmpty()
+					&& Rm.Phase.Equals(TEXT("LOBBY"), ESearchCase::IgnoreCase) && Rm.PlayerCount < Rm.MaxPlayers)
+				{
+#if PLATFORM_WASM
+					if (IsPrivateLanIPv4Host(Rm.ConnectEndpoint) && Self->ResolveWsRelayUrl(Rm.WsRelayUrl).IsEmpty())
+					{
+						continue;
+					}
+#endif
+					if (!OpenDed || (Rm.PlayerCount == 0 && OpenDed->PlayerCount > 0))
+					{
+						OpenDed = &Rm;
+					}
+				}
+			}
+			if (OpenDed)
+			{
+				APlayerController* ClaimPC = WeakPC.Get();
+				if (!ClaimPC && WeakWorld.IsValid()) { ClaimPC = WeakWorld->GetFirstPlayerController(); }
+				if (!ClaimPC && Self->GetGameInstance()) { ClaimPC = Self->GetGameInstance()->GetFirstLocalPlayerController(); }
+				if (ClaimPC)
+				{
+					Self->bIsConnecting = false;
+					if (!RoomId.IsEmpty())
+					{
+						Self->SendRoomDelete(RoomId);
+					}
+					const FString ClaimName = !OpenDed->RoomName.IsEmpty() ? OpenDed->RoomName : OpenDed->RoomId;
+					Self->SetStatus(FString::Printf(TEXT("Claiming open Dedicated Server (%s)..."), *ClaimName));
+					Self->JoinOnlineMatch(ClaimPC, OpenDed->ConnectEndpoint, ClassId, PreferredTeam, ClaimName, Self->ResolveWsRelayUrl(OpenDed->WsRelayUrl));
+					return;
+				}
+			}
 #if PLATFORM_WASM
 			Self->bIsConnecting = false;
-			Self->bServerDedicatedCapable = false;
 			if (!RoomId.IsEmpty())
 			{
 				Self->SendRoomDelete(RoomId);
 			}
-			Self->SetStatus(TEXT("Browser play requires a Dedicated Server to host — join a room or start the server with DEDICATED_SERVER_BIN"), true);
+			Self->SetStatus(TEXT("No Dedicated Server online yet — join a room or switch to LOCAL SOLO."), true);
 #else
 			UWorld* World = WeakWorld.Get();
 			if (!World)
@@ -2045,7 +2296,16 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 				*TeamStr,
 				*SafeName);
 
-			Self->SetStatus(FString::Printf(TEXT("Hosting Online Lobby %s (%s)..."), *RoomName, *HostEndpoint));
+			if (IsPrivateLanIPv4Host(HostEndpoint))
+			{
+				Self->SetStatus(FString::Printf(
+					TEXT("Hosted PC LAN Lobby (%s) — same-Wi-Fi PCs can join; browser cross-play needs a Dedicated Server."),
+					*HostEndpoint));
+			}
+			else
+			{
+				Self->SetStatus(FString::Printf(TEXT("Hosting Online Lobby %s (%s)..."), *RoomName, *HostEndpoint));
+			}
 			UGameplayStatics::OpenLevel(World, FName(*MapPath), true, Opts);
 #endif
 		});
@@ -2076,24 +2336,43 @@ bool UKWOnlineSubsystem::JoinOnlineMatch(APlayerController* PC, const FString& E
 	const FString CleanMatchToken = MatchToken.TrimStartAndEnd();
 	const FString CleanRawHeroId = RawHeroId.TrimStartAndEnd();
 
-	// Allow joining by RoomId by looking up cached rooms
+	// Look up cached rooms by RoomId first, then by ConnectEndpoint (e.g. clicking a room card in HUD)
+	const FKWOnlineRoomInfo* MatchedRoom = nullptr;
 	for (const FKWOnlineRoomInfo& Room : Rooms)
 	{
 		if (!Room.RoomId.IsEmpty() && Room.RoomId.Equals(Target, ESearchCase::IgnoreCase))
 		{
-			if (!Room.ConnectEndpoint.IsEmpty())
-			{
-				Target = Room.ConnectEndpoint.TrimStartAndEnd();
-			}
-			if (ResolvedRoomName.IsEmpty())
-			{
-				ResolvedRoomName = Room.RoomName;
-			}
-			if (ResolvedRelay.IsEmpty())
-			{
-				ResolvedRelay = ResolveWsRelayUrl(Room.WsRelayUrl);
-			}
+			MatchedRoom = &Room;
 			break;
+		}
+	}
+	if (!MatchedRoom)
+	{
+		for (const FKWOnlineRoomInfo& Room : Rooms)
+		{
+			if (!Room.ConnectEndpoint.IsEmpty() && Room.ConnectEndpoint.TrimStartAndEnd().Equals(Target, ESearchCase::IgnoreCase))
+			{
+				MatchedRoom = &Room;
+				if (!ResolvedRoomName.IsEmpty() && Room.RoomName.Equals(ResolvedRoomName, ESearchCase::IgnoreCase))
+				{
+					break;
+				}
+			}
+		}
+	}
+	if (MatchedRoom)
+	{
+		if (!MatchedRoom->ConnectEndpoint.IsEmpty())
+		{
+			Target = MatchedRoom->ConnectEndpoint.TrimStartAndEnd();
+		}
+		if (ResolvedRoomName.IsEmpty())
+		{
+			ResolvedRoomName = MatchedRoom->RoomName;
+		}
+		if (ResolvedRelay.IsEmpty())
+		{
+			ResolvedRelay = ResolveWsRelayUrl(MatchedRoom->WsRelayUrl);
 		}
 	}
 
@@ -2124,13 +2403,48 @@ bool UKWOnlineSubsystem::JoinOnlineMatch(APlayerController* PC, const FString& E
 		Target = FString::Printf(TEXT("%s:%d"), *Target, UKWLanSubsystem::GamePort);
 	}
 
+	if (!MatchedRoom)
+	{
+		for (const FKWOnlineRoomInfo& Room : Rooms)
+		{
+			if (!Room.ConnectEndpoint.IsEmpty() && Room.ConnectEndpoint.TrimStartAndEnd().Equals(Target, ESearchCase::IgnoreCase))
+			{
+				MatchedRoom = &Room;
+				if (ResolvedRoomName.IsEmpty())
+				{
+					ResolvedRoomName = Room.RoomName;
+				}
+				if (ResolvedRelay.IsEmpty())
+				{
+					ResolvedRelay = ResolveWsRelayUrl(Room.WsRelayUrl);
+				}
+				break;
+			}
+		}
+	}
+
 #if PLATFORM_WASM
+	const bool bMatchedNonDedicated = (MatchedRoom != nullptr && !MatchedRoom->bIsDedicated);
+	FString TargetHostPart;
+	FString TargetPortPart;
+	const bool bHasHostPort = Target.Split(TEXT(":"), &TargetHostPart, &TargetPortPart);
+	const bool bIsPrivateLanTarget = bHasHostPort && IsPrivateLanIPv4Host(TargetHostPart);
+
+	// Browser Wasm clients cannot dial a player's home-Wi-Fi P2P Listen Server directly over UDP,
+	// nor can the public WS-to-UDP relay reach a private LAN IPv4 without a dedicated relay path.
+	if (bMatchedNonDedicated || (bIsPrivateLanTarget && ResolvedRelay.IsEmpty()))
+	{
+		bIsConnecting = false;
+		SetStatus(FString::Printf(
+			TEXT("Cannot join PC LAN host (%s) from browser — requires a live Dedicated Server room."),
+			*Target), true);
+		return false;
+	}
+
 	// UE 5.9 SocketSubsystemWasm::GetAddressInfo only parses numeric IPv4 ("A.B.C.D") or "localhost",
 	// and sends datagrams via -WebRelay (/udp?to=ip:port). If connectEndpoint uses a DNS hostname
 	// (e.g. play.kachiwars.com:7777), resolve it to the numeric IPv4 relay target or 127.0.0.1:<port>.
-	FString TargetHostPart;
-	FString TargetPortPart;
-	if (Target.Split(TEXT(":"), &TargetHostPart, &TargetPortPart) && !IsNumericIPv4Host(TargetHostPart))
+	if (bHasHostPort && !IsNumericIPv4Host(TargetHostPart))
 	{
 		const FString OriginalTarget = Target;
 		FString RelayIpEndpoint;
@@ -2683,6 +2997,14 @@ void UKWOnlineSubsystem::SendRoomRegister()
 	BodyObj->SetNumberField(TEXT("protocolVersion"), OnlineProtocolVersion);
 	BodyObj->SetBoolField(TEXT("isDedicated"), bActiveDedicated);
 	BodyObj->SetBoolField(TEXT("fillBots"), bActiveFillBots);
+	if (bActiveDedicated)
+	{
+		const FString AdvertisedRelay = ResolveWsRelayUrl(BuildDedicatedRelayRawUrl(ServerWsRelayPath, ActiveEndpoint));
+		if (!AdvertisedRelay.IsEmpty())
+		{
+			BodyObj->SetStringField(TEXT("wsRelayUrl"), AdvertisedRelay);
+		}
+	}
 
 	CancelHttpRequest(HeartbeatRequest);
 	LastHeartbeatSentTime = FPlatformTime::Seconds();
@@ -2726,6 +3048,14 @@ void UKWOnlineSubsystem::SendRoomHeartbeatOnce()
 	BodyObj->SetBoolField(TEXT("isDedicated"), bActiveDedicated);
 	BodyObj->SetBoolField(TEXT("fillBots"), bActiveFillBots);
 	BodyObj->SetNumberField(TEXT("protocolVersion"), OnlineProtocolVersion);
+	if (bActiveDedicated)
+	{
+		const FString AdvertisedRelay = ResolveWsRelayUrl(BuildDedicatedRelayRawUrl(ServerWsRelayPath, ActiveEndpoint));
+		if (!AdvertisedRelay.IsEmpty())
+		{
+			BodyObj->SetStringField(TEXT("wsRelayUrl"), AdvertisedRelay);
+		}
+	}
 
 	CancelHttpRequest(HeartbeatRequest);
 	LastHeartbeatSentTime = FPlatformTime::Seconds();

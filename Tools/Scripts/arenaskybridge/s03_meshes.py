@@ -200,6 +200,9 @@ S_RED_GLOW = ('RedGlow', M + 'MI_KW_SkyGlow_Red')
 
 S_CRYSTAL_RED = ('Crystal', M + 'MI_KW_SkyCrystal_Red')
 S_CRYSTAL_BLUE = ('Crystal', M + 'MI_KW_SkyCrystal_Blue')
+S_GRASS_LUSH = ('GrassLush', M + 'MI_KW_SkyGrass_Lush')
+S_GRASS_TEAL = ('GrassTeal', M + 'MI_KW_SkyGrass_TealTip')
+S_GRASS_SOIL = ('GrassSoil', M + 'MI_KW_SkyGrass_Soil')
 S_TEAM_GLOW = ('TeamGlow', M + 'MI_KW_SkyGlow_Orange')
 S_TEAM_CORE = ('TeamCore', M + 'MI_KW_SkyGlow_Red')
 
@@ -259,6 +262,16 @@ def b_sky_deck_trim(k):
                 x_b = sx * (bx + 240.0)
                 k.bar2d(slot, x_a, sy * 580.0, x_b, sy * 880.0, 8.0, 1.3, z=0.3, bev=0.1, overshoot=0.15)
                 k.bar2d(slot, x_b, sy * 880.0, sx * (bx + 540.0), sy * 880.0, 8.0, 1.3, z=0.3, bev=0.1, overshoot=0.15)
+
+        # Sleek flank-bay cyber-circuit guides across BOTH extended Top (-Y) & Bottom (+Y) battle wings!
+        wy_mid = sy * 1680.0
+        k.bar2d('LightTrim', -1720.0, wy_mid, 1720.0, wy_mid, 18.0, 0.8, z=0.1, bev=0.1)
+        k.bar2d('Orange', -1720.0, wy_mid, -720.0, wy_mid, 7.0, 1.3, z=0.3, bev=0.1)
+        k.bar2d('IceWhite', -720.0, wy_mid, 720.0, wy_mid, 7.0, 1.3, z=0.3, bev=0.1)
+        k.bar2d('Cyan', 720.0, wy_mid, 1720.0, wy_mid, 7.0, 1.3, z=0.3, bev=0.1)
+        # Angled feeder lines connecting main lane Y=+-580 out into the extended Top & Bottom bays
+        for sx, slot in ((-1.0, 'Orange'), (1.0, 'Cyan')):
+            k.bar2d(slot, sx * 2120.0, sy * 580.0, sx * 1720.0, wy_mid, 8.0, 1.3, z=0.3, bev=0.1, overshoot=0.15)
 
     # Centerline glowing energy conduit segments along Y = 0 (cleanly stopping outside tower & relic rings)
     center_runs = [
@@ -337,18 +350,24 @@ def b_sky_bridge_hull(k):
     # 3b. Heavy rhythmic vertical armor stanchions & outrigger pods along both sides of the bridge
     for sy in (-1.0, 1.0):
         for sx_cm in range(-5800, 5801, 640):
-            # Determine exact parapet Y at this X
-            ay = abs(sx_cm)
-            edge_y = 1388.0 if (ay >= 4800.0 or ay <= 1650.0) else 1248.0
+            ax = abs(sx_cm)
+            # Skip diagonal wing-ramp transition zones so stanchions sit flush only on straight parapet spans
+            if 1780.0 < ax < 2480.0 or 4520.0 < ax < 4840.0:
+                continue
+            edge_y = deck_half_width_cm(sx_cm) + 48.0
             y = sy * (edge_y + 24.0)
             k.box('LightTrim', 92.0, 86.0, 310.0, TF(x=sx_cm, y=y, z=-180.0), bev=4.0)
             k.box('DarkSteel', 64.0, 110.0, 210.0, TF(x=sx_cm, y=y + sy * 22.0, z=-280.0), bev=3.5)
 
-        # Cantilevered mid-bridge mechanical outrigger bays framing the crystal bush alcoves (X in [-1650..+1650])
-        for ox in (-1150.0, 1150.0):
-            k.box('DarkSteel', 780.0, 145.0, 260.0, TF(x=ox, y=sy * 1425.0, z=-145.0), bev=5.0)
-            k.box('LightTrim', 800.0, 56.0, 30.0, TF(x=ox, y=sy * 1470.0, z=95.0), bev=2.5)
-            k.box('CyanSoft', 660.0, 14.0, 18.0, TF(x=ox, y=sy * 1498.0, z=20.0), bev=1.0)
+        # Corner anchor armor pylons at the 4 wing elbows (X = +-1850, Y = +-2450)
+        for sx in (-1.0, 1.0):
+            k.box('LightTrim', 125.0, 125.0, 340.0, TF(x=sx * 1890.0, y=sy * 2520.0, z=-195.0, yaw=45.0), bev=4.0)
+
+        # Cantilevered mid-bridge mechanical outrigger bays framing the NEW outer Top & Bottom extended wing walls!
+        for ox in (-1180.0, 1180.0):
+            k.box('DarkSteel', 780.0, 145.0, 260.0, TF(x=ox, y=sy * 2555.0, z=-145.0), bev=5.0)
+            k.box('LightTrim', 800.0, 56.0, 30.0, TF(x=ox, y=sy * 2600.0, z=95.0), bev=2.5)
+            k.box('CyanSoft', 660.0, 14.0, 18.0, TF(x=ox, y=sy * 2628.0, z=20.0), bev=1.0)
 
     # 3c. Sculpted Waterfall Spillway Outfall Hoods at all 6 cascading data-waterfall locations
     for _, wx_m, wy_m, _, wscale in WATERFALLS:
@@ -368,13 +387,19 @@ def b_sky_bridge_hull(k):
     k.box('DarkSteel', 12400.0, 2040.0, 240.0, TF(z=-480.0), bev=12.0)
     # Tapered bottom armored keel spine
     k.box('DeepArmor', 11400.0, 1260.0, 290.0, TF(z=-760.0), bev=14.0)
-    # Heavy structural cross-girders & knee braces under hull every 10.5 m
+    # Heavy structural cross-girders & knee braces under hull every 10.5 m (extended across Top & Bottom mid wings!)
     for gx in range(-5250, 5251, 1050):
-        k.box('LightTrim', 165.0, 2320.0, 175.0, TF(x=gx, z=-390.0), bev=5.0)
-        k.box('DarkSteel', 210.0, 1680.0, 290.0, TF(x=gx, z=-680.0), bev=6.0)
+        wing_w = max(2320.0, (deck_half_width_cm(gx) - 80.0) * 2.0)
+        k.box('LightTrim', 165.0, wing_w, 175.0, TF(x=gx, z=-390.0), bev=5.0)
+        k.box('DarkSteel', 210.0, min(wing_w - 400.0, 3400.0), 290.0, TF(x=gx, z=-680.0), bev=6.0)
         for sy in (-1.0, 1.0):
-            k.box('LightTrim', 120.0, 620.0, 80.0,
-                  TF(x=gx, y=sy * 920.0, z=-450.0, roll=sy * 32.0), bev=3.0, center=True)
+            brace_y = 920.0 if abs(gx) > 2200.0 else 1720.0
+            k.box('LightTrim', 120.0, 760.0 if abs(gx) <= 2200.0 else 620.0, 80.0,
+                  TF(x=gx, y=sy * brace_y, z=-450.0, roll=sy * 32.0), bev=3.0, center=True)
+    # Dedicated under-wing armored box girders supporting the extended Top (-Y) & Bottom (+Y) flank bays
+    for sy in (-1.0, 1.0):
+        k.box('DarkSteel', 3600.0, 960.0, 220.0, TF(y=sy * 1820.0, z=-440.0), bev=10.0)
+        k.box('CyanSoft', 3300.0, 20.0, 18.0, TF(y=sy * 2310.0, z=-340.0), bev=1.0)
     # Underside glowing circuit conduits
     for sy in (-1.0, 1.0):
         k.box('CyanSoft', 11000.0, 22.0, 18.0, TF(y=sy * 645.0, z=-640.0), bev=1.0)
@@ -599,6 +624,43 @@ def b_sky_crystal_brush(k):
     for idx, (x, y, rb, rm, hs, ht, yaw, pitch, roll, slot) in enumerate(shards):
         sides = 5 if idx % 2 else 6
         k.crystal_shard(slot, rb, rm, hs, ht, sides, TF(x=x, y=y, z=14.0, yaw=yaw, pitch=pitch, roll=roll))
+
+
+# ==============================================================================
+# 11b. SM_KW_SkyStealthGrass — Lush Tall Cyber-Emerald Stealth Grass Patch (hides players!)
+# ==============================================================================
+@builder('SM_KW_SkyStealthGrass', [S_GRASS_SOIL, S_GRASS_LUSH, S_GRASS_TEAL],
+         nanite=False, collision=None, split_angle=42.0)
+def b_sky_stealth_grass(k):
+    # Subtle low-profile dark moss/soil turf pad flush with deck (no tripping curb, heroes walk straight inside!)
+    k.cyl('GrassSoil', 250.0, 7.0, TF(z=0.0, s=(1.22, 0.78, 1.0)), steps=28)
+    k.cyl('GrassSoil', 215.0, 11.0, TF(z=0.0, s=(1.12, 0.72, 1.0)), steps=24)
+
+    # 76 dense organically fanned tall grass blades (height 125..210 cm) — tall & unmistakable hiding grass!
+    # Deterministic golden-angle + elliptic ring distribution across ~560 x 340 cm patch
+    golden = 137.507764
+    for i in range(76):
+        ring = math.sqrt((i + 0.5) / 76.0)
+        ang_deg = (i * golden) % 360.0
+        ang_rad = math.radians(ang_deg)
+        rx = math.cos(ang_rad) * ring * 265.0
+        ry = math.sin(ang_rad) * ring * 165.0
+
+        # Taller dense canopy in center (170..210 cm), gently arching outward toward rim (115..160 cm)
+        h_core = 195.0 - ring * 62.0 + ((i * 29) % 28) - 12.0
+        shaft_h = h_core * 0.56
+        tip_h = h_core * 0.44
+        base_r = 16.0 - ring * 4.5 + ((i * 11) % 5)
+        mid_r = base_r * 0.78
+
+        # Arch outward from patch center for lush swaying silhouette
+        out_yaw = math.degrees(math.atan2(ry, rx)) if ring > 0.12 else (i * 47.0) % 360.0
+        lean_pitch = -(10.0 + ring * 26.0 + ((i * 17) % 10))
+        lean_roll = ((i % 7) - 3) * 3.5
+        slot = 'GrassTeal' if (i % 3 == 0) else 'GrassLush'
+        # Tapered 3-sided blade spire (looks razor-clean like stylized tall MOBA stealth grass!)
+        k.crystal_shard(slot, base_r, mid_r, shaft_h, tip_h, 3,
+                        TF(x=rx, y=ry, z=5.0, yaw=out_yaw, pitch=lean_pitch, roll=lean_roll, s=(1.45, 0.52, 1.0)))
 
 
 # ==============================================================================

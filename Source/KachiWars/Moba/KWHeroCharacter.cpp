@@ -635,6 +635,7 @@ bool AKWHeroCharacter::CastSlot(EKWSkillSlot Slot, FVector TargetLocation, AKWUn
 		if (Slot != EKWSkillSlot::Recall)
 		{
 			CancelRecall();
+			NotifyBattleReveal(2.1f);
 		}
 		if (HasAuthority())
 		{
@@ -660,6 +661,7 @@ bool AKWHeroCharacter::TryBasicAttack(AKWUnitBase* Target)
 	if (bOk)
 	{
 		CancelRecall();
+		NotifyBattleReveal(2.4f);
 	}
 	return bOk;
 }

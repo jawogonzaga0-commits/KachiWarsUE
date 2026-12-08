@@ -84,6 +84,11 @@ public:
 	UFUNCTION(Client, Reliable) void ClientToast(const FText& Message);
 	UFUNCTION(Client, Unreliable) void ClientPlayUiSfx(FName CueId);
 
+	// ---- Live In-Game Chat (All Chat + Team Chat; works in Solo, LAN, Online .exe, and Wasm) ----
+	void RequestSendMatchChat(const FString& Text, bool bTeamOnly);
+	UFUNCTION(Server, Reliable) void ServerSendMatchChat(const FString& Text, bool bTeamOnly);
+	UFUNCTION(Client, Reliable) void ClientReceiveMatchChat(const FKWMatchChatMessage& Message);
+
 	// ---- Pre-Match Lobby & Hero Select Unified Helpers + Server RPCs (LAN now, Online-ready) ----
 	void RequestLobbyJoinSlot(uint8 Team, int32 SlotIndex);
 	void RequestLobbyToggleReady();

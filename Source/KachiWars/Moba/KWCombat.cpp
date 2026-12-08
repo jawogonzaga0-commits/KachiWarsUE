@@ -186,6 +186,16 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 		AKWDefenseTower::NotifyHeroDamagedByHero(TargetHero->GetWorld(), SourceHero, TargetHero);
 	}
 
+	// Battle visibility: attacking or clashing in battle reveals combatants out of Stealth Grass & near Fog edges.
+	if (Source && Source != Target && Source->GetTeam() != Target->GetTeam())
+	{
+		Source->NotifyBattleReveal(2.5f);
+		if (Target->IsHero())
+		{
+			Target->NotifyBattleReveal(1.25f);
+		}
+	}
+
 	auto Broadcast = [&]()
 	{
 		if (Events)
@@ -233,6 +243,14 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 	{
 		Ev.bGuarded = true;
 		PostMitigationMult *= 0.4f;
+	}
+	// Tower No-Minion Backdoor Fortification: 70% reduced damage taken from all sources when no live enemy minions are nearby.
+	if (const AKWDefenseTower* TargetTower = Cast<AKWDefenseTower>(Target))
+	{
+		if (TargetTower->IsFortifiedNoMinions())
+		{
+			PostMitigationMult *= (1.f - FMath::Clamp(TargetTower->NoMinionDamageReductionPct, 0.f, 0.95f));
+		}
 	}
 
 	float Amount = Spec.RawAmount;

@@ -126,6 +126,19 @@ export function normalizeUser(raw: Record<string, unknown>): UserProfile {
   };
 }
 
+/** Error thrown by apiRequest; keeps the HTTP status and the parsed reply body. */
+export class ApiError extends Error {
+  readonly httpStatus: number;
+  readonly data: Record<string, unknown>;
+
+  constructor(message: string, httpStatus: number, data: Record<string, unknown>) {
+    super(message);
+    this.name = 'ApiError';
+    this.httpStatus = httpStatus;
+    this.data = data;
+  }
+}
+
 async function apiRequest<T>(
   endpoint: string,
   options: {
@@ -168,7 +181,7 @@ async function apiRequest<T>(
 
     if (!res.ok || data.ok === false) {
       const msg = String(data.error ?? data.message ?? `Request failed (${res.status})`);
-      throw new Error(msg);
+      throw new ApiError(msg, res.status, data);
     }
 
     return data as T;
@@ -470,21 +483,39 @@ export async function fetchMatchHistory(token: string): Promise<MatchHistoryEntr
 export interface JoinMatchmakingResponse {
   ok?: boolean;
   status?: string;
+  error?: string;
+  message?: string;
+  /** Players in the same queue bucket (server field name). */
+  queueCount?: number;
+  /** Players needed to fill the match. */
+  targetPlayers?: number;
+  /** Older/alternate names for the queue count, kept for compatibility. */
   queueSize?: number;
   playersInQueue?: number;
   elapsedSec?: number;
   matchId?: string;
-  team?: number;
+  team?: number | null;
   deadlineMs?: number;
   players?: Record<string, unknown>[];
   champSelect?: Record<string, unknown>;
   match?: Record<string, unknown>;
+  room?: Record<string, unknown> | null;
   connectEndpoint?: string;
-  matchToken?: string;
+  matchToken?: string | null;
+  tokenExpiresAt?: number | null;
   mapName?: string;
-  heroId?: string;
+  heroId?: string | null;
   relayHost?: string;
   dedicatedAvailable?: boolean;
+  practiceFallback?: boolean;
+}
+
+/** Queue count from a join/status reply: queueCount, then queueSize, then playersInQueue. 0 is ignored. */
+export function readQueueCount(res: JoinMatchmakingResponse): number | null {
+  for (const value of [res.queueCount, res.queueSize, res.playersInQueue]) {
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
+  }
+  return null;
 }
 
 export async function joinMatchmaking(
@@ -515,14 +546,27 @@ export async function pollMatchmakingStatus(
   token: string | null,
   playerId: string
 ): Promise<JoinMatchmakingResponse> {
-  return apiRequest<JoinMatchmakingResponse>(
-    `/api/matchmaking/status?playerId=${encodeURIComponent(playerId)}`,
-    {
-      method: 'GET',
-      token,
-      timeoutMs: 6000,
+  try {
+    return await apiRequest<JoinMatchmakingResponse>(
+      `/api/matchmaking/status?playerId=${encodeURIComponent(playerId)}`,
+      {
+        method: 'GET',
+        token,
+        timeoutMs: 6000,
+      }
+    );
+  } catch (err) {
+    // A definitive server answer ({ok:false, status:'unavailable', error}) is returned to the caller
+    // so it can stop searching; network/transport errors still throw and the caller keeps polling.
+    if (
+      err instanceof ApiError &&
+      (String(err.data.status ?? '').toLowerCase() === 'unavailable' ||
+        (err.httpStatus >= 200 && err.httpStatus < 300 && err.data.ok === false))
+    ) {
+      return { ...(err.data as JoinMatchmakingResponse), ok: false, error: err.message };
     }
-  );
+    throw err;
+  }
 }
 
 export async function leaveMatchmaking(

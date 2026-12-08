@@ -10,7 +10,25 @@
 #include "KWNeutralUnit.h"
 #include "KWDefenseTower.h"
 #include "KWStructures.h"
+#include "KWFogOfWar.h"
 #include "NavigationSystem.h"
+
+namespace
+{
+	/** Walkable half-width |Y| (cm) of the extended Skybridge ARAM deck at X (matches kwsky_common.py DECK_HALF_TOP). */
+	float SkybridgeWalkHalfY(float XCm)
+	{
+		const float AX = FMath::Abs(XCm);
+		if (AX <= 1850.f) { return 2320.f; }
+		if (AX <= 2400.f)
+		{
+			const float T = (AX - 1850.f) / (2400.f - 1850.f);
+			return FMath::Lerp(2320.f, 1080.f, T);
+		}
+		if (AX <= 4800.f) { return 1080.f; }
+		return 1200.f;
+	}
+}
 #include "Navigation/PathFollowingComponent.h"
 #include "TimerManager.h"
 #include "Engine/World.h"
@@ -225,7 +243,8 @@ void AKWHeroAIController::MoveTowards(const FVector& Dest, float Acceptance)
 	if (bSkybridgeMode)
 	{
 		NavDest.X = FMath::Clamp(NavDest.X, -KW_M(64.f), KW_M(64.f));
-		NavDest.Y = FMath::Clamp(NavDest.Y, -KW_M(10.8f), KW_M(10.8f));
+		const float MaxY = SkybridgeWalkHalfY((float)NavDest.X);
+		NavDest.Y = FMath::Clamp(NavDest.Y, -MaxY, MaxY);
 	}
 	if (UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()))
 	{
@@ -268,7 +287,8 @@ void AKWHeroAIController::UpdateOrder()
 	case EKWOrder::Attack:
 	{
 		AKWUnitBase* T = OrderTarget.Get();
-		if (!T || !T->IsTargetable())
+		const AKWFogOfWarManager* Fow = AKWFogOfWarManager::Get(this);
+		if (!T || !T->IsTargetable() || (Fow && !Fow->IsUnitVisibleToTeam(T, Hero->GetTeam())))
 		{
 			Order = EKWOrder::None;
 			OrderTarget = nullptr;
@@ -313,12 +333,28 @@ void AKWHeroAIController::UpdateOrder()
 		{
 			if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 			{
+				const AKWFogOfWarManager* Fow = AKWFogOfWarManager::Get(this);
 				Scratch.Reset();
 				Events->QueryEnemies(Hero->GetTeam(), Hero->GetActorLocation(), Hero->GetAttackRangeCm() + Hero->GetUnitRadius() + 60.f, Scratch, false);
-				if (Scratch.Num() > 0)
+				AKWUnitBase* BestVisible = nullptr;
+				float BestDistSq = BIG_NUMBER;
+				for (AKWUnitBase* Cand : Scratch)
 				{
-					Hero->FaceLocation(Scratch[0]->GetActorLocation());
-					Hero->TryBasicAttack(Scratch[0]);
+					if (!Cand || (Fow && !Fow->IsUnitVisibleToTeam(Cand, Hero->GetTeam())))
+					{
+						continue;
+					}
+					const float DSq = FVector::DistSquared2D(Hero->GetActorLocation(), Cand->GetActorLocation());
+					if (DSq < BestDistSq)
+					{
+						BestDistSq = DSq;
+						BestVisible = Cand;
+					}
+				}
+				if (BestVisible)
+				{
+					Hero->FaceLocation(BestVisible->GetActorLocation());
+					Hero->TryBasicAttack(BestVisible);
 				}
 			}
 		}
@@ -352,12 +388,17 @@ AKWHeroCharacter* AKWHeroAIController::PickHeroTarget(float RadiusCm) const
 	{
 		return nullptr;
 	}
+	const AKWFogOfWarManager* Fow = AKWFogOfWarManager::Get(this);
 	AKWHeroCharacter* Best = nullptr;
 	float BestScore = -BIG_NUMBER;
 	for (AKWUnitBase* U : Events->GetUnits())
 	{
 		AKWHeroCharacter* H = Cast<AKWHeroCharacter>(U);
 		if (!H || H->GetTeam() == Hero->GetTeam() || !H->IsTargetable())
+		{
+			continue;
+		}
+		if (Fow && !Fow->IsUnitVisibleToTeam(H, Hero->GetTeam()))
 		{
 			continue;
 		}
@@ -719,7 +760,8 @@ bool AKWHeroAIController::TryEscape(const FVector& AwayFrom)
 		if (bSkybridgeMode)
 		{
 			P.X = FMath::Clamp(P.X, -KW_M(64.f), KW_M(64.f));
-			P.Y = FMath::Clamp(P.Y, -KW_M(10.5f), KW_M(10.5f));
+			const float MaxY = SkybridgeWalkHalfY((float)P.X) - 40.f;
+			P.Y = FMath::Clamp(P.Y, -MaxY, MaxY);
 		}
 		return P;
 	};
@@ -1174,7 +1216,7 @@ void AKWHeroAIController::Think()
 			}
 		}
 		const bool bAlone = AlliesAlive > 0 && AlliesNear == 0;
-		const float SafeLaneY = FMath::Clamp(LaneY, -KW_M(8.5f), KW_M(8.5f));
+		const float SafeLaneY = FMath::Clamp(LaneY, -KW_M(13.5f), KW_M(13.5f));
 		// Push smoothly down the skybridge toward the nearest alive enemy Tower or Nexus, staging cleanly outside tower range if alone.
 		float TargetX = Sign * (bAlone ? -KW_M(10.f) : KW_M(4.f));
 		if (!bAlone)

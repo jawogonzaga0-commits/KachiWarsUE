@@ -103,6 +103,7 @@ void AKWUnitBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 	DOREPLIFETIME(AKWUnitBase, RepMaxMana);
 	DOREPLIFETIME(AKWUnitBase, RepShield);
 	DOREPLIFETIME(AKWUnitBase, StunRemaining);
+	DOREPLIFETIME(AKWUnitBase, BattleRevealRemaining);
 }
 
 void AKWUnitBase::SyncReplicatedVitals()
@@ -429,6 +430,35 @@ void AKWUnitBase::ClearStun()
 		AbilitySystem->SetLooseGameplayTagCount(KWTags::State_Stunned, 0);
 		if (StunVfx) { StunVfx->DeactivateImmediate(); StunVfx->ReleaseToPool(); StunVfx = nullptr; }
 		OnStunChanged(false);
+	}
+}
+
+void AKWUnitBase::NotifyBattleReveal(float DurationSec)
+{
+	if (bDead || bPooled || DurationSec <= 0.f)
+	{
+		return;
+	}
+	const bool bWasHidden = BattleRevealRemaining <= 0.f;
+	BattleRevealRemaining = FMath::Max(BattleRevealRemaining, DurationSec);
+	if (bWasHidden && HasAuthority())
+	{
+		ForceNetUpdate();
+	}
+}
+
+void AKWUnitBase::SetStealthGrassRingActive(bool bConcealed)
+{
+	if (bStealthGrassRing == bConcealed)
+	{
+		return;
+	}
+	bStealthGrassRing = bConcealed;
+	if (RingMid)
+	{
+		const FLinearColor C = bStealthGrassRing ? KWColors::Hex(TEXT("10B981")) : KWTeam::Color(TeamId);
+		RingMid->SetVectorParameterValue(TEXT("Color"), C * (bStealthGrassRing ? 2.4f : 1.6f));
+		RingMid->SetVectorParameterValue(TEXT("EmissiveColor"), C * (bStealthGrassRing ? 2.4f : 1.6f));
 	}
 }
 
@@ -762,6 +792,10 @@ void AKWUnitBase::ResetMeshAfterRagdoll()
 void AKWUnitBase::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (BattleRevealRemaining > 0.f)
+	{
+		BattleRevealRemaining = FMath::Max(0.f, BattleRevealRemaining - DeltaSeconds);
+	}
 	if (!HasAuthority())
 	{
 		return;

@@ -54,6 +54,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|Unit") bool IsTargetable() const;
 	UFUNCTION(BlueprintCallable, Category = "KW|Unit") bool IsStunned() const { return StunRemaining > 0.f; }
 	UFUNCTION(BlueprintCallable, Category = "KW|Unit") float GetStunRemaining() const { return StunRemaining; }
+	/** Mark unit as actively fighting in battle (reveals through Fog edge & Stealth Grass for DurationSec). */
+	void NotifyBattleReveal(float DurationSec = 2.4f);
+	UFUNCTION(BlueprintCallable, Category = "KW|Unit") bool IsBattleRevealed() const { return BattleRevealRemaining > 0.f; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Unit") float GetBattleRevealRemaining() const { return BattleRevealRemaining; }
+	/** Local visual indicator on the hero ground ring when concealed inside Stealth Grass. */
+	void SetStealthGrassRingActive(bool bConcealed);
 	/** Collision radius in cm (for range checks: edge-to-edge distances). */
 	float GetUnitRadius() const;
 	float DistanceTo2D(const AKWUnitBase* Other) const;
@@ -148,6 +154,8 @@ protected:
 	UPROPERTY(ReplicatedUsing = OnRep_Vitals) float RepMaxMana = 0.f;
 	UPROPERTY(ReplicatedUsing = OnRep_Vitals) float RepShield = 0.f;
 	UPROPERTY(Replicated) float StunRemaining = 0.f;
+	UPROPERTY(Replicated) float BattleRevealRemaining = 0.f;
+	bool bStealthGrassRing = false;
 
 	UFUNCTION() virtual void OnRep_TeamId();
 	UFUNCTION() virtual void OnRep_Dead();

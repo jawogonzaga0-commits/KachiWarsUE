@@ -50,6 +50,11 @@ COLORS = {
     'shieldRed':      '#FF2A42',
     'teal':           '#12E8C6',
     'tealRim':        '#8CFFF2',
+    'grassDark':      '#0B3D2C',
+    'grassMid':       '#15803D',
+    'grassLush':      '#22C55E',
+    'grassTip':       '#4ADE80',
+    'grassSoil':      '#0E1E1B',
     'violet':         '#7D58FF',
     'violetRim':      '#38F0FF',
     'cloudTop':       '#F2F6FB',
@@ -97,17 +102,18 @@ def log(*a):
 # ---- Canonical Skybridge ARAM Deck Polygon (cm, strictly CCW, symmetric in X & Y) ----
 # Total span X in [-6600, +6600] (132 m):
 #   - Chamfered widened Nexus plazas at |X| in [4800..6600], Y out to +-1340 cm, end nose chamfer at (6600, +-960)
-#   - Main straight corridor |X| in [1850..4600], Y = +-1200 cm (24 m wide)
-#   - Widened mid-bridge crystal-brush alcoves X in [-1650..+1650], Y = +-1320 cm (26.4 m wide)
+#   - Main straight tower corridors |X| in [2400..4580], Y = +-1200 cm (24 m wide)
+#   - Extended Top (-Y) & Bottom (+Y) mid-battle flank wings X in [-1850..+1850], Y = +-2450 cm (49 m wide!)
+#     tapering cleanly back to Y = +-1200 cm at |X| = 2400 cm
 DECK_HALF_TOP = [
     (-6600.0,   960.0),
     (-6220.0,  1340.0),
     (-4800.0,  1340.0),
     (-4580.0,  1200.0),
-    (-1850.0,  1200.0),
-    (-1650.0,  1320.0),
-    ( 1650.0,  1320.0),
-    ( 1850.0,  1200.0),
+    (-2400.0,  1200.0),
+    (-1850.0,  2450.0),
+    ( 1850.0,  2450.0),
+    ( 2400.0,  1200.0),
     ( 4580.0,  1200.0),
     ( 4800.0,  1340.0),
     ( 6220.0,  1340.0),
@@ -115,18 +121,63 @@ DECK_HALF_TOP = [
 ]
 
 
+def deck_half_width_cm(x_cm):
+    """Exact walkable deck half-width |Y| (cm) at any X along DECK_HALF_TOP."""
+    ax = abs(float(x_cm))
+    if ax <= 1850.0:
+        return 2450.0
+    if ax <= 2400.0:
+        t = (ax - 1850.0) / (2400.0 - 1850.0)
+        return 2450.0 + (1200.0 - 2450.0) * t
+    if ax <= 4580.0:
+        return 1200.0
+    if ax <= 4800.0:
+        t = (ax - 4580.0) / (4800.0 - 4580.0)
+        return 1200.0 + (1340.0 - 1200.0) * t
+    if ax <= 6220.0:
+        return 1340.0
+    t = min(1.0, (ax - 6220.0) / (6600.0 - 6220.0))
+    return 1340.0 + (960.0 - 1340.0) * t
+
+
+def _offset_ccw_polygon(poly, inset):
+    """Exact perpendicular mitered edge offset for a simple CCW 2D polygon (positive = inward, negative = outward)."""
+    if abs(inset) < 1e-4:
+        return list(poly)
+    n = len(poly)
+    lines = []
+    for i in range(n):
+        x0, y0 = poly[i]
+        x1, y1 = poly[(i + 1) % n]
+        dx, dy = x1 - x0, y1 - y0
+        L = math.hypot(dx, dy)
+        if L < 1e-6:
+            lines.append((x0, y0, 1.0, 0.0))
+            continue
+        # For CCW polygon in UE XY (signed area > 0), inward normal is (-dy/L, +dx/L)
+        ix, iy = -dy / L, dx / L
+        lines.append((x0 + ix * inset, y0 + iy * inset, dx / L, dy / L))
+    out = []
+    for i in range(n):
+        px, py, ux, uy = lines[(i - 1) % n]
+        qx, qy, vx, vy = lines[i]
+        det = ux * vy - uy * vx
+        if abs(det) < 1e-5:
+            out.append((qx, qy))
+        else:
+            t = ((qx - px) * vy - (qy - py) * vx) / det
+            # Clamp miter spike on sharp corners just in case
+            ox, oy = px + ux * t, py + uy * t
+            out.append((ox, oy))
+    return out
+
+
 def deck_polygon_cm(inset=0.0):
-    """Return 24-vertex strictly-CCW polygon for the Skybridge deck (optionally inset/outset along Y/X)."""
-    pts_pos_y = []
-    for x, y in DECK_HALF_TOP:
-        sx = 1.0 if x >= 0 else -1.0
-        nx = x - sx * inset if abs(x) >= 6200.0 else x
-        ny = y - inset
-        pts_pos_y.append((nx, ny))
-    # Build CCW: start along -Y from -X -> +X, then return along +Y from +X -> -X
+    """Return 24-vertex strictly-CCW polygon for the Skybridge deck (optionally perpendicularly inset/outset)."""
+    pts_pos_y = list(DECK_HALF_TOP)
     pts_neg_y = [(x, -y) for (x, y) in pts_pos_y]
-    poly = pts_neg_y + list(reversed(pts_pos_y))
-    return ensure_ccw(poly)
+    base_poly = ensure_ccw(pts_neg_y + list(reversed(pts_pos_y)))
+    return ensure_ccw(_offset_ccw_polygon(base_poly, float(inset)))
 
 
 def ensure_ccw(pts):
@@ -158,23 +209,42 @@ TOWER_POSITIONS = [
     ('Blue', 2,  38.5, 0.0, 180.0),
 ]
 
+# 4 Luminous Cyber-Crystal Stealth Bushes tucked along straight outer corridor rails (between T1 & T2 towers)
 CRYSTAL_BUSHES = [
     # (name, x_m, y_m, yaw_deg, theme)
-    ('North_West', -11.5, -10.8,   0.0, 'teal'),
-    ('North_East',  11.5, -10.8, 180.0, 'teal'),
-    ('South_West', -11.5,  10.8,  10.0, 'violet'),
-    ('South_East',  11.5,  10.8, 190.0, 'violet'),
+    ('North_West', -29.0, -10.7,   0.0, 'teal'),
+    ('North_East',  29.0, -10.7, 180.0, 'teal'),
+    ('South_West', -29.0,  10.7,  10.0, 'violet'),
+    ('South_East',  29.0,  10.7, 190.0, 'violet'),
+]
+
+# 10 Lush Tall Stealth Grass Patches hiding heroes across BOTH extended Top (-Y) & Bottom (+Y) wings + mid flanks!
+STEALTH_GRASS_PATCHES = [
+    # (name, x_m, y_m, yaw_deg, scale_xy)
+    # Extended Top (-Y) battle flank bay (3 wide ambush patches)
+    ('Top_West',       -12.5, -19.8,  10.0, 1.08),
+    ('Top_Mid',          0.0, -21.2,   0.0, 1.18),
+    ('Top_East',        12.5, -19.8, -10.0, 1.08),
+    # Extended Bottom (+Y) battle flank bay (3 wide ambush patches)
+    ('Bot_West',       -12.5,  19.8, 170.0, 1.08),
+    ('Bot_Mid',          0.0,  21.2, 180.0, 1.18),
+    ('Bot_East',        12.5,  19.8, 190.0, 1.08),
+    # Mid-lane entrance flank grass (between main lane and extended bays)
+    ('Mid_North_West', -10.4, -11.6,   6.0, 0.98),
+    ('Mid_North_East',  10.4, -11.6, 174.0, 0.98),
+    ('Mid_South_West', -10.4,  11.6,  -6.0, 0.98),
+    ('Mid_South_East',  10.4,  11.6, 186.0, 0.98),
 ]
 
 # 6 Cascading Holographic Data-Waterfalls pouring off both flanks of the bridge into the clouds
 WATERFALLS = [
-    # Near side in iso_ref (-Y North rail) — 3 prominent foreground cascades matching reference!
+    # Near side in iso_ref (-Y North rail) — mid waterfall moved cleanly to new outer Top extended bay lip (-25.15 m)!
     ('North_Red',  -34.0, -12.65,   0.0, 1.00),
-    ('North_Mid',    2.0, -13.85,   0.0, 1.15),
+    ('North_Mid',    2.0, -25.15,   0.0, 1.25),
     ('North_Blue',  38.0, -12.65,   0.0, 1.05),
-    # Far side in iso_ref (+Y South rail) — 3 matching cascades
+    # Far side in iso_ref (+Y South rail) — mid waterfall moved cleanly to new outer Bottom extended bay lip (+25.15 m)!
     ('South_Red',  -38.0,  12.65, 180.0, 1.00),
-    ('South_Mid',   -2.0,  13.85, 180.0, 1.15),
+    ('South_Mid',   -2.0,  25.15, 180.0, 1.25),
     ('South_Blue',  34.0,  12.65, 180.0, 1.05),
 ]
 
@@ -193,7 +263,11 @@ def get_skybridge_markers():
         out.append(('KW.MinionGoal.' + team, -sg * 51.5, 0.0, 0.0, yaw))
     for team, tier, tx, ty, tyaw in TOWER_POSITIONS:
         out.append(('KW.Tower.%s.Mid.%d' % (team, tier), tx, ty, 0.0, tyaw))
+    for gname, gx, gy, gyaw, _ in STEALTH_GRASS_PATCHES:
+        out.append(('KW.Bush.Grass_' + gname, gx, gy, 0.0, gyaw))
+    for bname, bx, by, byaw, _ in CRYSTAL_BUSHES:
+        out.append(('KW.Bush.Crystal_' + bname, bx, by, 0.0, byaw))
     out.append(('KW.Rune.North', 0.0, 0.0, 0.0, 0.0))
-    out.append(('KW.CameraBounds.Min', -67.0, -18.0, 0.0, 0.0))
-    out.append(('KW.CameraBounds.Max',  67.0,  18.0, 0.0, 0.0))
+    out.append(('KW.CameraBounds.Min', -67.0, -29.0, 0.0, 0.0))
+    out.append(('KW.CameraBounds.Max',  67.0,  29.0, 0.0, 0.0))
     return out

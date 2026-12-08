@@ -9,6 +9,9 @@
 #>
 param(
   [switch]$ZipOnly,
+  # Release version (e.g. 1.3.3). Written to Config\DefaultGame.ini AppVersion BEFORE building so the
+  # packaged game's OTA knows its own version; a build that under-reports it re-downloads the same update forever.
+  [string]$Version = '',
   [ValidateSet('Development','Shipping')][string]$Config = 'Development',
   [string]$EngineRoot = '',
   [string]$Maps = '/Game/KachiWars/Maps/L_Arena+/Game/KachiWars/Maps/L_Arena_3Lane+/Game/KachiWars/Maps/L_Arena_Skybridge'
@@ -29,6 +32,23 @@ $RunUAT     = Join-Path $EngineRoot 'Engine\Build\BatchFiles\RunUAT.bat'
 $ArchiveDir = Join-Path $ProjectDir 'Builds'
 $WinOutDir  = Join-Path $ArchiveDir 'Windows'
 $ZipOutPath = Join-Path $ArchiveDir 'KachiWars_Win64_UE59.zip'
+
+# Keep the OTA AppVersion in step with the release being built
+$IniPath = Join-Path $ProjectDir 'Config\DefaultGame.ini'
+$IniText = [System.IO.File]::ReadAllText($IniPath)
+if ($Version) {
+  $Version = $Version.TrimStart('v', 'V')
+  if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "-Version must look like 1.3.3 (got '$Version')" }
+  if ($ZipOnly) { Write-Host "WARNING: -ZipOnly re-zips the existing build; its baked AppVersion is not changed by -Version." -ForegroundColor Yellow }
+  $NewIni = [regex]::Replace($IniText, '(?m)^AppVersion\s*=.*$', "AppVersion=$Version")
+  if ($NewIni -ne $IniText) {
+    [System.IO.File]::WriteAllText($IniPath, $NewIni, (New-Object System.Text.UTF8Encoding($false)))
+    Write-Host "Set Config\DefaultGame.ini AppVersion=$Version" -ForegroundColor Cyan
+  }
+} else {
+  $m = [regex]::Match($IniText, '(?m)^AppVersion\s*=\s*(\S+)')
+  Write-Host ("OTA AppVersion baked into this build: {0} (pass -Version to change it; the GitHub release tag must match)" -f $m.Groups[1].Value) -ForegroundColor Yellow
+}
 
 if (-not $ZipOnly) {
   if (-not (Test-Path $RunUAT)) {

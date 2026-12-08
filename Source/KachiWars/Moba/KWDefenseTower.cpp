@@ -169,10 +169,14 @@ void AKWDefenseTower::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(AKWDefenseTower, DefensePenetrationPct);
 	DOREPLIFETIME(AKWDefenseTower, SameTargetRampPerHit);
 	DOREPLIFETIME(AKWDefenseTower, MaxRampStacks);
+	DOREPLIFETIME(AKWDefenseTower, NoMinionCheckRadiusCm);
+	DOREPLIFETIME(AKWDefenseTower, NoMinionDamageMultiplier);
+	DOREPLIFETIME(AKWDefenseTower, NoMinionDamageReductionPct);
 	DOREPLIFETIME(AKWDefenseTower, ReplicatedTarget);
 	DOREPLIFETIME(AKWDefenseTower, bHeroAggroActive);
 	DOREPLIFETIME(AKWDefenseTower, bTargetingHero);
 	DOREPLIFETIME(AKWDefenseTower, ConsecutiveHitStacks);
+	DOREPLIFETIME(AKWDefenseTower, bFortifiedNoMinions);
 	DOREPLIFETIME(AKWDefenseTower, bUseAuthoredVisuals);
 }
 
@@ -198,7 +202,12 @@ void AKWDefenseTower::BeginPlay()
 
 	if (bDead)
 	{
+		bFortifiedNoMinions = false;
 		ApplyDestroyedVisualState();
+	}
+	else if (HasAuthority())
+	{
+		UpdateNoMinionFortification();
 	}
 }
 
@@ -234,6 +243,10 @@ void AKWDefenseTower::InitTower(uint8 InTeam, int32 InTier, FName InLane)
 	}
 
 	bTowerInitialized = true;
+	if (HasAuthority() && !bDead)
+	{
+		UpdateNoMinionFortification();
+	}
 	ApplyTierScaleAndMaterials();
 	ApplyTint(KWTeam::Color(TeamId));
 
@@ -328,6 +341,7 @@ void AKWDefenseTower::OnRep_Dead()
 	Super::OnRep_Dead();
 	if (bDead)
 	{
+		bFortifiedNoMinions = false;
 		ApplyDestroyedVisualState();
 	}
 }
@@ -741,6 +755,10 @@ void AKWDefenseTower::FirePlasmaBolt(AKWUnitBase* Target)
 
 	FKWDamageSpec Spec;
 	Spec.RawAmount = BaseDamage * RampMult;
+	if (bFortifiedNoMinions)
+	{
+		Spec.RawAmount *= FMath::Max(1.f, NoMinionDamageMultiplier);
+	}
 	Spec.Type = EKWDamageType::Physical;
 	Spec.Slot = EKWSkillSlot::Basic;
 	Spec.bBasicAttack = false;
@@ -757,6 +775,16 @@ void AKWDefenseTower::FirePlasmaBolt(AKWUnitBase* Target)
 		const FLinearColor MaxHeat = KWColors::Hex(TEXT("FF243C"));
 		BoltColor = FMath::Lerp(WarmHeat, MaxHeat, HeatAlpha);
 	}
+	if (bFortifiedNoMinions)
+	{
+		// Molten gold-crimson bolt tint so lethal Backdoor Fortification shots read immediately.
+		const FLinearColor MoltenGold = KWColors::Hex(TEXT("F59E0B"));
+		const FLinearColor MoltenCrimson = KWColors::Hex(TEXT("FF243C"));
+		const float HeatBlend = (bSkybridgeRules && ConsecutiveHitStacks > 0)
+			? FMath::Clamp(0.45f + 0.55f * ((float)ConsecutiveHitStacks / (float)FMath::Max(1, MaxRampStacks)), 0.f, 1.f)
+			: (bHeroAggroActive ? 0.65f : 0.42f);
+		BoltColor = FMath::Lerp(MoltenGold, MoltenCrimson, HeatBlend);
+	}
 
 	const FVector MuzzleLoc = GetMuzzleWorldLocation();
 	const FVector TargetLoc = Target->GetActorLocation();
@@ -772,10 +800,10 @@ void AKWDefenseTower::FirePlasmaBolt(AKWUnitBase* Target)
 		Bolt->SetActorLocation(MuzzleLoc);
 	}
 
-	// Crisp plasma muzzle discharge VFX (scales slightly larger as heat stacks build on Skybridge ARAM)
+	// Crisp plasma muzzle discharge VFX (scales slightly larger as heat stacks build or while fortified)
 	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 	{
-		const float MuzzleScale = 0.55f + (bSkybridgeRules ? 0.14f * (float)ConsecutiveHitStacks : 0.f);
+		const float MuzzleScale = 0.55f + (bSkybridgeRules ? 0.14f * (float)ConsecutiveHitStacks : 0.f) + (bFortifiedNoMinions ? 0.16f : 0.f);
 		Events->SpawnVfx(TEXT("NS_HitImpact"), MuzzleLoc, (TargetLoc - MuzzleLoc).Rotation(), BoltColor, MuzzleScale, 45.f + 12.f * (float)ConsecutiveHitStacks);
 	}
 
@@ -819,6 +847,42 @@ void AKWDefenseTower::UpdateTrueSightScan()
 			}
 		}
 	}
+}
+
+void AKWDefenseTower::UpdateNoMinionFortification()
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+	if (bDead || IsActorBeingDestroyed())
+	{
+		bFortifiedNoMinions = false;
+		return;
+	}
+
+	bool bEnemyMinionNearby = false;
+	if (const UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+	{
+		const FVector MyLoc = GetActorLocation();
+		const float CheckRadius = FMath::Max(0.f, NoMinionCheckRadiusCm);
+		const float CheckRadiusSq = CheckRadius * CheckRadius;
+		for (const TObjectPtr<AKWUnitBase>& UnitPtr : Events->GetUnits())
+		{
+			const AKWUnitBase* U = UnitPtr.Get();
+			if (!U || U->GetKind() != EKWUnitKind::Minion || U->GetTeam() == TeamId || U->GetTeam() == KWTeam::Neutral || !U->IsTargetable())
+			{
+				continue;
+			}
+			if (FVector::DistSquared2D(MyLoc, U->GetActorLocation()) <= CheckRadiusSq)
+			{
+				bEnemyMinionNearby = true;
+				break;
+			}
+		}
+	}
+
+	bFortifiedNoMinions = !bEnemyMinionNearby;
 }
 
 void AKWDefenseTower::UpdateRangeRingVisual(float DeltaSeconds)
@@ -883,6 +947,13 @@ void AKWDefenseTower::Tick(float DeltaSeconds)
 
 		if (bMatchActive)
 		{
+			if (Now >= NextTrueSightScanTime)
+			{
+				UpdateTrueSightScan();
+				UpdateNoMinionFortification();
+				NextTrueSightScanTime = Now + 0.20;
+			}
+
 			AKWUnitBase* Target = AcquireTarget(Now);
 			ReplicatedTarget = Target;
 
@@ -900,12 +971,6 @@ void AKWDefenseTower::Tick(float DeltaSeconds)
 			{
 				FirePlasmaBolt(Target);
 				NextAttackTime = Now + FMath::Max(0.25f, AttackInterval);
-			}
-
-			if (Now >= NextTrueSightScanTime)
-			{
-				UpdateTrueSightScan();
-				NextTrueSightScanTime = Now + 0.20;
 			}
 		}
 		else
@@ -1031,6 +1096,7 @@ void AKWDefenseTower::Die(AKWUnitBase* Killer)
 	ReplicatedTarget = nullptr;
 	bHeroAggroActive = false;
 	bTargetingHero = false;
+	bFortifiedNoMinions = false;
 
 	const uint8 DestroyingTeam = (TeamId == KWTeam::Red) ? KWTeam::Blue : KWTeam::Red;
 

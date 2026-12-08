@@ -194,21 +194,25 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 			D.Disc(RelayP, 2.2f, WithA(Cyan, 0.85f), 10);
 		}
 
-		// 2) Cascading holographic cyan data-waterfalls pouring off North & South bridge edges
+		// 2) Cascading holographic cyan data-waterfalls pouring off North & South bridge edges (mid waterfalls on new extended wings)
 		static const float NorthWF[3] = { -34.f, 2.f, 38.f };
+		static const float NorthWFEdge[3] = { -12.f, -24.5f, -12.f };
 		static const float SouthWF[3] = { -38.f, -2.f, 34.f };
+		static const float SouthWFEdge[3] = { 12.f, 24.5f, 12.f };
 		for (int32 I = 0; I < 3; ++I)
 		{
-			const FVector2f NA = M(NorthWF[I] - 2.6f, -25.f), NB = M(NorthWF[I] + 2.6f, -12.f);
+			const FVector2f NA = M(NorthWF[I] - 2.8f, NorthWFEdge[I] - 12.5f), NB = M(NorthWF[I] + 2.8f, NorthWFEdge[I]);
 			D.RectGradV(NA.X, NA.Y, NB.X - NA.X, NB.Y - NA.Y, WithA(Cyan, 0.0f), WithA(Cyan, 0.50f));
-			const FVector2f SA = M(SouthWF[I] - 2.6f, 12.f), SB = M(SouthWF[I] + 2.6f, 25.f);
+			const FVector2f SA = M(SouthWF[I] - 2.8f, SouthWFEdge[I]), SB = M(SouthWF[I] + 2.8f, SouthWFEdge[I] + 12.5f);
 			D.RectGradV(SA.X, SA.Y, SB.X - SA.X, SB.Y - SA.Y, WithA(Cyan, 0.50f), WithA(Cyan, 0.0f));
 		}
 
-		// 3) Floating bridge drop shadow over the cloud sea
+		// 3) Floating bridge + extended Top & Bottom wings drop shadow over the cloud sea
 		{
 			const FVector2f SA = M(-65.5f, -12.f), SB = M(65.5f, 12.f);
 			D.Chamfer(SA.X + 2.f, SA.Y + 4.f, SB.X - SA.X, SB.Y - SA.Y, 6.f, 6.f, 6.f, 6.f, Hex(TEXT("0B1726"), 0.44f));
+			const FVector2f WA = M(-23.5f, -24.5f), WB = M(23.5f, 24.5f);
+			D.Chamfer(WA.X + 2.f, WA.Y + 4.f, WB.X - WA.X, WB.Y - WA.Y, 10.f, 10.f, 10.f, 10.f, Hex(TEXT("0B1726"), 0.42f));
 		}
 
 		// 4) Chamfered dark-steel Skybridge deck (-65..+65 x -12..+12) + widened Nexus plazas (|X| in [48..65], ±13.2) + center brush alcoves
@@ -218,9 +222,11 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 		{
 			const FVector2f DA = M(-65.f, -12.f), DB = M(65.f, 12.f);
 			D.ChamferGradV(DA.X, DA.Y, DB.X - DA.X, DB.Y - DA.Y, 5.f, 5.f, 5.f, 5.f, DeckMid, DeckDark);
-			// Widened center bush alcoves (X in [-16..+16], Y in [-13..+13])
-			const FVector2f CA = M(-16.f, -13.f), CB = M(16.f, 13.f);
-			D.Chamfer(CA.X, CA.Y, CB.X - CA.X, CB.Y - CA.Y, 4.f, 4.f, 4.f, 4.f, DeckMid);
+			// Extended Top (-Y) & Bottom (+Y) mid-battle flank wings matching DECK_HALF_TOP
+			const FVector2f TopWing[4] = { M(-24.f, -12.f), M(-18.5f, -24.5f), M(18.5f, -24.5f), M(24.f, -12.f) };
+			const FVector2f BotWing[4] = { M(-24.f,  12.f), M(-18.5f,  24.5f), M(18.5f,  24.5f), M(24.f,  12.f) };
+			D.Poly(TopWing, 4, DeckMid, false);
+			D.Poly(BotWing, 4, DeckDark, false);
 			// Widened Red (West) & Blue (East) chamfered Nexus plazas (|X| in [48..65.5], ±13.2)
 			const FVector2f RPA = M(-65.5f, -13.2f), RPB = M(-48.f, 13.2f);
 			D.Chamfer(RPA.X, RPA.Y, RPB.X - RPA.X, RPB.Y - RPA.Y, 8.f, 3.f, 3.f, 8.f, DeckDark);
@@ -238,11 +244,15 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 			// Subtle bridge expansion seams
 			for (float Gx = -48.f; Gx <= 48.f; Gx += 12.f)
 			{
-				D.Line(M(Gx, -11.5f), M(Gx, 11.5f), Hex(TEXT("0A121D"), 0.55f), 0.8f);
+				const float SeamY = FMath::Abs(Gx) <= 18.f ? 23.8f : 11.5f;
+				D.Line(M(Gx, -SeamY), M(Gx, SeamY), Hex(TEXT("0A121D"), 0.55f), 0.8f);
 			}
 
-			// Metallic side parapet outline
-			D.ChamferStroke(DA.X, DA.Y, DB.X - DA.X, DB.Y - DA.Y, 5.f, 5.f, 5.f, 5.f, WithA(RailSteel, 0.88f), 1.5f);
+			// Metallic side parapet outline (full extended Top & Bottom silhouette)
+			const FVector2f TopPerim[6] = { M(-48.f, -12.f), M(-24.f, -12.f), M(-18.5f, -24.5f), M(18.5f, -24.5f), M(24.f, -12.f), M(48.f, -12.f) };
+			const FVector2f BotPerim[6] = { M(-48.f,  12.f), M(-24.f,  12.f), M(-18.5f,  24.5f), M(18.5f,  24.5f), M(24.f,  12.f), M(48.f,  12.f) };
+			D.Stroke(TopPerim, 6, false, WithA(RailSteel, 0.90f), 1.5f);
+			D.Stroke(BotPerim, 6, false, WithA(RailSteel, 0.90f), 1.5f);
 			D.ChamferStroke(RPA.X, RPA.Y, RPB.X - RPA.X, RPB.Y - RPA.Y, 8.f, 3.f, 3.f, 8.f, WithA(Hex(TEXT("FF5A45")), 0.88f), 1.4f);
 			D.ChamferStroke(BPA.X, BPA.Y, BPB.X - BPA.X, BPB.Y - BPA.Y, 3.f, 8.f, 8.f, 3.f, WithA(Cyan, 0.90f), 1.4f);
 		}
@@ -254,20 +264,34 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 			D.RectGradH(LMid.X, LMid.Y - 1.3f, LBlu.X - LMid.X, 2.6f, Hex(TEXT("CBD5E1"), 0.72f), Hex(TEXT("00E5FF"), 0.94f));
 			D.Line(M(-46.f, -5.2f), M(46.f, -5.2f), Hex(TEXT("64748B"), 0.35f), 0.8f);
 			D.Line(M(-46.f, 5.2f), M(46.f, 5.2f), Hex(TEXT("64748B"), 0.35f), 0.8f);
+			D.Line(M(-17.f, -16.8f), M(17.f, -16.8f), Hex(TEXT("64748B"), 0.42f), 0.85f);
+			D.Line(M(-17.f,  16.8f), M(17.f,  16.8f), Hex(TEXT("64748B"), 0.42f), 0.85f);
 		}
 
-		// 6) 4 Luminous Cyber-Crystal Stealth Bush teal/violet bars along mid rails
+		// 6) Lush Stealth Grass hiding patches (emerald) & outer Crystal Bushes (teal/violet)
 		{
-			const FLinearColor NorthBush = Hex(TEXT("14B8A6"), 0.94f);
-			const FLinearColor SouthBush = Hex(TEXT("38BDF8"), 0.92f);
-			const FLinearColor SouthBushGlow = Hex(TEXT("A78BFA"), 0.80f);
-			for (float Bx : { -11.5f, 11.5f })
+			const FLinearColor GrassFill = Hex(TEXT("10B981"), 0.88f);
+			const FLinearColor GrassRim = Hex(TEXT("4ADE80"), 0.95f);
+			const FLinearColor CrystalNorth = Hex(TEXT("14B8A6"), 0.90f);
+			const FLinearColor CrystalSouth = Hex(TEXT("A78BFA"), 0.88f);
+
+			static const FVector2f GrassPts[10] = {
+				{ -12.5f, -19.8f }, { 0.f, -21.2f }, { 12.5f, -19.8f },
+				{ -12.5f,  19.8f }, { 0.f,  21.2f }, { 12.5f,  19.8f },
+				{ -10.4f, -11.6f }, { 10.4f, -11.6f }, { -10.4f, 11.6f }, { 10.4f, 11.6f }
+			};
+			for (const FVector2f& GP : GrassPts)
 			{
-				const FVector2f NA = M(Bx - 3.6f, -12.3f), NB = M(Bx + 3.6f, -9.2f);
-				D.Chamfer(NA.X, NA.Y, NB.X - NA.X, NB.Y - NA.Y, 2.f, 2.f, 2.f, 2.f, NorthBush);
-				const FVector2f SA = M(Bx - 3.6f, 9.2f), SB = M(Bx + 3.6f, 12.3f);
-				D.Chamfer(SA.X, SA.Y, SB.X - SA.X, SB.Y - SA.Y, 2.f, 2.f, 2.f, 2.f, SouthBush);
-				D.Rect(SA.X + 2.f, SA.Y + 1.5f, (SB.X - SA.X) * 0.45f, (SB.Y - SA.Y) - 3.f, SouthBushGlow);
+				const FVector2f GA = M(GP.X - 3.0f, GP.Y - 1.9f), GB = M(GP.X + 3.0f, GP.Y + 1.9f);
+				D.Chamfer(GA.X, GA.Y, GB.X - GA.X, GB.Y - GA.Y, 2.5f, 2.5f, 2.5f, 2.5f, GrassFill);
+				D.ChamferStroke(GA.X, GA.Y, GB.X - GA.X, GB.Y - GA.Y, 2.5f, 2.5f, 2.5f, 2.5f, GrassRim, 0.8f);
+			}
+			for (float Bx : { -29.0f, 29.0f })
+			{
+				const FVector2f NA = M(Bx - 2.8f, -11.8f), NB = M(Bx + 2.8f, -9.4f);
+				D.Chamfer(NA.X, NA.Y, NB.X - NA.X, NB.Y - NA.Y, 2.f, 2.f, 2.f, 2.f, CrystalNorth);
+				const FVector2f SA = M(Bx - 2.8f, 9.4f), SB = M(Bx + 2.8f, 11.8f);
+				D.Chamfer(SA.X, SA.Y, SB.X - SA.X, SB.Y - SA.Y, 2.f, 2.f, 2.f, 2.f, CrystalSouth);
 			}
 		}
 
@@ -512,6 +536,20 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 					{
 						const double WX0 = FowMin.X + ((double)GX / (double)GridN) * FowSpan.X;
 						const double WX1 = FowMin.X + ((double)FMath::Min(GridN, GX + Step) / (double)GridN) * FowSpan.X;
+						if (bIsSkybridgeMap)
+						{
+							// Clip Skybridge minimap fog cleanly to the floating bridge + extended Top/Bottom wings (keep outer clouds bright!)
+							const double MidX = FMath::Abs(0.5 * (WX0 + WX1));
+							const double MidY = FMath::Abs(0.5 * (WY0 + WY1));
+							double HalfDeckY = 1280.0;
+							if (MidX <= 1850.0) { HalfDeckY = 2500.0; }
+							else if (MidX <= 2400.0) { HalfDeckY = FMath::Lerp(2500.0, 1250.0, (MidX - 1850.0) / 550.0); }
+							else if (MidX >= 4800.0) { HalfDeckY = 1380.0; }
+							if (MidX > 6620.0 || MidY > HalfDeckY)
+							{
+								continue;
+							}
+						}
 						const FVector2f P0 = WorldToMinimap(FVector(WX0, WY0, 0.0));
 						const FVector2f P1 = WorldToMinimap(FVector(WX1, WY1, 0.0));
 						const float Rx0 = FMath::Clamp(FMath::Min(P0.X, P1.X), MinimapRect.Min.X, MinimapRect.Max.X);
@@ -520,8 +558,8 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 						const float Ry1 = FMath::Clamp(FMath::Max(P0.Y, P1.Y), MinimapRect.Min.Y, MinimapRect.Max.Y);
 						if (Rx1 > Rx0 + 0.1f && Ry1 > Ry0 + 0.1f)
 						{
-							const float FogAlpha = (Vis == AKWFogOfWarManager::VisUnexplored) ? 0.68f : 0.38f;
-							D.Rect(Rx0, Ry0, Rx1 - Rx0, Ry1 - Ry0, FLinearColor(0.01f, 0.025f, 0.055f, FogAlpha));
+							const float FogAlpha = (Vis == AKWFogOfWarManager::VisUnexplored) ? 0.88f : 0.64f;
+							D.Rect(Rx0, Ry0, Rx1 - Rx0, Ry1 - Ry0, FLinearColor(0.005f, 0.012f, 0.03f, FogAlpha));
 						}
 					}
 				}
@@ -565,7 +603,7 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 			}
 			if (bApplyFow && U->GetTeam() != ViewerTeam && U->GetKind() != EKWUnitKind::Structure && U->GetKind() != EKWUnitKind::Pillar)
 			{
-				if (!Fow->IsWorldPointVisible(ViewerTeam, U->GetActorLocation()))
+				if (!Fow->IsUnitVisibleToTeam(U, ViewerTeam))
 				{
 					continue;
 				}
@@ -619,8 +657,8 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 			{
 				continue;
 			}
-			// Hide unrevealed enemy hero dots on the tactical minimap under Fog of War!
-			if (bApplyFow && U->GetTeam() != ViewerTeam && !Fow->IsWorldPointVisible(ViewerTeam, U->GetActorLocation()))
+			// Hide unrevealed enemy hero dots on the tactical minimap under Fog of War or Stealth Grass!
+			if (bApplyFow && U->GetTeam() != ViewerTeam && !Fow->IsUnitVisibleToTeam(U, ViewerTeam))
 			{
 				continue;
 			}

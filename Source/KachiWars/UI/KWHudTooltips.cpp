@@ -947,6 +947,9 @@ void AKWHUD::PaintUnitStatusTooltip(FKWDraw& D, const AKWUnitBase* Unit, const F
 			const float MaxMult = 1.f + (float)Tower->MaxRampStacks * Tower->SameTargetRampPerHit;
 			StatCells.Add({ TEXT("SAME-TARGET RAMP"), FString::Printf(TEXT("+%d%%/HIT (MAX %.1fx)"), FMath::RoundToInt(Tower->SameTargetRampPerHit * 100.f), MaxMult), Hex(TEXT("FF8A8D")), Hex(TEXT("FCA5A5")) });
 		}
+		const int32 FortDmgPct = FMath::RoundToInt((Tower->GetNoMinionDamageMultiplier() - 1.f) * 100.f);
+		const int32 FortDrPct = FMath::RoundToInt(Tower->GetNoMinionDamageReductionPct() * 100.f);
+		StatCells.Add({ TEXT("BACKDOOR FORTIFY"), FString::Printf(TEXT("+%d%% DMG / %d%% DR"), FortDmgPct, FortDrPct), Hex(TEXT("F59E0B")), Tower->IsFortifiedNoMinions() ? Hex(TEXT("FDE68A")) : Light });
 		StatCells.Add({ TEXT("TEAM BOUNTY"), FormatNum(Tower->GetTeamGoldBounty()) + TEXT(" g"), Gold, Hex(TEXT("FFE27A")) });
 	}
 	else if (Unit->GetGoldBounty() > 0.f)
@@ -973,6 +976,12 @@ void AKWHUD::PaintUnitStatusTooltip(FKWDraw& D, const AKWUnitBase* Unit, const F
 	}
 	if (Tower)
 	{
+		if (Tower->IsFortifiedNoMinions())
+		{
+			const int32 FortDmgPct = FMath::RoundToInt((Tower->GetNoMinionDamageMultiplier() - 1.f) * 100.f);
+			const int32 FortDrPct = FMath::RoundToInt(Tower->GetNoMinionDamageReductionPct() * 100.f);
+			Pills.Add({ FString::Printf(TEXT("FORTIFIED (NO MINIONS): +%d%% DMG \u00B7 -%d%% DMG TAKEN"), FortDmgPct, FortDrPct), Hex(TEXT("F59E0B")), Ink, true });
+		}
 		Pills.Add({ FString::Printf(TEXT("TRUE SIGHT %.0fm"), Tower->TrueSightRadiusCm / 100.f), Cyan, White, false });
 		if (Tower->IsSkybridgeRules())
 		{

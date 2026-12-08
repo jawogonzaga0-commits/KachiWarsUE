@@ -456,7 +456,8 @@ void UKWOtaUpdateSubsystem::FetchLatestGitHubRelease()
 	FHttpModule& Http = FHttpModule::Get();
 	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Req = Http.CreateRequest();
 
-	const FString Url = FString::Printf(TEXT("https://api.github.com/repos/%s/releases/latest"), *GitHubRepo);
+	// Query recent releases so Wasm-only website releases (*-wasm) never block desktop Windows/Mac updates
+	const FString Url = FString::Printf(TEXT("https://api.github.com/repos/%s/releases?per_page=10"), *GitHubRepo);
 	Req->SetURL(Url);
 	Req->SetVerb(TEXT("GET"));
 	Req->SetHeader(TEXT("User-Agent"), FString::Printf(TEXT("KachiWars-OTA/%s"), *CurrentVersion));
@@ -473,75 +474,102 @@ void UKWOtaUpdateSubsystem::FetchLatestGitHubRelease()
 		if (bSucceeded && Response.IsValid() && Response->GetResponseCode() == 200)
 		{
 			Self->SuccessfulCheckResponses++;
-			TSharedPtr<FJsonObject> Root;
+			TArray<TSharedPtr<FJsonValue>> Releases;
 			const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Response->GetContentAsString());
-			if (FJsonSerializer::Deserialize(Reader, Root) && Root.IsValid())
+			if (FJsonSerializer::Deserialize(Reader, Releases))
 			{
-				FKWOtaReleaseInfo Info;
-				Root->TryGetStringField(TEXT("tag_name"), Info.TagName);
-				Info.Version = Info.TagName;
-				if (Info.Version.StartsWith(TEXT("v"), ESearchCase::IgnoreCase))
+				for (const TSharedPtr<FJsonValue>& RelVal : Releases)
 				{
-					Info.Version.RightChopInline(1);
-				}
-				Root->TryGetStringField(TEXT("body"), Info.ReleaseNotes);
-				Root->TryGetStringField(TEXT("html_url"), Info.ReleasePageUrl);
+					const TSharedPtr<FJsonObject> Root = RelVal.IsValid() ? RelVal->AsObject() : nullptr;
+					if (!Root.IsValid()) { continue; }
 
-				// Keep first concise line for HUD preview
-				FString FirstLine;
-				if (Info.ReleaseNotes.Split(TEXT("\n"), &FirstLine, nullptr))
-				{
-					Info.ReleaseNotes = FirstLine.TrimStartAndEnd();
-				}
-				Info.ReleaseNotes.RemoveFromStart(TEXT("# "));
-				Info.ReleaseNotes.RemoveFromStart(TEXT("## "));
+					bool bDraft = false, bPre = false;
+					Root->TryGetBoolField(TEXT("draft"), bDraft);
+					Root->TryGetBoolField(TEXT("prerelease"), bPre);
+					if (bDraft || bPre) { continue; }
 
-				const TArray<TSharedPtr<FJsonValue>>* Assets = nullptr;
-				if (Root->TryGetArrayField(TEXT("assets"), Assets) && Assets)
-				{
-#if PLATFORM_MAC
-					const FString TargetAsset = Self->MacAssetName;
-					const FString FallbackExt = TEXT(".dmg");
-#else
-					const FString TargetAsset = Self->Win64AssetName;
-					const FString FallbackExt = TEXT(".zip");
-#endif
-					for (const TSharedPtr<FJsonValue>& Val : *Assets)
+					FKWOtaReleaseInfo Info;
+					Root->TryGetStringField(TEXT("tag_name"), Info.TagName);
+					// Don't filter on the tag: "-wasm" releases can also carry the desktop build
+					// (v1.3.1-wasm ships KachiWars_Win64_UE59.zip). A release only counts when it has
+					// a desktop asset (see bExcluded below); Wasm-only releases yield no DownloadUrl.
+
+					Info.Version = Info.TagName;
+					if (Info.Version.StartsWith(TEXT("v"), ESearchCase::IgnoreCase))
 					{
-						const TSharedPtr<FJsonObject> AssetObj = Val.IsValid() ? Val->AsObject() : nullptr;
-						if (!AssetObj.IsValid()) { continue; }
-						FString AssetName;
-						AssetObj->TryGetStringField(TEXT("name"), AssetName);
+						Info.Version.RightChopInline(1);
+					}
+					// "1.3.1-wasm" -> "1.3.1": the suffix names the release line, not a newer version
+					int32 SuffixIdx = INDEX_NONE;
+					if (Info.Version.FindChar(TEXT('-'), SuffixIdx))
+					{
+						Info.Version.LeftInline(SuffixIdx);
+					}
+					Root->TryGetStringField(TEXT("body"), Info.ReleaseNotes);
+					Root->TryGetStringField(TEXT("html_url"), Info.ReleasePageUrl);
 
-						const bool bExactMatch = AssetName.Equals(TargetAsset, ESearchCase::IgnoreCase);
-						const bool bFallbackMatch = Info.DownloadUrl.IsEmpty() &&
-							AssetName.EndsWith(FallbackExt, ESearchCase::IgnoreCase) &&
-							!AssetName.Contains(TEXT("Project"), ESearchCase::IgnoreCase);
+					// Keep first concise line for HUD preview
+					FString FirstLine;
+					if (Info.ReleaseNotes.Split(TEXT("\n"), &FirstLine, nullptr))
+					{
+						Info.ReleaseNotes = FirstLine.TrimStartAndEnd();
+					}
+					Info.ReleaseNotes.RemoveFromStart(TEXT("# "));
+					Info.ReleaseNotes.RemoveFromStart(TEXT("## "));
 
-						if (bExactMatch || bFallbackMatch)
+					const TArray<TSharedPtr<FJsonValue>>* Assets = nullptr;
+					if (Root->TryGetArrayField(TEXT("assets"), Assets) && Assets)
+					{
+#if PLATFORM_MAC
+						const FString TargetAsset = Self->MacAssetName;
+						const FString FallbackExt = TEXT(".dmg");
+#else
+						const FString TargetAsset = Self->Win64AssetName;
+						const FString FallbackExt = TEXT(".zip");
+#endif
+						for (const TSharedPtr<FJsonValue>& Val : *Assets)
 						{
-							AssetObj->TryGetStringField(TEXT("browser_download_url"), Info.DownloadUrl);
-							double SizeVal = 0.0;
-							if (AssetObj->TryGetNumberField(TEXT("size"), SizeVal))
+							const TSharedPtr<FJsonObject> AssetObj = Val.IsValid() ? Val->AsObject() : nullptr;
+							if (!AssetObj.IsValid()) { continue; }
+							FString AssetName;
+							AssetObj->TryGetStringField(TEXT("name"), AssetName);
+
+							const bool bExactMatch = AssetName.Equals(TargetAsset, ESearchCase::IgnoreCase);
+							const bool bExcluded = AssetName.Contains(TEXT("Project"), ESearchCase::IgnoreCase)
+								|| AssetName.Contains(TEXT("Wasm"), ESearchCase::IgnoreCase)
+								|| AssetName.Contains(TEXT("Linux"), ESearchCase::IgnoreCase)
+								|| AssetName.Contains(TEXT("Server"), ESearchCase::IgnoreCase)
+								|| AssetName.Contains(TEXT("Dedicated"), ESearchCase::IgnoreCase);
+							const bool bFallbackMatch = Info.DownloadUrl.IsEmpty() &&
+								!bExcluded &&
+								AssetName.EndsWith(FallbackExt, ESearchCase::IgnoreCase);
+
+							if (bExactMatch || bFallbackMatch)
 							{
-								Info.ExpectedSizeBytes = static_cast<int64>(SizeVal);
+								AssetObj->TryGetStringField(TEXT("browser_download_url"), Info.DownloadUrl);
+								double SizeVal = 0.0;
+								if (AssetObj->TryGetNumberField(TEXT("size"), SizeVal))
+								{
+									Info.ExpectedSizeBytes = static_cast<int64>(SizeVal);
+								}
+								if (bExactMatch) { break; }
 							}
-							if (bExactMatch) { break; }
 						}
 					}
-				}
 
-				if (Info.IsValid())
-				{
-					UE_LOG(LogKWOta, Log, TEXT("OTA GitHub Release found version v%s (%s)"), *Info.Version, *Info.DownloadUrl);
-					Self->ConsiderCandidateRelease(Info);
+					if (Info.IsValid())
+					{
+						UE_LOG(LogKWOta, Log, TEXT("OTA GitHub Release found desktop version v%s (%s)"), *Info.Version, *Info.DownloadUrl);
+						Self->ConsiderCandidateRelease(Info);
+						break;
+					}
 				}
 			}
 		}
 		else
 		{
 			const int32 Code = Response.IsValid() ? Response->GetResponseCode() : 0;
-			UE_LOG(LogKWOta, Verbose, TEXT("OTA GitHub releases/latest returned HTTP %d"), Code);
+			UE_LOG(LogKWOta, Verbose, TEXT("OTA GitHub releases API returned HTTP %d"), Code);
 		}
 
 		Self->PendingCheckRequests = FMath::Max(0, Self->PendingCheckRequests - 1);
@@ -555,6 +583,22 @@ void UKWOtaUpdateSubsystem::FetchLatestGitHubRelease()
 void UKWOtaUpdateSubsystem::ConsiderCandidateRelease(const FKWOtaReleaseInfo& Candidate)
 {
 	if (!Candidate.IsValid()) { return; }
+	// Never install a browser or server package on a desktop client. Check the asset's file name only:
+	// the URL path also holds the tag, and tags like "v1.3.1-wasm" can carry the desktop build.
+	{
+		FString AssetFile = Candidate.DownloadUrl;
+		int32 QueryIdx = INDEX_NONE;
+		if (AssetFile.FindChar(TEXT('?'), QueryIdx)) { AssetFile.LeftInline(QueryIdx); }
+		AssetFile = FPaths::GetCleanFilename(AssetFile);
+		for (const TCHAR* Bad : { TEXT("Wasm"), TEXT("Linux"), TEXT("Server"), TEXT("Dedicated"), TEXT("Project") })
+		{
+			if (AssetFile.Contains(Bad, ESearchCase::IgnoreCase))
+			{
+				UE_LOG(LogKWOta, Log, TEXT("OTA: ignoring non-desktop asset %s (v%s)"), *AssetFile, *Candidate.Version);
+				return;
+			}
+		}
+	}
 
 	if (!PendingBestCandidate.IsValid())
 	{

@@ -5,6 +5,8 @@
 #include "UI/KWHUD.h"
 #include "UI/KWHudDraw.h"
 #include "KWPublicApi.h"
+#include "KWFogOfWar.h"
+#include "KWDefenseTower.h"
 
 using namespace KWUI;
 
@@ -200,10 +202,12 @@ void AKWHUD::PaintSkillTargeting(FKWDraw& D)
 	}
 	RawAim.Z = GroundZ;
 
-	// Helper: highlight enemy units caught inside the current hitbox with pulsing crimson/gold ground rings
+	// Helper: highlight visible enemy units caught inside the current hitbox with pulsing crimson/gold ground rings
+	// (never reveals hidden enemies inside Fog of War or Stealth Grass!)
+	const AKWFogOfWarManager* FowAim = AKWFogOfWarManager::Get(GetWorld());
 	auto HighlightEnemy = [&](const AKWUnitBase* U)
 	{
-		if (!U) return;
+		if (!U || U->IsHidden() || (FowAim && !FowAim->IsUnitVisibleToTeam(U, Hero->GetTeam()))) return;
 		const float R = FMath::Max(55.f, U->GetUnitRadius() + 26.f);
 		const FVector UL = U->GetActorLocation();
 		DrawGroundRing(D, ProjFn, UL, R, U->GetFeetLocation().Z + 9.f,
@@ -571,14 +575,35 @@ void AKWHUD::PaintWorld(FKWDraw& D)
 		}
 		case EKWUnitKind::Structure:
 		{
+			const AKWDefenseTower* Tower = Cast<AKWDefenseTower>(U);
+			const bool bFortified = Tower && Tower->IsFortifiedNoMinions();
+			const FLinearColor AmberCol = Hex(TEXT("F59E0B"));
 			const float W = 190.f, Hh = 12.f;
 			const float X = S.X - W * 0.5f, Y = S.Y - 10.f;
 			D.Chamfer(X - 4.f, Y - 20.f, W + 8.f, Hh + 24.f, 5.f, 5.f, 5.f, 5.f, FLinearColor(0.01f, 0.03f, 0.06f, 0.78f));
+			if (bFortified)
+			{
+				D.ChamferStroke(X - 4.f, Y - 20.f, W + 8.f, Hh + 24.f, 5.f, 5.f, 5.f, 5.f, WithA(AmberCol, 0.98f), 1.8f);
+			}
 			D.Rect(X, Y, W, Hh, FLinearColor(0.02f, 0.02f, 0.03f, 0.95f));
 			D.RectGradH(X, Y, W * HpPct, Hh, HpA, HpB);
 			D.Rect(X, Y, W * HpPct, 4.f, FLinearColor(1, 1, 1, 0.18f));
+			const FString FortPill = TEXT("FORTIFIED \u00B7 NO MINIONS");
+			float PillW = 0.f, PillH = 16.f, PillX = 0.f, PillY = Y + Hh + 7.f;
+			if (bFortified)
+			{
+				const FVector2f Psz = D.Measure(FortPill, ChipFont);
+				PillW = Psz.X + 14.f;
+				PillX = S.X - PillW * 0.5f;
+				D.Chamfer(PillX, PillY, PillW, PillH, 4.f, 1.5f, 4.f, 1.5f, WithA(AmberCol, 0.94f));
+				D.ChamferStroke(PillX, PillY, PillW, PillH, 4.f, 1.5f, 4.f, 1.5f, Hex(TEXT("FDE68A"), 0.90f), 1.f);
+			}
 			++D.L;
 			D.Text(FString::Printf(TEXT("%s  %s"), *U->GetDisplayName().ToString().ToUpper(), *FormatNum(U->GetHealth())), S.X, Y - 18.f, CoreFont, bFriendly ? Light : Hex(TEXT("FFC9CB")), EAlign::Center);
+			if (bFortified)
+			{
+				D.TextV(FortPill, S.X, PillY + PillH * 0.5f, ChipFont, Ink, EAlign::Center);
+			}
 			--D.L;
 			break;
 		}
@@ -716,8 +741,16 @@ void AKWHUD::PaintWorld(FKWDraw& D)
 			// status chip
 			FString Chip;
 			FLinearColor ChipC = Gold;
+			const AKWFogOfWarManager* FowWorld = AKWFogOfWarManager::Get(GetWorld());
 			if (H->IsStunned() && H->GetStunRemaining() > 0.1f) { Chip = FString::Printf(TEXT("STUN %.1fs"), H->GetStunRemaining()); ChipC = Hex(TEXT("FACC15")); }
 			else if (H->IsRecalling()) { Chip = TEXT("RECALL"); ChipC = Cyan; }
+			else if (FowWorld && bFriendly && !bSpec && FowWorld->IsUnitInStealthGrass(H))
+			{
+				const uint8 EnemyTeam = (H->GetTeam() == KWTeam::Red) ? KWTeam::Blue : KWTeam::Red;
+				const bool bConcealed = FowWorld->IsUnitHiddenInGrass(H, EnemyTeam);
+				Chip = bConcealed ? TEXT("HIDDEN") : TEXT("REVEALED");
+				ChipC = bConcealed ? Hex(TEXT("10B981")) : Hex(TEXT("F59E0B"));
+			}
 			else if (H->IsAwakened()) { Chip = TEXT("AWAKENED"); ChipC = Cyan; }
 			else if (H->IsLimitBreakActive()) { Chip = TEXT("LIMIT BREAK"); ChipC = Red; }
 			if (!Chip.IsEmpty())
@@ -734,6 +767,34 @@ void AKWHUD::PaintWorld(FKWDraw& D)
 		}
 	}
 	HeroPlates.Reset();
+
+	// Sleek bottom-center stealth grass badge when the local hero is hiding inside grass (or revealed in battle!)
+	if (ViewHero && !ViewHero->IsDead() && !IsSpectating())
+	{
+		if (const AKWFogOfWarManager* FowLocal = AKWFogOfWarManager::Get(GetWorld()))
+		{
+			if (FowLocal->IsUnitInStealthGrass(ViewHero))
+			{
+				const uint8 EnemyTeam = (ViewHero->GetTeam() == KWTeam::Red) ? KWTeam::Blue : KWTeam::Red;
+				const bool bConcealed = FowLocal->IsUnitHiddenInGrass(ViewHero, EnemyTeam);
+				const FString Label = bConcealed
+					? TEXT("HIDDEN IN STEALTH GRASS  \u00B7  ENEMIES CANNOT SEE YOU")
+					: TEXT("STEALTH REVEALED  \u00B7  VISIBLE IN BATTLE / SPOTTED");
+				const FLinearColor Accent = bConcealed ? Hex(TEXT("10B981")) : Hex(TEXT("F59E0B"));
+				const FSlateFontInfo BadgeFont = Font(TEXT("Black"), 8.5f);
+				const FVector2f Sz = D.Measure(Label, BadgeFont);
+				const float BW = Sz.X + 30.f, BH = 24.f;
+				const float BX = D.Size.X * 0.5f - BW * 0.5f;
+				const float BY = D.Size.Y - 274.f;
+				D.L = 4;
+				D.Chamfer(BX, BY, BW, BH, 7.f, 7.f, 7.f, 7.f, Hex(TEXT("061914"), 0.90f));
+				D.ChamferStroke(BX, BY, BW, BH, 7.f, 7.f, 7.f, 7.f, WithA(Accent, 0.92f), 1.4f);
+				D.L = 5;
+				D.TextV(Label, BX + BW * 0.5f, BY + BH * 0.5f, BadgeFont, bConcealed ? Hex(TEXT("6EE7B7")) : Hex(TEXT("FDE68A")), EAlign::Center);
+				D.L = 0;
+			}
+		}
+	}
 }
 
 void AKWHUD::PaintPopups(FKWDraw& D)

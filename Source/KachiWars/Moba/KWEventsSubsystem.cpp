@@ -3,6 +3,7 @@
 #include "KWGameState.h"
 #include "KWUnitBase.h"
 #include "KWHeroCharacter.h"
+#include "KWFogOfWar.h"
 #include "NiagaraSystem.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
@@ -102,6 +103,7 @@ void UKWEventsSubsystem::QueryAllies(uint8 Team, const FVector& Center, float Ra
 
 AKWUnitBase* UKWEventsSubsystem::FindNearestEnemy(uint8 Team, const FVector& Center, float Radius, EKWUnitKind KindFilter, bool bAnyKind) const
 {
+	const AKWFogOfWarManager* Fow = AKWFogOfWarManager::Get(this);
 	AKWUnitBase* Best = nullptr;
 	float BestD = Radius * Radius;
 	for (AKWUnitBase* U : Units)
@@ -111,6 +113,10 @@ AKWUnitBase* UKWEventsSubsystem::FindNearestEnemy(uint8 Team, const FVector& Cen
 			continue;
 		}
 		if (bAnyKind ? (U->GetKind() == EKWUnitKind::Structure) : (U->GetKind() != KindFilter))
+		{
+			continue;
+		}
+		if (Fow && Team <= KWTeam::Blue && !Fow->IsUnitVisibleToTeam(U, Team))
 		{
 			continue;
 		}

@@ -174,6 +174,28 @@ struct KACHIWARS_API FKWLobbyChatMessage
 	UPROPERTY(BlueprintReadOnly) uint8 Team = 255;
 };
 
+/** One replicated line in Live In-Game Chat (All Chat / Team Chat / Spectator / System). */
+USTRUCT(BlueprintType)
+struct KACHIWARS_API FKWMatchChatMessage
+{
+	GENERATED_BODY()
+
+	/** Monotonic server sequence number (0 for system/local). */
+	UPROPERTY(BlueprintReadOnly) int32 SequenceId = 0;
+	/** Authoritative player display name. */
+	UPROPERTY(BlueprintReadOnly) FString SenderName;
+	/** Short hero name (e.g. "Kachi", "Ryuji", "Seraphina"), empty for Spectator/System. */
+	UPROPERTY(BlueprintReadOnly) FString HeroName;
+	/** Sanitized chat body (max 140 chars). */
+	UPROPERTY(BlueprintReadOnly) FString Text;
+	/** 0 = Red, 1 = Blue, 2 = Spectator, 255 = System */
+	UPROPERTY(BlueprintReadOnly) uint8 Team = 255;
+	/** True = Team-only chat (delivered only to teammates + spectators); False = All Chat. */
+	UPROPERTY(BlueprintReadOnly) bool bTeamOnly = false;
+	/** Server match clock in seconds when sent. */
+	UPROPERTY(BlueprintReadOnly) float MatchTimeSeconds = 0.f;
+};
+
 /** One learnable skill (mirrors the spec §3 PACK_SKILLS rows). Usable as a DataTable row. */
 USTRUCT(BlueprintType)
 struct KACHIWARS_API FKWSkillDef : public FTableRowBase

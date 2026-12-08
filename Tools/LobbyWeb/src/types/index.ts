@@ -166,6 +166,8 @@ export interface MatchHandoffPayload {
   playerName: string;
   relayHost: string;
   dedicatedAvailable?: boolean;
+  /** True when no dedicated server was available and the player is sent to a local practice match. */
+  practiceFallback?: boolean;
   teamSize?: number;
   killLimit?: number;
   fillBots?: boolean;

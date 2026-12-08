@@ -117,6 +117,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "KW|Match") int32 TeamSize = 4;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "KW|Match") EKWAiDifficulty AiDifficulty = EKWAiDifficulty::Normal;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "KW|Match") float PlayerPassiveGold = 45.f;
+	/** Passive gold payout cadence in seconds (payouts occur every 2.0 s). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "KW|Match") float PassiveGoldInterval = 2.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "KW|Match") float FountainRegenPct = 0.15f;
 
 protected:
@@ -208,6 +210,7 @@ protected:
 	bool bLaunchedFromLobby = false;
 	bool bSpectateOption = false;
 	bool bPassive = false;
+	float PassiveGoldAccum = 0.f;
 	int32 NextLobbyPlayerId = 1;
 	TMap<int32, double> LobbyJoinTimes;
 	float PreMatchGroundZ = 0.f;

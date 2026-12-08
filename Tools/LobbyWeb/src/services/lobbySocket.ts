@@ -320,6 +320,7 @@ export class LobbySocketClient {
           typeof payload.dedicatedAvailable === 'boolean'
             ? payload.dedicatedAvailable
             : Boolean(payload.connectEndpoint && payload.connectEndpoint !== 'LOCAL_PRACTICE'),
+        practiceFallback: payload.practiceFallback === true,
         teamSize: typeof payload.teamSize === 'number' ? payload.teamSize : undefined,
         killLimit: typeof payload.killLimit === 'number' ? payload.killLimit : undefined,
         fillBots: typeof payload.fillBots === 'boolean' ? payload.fillBots : undefined,

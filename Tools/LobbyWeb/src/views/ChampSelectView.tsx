@@ -72,13 +72,14 @@ export const ChampSelectView: React.FC<ChampSelectViewProps> = ({
 
   const activeHero = getHeroById(lockedHeroId ?? selectedHeroId);
 
-  // Build full Blue (team 0) and Red (team 1) rosters filling AI bots cleanly if backend only listed humans
-  const { blueSlots, redSlots } = useMemo(() => {
+  // Build full Red (team 0, west) and Blue (team 1, east) rosters filling AI bots cleanly if backend only listed humans.
+  // Team numbers match UE (KWTeam::Red = 0, Blue = 1).
+  const { redSlots, blueSlots } = useMemo(() => {
     const size = Math.max(1, Math.min(5, session.teamSize || 5));
-    const existingBlue = session.players.filter((p) => p.team === 0);
-    const existingRed = session.players.filter((p) => p.team === 1);
+    const existingRed = session.players.filter((p) => p.team === 0);
+    const existingBlue = session.players.filter((p) => p.team === 1);
 
-    const ensureMeInTeam = (list: typeof existingBlue, team: 0 | 1) => {
+    const ensureMeInTeam = (list: typeof existingRed, team: 0 | 1) => {
       const copy = list.map((p) =>
         p.playerId === user.playerId
           ? {
@@ -98,10 +99,10 @@ export const ChampSelectView: React.FC<ChampSelectViewProps> = ({
           rank: user.rank,
         });
       }
-      const botNamesBlue = ['Kachi_Bot_Alpha', 'Aegis_Bot', 'Seraph_Bot', 'Nova_Bot', 'Volt_Bot'];
-      const botNamesRed = ['Kurogane_Bot', 'Chronos_Bot', 'Viper_Bot', 'Frost_Bot', 'Ignis_Bot'];
-      const botHeroesBlue = ['kachi', 'aegis', 'seraphina', 'nova', 'volt'];
-      const botHeroesRed = ['ryuji', 'vex', 'kage', 'freya', 'ignis'];
+      const botNamesTeam0 = ['Kachi_Bot_Alpha', 'Aegis_Bot', 'Seraph_Bot', 'Nova_Bot', 'Volt_Bot'];
+      const botNamesTeam1 = ['Kurogane_Bot', 'Chronos_Bot', 'Viper_Bot', 'Frost_Bot', 'Ignis_Bot'];
+      const botHeroesTeam0 = ['kachi', 'aegis', 'seraphina', 'nova', 'volt'];
+      const botHeroesTeam1 = ['ryuji', 'vex', 'kage', 'freya', 'ignis'];
 
       while (copy.length < size) {
         const idx = copy.length;
@@ -109,11 +110,11 @@ export const ChampSelectView: React.FC<ChampSelectViewProps> = ({
           playerId: `bot_${team}_${idx}`,
           playerName: session.fillBots
             ? team === 0
-              ? botNamesBlue[idx % botNamesBlue.length]
-              : botNamesRed[idx % botNamesRed.length]
+              ? botNamesTeam0[idx % botNamesTeam0.length]
+              : botNamesTeam1[idx % botNamesTeam1.length]
             : 'Open Slot',
           team,
-          heroId: team === 0 ? botHeroesBlue[idx % botHeroesBlue.length] : botHeroesRed[idx % botHeroesRed.length],
+          heroId: team === 0 ? botHeroesTeam0[idx % botHeroesTeam0.length] : botHeroesTeam1[idx % botHeroesTeam1.length],
           locked: session.fillBots,
           isBot: session.fillBots,
         });
@@ -122,8 +123,8 @@ export const ChampSelectView: React.FC<ChampSelectViewProps> = ({
     };
 
     return {
-      blueSlots: ensureMeInTeam(existingBlue, 0),
-      redSlots: ensureMeInTeam(existingRed, 1),
+      redSlots: ensureMeInTeam(existingRed, 0),
+      blueSlots: ensureMeInTeam(existingBlue, 1),
     };
   }, [session, user, selectedHeroId, lockedHeroId]);
 
@@ -194,12 +195,12 @@ export const ChampSelectView: React.FC<ChampSelectViewProps> = ({
         </button>
       </div>
 
-      {/* Main 3-Column Draft Layout: Blue Team | 10-Hero Grid + Preview | Red Team */}
+      {/* Main 3-Column Draft Layout: Red Team (0) | 10-Hero Grid + Preview | Blue Team (1) */}
       <div className="kw-cs-body">
-        {/* Blue Team Column */}
+        {/* Red Team Column (team 0) */}
         <div className="kw-cs-team-col">
-          <div className="kw-cs-team-head blue">BLUE TEAM</div>
-          {blueSlots.map((slot) => {
+          <div className="kw-cs-team-head red side-left">RED TEAM</div>
+          {redSlots.map((slot) => {
             const h = getHeroById(slot.heroId);
             const isMe = slot.playerId === user.playerId;
             return (
@@ -212,7 +213,7 @@ export const ChampSelectView: React.FC<ChampSelectViewProps> = ({
                   <div style={{ fontSize: 12.5, fontWeight: 700, color: isMe ? 'var(--gold)' : '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {slot.playerName} {isMe ? '(YOU)' : ''}
                   </div>
-                  <div style={{ fontSize: 11, color: 'var(--cyan)' }}>{h.name}</div>
+                  <div style={{ fontSize: 11, color: '#fb7185' }}>{h.name}</div>
                   <div style={{ fontSize: 10, color: slot.locked ? '#34d399' : 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
                     {slot.locked ? 'LOCKED IN' : slot.isBot ? 'AI READY' : 'PICKING...'}
                   </div>
@@ -375,10 +376,10 @@ export const ChampSelectView: React.FC<ChampSelectViewProps> = ({
           </div>
         </div>
 
-        {/* Red Team Column */}
+        {/* Blue Team Column (team 1) */}
         <div className="kw-cs-team-col">
-          <div className="kw-cs-team-head red">RED TEAM</div>
-          {redSlots.map((slot) => {
+          <div className="kw-cs-team-head blue side-right">BLUE TEAM</div>
+          {blueSlots.map((slot) => {
             const h = getHeroById(slot.heroId);
             const isMe = slot.playerId === user.playerId;
             return (
@@ -392,12 +393,12 @@ export const ChampSelectView: React.FC<ChampSelectViewProps> = ({
                   <div style={{ fontSize: 12.5, fontWeight: 700, color: isMe ? 'var(--gold)' : '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {isMe ? '(YOU) ' : ''}{slot.playerName}
                   </div>
-                  <div style={{ fontSize: 11, color: '#fb7185' }}>{h.name}</div>
+                  <div style={{ fontSize: 11, color: 'var(--cyan)' }}>{h.name}</div>
                   <div style={{ fontSize: 10, color: slot.locked ? '#34d399' : 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
                     {slot.locked ? 'LOCKED IN' : slot.isBot ? 'AI READY' : 'PICKING...'}
                   </div>
                 </div>
-                {slot.locked ? <Shield size={14} color="#fb7185" /> : <Swords size={14} color="var(--text-muted)" />}
+                {slot.locked ? <Shield size={14} color="var(--cyan)" /> : <Swords size={14} color="var(--text-muted)" />}
               </div>
             );
           })}

@@ -26,6 +26,19 @@ struct KACHIWARS_API FKWContainmentPit
 	float RadiusCm = 1100.f;
 };
 
+/** Replicated stealth grass / bush zone (conceals heroes inside from enemies outside until spotted or fighting in battle). */
+USTRUCT(BlueprintType)
+struct KACHIWARS_API FKWStealthGrassZone
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "KW|FogOfWar")
+	FVector2D Center = FVector2D::ZeroVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "KW|FogOfWar")
+	float RadiusCm = 350.f;
+};
+
 /**
  * Deployable cyber surveillance ward (Observer Ward Cam / True-Sight Sentry).
  * Grants 360-degree vision (respecting high-ground LOS & pit containment from its placement elevation)
@@ -124,6 +137,25 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|FogOfWar")
 	void AddContainmentPit(const FVector& Center, float RadiusCm);
 
+	/** Register a Stealth Grass / Bush hiding zone (conceals heroes until shared bush, True Sight, or battle reveal). */
+	UFUNCTION(BlueprintCallable, Category = "KW|FogOfWar")
+	void AddStealthGrassZone(const FVector& Center, float RadiusCm = 350.f);
+
+	/** Index of the Stealth Grass zone containing WorldLoc (or INDEX_NONE). */
+	UFUNCTION(BlueprintCallable, Category = "KW|FogOfWar")
+	int32 FindGrassZoneAt(const FVector& WorldLoc) const;
+
+	/** True if Unit is currently standing inside any Stealth Grass zone. */
+	bool IsUnitInStealthGrass(const class AKWUnitBase* Unit) const;
+
+	/** True if Unit is concealed inside Stealth Grass from ViewerTeam (false if shared bush, True Sight, or battle-revealed). */
+	bool IsUnitHiddenInGrass(const class AKWUnitBase* Unit, uint8 ViewerTeam) const;
+
+	/** Master visibility query for ViewerTeam: combines Fog of War, Stealth Grass hiding, shared bush, True Sight, and Battle Reveal. */
+	bool IsUnitVisibleToTeam(const class AKWUnitBase* Unit, uint8 ViewerTeam) const;
+
+	const TArray<FKWStealthGrassZone>& GetGrassZones() const { return ReplicatedGrassZones; }
+
 	/** Spawn and register a cyber Vision Ward (snapped to ground) for Team at Location. */
 	UFUNCTION(BlueprintCallable, Category = "KW|FogOfWar")
 	AKWVisionWard* SpawnWard(uint8 Team, const FVector& Location, bool bTrueSight = false);
@@ -171,11 +203,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "KW|FogOfWar")
 	float UpdateInterval = 0.10f;
 
-	/** Vision radii in cm per unit type. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "KW|FogOfWar") float HeroVisionRadiusCm = 1400.f;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "KW|FogOfWar") float MinionVisionRadiusCm = 850.f;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "KW|FogOfWar") float TowerVisionRadiusCm = 1500.f;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "KW|FogOfWar") float CoreVisionRadiusCm = 1600.f;
+	/** Vision radii in cm per unit type (replicated so clients match server Fog & targeting bounds on Skybridge & 3-Lane). */
+	UPROPERTY(ReplicatedUsing = OnRep_VisionRadii, EditAnywhere, BlueprintReadWrite, Category = "KW|FogOfWar") float HeroVisionRadiusCm = 1400.f;
+	UPROPERTY(ReplicatedUsing = OnRep_VisionRadii, EditAnywhere, BlueprintReadWrite, Category = "KW|FogOfWar") float MinionVisionRadiusCm = 850.f;
+	UPROPERTY(ReplicatedUsing = OnRep_VisionRadii, EditAnywhere, BlueprintReadWrite, Category = "KW|FogOfWar") float TowerVisionRadiusCm = 1500.f;
+	UPROPERTY(ReplicatedUsing = OnRep_VisionRadii, EditAnywhere, BlueprintReadWrite, Category = "KW|FogOfWar") float CoreVisionRadiusCm = 1600.f;
 
 	/** Recorded Boss Containment Pit bounding boxes (synced with ReplicatedPits). */
 	TArray<FBox2D> PitZones;
@@ -187,6 +219,8 @@ public:
 protected:
 	UFUNCTION() void OnRep_Bounds();
 	UFUNCTION() void OnRep_Pits();
+	UFUNCTION() void OnRep_GrassZones();
+	UFUNCTION() void OnRep_VisionRadii();
 
 	void EnsureBuffersAllocated();
 	void BakeHeightGrid();
@@ -213,6 +247,9 @@ protected:
 
 	UPROPERTY(ReplicatedUsing = OnRep_Pits)
 	TArray<FKWContainmentPit> ReplicatedPits;
+
+	UPROPERTY(ReplicatedUsing = OnRep_GrassZones)
+	TArray<FKWStealthGrassZone> ReplicatedGrassZones;
 
 	/** 128x128 baked static terrain elevation (cm). */
 	TArray<float> HeightGrid;

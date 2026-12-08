@@ -12,7 +12,7 @@
 // decluttered hero plates, popup stacking. Paint cost is logged every 10 s ("KWHUD: paint avg=...").
 // All coordinates are in a 1080-unit-tall reference space; the widget geometry carries the DPI / resolution scale.
 //
-// Test flags (command line): -KWUIShow=scoreboard|shop|end|dead|boss (force a panel open for screenshots), -KWUINoHud (hide HUD).
+// Test flags (command line): -KWUIShow=scoreboard|shop|end|dead|boss|menu_lan|menu_online|menu_arena (force a panel open for screenshots), -KWUINoHud (hide HUD).
 #pragma once
 
 #include "CoreMinimal.h"
@@ -277,7 +277,11 @@ protected:
 	int32 MenuMapIndex = 0; // 0 = Classic Coliseum (L_Arena), 1 = 3-Lane Cyber Rift (L_Arena_3Lane), 2 = Skybridge ARAM (L_Arena_Skybridge)
 	EKWAiDifficulty MenuAiDifficulty = EKWAiDifficulty::Normal;
 	bool MenuFillBots = true;
-	int32 MenuModeTab = 0; // 0 = Local Solo, 1 = LAN Multiplayer, 2 = Online Multiplayer
+	int32 MenuModeTab = 0; // 0 = Local Solo, 1 = LAN Multiplayer, 2 = Online Multiplayer, 3 = Kachi Arena (browser brawl, FKWArenaLauncher)
+	FString MenuArenaStatus; // last Kachi Arena launch result shown under the arena buttons
+	double MenuArenaStatusTime = -1000.0;
+	bool bMenuArenaStatusError = false;
+	bool bMenuArenaLaunchPending = false; // Wasm: navigation deferred so the matchmaking /leave request can leave the page first
 	int32 MenuLanPreferredTeam = -1; // -1 = Auto, 0 = Red, 1 = Blue, 2 = Spectator
 	FString LanIpInput = TEXT("127.0.0.1");
 	bool bLanIpFocused = false;
@@ -380,7 +384,9 @@ protected:
 	FBox2f OptVidFpsRects[4];
 
 	// ---- menu / pause / end-screen hit rects ----
-	FBox2f MenuModeTabRects[3];
+	FBox2f MenuModeTabRects[4];
+	FBox2f MenuArenaPlayRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f MenuArenaHostRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f MenuOnlineFindMatchRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f MenuOnlineHostRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f MenuOnlineServerRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);

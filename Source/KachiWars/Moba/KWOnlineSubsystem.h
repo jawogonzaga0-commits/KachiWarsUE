@@ -258,8 +258,13 @@ private:
 	int32 MatchmakingTargetCount = 2;
 	float MatchmakingElapsedSec = 0.f;
 	double MatchmakingQueueStartWallTime = 0.0;
-	float MatchmakingPollAccumulator = 0.f;
+	// Wall-clock time (FPlatformTime::Seconds) of the last /status poll. The FTSTicker delegate receives the
+	// frame DeltaTime, not the time since its previous call, so poll pacing must use the wall clock.
+	double LastMatchmakingPollWallTime = 0.0;
 	int32 MatchmakingConsecutiveFailures = 0;
+	// Wall-clock time of the first consecutive 'matched' reply whose room this client cannot reach (0 = none).
+	// The server keeps returning the same record, so after a grace period the client leaves and reports an error.
+	double MatchmakingUnreachableSinceWallTime = 0.0;
 	FString MatchmakingStatusText;
 	TWeakObjectPtr<UWorld> MatchmakingWorld;
 	FName MatchmakingClassId = TEXT("kachi");

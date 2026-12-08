@@ -120,6 +120,43 @@ docker compose -f docker-compose.simso.yml --profile dedicated up -d --build
 rsync -avz --delete Tools/OnlineServer/wasm-dist/ simso@100.84.133.34:/opt/kachiwars/Tools/OnlineServer/wasm-dist/
 ```
 
+### Deploying Kachi Arena to the static `www.pcworth.com/kachiwar/` web root
+
+The live `/kachiwar/` web root is static files; the game API and WebSockets run on `https://game.pcworth.com`.
+`update_pcworth_kachiwar.sh` deploys Blu's Kachi Arena Three.js client to `<webroot>/arena`
+(`https://www.pcworth.com/kachiwar/arena/`) in the same run as the UE Wasm bundle.
+
+1. Build and zip the client on Windows (slow, the zip is about 200 MB):
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File Tools\OnlineServer\package_kachiarena_web.ps1 -Version 1.3.3
+   ```
+   This runs `npm ci` (if needed) and `npm run build -w client` in `Tools/KachiArena`, checks `client/dist`,
+   and writes `Builds/KachiArena_Web_v<ver>.zip` (prints size and SHA256). Upload it to the GitHub release
+   `v<ver>-wasm`, next to `KachiWars_Wasm_v<ver>.zip`.
+2. On the web host:
+   ```bash
+   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar                       # arena zip from the same release
+   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar <wasm.zip> <arena.zip|client/dist folder|URL>
+   ARENA_WS_URL=wss://game.pcworth.com/kachiwar/arena/ws bash update_pcworth_kachiwar.sh ...
+   SKIP_ARENA=1 bash update_pcworth_kachiwar.sh ...                                 # leave arena/ untouched
+   ```
+   The arena is validated before anything changes, staged in `arena.new`, and swapped in
+   (`arena` -> `arena.old` -> removed). Running it twice is safe and never creates `arena/arena`.
+3. Purge Cloudflare: `/kachiwar/arena/`, `/kachiwar/arena/index.html`, `/kachiwar/arena/ka-config.js`
+   (the hashed `assets/index-*.js` files need no purge).
+
+**`arena/ka-config.js`.** A static web root has no page-relative `./ws`, so the script writes
+`arena/ka-config.js`, which sets `window.KACHI_SERVER` to `ARENA_WS_URL` (default
+`wss://game.pcworth.com/kachiwar/arena/ws`). It also adds `<script src="./ka-config.js"></script>` before the module
+script in `arena/index.html`. An existing `ka-config.js` is always kept; set `ARENA_REWRITE_CONFIG=1` to regenerate it.
+`?ws=` / `?server=` on the page URL still override it for testing.
+
+**Server requirement.** `game.pcworth.com` must run the current `server.mjs` with `arena_bridge.mjs`, and it must accept
+the arena WebSocket at the URL in `ka-config.js`. With `BASE_PATH=/kachiwar` it serves both `/kachiwar/arena/ws` and `/arena/ws`.
+With no `BASE_PATH` only `/arena/ws` exists, so set `ARENA_WS_URL=wss://game.pcworth.com/arena/ws`.
+Check it with `curl -s https://game.pcworth.com/api/health` (look for `arenaWsPath` / `arenaWsPaths`).
+Any proxy in front of it (Caddy Option A/B, nginx, Cloudflare WebSockets ON) must pass `/kachiwar/arena/ws` through.
+
 ---
 
 ## 3. 1-Command Native Ubuntu/Debian Setup (`deploy_public_server.sh`)

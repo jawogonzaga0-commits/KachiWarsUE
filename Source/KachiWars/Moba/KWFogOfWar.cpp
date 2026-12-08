@@ -404,6 +404,11 @@ void AKWFogOfWarManager::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 	DOREPLIFETIME(AKWFogOfWarManager, ArenaMin);
 	DOREPLIFETIME(AKWFogOfWarManager, ArenaMax);
 	DOREPLIFETIME(AKWFogOfWarManager, ReplicatedPits);
+	DOREPLIFETIME(AKWFogOfWarManager, ReplicatedGrassZones);
+	DOREPLIFETIME(AKWFogOfWarManager, HeroVisionRadiusCm);
+	DOREPLIFETIME(AKWFogOfWarManager, MinionVisionRadiusCm);
+	DOREPLIFETIME(AKWFogOfWarManager, TowerVisionRadiusCm);
+	DOREPLIFETIME(AKWFogOfWarManager, CoreVisionRadiusCm);
 }
 
 AKWFogOfWarManager* AKWFogOfWarManager::Get(const UObject* WorldContext)
@@ -447,8 +452,9 @@ void AKWFogOfWarManager::BeginPlay()
 			RegisterWard(*It);
 		}
 
-		// Auto-configure bounds from KW.CameraBounds markers if InitBounds wasn't called yet
-		if (!bBoundsInitialized)
+		// Auto-configure bounds from KW.CameraBounds markers on authority if InitBounds wasn't called yet
+		// (remote clients receive exact ArenaMin/ArenaMax via replication + OnRep_Bounds so grid cells stay aligned)
+		if (!bBoundsInitialized && HasAuthority())
 		{
 			FKWArenaMarkers Markers;
 			Markers.Gather(World);
@@ -470,6 +476,17 @@ void AKWFogOfWarManager::BeginPlay()
 				for (const FVector& BossPt : BossMarkers)
 				{
 					AddContainmentPit(BossPt, 1050.f);
+				}
+			}
+
+			// Auto-register any KW.Bush.* stealth grass markers present in the map
+			if (HasAuthority() && ReplicatedGrassZones.Num() == 0)
+			{
+				TArray<FVector> BushMarkers;
+				Markers.GetPrefixed(TEXT("KW.Bush."), BushMarkers);
+				for (const FVector& BushPt : BushMarkers)
+				{
+					AddStealthGrassZone(BushPt, 350.f);
 				}
 			}
 		}
@@ -539,6 +556,170 @@ void AKWFogOfWarManager::OnRep_Pits()
 	}
 	RebuildPitGrid();
 	UpdateVisibility();
+}
+
+void AKWFogOfWarManager::OnRep_GrassZones()
+{
+	UpdateVisibility();
+}
+
+void AKWFogOfWarManager::OnRep_VisionRadii()
+{
+	UpdateVisibility();
+}
+
+void AKWFogOfWarManager::AddStealthGrassZone(const FVector& Center, float RadiusCm)
+{
+	const float SafeRadius = FMath::Max(120.f, RadiusCm);
+	const FVector2D Center2D(Center.X, Center.Y);
+	for (FKWStealthGrassZone& Existing : ReplicatedGrassZones)
+	{
+		if (FVector2D::DistSquared(Existing.Center, Center2D) <= 180.f * 180.f)
+		{
+			Existing.Center = Center2D;
+			Existing.RadiusCm = SafeRadius;
+			return;
+		}
+	}
+	FKWStealthGrassZone Zone;
+	Zone.Center = Center2D;
+	Zone.RadiusCm = SafeRadius;
+	ReplicatedGrassZones.Add(Zone);
+}
+
+int32 AKWFogOfWarManager::FindGrassZoneAt(const FVector& WorldLoc) const
+{
+	const FVector2D XY(WorldLoc.X, WorldLoc.Y);
+	for (int32 i = 0; i < ReplicatedGrassZones.Num(); ++i)
+	{
+		const FKWStealthGrassZone& Z = ReplicatedGrassZones[i];
+		if (FVector2D::DistSquared(XY, Z.Center) <= Z.RadiusCm * Z.RadiusCm)
+		{
+			return i;
+		}
+	}
+	return INDEX_NONE;
+}
+
+bool AKWFogOfWarManager::IsUnitInStealthGrass(const AKWUnitBase* Unit) const
+{
+	return Unit && Unit->IsTargetable() && FindGrassZoneAt(Unit->GetActorLocation()) != INDEX_NONE;
+}
+
+bool AKWFogOfWarManager::IsUnitHiddenInGrass(const AKWUnitBase* Unit, uint8 ViewerTeam) const
+{
+	if (!Unit || !Unit->IsTargetable() || ViewerTeam > KWTeam::Blue || Unit->GetTeam() == ViewerTeam)
+	{
+		return false;
+	}
+	// Only heroes and minions can hide inside stealth grass
+	const EKWUnitKind Kind = Unit->GetKind();
+	if (Kind != EKWUnitKind::Hero && Kind != EKWUnitKind::Minion)
+	{
+		return false;
+	}
+	const FVector UnitLoc = Unit->GetActorLocation();
+	const int32 GrassIdx = FindGrassZoneAt(UnitLoc);
+	if (GrassIdx == INDEX_NONE)
+	{
+		return false;
+	}
+	// Fighting in battle (attacking, casting a skill, or clashing) immediately breaks grass stealth!
+	if (Unit->IsBattleRevealed())
+	{
+		return false;
+	}
+	// True Sight (allied tower or sentry ward) reveals hidden enemies in grass
+	if (HasTrueSightAt(ViewerTeam, UnitLoc))
+	{
+		return false;
+	}
+	// Shared bush vision OR very close bump sight (280 cm) reveals enemies inside the same grass patch
+	constexpr float BumpRevealSq = 280.f * 280.f;
+	if (const UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+	{
+		for (const TObjectPtr<AKWUnitBase>& AllyPtr : Events->GetUnits())
+		{
+			const AKWUnitBase* Ally = AllyPtr.Get();
+			if (!Ally || Ally->GetTeam() != ViewerTeam || !Ally->IsTargetable())
+			{
+				continue;
+			}
+			const EKWUnitKind AK = Ally->GetKind();
+			if (AK != EKWUnitKind::Hero && AK != EKWUnitKind::Minion)
+			{
+				continue;
+			}
+			const FVector AllyLoc = Ally->GetActorLocation();
+			if (FindGrassZoneAt(AllyLoc) == GrassIdx || FVector::DistSquared2D(AllyLoc, UnitLoc) <= BumpRevealSq)
+			{
+				return false;
+			}
+		}
+	}
+	// Allied Vision Ward placed inside the same grass patch reveals everyone hiding in it
+	for (const TWeakObjectPtr<AKWVisionWard>& WardPtr : ActiveWards)
+	{
+		const AKWVisionWard* Ward = WardPtr.Get();
+		if (Ward && !Ward->IsActorBeingDestroyed() && Ward->TeamId == ViewerTeam && FindGrassZoneAt(Ward->GetActorLocation()) == GrassIdx)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool AKWFogOfWarManager::IsUnitVisibleToTeam(const AKWUnitBase* Unit, uint8 ViewerTeam) const
+{
+	if (!Unit || ViewerTeam > KWTeam::Blue)
+	{
+		return true;
+	}
+	const EKWUnitKind Kind = Unit->GetKind();
+	if (Kind == EKWUnitKind::Structure || Kind == EKWUnitKind::Pillar || Unit->GetTeam() == ViewerTeam)
+	{
+		return true;
+	}
+	const FVector UnitLoc = Unit->GetActorLocation();
+	const bool bInVision = IsWorldPointVisible(ViewerTeam, UnitLoc);
+
+	// Battle visibility: enemies actively fighting become immediately visible when seen in battle
+	// (breaks stealth grass AND reveals combatants within 24 m battle-sight of any allied unit/structure/ward)
+	if (Unit->IsBattleRevealed())
+	{
+		if (bInVision)
+		{
+			return true;
+		}
+		constexpr float BattleSightSq = 2400.f * 2400.f;
+		if (const UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		{
+			for (const TObjectPtr<AKWUnitBase>& AllyPtr : Events->GetUnits())
+			{
+				const AKWUnitBase* Ally = AllyPtr.Get();
+				if (Ally && Ally->GetTeam() == ViewerTeam && Ally->IsTargetable() &&
+					FVector::DistSquared2D(Ally->GetActorLocation(), UnitLoc) <= BattleSightSq)
+				{
+					return true;
+				}
+			}
+		}
+		for (const TWeakObjectPtr<AKWVisionWard>& WardPtr : ActiveWards)
+		{
+			const AKWVisionWard* Ward = WardPtr.Get();
+			if (Ward && !Ward->IsActorBeingDestroyed() && Ward->TeamId == ViewerTeam &&
+				FVector::DistSquared2D(Ward->GetActorLocation(), UnitLoc) <= BattleSightSq)
+			{
+				return true;
+			}
+		}
+	}
+
+	if (!bInVision)
+	{
+		return false;
+	}
+	return !IsUnitHiddenInGrass(Unit, ViewerTeam);
 }
 
 void AKWFogOfWarManager::InitBounds(FVector2D InMin, FVector2D InMax)
@@ -783,8 +964,10 @@ void AKWFogOfWarManager::SetupFogTextureAndOverlay()
 			FogOverlayMid->SetTextureParameterValue(TEXT("FogTex"), FogTexture);
 			FogOverlayMid->SetTextureParameterValue(TEXT("FogTexture"), FogTexture);
 			FogOverlayMid->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.f, 1.f, 1.f, 1.f));
-			FogOverlayMid->SetScalarParameterValue(TEXT("Opacity"), 0.92f);
-			FogOverlayMid->SetScalarParameterValue(TEXT("Roughness"), 0.95f);
+			FogOverlayMid->SetScalarParameterValue(TEXT("Opacity"), 1.0f);
+			FogOverlayMid->SetScalarParameterValue(TEXT("Roughness"), 1.0f);
+			FogOverlayMid->SetScalarParameterValue(TEXT("Metallic"), 0.0f);
+			FogOverlayMid->SetScalarParameterValue(TEXT("Specular"), 0.0f);
 			FogOverlayMid->SetScalarParameterValue(TEXT("EmissiveStrength"), 0.0f);
 		}
 	}
@@ -1208,11 +1391,21 @@ void AKWFogOfWarManager::UpdateLocalActorVisibility(uint8 LocalTeam, bool bRevea
 			if (!bFogCullable)
 			{
 				SetActorFogHidden(U, false);
+				if (Kind == EKWUnitKind::Hero && U->GetTeam() == LocalTeam && LocalTeam <= KWTeam::Blue)
+				{
+					const uint8 EnemyTeam = (LocalTeam == KWTeam::Red) ? KWTeam::Blue : KWTeam::Red;
+					const bool bConcealed = !bRevealAll && IsUnitHiddenInGrass(U, EnemyTeam);
+					U->SetStealthGrassRingActive(bConcealed);
+				}
 				continue;
 			}
 
-			const bool bVisible = bRevealAll || IsWorldPointVisible(LocalTeam, U->GetActorLocation());
+			const bool bVisible = bRevealAll || IsUnitVisibleToTeam(U, LocalTeam);
 			SetActorFogHidden(U, !bVisible);
+			if (Kind == EKWUnitKind::Hero)
+			{
+				U->SetStealthGrassRingActive(false);
+			}
 		}
 	}
 
@@ -1389,20 +1582,21 @@ void AKWFogOfWarManager::UploadFogTexture()
 			float FogOpacity = 0.f;
 			if (VisNorm <= ShroudNorm)
 			{
-				// Unexplored (228) -> Explored Shroud (132)
-				FogOpacity = FMath::Lerp(228.f, 132.f, VisNorm * InvShroudNorm);
+				// Dota 2 / LoL heavy dark Fog of War: Unexplored (248 = 97% pitch-dark) -> Explored Shroud (204 = 80% deep shadow)
+				FogOpacity = FMath::Lerp(248.f, 204.f, VisNorm * InvShroudNorm);
 			}
 			else
 			{
-				// Explored Shroud (132) -> Currently Visible (0)
-				FogOpacity = FMath::Lerp(132.f, 0.f, (VisNorm - ShroudNorm) * InvVisSpan);
+				// Explored Shroud (204) -> Currently Visible (0) with crisp vision-circle edge
+				const float EdgeT = FMath::Pow(FMath::Clamp((VisNorm - ShroudNorm) * InvVisSpan, 0.f, 1.f), 0.85f);
+				FogOpacity = FMath::Lerp(204.f, 0.f, EdgeT);
 			}
 
 			const int32 PIdx = (Y0 + GX) * 4;
-			// PF_B8G8R8A8: midnight cyberpunk twilight shadow RGB (8, 16, 30) + fog opacity in A
-			Pixels[PIdx + 0] = 30; // B
-			Pixels[PIdx + 1] = 16; // G
-			Pixels[PIdx + 2] = 8;  // R
+			// PF_B8G8R8A8: deep Dota 2 / LoL midnight ink-navy RGB (2, 5, 12) + heavy fog opacity in A
+			Pixels[PIdx + 0] = 12; // B
+			Pixels[PIdx + 1] = 5;  // G
+			Pixels[PIdx + 2] = 2;  // R
 			Pixels[PIdx + 3] = (uint8)FMath::Clamp(FMath::RoundToInt(FogOpacity), 0, 255); // A
 		}
 	}

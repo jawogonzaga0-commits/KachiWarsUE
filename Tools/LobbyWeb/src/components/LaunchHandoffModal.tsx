@@ -1,5 +1,5 @@
 import React from 'react';
-import { Cpu, Play, ShieldCheck, Swords } from 'lucide-react';
+import { AlertTriangle, Cpu, Play, ShieldCheck, Swords } from 'lucide-react';
 import { getHeroById } from '../data/heroes';
 import { formatMapName } from '../data/maps';
 import type { MatchHandoffPayload } from '../types';
@@ -19,6 +19,9 @@ export const LaunchHandoffModal: React.FC<LaunchHandoffModalProps> = ({
     payload.dedicatedAvailable !== false &&
     Boolean(payload.connectEndpoint) &&
     payload.connectEndpoint !== 'LOCAL_PRACTICE';
+  const isPracticeFallback = payload.practiceFallback === true;
+  // Team numbers match UE (KWTeam::Red = 0, Blue = 1).
+  const teamLabel = payload.team === 1 ? 'BLUE' : 'RED';
 
   return (
     <div className="kw-modal-backdrop" role="dialog" aria-modal="true" aria-label="Launching Arena">
@@ -77,9 +80,38 @@ export const LaunchHandoffModal: React.FC<LaunchHandoffModalProps> = ({
             <ShieldCheck size={11} /> {isDedicated ? 'DEDICATED SERVER' : 'SOLO / LOCAL ARENA'}
           </span>
           <span className="kw-tag">
-            <Cpu size={11} /> TEAM {payload.team === 1 ? 'RED' : 'BLUE'}
+            <Cpu size={11} /> TEAM {teamLabel}
           </span>
         </div>
+
+        {isPracticeFallback && (
+          <div
+            role="alert"
+            style={{
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: 10,
+              textAlign: 'left',
+              margin: '0 0 16px',
+              padding: '10px 12px',
+              borderRadius: 10,
+              border: '1px solid rgba(251, 191, 36, 0.55)',
+              background: 'rgba(251, 191, 36, 0.12)',
+              color: '#fde68a',
+              fontSize: 12.5,
+              lineHeight: 1.45,
+            }}
+          >
+            <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: 1 }} />
+            <div>
+              <strong style={{ display: 'block', letterSpacing: '0.06em', color: '#fbbf24' }}>
+                LOCAL PRACTICE MATCH
+              </strong>
+              No online game server is available right now, so you are starting a local practice match
+              against bots. Other players from this lobby will not be in your game.
+            </div>
+          </div>
+        )}
 
         <p style={{ margin: '0 0 20px', fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
           Match session signed &amp; saved to <code style={{ color: 'var(--cyan)' }}>kw_active_match</code>.

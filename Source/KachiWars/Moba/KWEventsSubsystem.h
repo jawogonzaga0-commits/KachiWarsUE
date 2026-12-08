@@ -23,6 +23,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FKWOnScoreChanged, int32, RedScore,
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FKWOnMatchEnd, int32, WinningTeam, const FString&, Reason);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FKWOnSkillCast, AKWHeroCharacter*, Hero, EKWSkillSlot, Slot);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FKWOnToast, const FText&, Message);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FKWOnMatchChat, const FKWMatchChatMessage&, Message);
 
 UCLASS()
 class KACHIWARS_API UKWEventsSubsystem : public UWorldSubsystem
@@ -51,6 +52,7 @@ public:
 	UPROPERTY(BlueprintAssignable) FKWOnMatchEnd OnMatchEnd;
 	UPROPERTY(BlueprintAssignable) FKWOnSkillCast OnSkillCast;
 	UPROPERTY(BlueprintAssignable) FKWOnToast OnToast;
+	UPROPERTY(BlueprintAssignable) FKWOnMatchChat OnMatchChat;
 
 	void Toast(const FText& Message) { OnToast.Broadcast(Message); }
 	/** Broadcast damage/heal popup locally and relay to LAN clients when running on a listen/dedicated server. */

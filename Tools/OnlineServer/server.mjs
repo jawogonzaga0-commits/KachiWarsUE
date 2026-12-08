@@ -159,7 +159,19 @@ const DEDICATED_BOOT_GRACE_MS = clampInt(
 const MATCHMAKING_AUTO_START_SEC = clampInt(process.env.MATCHMAKING_AUTO_START_SEC, 6, 1, 300);
 const MATCHMAKING_CHAMP_POP_MS = clampInt(process.env.MATCHMAKING_CHAMP_POP_MS, 1500, 100, 15_000);
 const CHAMP_SELECT_DURATION_MS = clampInt(process.env.CHAMP_SELECT_DURATION_MS, 30_000, 5_000, 120_000);
-const MATCHMAKING_STALE_MS = clampInt(process.env.MATCHMAKING_STALE_MS, 90_000, 15_000, 600_000);
+// Legacy (UE) queuers on a server with no Dedicated capability wait this long for someone to host an open
+// lobby; after that /status answers status 'unavailable' and drops the entry.
+const MATCHMAKING_NO_DEDI_WAIT_SEC = clampInt(process.env.MATCHMAKING_NO_DEDI_WAIT_SEC, 30, 5, 600);
+// Both clients poll /status every ~1.5 s, so 8 s is about 5 missed polls (ghost entries after a tab close or quit).
+const MATCHMAKING_STALE_MS = clampInt(process.env.MATCHMAKING_STALE_MS, 8_000, 3_000, 600_000);
+// Legacy (UE) entries get a longer window: the Wasm build polls from the browser main loop, which pauses
+// in a hidden tab, so a player who switches tabs while queued must not be dropped after a few seconds.
+const MATCHMAKING_LEGACY_STALE_MS = clampInt(
+  process.env.MATCHMAKING_LEGACY_STALE_MS,
+  Math.max(30_000, MATCHMAKING_STALE_MS),
+  MATCHMAKING_STALE_MS,
+  600_000
+);
 const MATCHMAKING_MATCHED_TTL_MS = 60_000;
 const MAX_BODY_BYTES = 131_072;
 
@@ -1618,6 +1630,7 @@ async function createDedicatedRoom({
       _spawnedPort: null,
       _bootGraceUntil: 0,
       _relayTarget: relayTarget,
+      _reservations: existingRoom ? existingRoom._reservations : undefined,
     };
     rooms.set(roomId, room);
     return { ok: true, room };
@@ -1722,14 +1735,79 @@ function getBucketPlayers(bucketKey) {
   return list;
 }
 
-function findCompatibleLobbyRoom({ mapName, teamSize }) {
+// Queue size shown to a queued player. Without a dedicated server UE and LobbyWeb entries share a bucket
+// but can never be matched together, so only entries of the same kind are counted.
+function getQueueCountForEntry(entry) {
+  const bucket = getBucketPlayers(entry.bucketKey);
+  if (isDedicatedCapable()) return bucket.length;
+  return bucket.filter((e) => Boolean(e.useChampSelect) === Boolean(entry.useChampSelect)).length;
+}
+
+// Open-room slot reservations: a slot handed out by matchmaking stays taken until the host's heartbeat
+// reports the player (or the reservation expires), so a room cannot be overfilled between heartbeats.
+const ROOM_RESERVATION_TTL_MS = 30_000;
+
+function roomReservedSlots(room) {
+  if (!room || !room._reservations) return 0;
+  const now = Date.now();
+  for (const [pid, exp] of room._reservations) {
+    if (now >= exp) room._reservations.delete(pid);
+  }
+  return room._reservations.size;
+}
+
+function roomFreeSlots(room) {
+  if (!room) return 0;
+  return Math.max(0, room.maxPlayers - room.playerCount - roomReservedSlots(room));
+}
+
+function reserveRoomSlot(room, playerId) {
+  if (!room || !playerId) return;
+  if (!room._reservations) room._reservations = new Map();
+  room._reservations.set(playerId, Date.now() + ROOM_RESERVATION_TTL_MS);
+}
+
+function releaseRoomReservations(room, count) {
+  if (!room || !room._reservations || count <= 0) return;
+  // Map keeps insertion order, so this releases the oldest reservations first
+  for (const pid of [...room._reservations.keys()].slice(0, count)) room._reservations.delete(pid);
+}
+
+function getEntryProtocolVersion(entry) {
+  const v = Number(entry && entry.protocolVersion);
+  return Number.isFinite(v) && v > 0 ? v : PROTOCOL_VERSION;
+}
+
+// Can a legacy queue entry (or join request) with this protocol / dedicated requirement use this room?
+// Rooms owned by an active champ-select match are token-gated for that match's players only.
+function roomAcceptsQueueEntry(room, { protocolVersion = PROTOCOL_VERSION, requireDedicated = false } = {}) {
+  if (!room) return false;
+  if (Number(room.protocolVersion) !== Number(protocolVersion)) return false;
+  if (requireDedicated && (!room.isDedicated || !room._relayTarget)) return false;
+  if (room.matchId && activeMatches.has(room.matchId)) return false;
+  return true;
+}
+
+// A legacy entry can get a freshly allocated Dedicated Server only when this server can allocate one
+// and the entry runs the same protocol as the server's own dedicated build.
+function canAllocateDedicatedForEntry(entry) {
+  return isDedicatedCapable() && getEntryProtocolVersion(entry) === PROTOCOL_VERSION;
+}
+
+function findCompatibleLobbyRoom({
+  mapName,
+  teamSize,
+  protocolVersion = PROTOCOL_VERSION,
+  requireDedicated = false,
+}) {
   const cleanMap = extractShortMapName(mapName || 'L_Arena');
   const candidates = [];
   for (const room of rooms.values()) {
     if (String(room.phase || '').toUpperCase() !== 'LOBBY') continue;
     if (room.mapName !== cleanMap) continue;
     if (room.teamSize !== teamSize) continue;
-    if (room.playerCount >= room.maxPlayers) continue;
+    if (!roomAcceptsQueueEntry(room, { protocolVersion, requireDedicated })) continue;
+    if (roomFreeSlots(room) <= 0) continue;
     candidates.push(room);
   }
   if (candidates.length === 0) return null;
@@ -1745,15 +1823,39 @@ function assignMatchedPlayers(entries, room, message) {
   if (!entries || entries.length === 0 || !room) return 0;
   const now = Date.now();
   const matchedCount = entries.length;
+  // Must equal the dedicated server's -KWMatchId so its PreLogin accepts the signed KWToken.
+  const signMatchId = String(room.matchId || room.roomId);
+  const occupiedBefore = (Number(room.playerCount) || 0) + roomReservedSlots(room);
+  const queueCount = Math.max(matchedCount, Math.min(room.maxPlayers, occupiedBefore + matchedCount));
+  let nextSlot = occupiedBefore;
   for (const entry of entries) {
     matchmakingQueue.delete(entry.playerId);
+    reserveRoomSlot(room, entry.playerId);
     const elapsedSec = Math.max(0, Math.round(((now - entry.joinedAt) / 1000) * 10) / 10);
+    let team = null;
+    let heroId = null;
+    let matchToken = null;
+    let tokenExpiresAt = null;
+    if (room.isDedicated) {
+      // UE team 0 = Red, 1 = Blue; alternate by slot order
+      team = nextSlot % 2;
+      nextSlot += 1;
+      heroId = normalizeHeroId(entry.classId, 'kachi');
+      const signed = signMatchToken({ matchId: signMatchId, playerId: entry.playerId, heroId, team });
+      matchToken = signed.matchToken;
+      tokenExpiresAt = signed.expUnixSec;
+    }
     matchmakingMatches.set(entry.playerId, {
       mode: 'legacy',
       playerId: entry.playerId,
+      matchId: signMatchId,
+      team,
+      heroId,
+      matchToken,
+      tokenExpiresAt,
       roomId: room.roomId,
       roomSnapshot: room,
-      queueCount: Math.max(matchedCount, Math.min(room.maxPlayers, room.playerCount + matchedCount)),
+      queueCount,
       targetPlayers: entry.targetPlayers,
       elapsedSec,
       message,
@@ -1767,19 +1869,103 @@ function assignMatchedPlayers(entries, room, message) {
   return matchedCount;
 }
 
+// The one body shape for every legacy status:'matched' reply (/join and /status).
+function legacyMatchedBody(m, req) {
+  const liveRoom = rooms.get(m.roomId) || m.roomSnapshot;
+  return {
+    ok: true,
+    status: 'matched',
+    queueCount: m.queueCount,
+    targetPlayers: m.targetPlayers,
+    elapsedSec: m.elapsedSec,
+    message: m.message,
+    room: liveRoom ? serializeRoom(liveRoom, req) : null,
+    matchId: m.matchId != null ? String(m.matchId) : String((liveRoom && (liveRoom.matchId || liveRoom.roomId)) || ''),
+    team: m.team === 0 || m.team === 1 ? m.team : null,
+    heroId: m.heroId || null,
+    matchToken: m.matchToken || null,
+    tokenExpiresAt: Number.isFinite(m.tokenExpiresAt) ? m.tokenExpiresAt : null,
+  };
+}
+
+// Reply body for a matchmakingMatches record: champ-select handoff, legacy 'matched', or 'unavailable'.
+// An 'unavailable' record is single-use and is removed once reported.
+function matchRecordReplyBody(m, req) {
+  if (m.mode === 'champ_select') {
+    // The client got the handoff over HTTP, so a lobby-socket reconnect must not replay it
+    m.wsDelivered = true;
+    return {
+      ok: true,
+      status: 'match_start',
+      ...m.handoff,
+      handoff: m.handoff,
+      message: m.message,
+    };
+  }
+  if (m.mode === 'unavailable') {
+    matchmakingMatches.delete(m.playerId);
+    return { ok: false, status: 'unavailable', error: m.error || 'No online game server is available.' };
+  }
+  return legacyMatchedBody(m, req);
+}
+
+// Drop a player's pending match record and hand back the open-room slot it reserved, if any.
+function clearPlayerMatchRecord(playerId) {
+  const m = matchmakingMatches.get(playerId);
+  if (!m) return false;
+  matchmakingMatches.delete(playerId);
+  if (m.mode === 'legacy' && m.roomId) {
+    const room = rooms.get(m.roomId);
+    if (room && room._reservations) room._reservations.delete(playerId);
+  }
+  return true;
+}
+
+// What a pre-locked legacy (UE) player sees while the web players of its champ-select session are still picking.
+function legacyChampSelectWaitBody(session, playerId) {
+  const p = session.players.find((x) => x.playerId === playerId);
+  const humans = session.players.filter((x) => !x.isBot).length;
+  const remainingSec = Math.max(0, Math.ceil((session.deadlineMs - Date.now()) / 1000));
+  const elapsedSec = Math.max(
+    0,
+    Math.round(((Date.now() - ((p && p.joinedAt) || session.createdAt)) / 1000) * 10) / 10
+  );
+  return {
+    ok: true,
+    status: 'queued',
+    queueCount: humans,
+    queueSize: humans,
+    playersInQueue: humans,
+    targetPlayers: (p && p.targetPlayers) || Math.min(2, session.teamSize * 2),
+    elapsedSec,
+    message:
+      session.phase === 'champ_select'
+        ? `Match found! Waiting for other players to lock in champions (${remainingSec}s)...`
+        : 'Match found! Starting Dedicated Arena...',
+    room: null,
+  };
+}
+
 function matchQueuedPlayersToRoom(room, excludePlayerId = '') {
   if (excludePlayerId) {
     matchmakingQueue.delete(excludePlayerId);
   }
   if (!room) return 0;
   if (String(room.phase || '').toUpperCase() !== 'LOBBY') return 0;
-  const freeSlots = Math.max(0, room.maxPlayers - room.playerCount);
+  const freeSlots = roomFreeSlots(room);
   if (freeSlots <= 0) return 0;
 
   const compatible = [];
   for (const entry of matchmakingQueue.values()) {
     if (entry.useChampSelect) continue; // Champ-select lobby clients go through champ select flow
-    if (entry.mapName === room.mapName && entry.teamSize === room.teamSize) {
+    if (
+      entry.mapName === room.mapName &&
+      entry.teamSize === room.teamSize &&
+      roomAcceptsQueueEntry(room, {
+        protocolVersion: getEntryProtocolVersion(entry),
+        requireDedicated: Boolean(entry.requireDedicated),
+      })
+    ) {
       compatible.push(entry);
     }
   }
@@ -1829,6 +2015,34 @@ function broadcastChampSelectEvent(session, type) {
   }
 }
 
+// Remove a player from whatever champ-select session they are mapped to (used by /join and /leave).
+// If every remaining human is already locked, the session is finalized right away instead of waiting
+// out the deadline timer.
+function removePlayerFromChampSelect(playerId) {
+  const csId = playerChampSelectMap.get(playerId);
+  if (!csId) return false;
+  playerChampSelectMap.delete(playerId);
+  const session = champSelectSessions.get(csId);
+  if (session && session.phase === 'champ_select') {
+    session.players = session.players.filter((p) => p.playerId !== playerId);
+    if (session.players.every((p) => p.isBot)) {
+      if (session._deadlineTimer) clearTimeout(session._deadlineTimer);
+      session._deadlineTimer = null;
+      champSelectSessions.delete(csId);
+      matchChatHistory.delete(csId);
+    } else {
+      broadcastChampSelectEvent(session, 'CHAMP_UPDATE');
+      if (session.players.every((p) => p.isBot || p.locked)) {
+        // Not awaited: the leaver's reply must not wait on dedicated-room allocation
+        finalizeChampSelectMatch(session, session.reqSnapshot).catch((err) => {
+          console.error(`[champ-select] Finalize after leave failed for ${csId}:`, err);
+        });
+      }
+    }
+  }
+  return true;
+}
+
 function createChampSelectSession(entries, req) {
   const now = Date.now();
   const leader = entries[0];
@@ -1838,20 +2052,24 @@ function createChampSelectSession(entries, req) {
   const players = [];
   const teamCounts = [0, 0];
 
-  // Assign human players alternating across Team 0 (Blue) and Team 1 (Red)
+  // Assign human players alternating across Team 0 (Red, west) and Team 1 (Blue, east)
   entries.slice(0, maxSlots).forEach((entry, idx) => {
     matchmakingQueue.delete(entry.playerId);
     const team = teamCounts[0] <= teamCounts[1] ? 0 : 1;
     const slot = teamCounts[team];
     teamCounts[team] += 1;
+    // UE (legacy queue) clients have no champ-select UI: they enter pre-locked on their queued classId
+    // and later get a legacy 'matched' record carrying the room and their match token.
+    const legacyClient = !entry.useChampSelect;
     players.push({
       playerId: entry.playerId,
       playerName: entry.playerName,
       team,
       slot,
       heroId: normalizeHeroId(entry.classId || 'kachi', 'kachi'),
-      locked: false,
-      accepted: false,
+      locked: legacyClient,
+      accepted: legacyClient,
+      legacyClient,
       isBot: false,
       joinedAt: entry.joinedAt,
       targetPlayers: entry.targetPlayers,
@@ -2009,7 +2227,20 @@ async function finalizeChampSelectMatch(session, req) {
       startedAt: now,
     });
 
+    // Players who left or re-queued into another session (map entry gone or pointing elsewhere) are skipped,
+    // so this finalize cannot clobber their new queue / session state.
+    const deliverablePlayers = humanPlayers.filter(
+      (p) => playerChampSelectMap.get(p.playerId) === session.matchId
+    );
+    const webHumanCount = deliverablePlayers.filter((p) => !p.legacyClient).length;
+    const practiceMessage =
+      webHumanCount > 1
+        ? 'No online game server available - each player is starting a local practice match vs bots.'
+        : 'Practice match vs bots (no online game server available).';
+
     for (const p of humanPlayers) {
+      if (playerChampSelectMap.get(p.playerId) !== session.matchId) continue;
+
       const { matchToken, expUnixSec } = signMatchToken({
         matchId: session.matchId,
         playerId: p.playerId,
@@ -2030,6 +2261,8 @@ async function finalizeChampSelectMatch(session, req) {
         relayHost,
         wsRelayUrl,
         dedicatedAvailable,
+        // true when no dedicated server was available and the player is sent to a local practice match
+        practiceFallback: !dedicatedAvailable,
         teamSize: session.teamSize,
         killLimit: session.killLimit,
         fillBots: session.fillBots,
@@ -2042,6 +2275,44 @@ async function finalizeChampSelectMatch(session, req) {
         0,
         Math.round(((now - (p.joinedAt || session.createdAt)) / 1000) * 10) / 10
       );
+      const targetPlayers = p.targetPlayers || Math.min(2, session.teamSize * 2);
+
+      if (p.legacyClient) {
+        // UE (legacy queue) client: it only understands status 'matched' with a room, so give it a legacy
+        // record carrying the dedicated room plus its signed token. UE cannot run LOCAL_PRACTICE from a
+        // handoff, so without a room it gets a single-use 'unavailable' answer instead.
+        if (allocatedRoom) {
+          matchmakingMatches.set(p.playerId, {
+            mode: 'legacy',
+            playerId: p.playerId,
+            matchId: String(allocatedRoom.matchId || session.matchId),
+            team: p.team,
+            heroId: p.heroId,
+            matchToken,
+            tokenExpiresAt: expUnixSec,
+            roomId: allocatedRoom.roomId,
+            roomSnapshot: allocatedRoom,
+            queueCount: deliverablePlayers.length,
+            targetPlayers,
+            elapsedSec,
+            message: 'Match found! Dedicated arena ready.',
+            matchedAt: now,
+            expiresAt: now + MATCHMAKING_MATCHED_TTL_MS,
+          });
+        } else {
+          matchmakingMatches.set(p.playerId, {
+            mode: 'unavailable',
+            playerId: p.playerId,
+            matchId: session.matchId,
+            error: 'Match found, but no online game server could be started. Please try FIND MATCH again or play LOCAL SOLO.',
+            matchedAt: now,
+            expiresAt: now + MATCHMAKING_MATCHED_TTL_MS,
+          });
+        }
+        setPlayerPresence(p.playerId, allocatedRoom ? 'in_game' : 'online');
+        continue;
+      }
+
       matchmakingMatches.set(p.playerId, {
         mode: 'champ_select',
         playerId: p.playerId,
@@ -2049,22 +2320,24 @@ async function finalizeChampSelectMatch(session, req) {
         handoff,
         roomId: allocatedRoom ? allocatedRoom.roomId : null,
         roomSnapshot: allocatedRoom,
-        queueCount: humanPlayers.length,
-        targetPlayers: p.targetPlayers || Math.min(2, session.teamSize * 2),
+        queueCount: deliverablePlayers.length,
+        targetPlayers,
         elapsedSec,
-        message: dedicatedAvailable
-          ? 'Match ready! Launching into Dedicated Arena...'
-          : 'Hero locked! Launching Arena...',
+        message: dedicatedAvailable ? 'Match ready! Launching into Dedicated Arena...' : practiceMessage,
         matchedAt: now,
         expiresAt: now + MATCHMAKING_MATCHED_TTL_MS,
+        wsDelivered: false,
       });
 
       setPlayerPresence(p.playerId, 'in_game');
-      sendToPlayerWs(p.playerId, {
+      const delivered = sendToPlayerWs(p.playerId, {
         type: 'MATCH_START',
         ...handoff,
+        message: dedicatedAvailable ? 'Match ready! Launching into Dedicated Arena...' : practiceMessage,
         payload: handoff,
       });
+      const cached = matchmakingMatches.get(p.playerId);
+      if (cached) cached.wsDelivered = delivered;
     }
 
     session.phase = 'started';
@@ -2176,6 +2449,8 @@ function scheduleChampSelectPop(bucketKey, req) {
   };
   const timer = setTimeout(() => {
     bucketPopTimers.delete(bucketKey);
+    // Prune first so the pop timer cannot promote an entry that has already gone stale
+    pruneMatchmaking();
     evaluateMatchmakingBucket(bucketKey, reqSnapshot).catch((err) => {
       console.error(`[matchmaking] Champ-select pop error (${bucketKey}):`, err);
     });
@@ -2185,51 +2460,83 @@ function scheduleChampSelectPop(bucketKey, req) {
 }
 
 async function evaluateMatchmakingBucket(bucketKey, req) {
-  const bucket = getBucketPlayers(bucketKey);
+  let bucket = getBucketPlayers(bucketKey);
   if (bucket.length === 0) return null;
 
-  const leader = bucket[0];
+  const dedicatedCapable = isDedicatedCapable();
+  let csResult = null;
 
-  // App A Champ Select Queue flow
-  if (leader.useChampSelect) {
-    const targetPlayers = Math.min(2, leader.teamSize * 2);
-    const oldestElapsedMs = Date.now() - leader.joinedAt;
-    const hasEnoughHumans = bucket.length >= targetPlayers;
-    const soloPopReady =
-      bucket.some((e) => e.fillBots !== false) && oldestElapsedMs >= MATCHMAKING_CHAMP_POP_MS;
+  // App A Champ Select Queue flow. One bucket holds both UE (legacy) and LobbyWeb entries: the champ-select
+  // flow is chosen if any entry uses it, and UE entries join the draft pre-locked on their classId.
+  // Without a dedicated server every handoff is LOCAL_PRACTICE, which UE cannot join and which humans
+  // cannot share, so then only the useChampSelect entries go to champ select, one human per session.
+  if (bucket.some((e) => e.useChampSelect)) {
+    // While a legacy allocation for this bucket is in flight its UE entries belong to that room, so they
+    // are left out of champ select (otherwise the freshly spawned server would get no players).
+    const csBucket =
+      dedicatedCapable && !allocatingBuckets.has(bucketKey) ? bucket : bucket.filter((e) => e.useChampSelect);
+    const csLeader = csBucket[0];
+    const targetPlayers = Math.min(2, csLeader.teamSize * 2);
+    const oldestElapsedMs = Date.now() - csLeader.joinedAt;
+    const hasEnoughHumans = csBucket.length >= targetPlayers;
+    // Without a dedicated server the match is practice anyway, so a solo pop does not need fillBots.
+    const canSoloPop = !dedicatedCapable || csBucket.some((e) => e.fillBots !== false);
+    const soloPopReady = canSoloPop && oldestElapsedMs >= MATCHMAKING_CHAMP_POP_MS;
 
     if (!hasEnoughHumans && !soloPopReady) {
-      if (bucket.some((e) => e.fillBots !== false)) {
+      if (canSoloPop) {
         scheduleChampSelectPop(bucketKey, req);
       }
-      return null;
+    } else {
+      const existingTimer = bucketPopTimers.get(bucketKey);
+      if (existingTimer) {
+        clearTimeout(existingTimer);
+        bucketPopTimers.delete(bucketKey);
+      }
+
+      const picked = dedicatedCapable
+        ? csBucket.slice(0, csLeader.teamSize * 2)
+        : csBucket.slice(0, 1);
+      const session = createChampSelectSession(picked, req);
+      csResult = { champSelectSession: session, matchedCount: picked.length };
+
+      // A session of only pre-locked UE players has nobody left to pick: start it right away.
+      if (session.players.every((p) => p.isBot || p.locked)) {
+        await finalizeChampSelectMatch(session, req);
+      }
+
+      // Without a dedicated server the remaining web players pop on their own sessions next.
+      if (!dedicatedCapable && getBucketPlayers(bucketKey).some((e) => e.useChampSelect)) {
+        scheduleChampSelectPop(bucketKey, req);
+      }
     }
 
-    const existingTimer = bucketPopTimers.get(bucketKey);
-    if (existingTimer) {
-      clearTimeout(existingTimer);
-      bucketPopTimers.delete(bucketKey);
-    }
-
-    const picked = bucket.slice(0, leader.teamSize * 2);
-    const session = createChampSelectSession(picked, req);
-    return { champSelectSession: session, matchedCount: picked.length };
+    if (dedicatedCapable) return csResult;
+    bucket = getBucketPlayers(bucketKey).filter((e) => !e.useChampSelect);
+    if (bucket.length === 0) return csResult;
   }
+
+  const leader = bucket[0];
+  const leaderProtocol = getEntryProtocolVersion(leader);
+  const leaderRequireDedicated = Boolean(leader.requireDedicated);
 
   // Legacy UE in-game matchmaking flow
   const openRoom = findCompatibleLobbyRoom({
     mapName: leader.mapName,
     teamSize: leader.teamSize,
+    protocolVersion: leaderProtocol,
+    requireDedicated: leaderRequireDedicated,
   });
   if (openRoom) {
-    const freeSlots = Math.max(1, openRoom.maxPlayers - openRoom.playerCount);
+    // findCompatibleLobbyRoom guarantees at least one free (unreserved) slot
+    const freeSlots = Math.max(1, roomFreeSlots(openRoom));
     const picked = bucket.slice(0, freeSlots);
     assignMatchedPlayers(picked, openRoom, 'Joined open match lobby!');
     return { room: openRoom, matchedCount: picked.length };
   }
 
-  if (!isDedicatedCapable() || allocatingBuckets.has(bucketKey)) {
-    return null;
+  if (!canAllocateDedicatedForEntry(leader) || allocatingBuckets.has(bucketKey)) {
+    return csResult;
   }
 
   const targetPlayers = Math.min(2, leader.teamSize * 2);
@@ -2261,8 +2568,19 @@ async function evaluateMatchmakingBucket(bucketKey, req) {
       return null;
     }
 
-    const freshBucket = getBucketPlayers(bucketKey);
-    const picked = freshBucket.slice(0, alloc.room.maxPlayers);
+    // Only legacy entries: a web entry that joined during the allocation goes through champ select
+    const freshBucket = getBucketPlayers(bucketKey).filter((e) => !e.useChampSelect);
+    const picked = freshBucket.slice(0, roomFreeSlots(alloc.room));
+    if (picked.length === 0) {
+      // Everyone left (or was matched elsewhere) during the allocation: do not leave an idle server behind.
+      // The shared 'endpoint' room is reused by other matches, so only per-match rooms are released.
+      if (alloc.room.orchestrator !== 'endpoint') {
+        console.log(`[matchmaking] Releasing unused dedicated room ${alloc.room.roomId} (${bucketKey})`);
+        rooms.delete(alloc.room.roomId);
+        cleanupRoomResources(alloc.room, alloc.room.roomId);
+      }
+      return csResult;
+    }
     const msg = hasEnoughPlayers
       ? 'Match found! Dedicated arena ready.'
       : 'Match found! Starting Dedicated Arena with AI bots.';
@@ -2281,7 +2599,8 @@ function pruneMatchmaking() {
     }
   }
   for (const [playerId, entry] of matchmakingQueue.entries()) {
-    if (now - entry.lastSeenAt > MATCHMAKING_STALE_MS) {
+    const staleMs = entry.useChampSelect ? MATCHMAKING_STALE_MS : MATCHMAKING_LEGACY_STALE_MS;
+    if (now - entry.lastSeenAt > staleMs) {
       matchmakingQueue.delete(playerId);
       setPlayerPresence(playerId, 'online');
     }
@@ -2296,17 +2615,23 @@ function pruneMatchmaking() {
 
 function formatQueuedMessage(entry, queueCount, elapsedSec) {
   if (entry.useChampSelect) {
-    if (entry.fillBots !== false) {
+    const dedicatedCapable = isDedicatedCapable();
+    const practiceSuffix = dedicatedCapable ? '' : ' (practice - no online server)';
+    if (entry.fillBots !== false || !dedicatedCapable) {
       const popSec = MATCHMAKING_CHAMP_POP_MS / 1000;
       const remaining = Math.max(0, Math.ceil(popSec - elapsedSec));
       return remaining > 0
-        ? `Finding match (${queueCount}/${entry.targetPlayers}) — entering Champion Select in ${remaining}s...`
-        : 'Match found! Entering Champion Select...';
+        ? `Finding match (${queueCount}/${entry.targetPlayers}) — entering Champion Select in ${remaining}s...${practiceSuffix}`
+        : `Match found! Entering Champion Select...${practiceSuffix}`;
     }
     return `Searching for players (${queueCount}/${entry.targetPlayers})...`;
   }
-  if (!isDedicatedCapable()) {
-    return 'Waiting for an open lobby or Dedicated Server...';
+  if (!canAllocateDedicatedForEntry(entry)) {
+    const remaining = Math.max(0, Math.ceil(MATCHMAKING_NO_DEDI_WAIT_SEC - elapsedSec));
+    const why = isDedicatedCapable()
+      ? `a lobby running your game version (protocol ${getEntryProtocolVersion(entry)})`
+      : 'a hosted lobby (no Dedicated Server)';
+    return `Waiting for ${why} — ${remaining}s...`;
   }
   if (entry.fillBots !== false) {
     const remaining = Math.max(0, Math.ceil(MATCHMAKING_AUTO_START_SEC - elapsedSec));
@@ -2951,30 +3276,20 @@ async function handleApiRequest(req, res, urlObj) {
     const mapName = extractShortMapName(body.mapName || 'L_Arena');
     const useChampSelect = Boolean(body.useChampSelect);
     const targetPlayers = Math.min(2, teamSize * 2);
-    const bucketKey = `${useChampSelect ? 'cs' : 'legacy'}:${mapName}:${teamSize}:${killLimit}`;
+    // Missing protocolVersion means an older client of the current protocol
+    const protocolVersion = clampInt(body.protocolVersion, PROTOCOL_VERSION, 1, 999);
+    const rawPlatform = String(body.platform || '').trim().toLowerCase();
+    const platform = rawPlatform === 'wasm' || rawPlatform === 'win64' || rawPlatform === 'mac' ? rawPlatform : '';
+    // Browser (Wasm) builds can only reach dedicated rooms that have a WS relay
+    const requireDedicated = body.requireDedicated === true || platform === 'wasm';
+    // One bucket per map / team size / kill limit shared by UE and LobbyWeb, split by protocol and by
+    // dedicated requirement so Wasm-only entries never share a bucket with native ones.
+    const bucketKey = `${mapName}:${teamSize}:${killLimit}:p${protocolVersion}:${requireDedicated ? 'ded' : 'any'}`;
 
     // Clear stale queue/match/champ-select state for this player before joining anew
     matchmakingQueue.delete(playerId);
-    matchmakingMatches.delete(playerId);
-    playerChampSelectMap.delete(playerId);
-
-    // Legacy flow: immediately join an existing open compatible LOBBY room if one exists
-    if (!useChampSelect) {
-      const openRoom = findCompatibleLobbyRoom({ mapName, teamSize });
-      if (openRoom) {
-        const queueCount = Math.min(openRoom.maxPlayers, Math.max(1, openRoom.playerCount + 1));
-        sendJson(res, 200, {
-          ok: true,
-          status: 'matched',
-          queueCount,
-          targetPlayers,
-          elapsedSec: 0,
-          message: 'Joined open match lobby!',
-          room: serializeRoom(openRoom, req),
-        });
-        return;
-      }
-    }
+    clearPlayerMatchRecord(playerId);
+    removePlayerFromChampSelect(playerId);
 
     const now = Date.now();
     const entry = {
@@ -2986,11 +3301,28 @@ async function handleApiRequest(req, res, urlObj) {
       killLimit,
       fillBots,
       useChampSelect,
+      protocolVersion,
+      requireDedicated,
+      platform,
       bucketKey,
       targetPlayers,
       joinedAt: now,
       lastSeenAt: now,
     };
+
+    // Legacy flow: immediately join an existing open compatible LOBBY room if one exists
+    if (!useChampSelect) {
+      const openRoom = findCompatibleLobbyRoom({ mapName, teamSize, protocolVersion, requireDedicated });
+      if (openRoom) {
+        assignMatchedPlayers([entry], openRoom, 'Joined open match lobby!');
+        const openMatch = matchmakingMatches.get(playerId);
+        if (openMatch) {
+          sendJson(res, 200, legacyMatchedBody(openMatch, req));
+          return;
+        }
+      }
+    }
+
     matchmakingQueue.set(playerId, entry);
     if (useChampSelect) {
       setPlayerPresence(playerId, 'in_queue');
@@ -3003,6 +3335,11 @@ async function handleApiRequest(req, res, urlObj) {
     if (activeCsId) {
       const session = champSelectSessions.get(activeCsId);
       if (session) {
+        if (!useChampSelect) {
+          // UE has no champ-select UI: it keeps polling as 'queued' until its 'matched' record exists
+          sendJson(res, 200, { ...legacyChampSelectWaitBody(session, playerId), playerId });
+          return;
+        }
         const serialized = serializeChampSelectForPlayer(session, playerId);
         sendJson(res, 200, {
           ok: true,
@@ -3017,36 +3354,19 @@ async function handleApiRequest(req, res, urlObj) {
 
     const matched = matchmakingMatches.get(playerId);
     if (matched) {
-      if (matched.mode === 'champ_select') {
-        sendJson(res, 200, {
-          ok: true,
-          status: 'match_start',
-          ...matched.handoff,
-          handoff: matched.handoff,
-          message: matched.message,
-        });
-        return;
-      }
-      const liveRoom = rooms.get(matched.roomId) || matched.roomSnapshot;
-      sendJson(res, 200, {
-        ok: true,
-        status: 'matched',
-        queueCount: matched.queueCount,
-        targetPlayers: matched.targetPlayers,
-        elapsedSec: matched.elapsedSec,
-        message: matched.message,
-        room: serializeRoom(liveRoom, req),
-      });
+      sendJson(res, 200, matchRecordReplyBody(matched, req));
       return;
     }
 
-    const bucketCount = getBucketPlayers(bucketKey).length;
+    const bucketCount = getQueueCountForEntry(entry);
     sendJson(res, 200, {
       ok: true,
       status: 'queued',
       playerId,
       useChampSelect,
       queueCount: bucketCount,
+      queueSize: bucketCount,
+      playersInQueue: bucketCount,
       targetPlayers,
       elapsedSec: 0,
       message: formatQueuedMessage(entry, bucketCount, 0),
@@ -3069,44 +3389,32 @@ async function handleApiRequest(req, res, urlObj) {
       return;
     }
 
-    const activeCsId = playerChampSelectMap.get(playerId);
-    if (activeCsId) {
-      const session = champSelectSessions.get(activeCsId);
-      if (session && session.phase === 'champ_select') {
-        const serialized = serializeChampSelectForPlayer(session, playerId);
-        sendJson(res, 200, {
-          ok: true,
-          status: 'champ_select',
-          ...serialized,
-          champSelect: serialized,
-          message: 'Champion Select in progress.',
-        });
-        return;
+    // Champ-select session reply: web players get the draft; pre-locked UE (legacy) players keep seeing
+    // 'queued' (also while the session is 'starting', so they never see 'idle' during room allocation).
+    const champSelectReplyBody = (csId, message) => {
+      const session = csId ? champSelectSessions.get(csId) : null;
+      if (!session) return null;
+      const me = session.players.find((p) => p.playerId === playerId);
+      if (me && me.legacyClient) {
+        if (session.phase === 'champ_select' || session.phase === 'starting') {
+          return legacyChampSelectWaitBody(session, playerId);
+        }
+        return null;
       }
+      if (session.phase !== 'champ_select') return null;
+      const serialized = serializeChampSelectForPlayer(session, playerId);
+      return { ok: true, status: 'champ_select', ...serialized, champSelect: serialized, message };
+    };
+
+    const csBody = champSelectReplyBody(playerChampSelectMap.get(playerId), 'Champion Select in progress.');
+    if (csBody) {
+      sendJson(res, 200, csBody);
+      return;
     }
 
     const matched = matchmakingMatches.get(playerId);
     if (matched) {
-      if (matched.mode === 'champ_select') {
-        sendJson(res, 200, {
-          ok: true,
-          status: 'match_start',
-          ...matched.handoff,
-          handoff: matched.handoff,
-          message: matched.message,
-        });
-        return;
-      }
-      const liveRoom = rooms.get(matched.roomId) || matched.roomSnapshot;
-      sendJson(res, 200, {
-        ok: true,
-        status: 'matched',
-        queueCount: matched.queueCount,
-        targetPlayers: matched.targetPlayers,
-        elapsedSec: matched.elapsedSec,
-        message: matched.message,
-        room: serializeRoom(liveRoom, req),
-      });
+      sendJson(res, 200, matchRecordReplyBody(matched, req));
       return;
     }
 
@@ -3115,53 +3423,50 @@ async function handleApiRequest(req, res, urlObj) {
       entry.lastSeenAt = Date.now();
       await evaluateMatchmakingBucket(entry.bucketKey, req);
 
-      const newCsId = playerChampSelectMap.get(playerId);
-      if (newCsId) {
-        const session = champSelectSessions.get(newCsId);
-        if (session && session.phase === 'champ_select') {
-          const serialized = serializeChampSelectForPlayer(session, playerId);
-          sendJson(res, 200, {
-            ok: true,
-            status: 'champ_select',
-            ...serialized,
-            champSelect: serialized,
-            message: 'Match found! Select and lock your Champion.',
-          });
-          return;
-        }
+      const newCsBody = champSelectReplyBody(
+        playerChampSelectMap.get(playerId),
+        'Match found! Select and lock your Champion.'
+      );
+      if (newCsBody) {
+        sendJson(res, 200, newCsBody);
+        return;
       }
 
       const nowMatched = matchmakingMatches.get(playerId);
       if (nowMatched) {
-        if (nowMatched.mode === 'champ_select') {
-          sendJson(res, 200, {
-            ok: true,
-            status: 'match_start',
-            ...nowMatched.handoff,
-            handoff: nowMatched.handoff,
-            message: nowMatched.message,
-          });
-          return;
-        }
-        const liveRoom = rooms.get(nowMatched.roomId) || nowMatched.roomSnapshot;
-        sendJson(res, 200, {
-          ok: true,
-          status: 'matched',
-          queueCount: nowMatched.queueCount,
-          targetPlayers: nowMatched.targetPlayers,
-          elapsedSec: nowMatched.elapsedSec,
-          message: nowMatched.message,
-          room: serializeRoom(liveRoom, req),
-        });
+        sendJson(res, 200, matchRecordReplyBody(nowMatched, req));
         return;
       }
 
       const elapsedSec = Math.max(0, Math.round(((Date.now() - entry.joinedAt) / 1000) * 10) / 10);
-      const bucketCount = getBucketPlayers(entry.bucketKey).length;
+
+      // Legacy (UE) entry that no Dedicated Server can serve and no open lobby appeared for: give up
+      // with an error the UE client already shows (it stops the queue on ok:false).
+      if (
+        matchmakingQueue.get(playerId) === entry &&
+        !entry.useChampSelect &&
+        !canAllocateDedicatedForEntry(entry) &&
+        elapsedSec >= MATCHMAKING_NO_DEDI_WAIT_SEC
+      ) {
+        matchmakingQueue.delete(playerId);
+        setPlayerPresence(playerId, 'online');
+        sendJson(res, 200, {
+          ok: false,
+          status: 'unavailable',
+          error: isDedicatedCapable()
+            ? `No open lobby for your game version (protocol ${getEntryProtocolVersion(entry)}) was found. Please update the game, use HOST CUSTOM LOBBY, or play LOCAL SOLO.`
+            : 'No open lobby found and this server has no Dedicated Server. Use HOST CUSTOM LOBBY (queued players will join it) or play LOCAL SOLO.',
+        });
+        return;
+      }
+
+      const bucketCount = getQueueCountForEntry(entry);
       sendJson(res, 200, {
         ok: true,
         status: 'queued',
         queueCount: bucketCount,
+        queueSize: bucketCount,
+        playersInQueue: bucketCount,
         targetPlayers: entry.targetPlayers,
         elapsedSec,
         message: formatQueuedMessage(entry, bucketCount, elapsedSec),
@@ -3259,6 +3564,8 @@ async function handleApiRequest(req, res, urlObj) {
     }
 
     if (lockRes.started && lockRes.handoff) {
+      const lockedRecord = matchmakingMatches.get(playerId);
+      if (lockedRecord && lockedRecord.mode === 'champ_select') lockedRecord.wsDelivered = true;
       sendJson(res, 200, {
         ok: true,
         status: 'match_start',
@@ -3295,26 +3602,8 @@ async function handleApiRequest(req, res, urlObj) {
       64
     );
     const removedQueue = playerId ? matchmakingQueue.delete(playerId) : false;
-    const removedMatch = playerId ? matchmakingMatches.delete(playerId) : false;
-    let removedChampSelect = false;
-
-    if (playerId && playerChampSelectMap.has(playerId)) {
-      const csId = playerChampSelectMap.get(playerId);
-      playerChampSelectMap.delete(playerId);
-      const session = champSelectSessions.get(csId);
-      if (session) {
-        session.players = session.players.filter((p) => p.playerId !== playerId);
-        const remainingHumans = session.players.filter((p) => !p.isBot);
-        if (remainingHumans.length === 0) {
-          if (session._deadlineTimer) clearTimeout(session._deadlineTimer);
-          champSelectSessions.delete(csId);
-          matchChatHistory.delete(csId);
-        } else {
-          broadcastChampSelectEvent(session, 'CHAMP_UPDATE');
-        }
-      }
-      removedChampSelect = true;
-    }
+    const removedMatch = playerId ? clearPlayerMatchRecord(playerId) : false;
+    const removedChampSelect = Boolean(playerId) && removePlayerFromChampSelect(playerId);
 
     if (playerId) {
       setPlayerPresence(playerId, 'online');
@@ -3519,7 +3808,10 @@ async function handleApiRequest(req, res, urlObj) {
       _spawnedPort: existing ? existing._spawnedPort : null,
       _bootGraceUntil: 0,
       _relayTarget: relayTarget,
+      // Keep matchmaking slot reservations across re-registration; arrived players release theirs
+      _reservations: existing ? existing._reservations : undefined,
     };
+    if (existing) releaseRoomReservations(room, room.playerCount - (Number(existing.playerCount) || 0));
 
     rooms.set(roomId, room);
     pruneMatchmaking();
@@ -3605,7 +3897,10 @@ async function handleApiRequest(req, res, urlObj) {
         room.maxPlayers = room.teamSize * 2;
       }
       if (body.playerCount !== undefined) {
+        const prevPlayerCount = room.playerCount;
         room.playerCount = clampInt(body.playerCount, room.playerCount, 0, room.maxPlayers);
+        // Hand reserved matchmaking slots back as players actually arrive (no double counting)
+        releaseRoomReservations(room, room.playerCount - prevPlayerCount);
       }
       if (body.killLimit !== undefined && Number(body.killLimit) > 0) {
         room.killLimit = clampInt(body.killLimit, room.killLimit, 5, 500);
@@ -4017,6 +4312,25 @@ function handleWsLobbyUpgrade(req, socket, head, urlObj) {
       const serialized = serializeChampSelectForPlayer(session, playerId);
       sendWsJson(client, { type: 'CHAMP_SELECT_START', ...serialized, match: serialized });
     }
+  }
+
+  // Replay a MATCH_START that was never pushed (the socket was down when the match started). Only an
+  // undelivered handoff is replayed, so returning to the lobby after a launch never re-sends an old match.
+  const pendingMatch = matchmakingMatches.get(playerId);
+  if (
+    pendingMatch &&
+    pendingMatch.mode === 'champ_select' &&
+    pendingMatch.handoff &&
+    !pendingMatch.wsDelivered &&
+    Date.now() < pendingMatch.expiresAt
+  ) {
+    pendingMatch.wsDelivered = true;
+    sendWsJson(client, {
+      type: 'MATCH_START',
+      ...pendingMatch.handoff,
+      message: pendingMatch.message,
+      payload: pendingMatch.handoff,
+    });
   }
 
   const reqSnapshot = {

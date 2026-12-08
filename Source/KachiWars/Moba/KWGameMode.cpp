@@ -2572,6 +2572,7 @@ void AKWGameMode::SetupMatch()
 	AKWGameState* GS = GetGameState<AKWGameState>();
 	DisconnectedHeroesByPlayerId.Reset();
 	CancelDedicatedReset();
+	PassiveGoldAccum = 0.f;
 	FVector ThreeLaneMarker, SkybridgeMarker;
 	const FString CurrentLevelName = UGameplayStatics::GetCurrentLevelName(this, true);
 	bThreeLaneMap = Markers.Get(TEXT("KW.Map.ThreeLane"), ThreeLaneMarker) || CurrentLevelName.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase);
@@ -2632,17 +2633,49 @@ void AKWGameMode::SetupMatch()
 		ArenaDirector->StartDirector(Markers, GroundZ);
 	}
 
-	// 3-Lane Cyber Rift core gameplay systems: Dynamic High-Ground Fog of War, Proximity Secret Shops, Stackable Scaling Jungle Camps!
-	if (bThreeLaneMap)
+	// Dynamic Dota-style Fog of War & Stealth Grass: active on ALL 3 maps (Classic Coliseum, 3-Lane Cyber Rift, Skybridge ARAM)!
 	{
 		FogOfWarManager = World->SpawnActor<AKWFogOfWarManager>(AKWFogOfWarManager::StaticClass(), FTransform::Identity, SP);
 		if (FogOfWarManager)
 		{
-			FogOfWarManager->InitBounds(CameraBounds.Min - FVector2D(200.f, 200.f), CameraBounds.Max + FVector2D(200.f, 200.f));
-			FVector NorthPit, SouthPit;
-			if (Markers.Get(TEXT("KW.Boss.NorthTitan"), NorthPit)) { FogOfWarManager->AddContainmentPit(NorthPit, 780.f); }
-			if (Markers.Get(TEXT("KW.Boss.SouthWarlord"), SouthPit)) { FogOfWarManager->AddContainmentPit(SouthPit, 780.f); }
+			if (bSkybridgeMap)
+			{
+				// Tactical Skybridge ARAM vision radii so extended Top/Bottom wings stay shrouded until patrolled/warded
+				FogOfWarManager->HeroVisionRadiusCm = 1350.f;
+				FogOfWarManager->MinionVisionRadiusCm = 850.f;
+				FogOfWarManager->TowerVisionRadiusCm = 1250.f;
+				FogOfWarManager->CoreVisionRadiusCm = 1400.f;
+				FogOfWarManager->InitBounds(FVector2D(-6800.f, -3000.f), FVector2D(6800.f, 3000.f));
+			}
+			else if (bThreeLaneMap)
+			{
+				FogOfWarManager->InitBounds(CameraBounds.Min - FVector2D(200.f, 200.f), CameraBounds.Max + FVector2D(200.f, 200.f));
+				FVector NorthPit, SouthPit;
+				if (Markers.Get(TEXT("KW.Boss.NorthTitan"), NorthPit)) { FogOfWarManager->AddContainmentPit(NorthPit, 780.f); }
+				if (Markers.Get(TEXT("KW.Boss.SouthWarlord"), SouthPit)) { FogOfWarManager->AddContainmentPit(SouthPit, 780.f); }
+			}
+			else
+			{
+				// Classic Coliseum: full Dota-style dark Fog of War with tactical bunker wall LOS occlusion
+				FogOfWarManager->HeroVisionRadiusCm = 1400.f;
+				FogOfWarManager->MinionVisionRadiusCm = 850.f;
+				FogOfWarManager->TowerVisionRadiusCm = 1400.f;
+				FogOfWarManager->CoreVisionRadiusCm = 1500.f;
+				FogOfWarManager->InitBounds(CameraBounds.Min - FVector2D(200.f, 200.f), CameraBounds.Max + FVector2D(200.f, 200.f));
+			}
+			TArray<FVector> BushPts;
+			Markers.GetPrefixed(TEXT("KW.Bush."), BushPts);
+			for (const FVector& BP : BushPts)
+			{
+				FogOfWarManager->AddStealthGrassZone(BP, 360.f);
+			}
+			FogOfWarManager->ForceRefresh();
 		}
+	}
+
+	// 3-Lane Cyber Rift extra systems: Proximity Secret Shops & Stackable Scaling Jungle Camps!
+	if (bThreeLaneMap)
+	{
 		// Proximity Secret Shop volumes (unlocks Secret Tier in HUD when entered)
 		static const TCHAR* SecretTags[2] = { TEXT("KW.SecretShop.West"), TEXT("KW.SecretShop.East") };
 		static const TCHAR* SecretIds[2] = { TEXT("SecretShopWest"), TEXT("SecretShopEast") };
@@ -3814,6 +3847,14 @@ void AKWGameMode::EconomyTick()
 			CatchUpGold[Trailing] = 1.5f;
 		}
 	}
+	// Passive gold ticks cleanly every PassiveGoldInterval seconds (default 2.0 s)
+	const float GoldStep = FMath::Max(0.5f, PassiveGoldInterval);
+	PassiveGoldAccum += Dt;
+	const bool bAwardPassiveGold = (PassiveGoldAccum + KINDA_SMALL_NUMBER >= GoldStep);
+	if (bAwardPassiveGold)
+	{
+		PassiveGoldAccum = FMath::Max(0.f, PassiveGoldAccum - GoldStep);
+	}
 	for (AKWHeroCharacter* H : Heroes)
 	{
 		if (!H)
@@ -3829,12 +3870,15 @@ void AKWGameMode::EconomyTick()
 			}
 			continue;
 		}
-		// Passive income (player 45 g/s; bots use their difficulty profile 28 g/s + 13 XP/s).
+		// Passive income: gold ticks every 2.0 s (player 90 g / 2 s = 45 g/s; bots scale with difficulty + catch-up).
 		const AKWHeroAIController* C = H->GetHeroController();
 		const uint8 HT = FMath::Min<uint8>(H->GetTeam(), 1);
 		if (H->IsPlayerHero())
 		{
-			H->AddGold(PlayerPassiveGold * Dt);
+			if (bAwardPassiveGold)
+			{
+				H->AddGold(PlayerPassiveGold * GoldStep);
+			}
 			// -KWAutoPlay: the player hero is driven by the bot brain, so it also gets the bot passive XP (fair 4v4 bot test).
 			if (bAutoPlay && C)
 			{
@@ -3843,7 +3887,10 @@ void AKWGameMode::EconomyTick()
 		}
 		else if (C)
 		{
-			H->AddGold(C->Profile.PassiveGoldPerSec * CatchUpGold[HT] * Dt);
+			if (bAwardPassiveGold)
+			{
+				H->AddGold(C->Profile.PassiveGoldPerSec * CatchUpGold[HT] * GoldStep);
+			}
 			H->AddXp(C->Profile.PassiveXpPerSec * CatchUpXp[HT] * Dt);
 		}
 		// Fountain: inside own base deck (|x| > 34 m on own side, |y| < 13 m) => 15 % HP & MP per second.

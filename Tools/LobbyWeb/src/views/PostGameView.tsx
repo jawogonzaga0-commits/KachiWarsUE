@@ -36,10 +36,11 @@ export const PostGameView: React.FC<PostGameViewProps> = ({
   const mmrDelta = summary.mmrDelta ?? (won ? 24 : -18);
   const coinsEarned = summary.coinsEarned ?? (won ? 250 : 120);
 
-  const blueTeam = summary.players.filter((p) => p.team === 0);
-  const redTeam = summary.players.filter((p) => p.team === 1);
+  // Team numbers match UE (KWTeam::Red = 0, Blue = 1).
+  const redTeam = summary.players.filter((p) => p.team === 0);
+  const blueTeam = summary.players.filter((p) => p.team === 1);
 
-  const renderTeamTable = (title: string, rows: typeof blueTeam, color: string) => (
+  const renderTeamTable = (title: string, rows: typeof redTeam, color: string) => (
     <div className="kw-panel" style={{ padding: 14, borderColor: `${color}44` }}>
       <div
         style={{
@@ -237,10 +238,10 @@ export const PostGameView: React.FC<PostGameViewProps> = ({
         </div>
       </div>
 
-      {/* Blue vs Red Teams */}
+      {/* Red (team 0) vs Blue (team 1) */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 16, marginBottom: 20 }}>
-        {renderTeamTable('BLUE TEAM', blueTeam, '#00e5ff')}
         {renderTeamTable('RED TEAM', redTeam, '#ff2d46')}
+        {renderTeamTable('BLUE TEAM', blueTeam, '#00e5ff')}
       </div>
 
       {/* Footer Actions */}

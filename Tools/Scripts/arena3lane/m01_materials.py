@@ -313,8 +313,10 @@ def build_fog_of_war():
     a = (tex, 'A')
     tint = g.vec('Tint', unreal.LinearColor(1.0, 1.0, 1.0, 1.0))
     g.out(g.mul(rgb, tint), MP.MP_BASE_COLOR)
-    g.out(g.mul(a, g.scalar('Opacity', 0.92)), MP.MP_OPACITY)
-    g.out(g.scalar('Roughness', 0.95), MP.MP_ROUGHNESS)
+    g.out(g.mul(a, g.scalar('Opacity', 1.0)), MP.MP_OPACITY)
+    g.out(g.scalar('Roughness', 1.0), MP.MP_ROUGHNESS)
+    g.out(g.scalar('Metallic', 0.0), MP.MP_METALLIC)
+    g.out(g.scalar('Specular', 0.0), MP.MP_SPECULAR)
     g.out(g.mul(g.mul(rgb, tint), g.scalar('EmissiveStrength', 0.0)), MP.MP_EMISSIVE_COLOR)
     return g.done()
 

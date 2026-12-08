@@ -7,6 +7,11 @@
 #   - Real-Time Lobby WebSocket Hub  -> /kachiwar/ws-lobby
 #   - Native UE 5.9 WS-to-UDP Relay  -> /kachiwar/udp (& /kachiwar/ws-relay)
 #   - Auth / Matchmaking / Store API -> /kachiwar/api/*
+#   - Kachi Arena (Three.js client)  -> /kachiwar/arena/  (WebSocket /kachiwar/arena/ws)
+#     On the live static www.pcworth.com web root the arena files are deployed by
+#     update_pcworth_kachiwar.sh, and arena/ka-config.js points the client at
+#     wss://game.pcworth.com/kachiwar/arena/ws (server.mjs + arena_bridge.mjs), so the
+#     /kachiwar/arena/ws route below is only needed when www proxies to server.mjs itself.
 #
 # Why HTTPS is MANDATORY for public browser play:
 #   Chrome/Edge/Firefox require a Secure Context (HTTPS) for SharedArrayBuffer,
@@ -63,10 +68,12 @@
 # 	# Canonical trailing slashes so relative SPA & UE 5.9 Wasm asset paths resolve cleanly
 # 	redir /kachiwar /kachiwar/ 301
 # 	redir /kachiwar/engine /kachiwar/engine/ 301
+# 	# Kachi Arena uses relative ./assets paths, so /kachiwar/arena needs the trailing slash
+# 	redir /kachiwar/arena /kachiwar/arena/ 301
 #
-# 	# 1. WebSocket Hubs: UE 5.9 WS-to-UDP Relay (/kachiwar/udp, /kachiwar/ws-relay)
-# 	#    & Real-Time LoL Lobby Hub (/kachiwar/ws-lobby)
-# 	@kachiwar_ws path /kachiwar/udp /kachiwar/udp/ /kachiwar/ws-relay /kachiwar/ws-relay/ /kachiwar/ws-lobby /kachiwar/ws-lobby/
+# 	# 1. WebSocket Hubs: UE 5.9 WS-to-UDP Relay (/kachiwar/udp, /kachiwar/ws-relay),
+# 	#    Real-Time LoL Lobby Hub (/kachiwar/ws-lobby) & Kachi Arena engine (/kachiwar/arena/ws)
+# 	@kachiwar_ws path /kachiwar/udp /kachiwar/udp/ /kachiwar/ws-relay /kachiwar/ws-relay/ /kachiwar/ws-lobby /kachiwar/ws-lobby/ /kachiwar/arena/ws /kachiwar/arena/ws/ /kachiwar/arena-ws /kachiwar/arena-ws/
 # 	handle @kachiwar_ws {
 # 		reverse_proxy {$KACHIWARS_UPSTREAM:127.0.0.1:8090} {
 # 			flush_interval -1
