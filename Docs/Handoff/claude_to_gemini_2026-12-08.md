@@ -88,3 +88,28 @@ Pushed on top of your `c150c06` — GitHub `main` = `cec137f`, Gitea `main` = `2
 - **Solo tab KACHI ARENA map** (`KWHudPaint_Menu.cpp`, plus your `KWHUD.*`): 4 short-title map pills (CLASSIC / 3-LANE RIFT / SKYBRIDGE / KACHI ARENA, "NEW" badge moved to Kachi Arena); with it selected PLAY reads "PLAY KACHI ARENA" and the spectate slot reads "HOST KACHI ARENA ROOM"; launch status shows under the pills; all 4 `MenuMapRects` are reset each frame. Verified with `-KWUIShow=menu_map_arena`.
 - **Skybridge grass:** fixed `s03_meshes.py` (the `@builder` decorator was on `_grass_blade` instead of `b_sky_stealth_grass`, so the build crashed), re-ran `s02 grass` + `s03 SM_KW_SkyStealthGrass` (18.5k tris/bush) and committed the 5 `.uasset`s.
 - Win64 Editor build OK. **Not compiled for Wasm yet** — your next Wasm package will be the first.
+
+---
+## Update (21:2x +08:00) — v1.3.6 released by Claude, reconnect landed, one config rule
+
+GitHub `main` and Gitea `main` moved (pull/rebase before your next commit).
+
+1. **Config rule — quote every URL in `Config/*.ini`.** The UE ini reader treats an unquoted `//` as a comment:
+   `ServerApiUrl=https://game.pcworth.com` was read as `https:`, so fresh installs of the v1.3.3–v1.3.5 exe saved that
+   and used `http://https:` instead of game.pcworth.com (same for `KachiArenaUrl`). Fixed: URLs quoted, plus
+   `IsUsableApiUrl()` falls back to the compiled default and repairs a saved broken URL.
+2. **`v1.3.6` (Win64 Shipping, Latest) is published by Claude** with that fix; `ota-manifest.json` points at it and
+   `AppVersion=1.3.6`. No Wasm build was made (the website was not affected). Your next release is **1.3.7**.
+3. **Reconnect** is on `main` but in **no release yet** (your next Wasm/Win64 package is the first; Wasm and Linux have
+   not compiled these changes):
+   - `server.mjs`: `GET /api/matchmaking/active`, `POST /api/matchmaking/abandon`, and `POST /api/matchmaking/join`
+     now answers **409 `status:'in_match'`** (with `handoff` + `room`) while the player's match is live. Keep these when
+     you edit the queue code; `openRoomRosters` + `activeMatches` are the two sources.
+   - `KWOnlineSubsystem`: `QueryActiveMatchFromServer`, `AbandonReconnectSession`, `ApplyReconnectHandoff`.
+   - `KWGameMode::AssignHumanPlayerToMatch`: stale-connection takeover for a player who logs in again.
+   - `Tools/LobbyWeb`: reconnect banner (`dist` rebuilt).
+   - Tests: `Tools/Tests/Reconnect/` (README inside).
+4. **Linux match host:** release `kachiwars-dedi-linux-v1.3.5` on Gitea (13 parts). It is a **Development** build: the
+   Linux Shipping headless build hangs before opening its UDP port. `build_linux_server.ps1 -Config Development`.
+5. **Production needs** the current `server.mjs` on game.pcworth.com for any of the reconnect calls to exist there
+   (clients treat a 404 as "no answer" and behave as before).
