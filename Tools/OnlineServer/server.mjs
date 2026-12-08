@@ -1168,6 +1168,7 @@ function spawnDedicatedServerProcess({
   killLimit,
   fillBots,
   connectEndpoint,
+  requireAuthToken = false,
 }) {
   const mapPath = resolveUeMapPath(mapName);
   const safeRoomName = sanitizeCliToken(roomName, 48) || roomId;
@@ -1188,6 +1189,7 @@ function spawnDedicatedServerProcess({
     `-KWOnlineApi=${internalApiUrl}`,
     `-KWMatchId=${safeMatchId}`,
     `-KWAuthSecret=${KW_AUTH_SECRET}`,
+    ...(requireAuthToken ? ['-KWRequireAuthToken=1'] : []),
     `-KWRoomId=${roomId}`,
     `-KWRoomName=${safeRoomName}`,
     `-KWPublicEndpoint=${connectEndpoint}`,
@@ -1255,6 +1257,7 @@ function spawnDedicatedDockerContainer({
   teamSize,
   killLimit,
   fillBots,
+  requireAuthToken = false,
 }) {
   return new Promise((resolve) => {
     const safeMatchId = sanitizeRoomId(matchId || roomId) || generateMatchId();
@@ -1280,6 +1283,7 @@ function spawnDedicatedDockerContainer({
       `KW_MATCH_ID=${safeMatchId}`,
       '-e',
       `KW_AUTH_SECRET=${KW_AUTH_SECRET}`,
+      ...(requireAuthToken ? ['-e', 'KW_EXTRA_ARGS=-KWRequireAuthToken=1'] : []),
       '-e',
       `KW_ONLINE_API=${internalApiUrl}`,
       '-e',
@@ -1407,6 +1411,7 @@ async function createDedicatedRoom({
   fillBots,
   hostClassId,
   protocolVersion,
+  requireAuthToken = false,
 }) {
   const now = Date.now();
   const safeHostName = sanitizeSingleLine(hostName || 'Dedicated Server', 32) || 'Dedicated Server';
@@ -1450,6 +1455,7 @@ async function createDedicatedRoom({
         killLimit: safeKillLimit,
         fillBots: safeFillBots,
         connectEndpoint,
+        requireAuthToken,
       });
     } catch (err) {
       reservedPorts.delete(port);
@@ -1478,6 +1484,7 @@ async function createDedicatedRoom({
       protocolVersion: safeProtocol,
       isDedicated: true,
       fillBots: safeFillBots,
+      requireAuthToken: Boolean(requireAuthToken),
       updatedAt: now,
       _proc: child,
       _dockerContainerName: null,
@@ -1514,6 +1521,7 @@ async function createDedicatedRoom({
       teamSize: safeTeamSize,
       killLimit: safeKillLimit,
       fillBots: safeFillBots,
+      requireAuthToken,
     });
     if (!launch.ok) {
       reservedPorts.delete(port);
@@ -1538,6 +1546,7 @@ async function createDedicatedRoom({
       protocolVersion: safeProtocol,
       isDedicated: true,
       fillBots: safeFillBots,
+      requireAuthToken: Boolean(requireAuthToken),
       updatedAt: now,
       _proc: null,
       _dockerContainerName: launch.containerName,
@@ -1581,6 +1590,7 @@ async function createDedicatedRoom({
       protocolVersion: safeProtocol,
       isDedicated: true,
       fillBots: safeFillBots,
+      requireAuthToken: Boolean(requireAuthToken),
       updatedAt: now,
       _proc: null,
       _dockerContainerName: null,
@@ -1624,6 +1634,7 @@ async function createDedicatedRoom({
       protocolVersion: safeProtocol,
       isDedicated: true,
       fillBots: safeFillBots,
+      requireAuthToken: existingRoom ? Boolean(existingRoom.requireAuthToken) : false,
       updatedAt: now,
       _proc: null,
       _dockerContainerName: null,
@@ -2191,6 +2202,7 @@ async function finalizeChampSelectMatch(session, req) {
         fillBots: session.fillBots,
         hostClassId: (humanPlayers[0] && humanPlayers[0].heroId) || 'kachi',
         protocolVersion: PROTOCOL_VERSION,
+        requireAuthToken: true,
       });
       if (alloc.ok && alloc.room) {
         allocatedRoom = alloc.room;
@@ -2518,14 +2530,16 @@ async function evaluateMatchmakingBucket(bucketKey, req) {
 
   const leader = bucket[0];
   const leaderProtocol = getEntryProtocolVersion(leader);
-  const leaderRequireDedicated = Boolean(leader.requireDedicated);
+  // If any player in a cross-play bucket requires a dedicated WS-relay room (e.g. Browser Wasm),
+  // never match the bucket into a PC-only listen room.
+  const bucketRequireDedicated = bucket.some((e) => Boolean(e.requireDedicated));
 
   // Legacy UE in-game matchmaking flow
   const openRoom = findCompatibleLobbyRoom({
     mapName: leader.mapName,
     teamSize: leader.teamSize,
     protocolVersion: leaderProtocol,
-    requireDedicated: leaderRequireDedicated,
+    requireDedicated: bucketRequireDedicated,
   });
   if (openRoom) {
     // findCompatibleLobbyRoom guarantees at least one free (unreserved) slot
@@ -2562,6 +2576,7 @@ async function evaluateMatchmakingBucket(bucketKey, req) {
       fillBots: bucket.some((e) => e.fillBots !== false),
       hostClassId: leader.classId,
       protocolVersion: PROTOCOL_VERSION,
+      requireAuthToken: true,
     });
     if (!alloc.ok) {
       console.warn(`[matchmaking] Dedicated allocation failed for ${bucketKey}: ${alloc.error}`);
@@ -3280,11 +3295,12 @@ async function handleApiRequest(req, res, urlObj) {
     const protocolVersion = clampInt(body.protocolVersion, PROTOCOL_VERSION, 1, 999);
     const rawPlatform = String(body.platform || '').trim().toLowerCase();
     const platform = rawPlatform === 'wasm' || rawPlatform === 'win64' || rawPlatform === 'mac' ? rawPlatform : '';
-    // Browser (Wasm) builds can only reach dedicated rooms that have a WS relay
+    // Browser (Wasm) builds can only reach dedicated rooms that have a WS relay.
     const requireDedicated = body.requireDedicated === true || platform === 'wasm';
-    // One bucket per map / team size / kill limit shared by UE and LobbyWeb, split by protocol and by
-    // dedicated requirement so Wasm-only entries never share a bucket with native ones.
-    const bucketKey = `${mapName}:${teamSize}:${killLimit}:p${protocolVersion}:${requireDedicated ? 'ded' : 'any'}`;
+    // When Dedicated Server orchestration is active, merge `ded` and `any` into a single cross-play
+    // bucket so Windows .exe and Browser Wasm players match into the same Dedicated Arena together.
+    const bucketModeTag = isDedicatedCapable() ? 'crossplay' : requireDedicated ? 'ded' : 'any';
+    const bucketKey = `${mapName}:${teamSize}:${killLimit}:p${protocolVersion}:${bucketModeTag}`;
 
     // Clear stale queue/match/champ-select state for this player before joining anew
     matchmakingQueue.delete(playerId);
@@ -3623,6 +3639,7 @@ async function handleApiRequest(req, res, urlObj) {
     pruneStaleRooms();
     const list = [];
     for (const room of rooms.values()) {
+      if (room.requireAuthToken) continue;
       list.push(serializeRoom(room, req));
     }
     list.sort((a, b) => {
@@ -3802,6 +3819,7 @@ async function handleApiRequest(req, res, urlObj) {
       protocolVersion: clampInt(body.protocolVersion, PROTOCOL_VERSION, 1, 999),
       isDedicated,
       fillBots: body.fillBots !== undefined ? Boolean(body.fillBots) : existing ? existing.fillBots : true,
+      requireAuthToken: existing ? Boolean(existing.requireAuthToken) : Boolean(body.requireAuthToken),
       updatedAt: now,
       _proc: existing ? existing._proc : null,
       _dockerContainerName: existing ? existing._dockerContainerName : null,
@@ -3854,7 +3872,9 @@ async function handleApiRequest(req, res, urlObj) {
           ? `${parsedEp.host}:${parsedEp.port}`
           : `${normalizeRemoteIp(req)}:${DEDICATED_PORT_MIN}`;
         const isDedicated = body.isDedicated !== undefined ? Boolean(body.isDedicated) : true;
-        const isLocal = normalizeRemoteIp(req) === '127.0.0.1';
+        const isLocal =
+          normalizeRemoteIp(req) === '127.0.0.1' ||
+          (parsedEp && parsedEp.host.toLowerCase() === getEffectivePublicHost(req).toLowerCase());
         const relayTarget = computeRelayTargetForEndpoint(connectEndpoint, isDedicated && isLocal);
 
         room = {

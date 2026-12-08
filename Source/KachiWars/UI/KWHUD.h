@@ -56,7 +56,7 @@ public:
 	bool HandleMouseWheel(FVector2f RefPos, float Delta);
 	bool HandleKeyChar(TCHAR Ch);
 	bool HandleKeyDown(const FKey& Key);
-	bool WantsKeyboardFocus() const { return (IsInMainMenu() && ((MenuModeTab == 1 && bLanIpFocused) || (MenuModeTab == 2 && bOnlineServerFocused))) || ((IsInRoomLobby() || IsInHeroSelect()) && (bLobbyChatFocused || bHeroSearchFocused)) || (IsOptionsOpen() && OptionsRebindIndex != INDEX_NONE); }
+	bool WantsKeyboardFocus() const { return (IsInMainMenu() && ((MenuModeTab == 1 && bLanIpFocused) || (MenuModeTab == 2 && bOnlineServerFocused))) || ((IsInRoomLobby() || IsInHeroSelect()) && (bLobbyChatFocused || bHeroSearchFocused)) || IsMatchChatOpen() || (IsOptionsOpen() && OptionsRebindIndex != INDEX_NONE); }
 
 	// ---- panels ----
 	UFUNCTION(BlueprintCallable, Category = "KW|HUD") void ToggleShop();
@@ -76,6 +76,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|HUD") bool IsMinimapDragging() const { return bMinimapDrag; }
 	UFUNCTION(BlueprintCallable, Category = "KW|HUD") bool IsEndScreenVisible() const;
 	UFUNCTION(BlueprintCallable, Category = "KW|HUD") void SetScoreboardVisible(bool bVisible) { bScoreboardForced = bVisible; }
+	UFUNCTION(BlueprintCallable, Category = "KW|HUD") bool IsMatchChatOpen() const { return bMatchChatOpen || bMatchChatForced; }
+	UFUNCTION(BlueprintCallable, Category = "KW|HUD") void OpenMatchChat(bool bStartAllChat = false);
+	UFUNCTION(BlueprintCallable, Category = "KW|HUD") void CloseMatchChat(bool bClearInput = false);
 
 protected:
 	// ---- event bindings (UKWEventsSubsystem) ----
@@ -86,6 +89,7 @@ protected:
 	UFUNCTION() void HandleMatchEnd(int32 WinningTeam, const FString& Reason);
 	UFUNCTION() void HandleLevelUp(AKWHeroCharacter* Hero, int32 NewLevel);
 	UFUNCTION() void HandleHeroDied(AKWHeroCharacter* Hero, float RespawnSeconds);
+	UFUNCTION() void HandleMatchChat(const FKWMatchChatMessage& Message);
 	void BindEvents();
 
 	// ---- painting (KWHudPaint_*.cpp) ----
@@ -113,6 +117,9 @@ protected:
 	void PaintContextBar(FKWDraw& D, float Y);
 	void PaintDeathOverlay(FKWDraw& D);
 	void PaintNetStatusBadge(FKWDraw& D);
+	void PaintMatchChat(FKWDraw& D);
+	bool CanUseMatchChat() const;
+	void SubmitMatchChat();
 	bool HandleRoomLobbyMouseDown(FVector2f P, const FKey& Button);
 	bool HandleHeroSelectMouseDown(FVector2f P, const FKey& Button);
 	bool HandlePreMatchMouseDown(FVector2f P, const FKey& Button);
@@ -299,6 +306,24 @@ protected:
 	double PreMatchCountPopStart = 0.0;
 	FString LobbyChatInput;
 	bool bLobbyChatFocused = false;
+	// ---- Live In-Game Chat (All Chat + Team Chat) ----
+	struct FMatchChatLine
+	{
+		FKWMatchChatMessage Msg;
+		double LocalReceivedTime = 0.0;
+	};
+	TArray<FMatchChatLine> MatchChatLines;
+	FString MatchChatInput;
+	bool bMatchChatOpen = false;
+	bool bMatchChatForced = false;
+	bool bMatchChatTeamOnly = true;
+	int32 MatchChatScrollOffset = 0;
+	double LastMatchChatOpenTime = -10.0;
+	double LastMatchChatCloseTime = -10.0;
+	FBox2f MatchChatPanelRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f MatchChatInputRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f MatchChatChannelRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f MatchChatSendRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	int32 HeroSelectFilter = 0; // 0 = All, 1 = STR, 2 = AGI, 3 = INT
 	FString HeroSearchInput;
 	bool bHeroSearchFocused = false;

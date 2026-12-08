@@ -100,6 +100,9 @@ public:
 	void HeroSelectForceStart(class AKWPlayerController* PC);
 	void HandlePlayerArenaLoaded(class AKWPlayerController* PC);
 	void PreMatchForceStart(class AKWPlayerController* PC);
+	// ---- Live In-Game Chat (All Chat + Team Chat, team-private delivery) ----
+	void HandleMatchChat(class AKWPlayerController* SenderPC, const FString& RawText, bool bTeamOnly);
+	void AddMatchSystemChat(const FString& Message);
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") FVector GetFountainLocation(uint8 Team) const;
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") FBox2D GetCameraBounds() const { return CameraBounds; }
 	AKWWaveManager* GetWaveManager() const { return WaveManager; }
@@ -158,6 +161,8 @@ protected:
 	void Announce(FName Id, const FText& Title, const FText& Subtitle, const FLinearColor& Color, uint8 Team, int32 Priority, AKWUnitBase* Killer = nullptr, AKWUnitBase* Victim = nullptr);
 	void HandleHeroKilled(AKWHeroCharacter* Victim, AKWUnitBase* Killer);
 	void AssignHumanPlayerToMatch(class AKWPlayerController* PC);
+	uint8 ResolvePlayerChatTeam(const class AKWPlayerController* PC) const;
+	void ReplayMatchChatToPlayer(class AKWPlayerController* RecipPC) const;
 	int32 CountActiveHumanPlayers(const AController* Exclude = nullptr) const;
 	int32 CountSpectators(const AController* Exclude = nullptr) const;
 	FVector SnapToGround(const FVector& P, float HalfHeight) const;
@@ -196,6 +201,7 @@ protected:
 	FString OnlineRoomId;
 	FString OnlineMatchId;
 	FString OnlineAuthSecret;
+	bool bRequireAuthToken = false;
 	FString OnlineRoomName;
 	FString OnlinePublicEndpoint;
 	TMap<FString, FKWVerifiedPlayerInfo> VerifiedPlayersByPlayerId;
@@ -213,6 +219,9 @@ protected:
 	float PassiveGoldAccum = 0.f;
 	int32 NextLobbyPlayerId = 1;
 	TMap<int32, double> LobbyJoinTimes;
+	TArray<FKWMatchChatMessage> MatchChatHistory;
+	TMap<TWeakObjectPtr<class AKWPlayerController>, TArray<double>> MatchChatRateTimes;
+	int32 NextMatchChatSeq = 0;
 	float PreMatchGroundZ = 0.f;
 	int32 LastPreMatchCountBeep = 0;
 	float TimeScale = 1.f;

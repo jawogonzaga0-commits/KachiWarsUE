@@ -44,7 +44,7 @@ class KACHIWARS_API UKWOnlineSubsystem : public UGameInstanceSubsystem
 
 public:
 	static constexpr int32 OnlineProtocolVersion = 3;
-	static constexpr const TCHAR* DefaultServerApiUrl = TEXT("https://www.pcworth.com/kachiwar");
+	static constexpr const TCHAR* DefaultServerApiUrl = TEXT("https://game.pcworth.com");
 
 	static UKWOnlineSubsystem* Get(const UObject* WorldContext);
 

@@ -244,6 +244,7 @@ void AKWGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 	{
 		OnlineAuthSecret = V.TrimStartAndEnd();
 	}
+	bRequireAuthToken = ReadOption(Options, TEXT("KWRequireAuthToken"), V) && V != TEXT("0");
 	if (ReadOption(Options, TEXT("KWRoomName"), V) && !V.TrimStartAndEnd().IsEmpty())
 	{
 		OnlineRoomName = V.TrimStartAndEnd();
@@ -293,7 +294,7 @@ void AKWGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 	}
 	UE_LOG(LogKachiWars, Display, TEXT("KWMatch: InitGame map=%s killLimit=%d teamSize=%d autoPlay=%d lan=%d online=%d dedicated=%d authDedi=%d authReq=%d agones=%d spectate=%d timeScale=%.2f roomId=%s matchId=%s hud=%s"),
 		*MapName, KillLimit, TeamSize, bAutoPlay ? 1 : 0, bLanOption ? 1 : 0, bOnlineOption ? 1 : 0, IsRunningDedicatedServer() ? 1 : 0,
-		IsAuthoritativeDedicatedMode() ? 1 : 0, !OnlineAuthSecret.IsEmpty() ? 1 : 0, bAgonesEnabled ? 1 : 0,
+		IsAuthoritativeDedicatedMode() ? 1 : 0, (bRequireAuthToken && !OnlineAuthSecret.IsEmpty()) ? 1 : 0, bAgonesEnabled ? 1 : 0,
 		bSpectateOption ? 1 : 0, TimeScale, *OnlineRoomId, *OnlineMatchId, HUDClass ? *HUDClass->GetName() : TEXT("none"));
 }
 
@@ -305,7 +306,7 @@ void AKWGameMode::PreLogin(const FString& Options, const FString& Address, const
 		return;
 	}
 
-	if (!IsAuthoritativeDedicatedMode() || OnlineAuthSecret.IsEmpty())
+	if (!IsAuthoritativeDedicatedMode() || !bRequireAuthToken || OnlineAuthSecret.IsEmpty())
 	{
 		return;
 	}
@@ -698,6 +699,7 @@ void AKWGameMode::AssignHumanPlayerToMatch(AKWPlayerController* PC)
 	{
 		PC->SetSpectatorMode(true);
 		PC->ClientToast(NSLOCTEXT("KW", "SpecJoined", "Spectating live match — click portraits or press 1-9 / Space to follow"));
+		ReplayMatchChatToPlayer(PC);
 		UE_LOG(LogKachiWars, Display, TEXT("KWLAN: assigned joining spectator (local=%d)"), PC->IsLocalController() ? 1 : 0);
 		return;
 	}
@@ -747,6 +749,7 @@ void AKWGameMode::AssignHumanPlayerToMatch(AKWPlayerController* PC)
 				SavedHero->ForceNetUpdate();
 				PC->ForceNetUpdate();
 				PC->ClientToast(NSLOCTEXT("KW", "ReconnectedHero", "Reconnected to your hero — position, skills & build restored!"));
+				ReplayMatchChatToPlayer(PC);
 				UE_LOG(LogKachiWars, Display, TEXT("KWOnline: reconnected key=%s to exact hero %s (%s, Lv%d)"),
 					*ReconnectKey, *SavedHero->GetDisplayName().ToString(), *KWTeam::Name(SavedHero->GetTeam()), SavedHero->GetHeroLevel());
 				return;
@@ -851,6 +854,7 @@ void AKWGameMode::AssignHumanPlayerToMatch(AKWPlayerController* PC)
 		? NSLOCTEXT("KW", "OnlineJoinedAs", "Joined Online match as {0} ({1} Team)")
 		: NSLOCTEXT("KW", "LanJoinedAs", "Joined LAN match as {0} ({1} Team)"),
 		Picked->GetDisplayName(), FText::FromString(TeamLabel)));
+	ReplayMatchChatToPlayer(PC);
 	UE_LOG(LogKachiWars, Display, TEXT("KWLAN: assigned joining player to %s (%s Team)"),
 		*Picked->GetDisplayName().ToString(), *TeamLabel);
 }
@@ -1027,6 +1031,9 @@ void AKWGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void AKWGameMode::EnterMainMenu()
 {
+	MatchChatHistory.Reset();
+	MatchChatRateTimes.Reset();
+	NextMatchChatSeq = 0;
 	UWorld* World = GetWorld();
 	AKWGameState* GS = GetGameState<AKWGameState>();
 	if (GS)
@@ -1960,6 +1967,234 @@ void AKWGameMode::LobbySendChat(AKWPlayerController* PC, const FString& Message)
 	}
 }
 
+uint8 AKWGameMode::ResolvePlayerChatTeam(const AKWPlayerController* PC) const
+{
+	if (!PC)
+	{
+		return 255;
+	}
+	if (PC->IsSpectator())
+	{
+		return 2;
+	}
+	if (const AKWHeroCharacter* H = PC->GetHero())
+	{
+		return H->GetTeam();
+	}
+	if (const AKWGameState* GS = GetGameState<AKWGameState>())
+	{
+		if (const FKWLobbyPlayer* LP = GS->FindLobbyPlayer(PC->LobbyPlayerId))
+		{
+			return LP->Team;
+		}
+	}
+	return KWTeam::Red;
+}
+
+void AKWGameMode::HandleMatchChat(AKWPlayerController* SenderPC, const FString& RawText, bool bTeamOnly)
+{
+	UWorld* World = GetWorld();
+	AKWGameState* GS = GetGameState<AKWGameState>();
+	if (!SenderPC || !World || !GS || bPassive)
+	{
+		return;
+	}
+	if (GS->Phase != EKWMatchPhase::Active && GS->Phase != EKWMatchPhase::Ended)
+	{
+		return;
+	}
+
+	// Sanitize printable ASCII, normalize control characters, and parse optional /all /a /t /team prefixes.
+	FString Clean;
+	Clean.Reserve(FMath::Min(160, RawText.Len()));
+	for (TCHAR Ch : RawText)
+	{
+		if (Ch == TEXT('\r') || Ch == TEXT('\n') || Ch == TEXT('\t'))
+		{
+			Clean.AppendChar(TEXT(' '));
+		}
+		else if (Ch >= 32 && Ch < 127)
+		{
+			Clean.AppendChar(Ch);
+		}
+	}
+	Clean = Clean.TrimStartAndEnd();
+	bool bEffectiveTeamOnly = bTeamOnly;
+	if (Clean.StartsWith(TEXT("/all "), ESearchCase::IgnoreCase))
+	{
+		Clean.RightChopInline(5);
+		bEffectiveTeamOnly = false;
+	}
+	else if (Clean.StartsWith(TEXT("/a "), ESearchCase::IgnoreCase))
+	{
+		Clean.RightChopInline(3);
+		bEffectiveTeamOnly = false;
+	}
+	else if (Clean.StartsWith(TEXT("/team "), ESearchCase::IgnoreCase))
+	{
+		Clean.RightChopInline(6);
+		bEffectiveTeamOnly = true;
+	}
+	else if (Clean.StartsWith(TEXT("/t "), ESearchCase::IgnoreCase))
+	{
+		Clean.RightChopInline(3);
+		bEffectiveTeamOnly = true;
+	}
+	Clean = Clean.TrimStartAndEnd().Left(140);
+	if (Clean.IsEmpty())
+	{
+		return;
+	}
+
+	// Sliding-window rate limit for LAN/Online (max 5 msgs per 4 s per player; unconstrained in Solo practice).
+	if (GS->SessionTransport != EKWSessionTransport::Local)
+	{
+		const double NowSec = FPlatformTime::Seconds();
+		TArray<double>& Stamps = MatchChatRateTimes.FindOrAdd(SenderPC);
+		Stamps.RemoveAll([NowSec](double T) { return (NowSec - T) > 4.0; });
+		if (Stamps.Num() >= 5)
+		{
+			SenderPC->ClientToast(NSLOCTEXT("KW", "MatchChatRateLimit", "Chat rate limited — slow down"));
+			return;
+		}
+		Stamps.Add(NowSec);
+	}
+
+	const uint8 SenderTeam = ResolvePlayerChatTeam(SenderPC);
+
+	// Resolve authoritative player name and short hero name.
+	FString Name;
+	if (const FKWLobbyPlayer* LP = GS->FindLobbyPlayer(SenderPC->LobbyPlayerId))
+	{
+		if (!LP->PlayerName.IsEmpty())
+		{
+			Name = LP->PlayerName;
+		}
+	}
+	if (Name.IsEmpty() && !SenderPC->PreferredPlayerName.IsEmpty())
+	{
+		Name = SenderPC->PreferredPlayerName;
+	}
+	if (Name.IsEmpty() && SenderPC->IsLocalController())
+	{
+		if (const UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this))
+		{
+			if (!Online->GetLocalPlayerName().IsEmpty())
+			{
+				Name = Online->GetLocalPlayerName();
+			}
+		}
+	}
+	if (Name.IsEmpty())
+	{
+		Name = SenderPC->IsLocalController()
+			? TEXT("YOU")
+			: FString::Printf(TEXT("Player %d"), SenderPC->LobbyPlayerId > 0 ? SenderPC->LobbyPlayerId : 1);
+	}
+
+	FKWMatchChatMessage Msg;
+	Msg.SequenceId = ++NextMatchChatSeq;
+	Msg.SenderName = Name.Left(20);
+	if (const AKWHeroCharacter* H = SenderPC->GetHero())
+	{
+		FString HName = H->GetClassDef().DisplayName.ToString();
+		HName.RemoveFromStart(TEXT("Kachi "), ESearchCase::IgnoreCase);
+		Msg.HeroName = HName.Left(16);
+	}
+	Msg.Text = Clean;
+	Msg.Team = SenderTeam;
+	Msg.bTeamOnly = bEffectiveTeamOnly;
+	Msg.MatchTimeSeconds = GS->GetMatchTime();
+
+	MatchChatHistory.Add(Msg);
+	if (MatchChatHistory.Num() > 40)
+	{
+		MatchChatHistory.RemoveAt(0, MatchChatHistory.Num() - 40);
+	}
+
+	const bool bIsHeadlessLocalHost = IsAuthoritativeDedicatedMode() && !IsRunningDedicatedServer();
+	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+	{
+		AKWPlayerController* RecipPC = Cast<AKWPlayerController>(It->Get());
+		if (!RecipPC || RecipPC->IsPendingKillPending())
+		{
+			continue;
+		}
+		if (bIsHeadlessLocalHost && RecipPC->IsLocalController())
+		{
+			continue;
+		}
+		if (Msg.bTeamOnly)
+		{
+			const bool bIsSender = (RecipPC == SenderPC);
+			const bool bIsSpec = RecipPC->IsSpectator();
+			const uint8 RecipTeam = ResolvePlayerChatTeam(RecipPC);
+			const bool bSameTeam = (Msg.Team <= KWTeam::Blue && RecipTeam == Msg.Team);
+			if (!bIsSender && !bIsSpec && !bSameTeam)
+			{
+				continue;
+			}
+		}
+		RecipPC->ClientReceiveMatchChat(Msg);
+	}
+
+	UE_LOG(LogKachiWars, Display, TEXT("KWChat: [%s] %s (%s) [T%u %.0fs]: %s"),
+		Msg.bTeamOnly ? TEXT("TEAM") : TEXT("ALL"), *Msg.SenderName, *Msg.HeroName, Msg.Team, Msg.MatchTimeSeconds, *Msg.Text);
+}
+
+void AKWGameMode::AddMatchSystemChat(const FString& Message)
+{
+	UWorld* World = GetWorld();
+	AKWGameState* GS = GetGameState<AKWGameState>();
+	const FString Clean = Message.TrimStartAndEnd().Left(140);
+	if (!World || !GS || Clean.IsEmpty())
+	{
+		return;
+	}
+	FKWMatchChatMessage Msg;
+	Msg.SequenceId = ++NextMatchChatSeq;
+	Msg.SenderName = TEXT("SYSTEM");
+	Msg.Text = Clean;
+	Msg.Team = 255;
+	Msg.bTeamOnly = false;
+	Msg.MatchTimeSeconds = GS->GetMatchTime();
+	MatchChatHistory.Add(Msg);
+	if (MatchChatHistory.Num() > 40)
+	{
+		MatchChatHistory.RemoveAt(0, MatchChatHistory.Num() - 40);
+	}
+	const bool bIsHeadlessLocalHost = IsAuthoritativeDedicatedMode() && !IsRunningDedicatedServer();
+	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+	{
+		AKWPlayerController* RecipPC = Cast<AKWPlayerController>(It->Get());
+		if (!RecipPC || RecipPC->IsPendingKillPending() || (bIsHeadlessLocalHost && RecipPC->IsLocalController()))
+		{
+			continue;
+		}
+		RecipPC->ClientReceiveMatchChat(Msg);
+	}
+}
+
+void AKWGameMode::ReplayMatchChatToPlayer(AKWPlayerController* RecipPC) const
+{
+	if (!RecipPC || RecipPC->IsPendingKillPending() || MatchChatHistory.Num() == 0)
+	{
+		return;
+	}
+	const bool bIsSpec = RecipPC->IsSpectator();
+	const uint8 RecipTeam = ResolvePlayerChatTeam(RecipPC);
+	const int32 StartIdx = FMath::Max(0, MatchChatHistory.Num() - 12);
+	for (int32 I = StartIdx; I < MatchChatHistory.Num(); ++I)
+	{
+		const FKWMatchChatMessage& M = MatchChatHistory[I];
+		if (M.bTeamOnly && !bIsSpec && !(M.Team <= KWTeam::Blue && RecipTeam == M.Team))
+		{
+			continue;
+		}
+		RecipPC->ClientReceiveMatchChat(M);
+	}
+}
+
 void AKWGameMode::LobbySetSettings(AKWPlayerController* PC, int32 NewTeamSize, int32 NewKillLimit, bool bNewFillBots)
 {
 	AKWGameState* GS = GetGameState<AKWGameState>();
@@ -2571,6 +2806,9 @@ void AKWGameMode::SetupMatch()
 	UWorld* World = GetWorld();
 	AKWGameState* GS = GetGameState<AKWGameState>();
 	DisconnectedHeroesByPlayerId.Reset();
+	MatchChatHistory.Reset();
+	MatchChatRateTimes.Reset();
+	NextMatchChatSeq = 0;
 	CancelDedicatedReset();
 	PassiveGoldAccum = 0.f;
 	FVector ThreeLaneMarker, SkybridgeMarker;
@@ -2628,9 +2866,13 @@ void AKWGameMode::SetupMatch()
 	SecretShops.Reset();
 	Markers.GetPrefixed(TEXT("KW.SecretShop."), SecretShops);
 	ArenaDirector = World->SpawnActor<AKWArenaDirector>(AKWArenaDirector::StaticClass(), FTransform::Identity, SP);
-	if (ArenaDirector && !bUsePreMatch)
+	if (ArenaDirector)
 	{
-		ArenaDirector->StartDirector(Markers, GroundZ);
+		ArenaDirector->InitTeleportPads(Markers, GroundZ);
+		if (!bUsePreMatch)
+		{
+			ArenaDirector->StartDirector(Markers, GroundZ);
+		}
 	}
 
 	// Dynamic Dota-style Fog of War & Stealth Grass: active on ALL 3 maps (Classic Coliseum, 3-Lane Cyber Rift, Skybridge ARAM)!

@@ -7,6 +7,8 @@
 #include "KWPublicApi.h"
 #include "KWFogOfWar.h"
 #include "KWDefenseTower.h"
+#include "KWTeleportPad.h"
+#include "EngineUtils.h"
 
 using namespace KWUI;
 
@@ -534,6 +536,136 @@ void AKWHUD::PaintWorld(FKWDraw& D)
 	const FSlateFontInfo LvlFont = Font(TEXT("Black"), 8.f);
 	const FSlateFontInfo ChipFont = Font(TEXT("BoldCondensed"), 7.5f);
 	const FSlateFontInfo CoreFont = Font(TEXT("BoldCondensed"), 9.f, 1.f);
+
+	// ---- 3D World Overhead Holographic Teleport Pad Labels (drawn beneath hero plates so combat plates stay uncluttered) ----
+	if (GetWorld())
+	{
+		const AKWFogOfWarManager* FowPads = AKWFogOfWarManager::Get(GetWorld());
+		const bool bSpecPads = IsSpectating();
+		const uint8 ViewerTeamPads = GetViewerTeam();
+		const float PadPulse = 0.5f + 0.5f * FMath::Sin((float)Now() * 4.5f);
+		const FSlateFontInfo PadTitleFont = Font(TEXT("BoldCondensed"), 8.2f, 1.f);
+		const FSlateFontInfo PadStatusFont = Font(TEXT("Black"), 7.2f);
+		const FLinearColor AmberCol = Hex(TEXT("F59E0B"));
+
+		for (TActorIterator<AKWTeleportPad> It(GetWorld()); It; ++It)
+		{
+			const AKWTeleportPad* Pad = *It;
+			if (!Pad || Pad->IsPendingKillPending())
+			{
+				continue;
+			}
+			const bool bAlliedPad = bSpecPads || (Pad->GetTeam() == ViewerTeamPads);
+			if (!bAlliedPad && FowPads && !FowPads->IsWorldPointVisible(ViewerTeamPads, Pad->GetActorLocation()))
+			{
+				continue;
+			}
+			FVector2f SPad;
+			if (!Project(Pad->GetActorLocation() + FVector(0.f, 0.f, 290.f), SPad)
+				|| SPad.X < -Margin || SPad.X > D.Size.X + Margin
+				|| SPad.Y < -Margin || SPad.Y > D.Size.Y + Margin)
+			{
+				continue;
+			}
+
+			const FLinearColor PadTeamCol = (Pad->GetTeam() == KWTeam::Red) ? Hex(TEXT("FF3B30")) : Hex(TEXT("00E5FF"));
+			const float LocalCd = (!bSpecPads && bAlliedPad && ViewHero) ? ViewHero->GetTeleportCooldownRemaining() : 0.f;
+			const bool bOnCd = (!bSpecPads && bAlliedPad && LocalCd > 0.05f);
+			const float ChargeFrac = bOnCd
+				? FMath::Clamp(1.f - (LocalCd / AKWTeleportPad::PadCooldownRef), 0.f, 1.f)
+				: 1.f;
+			const bool bNearHero = (!bSpecPads && bAlliedPad && !bOnCd && ViewHero && !ViewHero->IsDead()
+				&& FVector::Dist2D(ViewHero->GetActorLocation(), Pad->GetActorLocation()) <= 850.f);
+			const float WarpAlpha = Pad->GetWarpFlashAlpha();
+
+			const FString DestName = Pad->GetDestinationLabel().IsEmpty()
+				? (Pad->IsBasePad() ? TEXT("MID") : TEXT("BASE"))
+				: Pad->GetDestinationLabel();
+
+			FString TitleStr;
+			FString StatusStr;
+			if (!bAlliedPad)
+			{
+				TitleStr = TEXT("ENEMY TELEPORT");
+			}
+			else if (bSpecPads)
+			{
+				TitleStr = FString::Printf(TEXT("%s TELEPORT -> %s"),
+					Pad->GetTeam() == KWTeam::Red ? TEXT("RED") : TEXT("BLUE"), *DestName);
+				StatusStr = TEXT("READY");
+			}
+			else
+			{
+				TitleStr = FString::Printf(TEXT("TELEPORT -> %s"), *DestName);
+				if (bOnCd)
+				{
+					StatusStr = FString::Printf(TEXT("CD %ds"), FMath::Max(1, FMath::CeilToInt(LocalCd)));
+				}
+				else if (bNearHero)
+				{
+					StatusStr = TEXT("STEP TO WARP");
+				}
+				else
+				{
+					StatusStr = TEXT("READY");
+				}
+			}
+
+			const FLinearColor BorderCol = bOnCd
+				? AmberCol
+				: (WarpAlpha > 0.05f ? Lerp(PadTeamCol, White, WarpAlpha * 0.7f) : PadTeamCol);
+			const FLinearColor StatusBgCol = bOnCd
+				? WithA(AmberCol, 0.92f)
+				: (bNearHero ? Hex(TEXT("10B981"), 0.96f) : WithA(PadTeamCol, 0.92f));
+
+			const FVector2f TitleSz = D.Measure(TitleStr, PadTitleFont);
+			const FVector2f StatusSz = StatusStr.IsEmpty() ? FVector2f::ZeroVector : D.Measure(StatusStr, PadStatusFont);
+			const float BadgeW = StatusStr.IsEmpty() ? 0.f : (StatusSz.X + 12.f);
+			const float GapW = StatusStr.IsEmpty() ? 0.f : 8.f;
+			const float BoxW = TitleSz.X + BadgeW + GapW + 24.f;
+			const float BoxH = bOnCd ? 27.f : 23.f;
+			const float BX = SPad.X - BoxW * 0.5f;
+			const float BY = SPad.Y - BoxH - 14.f;
+
+			// Subtle holographic vertical tether down to the orbital rings
+			D.Line(FVector2f(SPad.X, BY + BoxH), FVector2f(SPad.X, SPad.Y), WithA(BorderCol, 0.55f), 1.4f);
+			D.Diamond(SPad, 3.2f, WithA(BorderCol, 0.85f));
+
+			// Cyber-glass chamfered label housing + team left accent bar
+			D.Chamfer(BX, BY, BoxW, BoxH, 6.f, 2.f, 6.f, 2.f, Hex(TEXT("05111D"), bAlliedPad ? 0.86f : 0.72f));
+			D.ChamferStroke(BX, BY, BoxW, BoxH, 6.f, 2.f, 6.f, 2.f,
+				WithA(BorderCol, bOnCd ? 0.85f : (0.72f + 0.26f * PadPulse)),
+				WarpAlpha > 0.05f ? 2.2f : 1.35f);
+			D.Rect(BX + 2.f, BY + 4.f, 3.2f, BoxH - 8.f, BorderCol);
+
+			const float ContentMidY = BY + (bOnCd ? 11.5f : BoxH * 0.5f);
+			float BadgeX = 0.f;
+			if (!StatusStr.IsEmpty())
+			{
+				BadgeX = BX + BoxW - BadgeW - 7.f;
+				D.Chamfer(BadgeX, ContentMidY - 7.5f, BadgeW, 15.f, 3.5f, 1.5f, 3.5f, 1.5f, StatusBgCol);
+			}
+
+			// Sleek amber recharge progress bar along bottom edge when on cooldown
+			if (bOnCd)
+			{
+				const float BarX = BX + 9.f;
+				const float BarW = BoxW - 16.f;
+				const float BarY = BY + BoxH - 4.5f;
+				D.Rect(BarX, BarY, BarW, 2.5f, Hex(TEXT("0F172A"), 0.95f));
+				D.RectGradH(BarX, BarY, BarW * ChargeFrac, 2.5f, AmberCol, Hex(TEXT("FDE68A")));
+			}
+
+			++D.L;
+			D.TextV(TitleStr, BX + 10.f, ContentMidY, PadTitleFont,
+				bAlliedPad ? (bOnCd ? Hex(TEXT("FDE68A")) : White) : Hex(TEXT("CBD5E1")), EAlign::Left);
+			if (!StatusStr.IsEmpty())
+			{
+				D.TextV(StatusStr, BadgeX + BadgeW * 0.5f, ContentMidY, PadStatusFont, Ink, EAlign::Center);
+			}
+			--D.L;
+		}
+	}
 
 	for (const TObjectPtr<AKWUnitBase>& UnitPtr : Ev->GetUnits())
 	{

@@ -281,6 +281,100 @@ EM_JS(void, WasmBridge_ReturnToWebLobby, (double SummaryPtr), {
 	} catch (Err) {
 	}
 });
+
+EM_JS(void, WasmSockets_SetActiveRelayUrl, (double RelayUrlPtr), {
+	try {
+		var Root = (typeof window !== "undefined") ? window : globalThis;
+		var Raw = RelayUrlPtr ? UTF8ToString(RelayUrlPtr) : "";
+		Raw = Raw ? String(Raw).trim() : "";
+		if (!Raw) { return; }
+
+		// Normalize full relay URL (e.g. "wss://game.pcworth.com/kachiwar/udp?to=127.0.0.1:7777"
+		// or "wss://game.pcworth.com/ws-relay?target=...") down to the base origin+prefix
+		// that UE 5.9 SocketSubsystemWasm expects before appending "/udp?to=<ip>:<port>".
+		var QueryIdx = Raw.indexOf("?");
+		var Base = (QueryIdx >= 0) ? Raw.slice(0, QueryIdx) : Raw;
+		if (Base.indexOf("://") < 0) {
+			var Proto = (Root.location && Root.location.protocol === "https:") ? "wss://" : "ws://";
+			Base = Proto + Base;
+		} else if (Base.slice(0, 8).toLowerCase() === "https://") {
+			Base = "wss://" + Base.slice(8);
+		} else if (Base.slice(0, 7).toLowerCase() === "http://") {
+			Base = "ws://" + Base.slice(7);
+		}
+		while (Base.length > 0 && Base.charAt(Base.length - 1) === "/") {
+			Base = Base.slice(0, Base.length - 1);
+		}
+		if (Base.length >= 4 && Base.slice(Base.length - 4).toLowerCase() === "/udp") {
+			Base = Base.slice(0, Base.length - 4);
+		} else if (Base.length >= 9 && Base.slice(Base.length - 9).toLowerCase() === "/ws-relay") {
+			Base = Base.slice(0, Base.length - 9);
+		}
+		while (Base.length > 0 && Base.charAt(Base.length - 1) === "/") {
+			Base = Base.slice(0, Base.length - 1);
+		}
+		if (!Base) { return; }
+
+		Root.__kwActiveRelayBase = Base;
+
+		// Install idempotent WebSocket URL rewriter on main thread if index.html didn't already
+		// (also covers preserved host index.html pages that booted with an older -WebRelay).
+		if (!Root.__kwWsRelayWrapped && typeof Root.WebSocket === "function") {
+			var NativeWS = Root.WebSocket;
+			var WrappedWS = function(url, protocols) {
+				var UrlStr = String(url || "");
+				try {
+					var Override = Root.__kwActiveRelayBase;
+					if (Override && typeof Override === "string") {
+						var UdpIdx = UrlStr.indexOf("/udp?");
+						var BeaconIdx = UrlStr.indexOf("/beacon?");
+						var SuffixIdx = (UdpIdx >= 0) ? UdpIdx : BeaconIdx;
+						if (SuffixIdx >= 0) {
+							var Rewritten = Override + UrlStr.slice(SuffixIdx);
+							if (Rewritten !== UrlStr) {
+								console.log("KWONLINE (Wasm): Rerouted relay WS " + UrlStr + " -> " + Rewritten);
+								UrlStr = Rewritten;
+							}
+						}
+					}
+				} catch (RewriteErr) {}
+				if (arguments.length > 1) {
+					return new NativeWS(UrlStr, protocols);
+				}
+				return new NativeWS(UrlStr);
+			};
+			WrappedWS.prototype = NativeWS.prototype;
+			WrappedWS.CONNECTING = NativeWS.CONNECTING;
+			WrappedWS.OPEN = NativeWS.OPEN;
+			WrappedWS.CLOSING = NativeWS.CLOSING;
+			WrappedWS.CLOSED = NativeWS.CLOSED;
+			Root.WebSocket = WrappedWS;
+			Root.__kwWsRelayWrapped = true;
+		}
+
+		// Update any already-open UE 5.9 datagram sockets and drop stale connections
+		if (typeof Module !== "undefined" && Module && Module["ueSockets"]) {
+			var Sockets = Module["ueSockets"];
+			for (var Key in Sockets) {
+				if (!Object.prototype.hasOwnProperty.call(Sockets, Key)) { continue; }
+				var Sock = Sockets[Key];
+				if (Sock && !Sock.Closed && Sock.Relay !== Base) {
+					Sock.Relay = Base;
+					if (Sock.Conns && typeof Sock.Conns.forEach === "function") {
+						Sock.Conns.forEach(function(Conn) {
+							if (Conn && Conn.Ws) {
+								try { Conn.Ws.close(); } catch (CloseErr) {}
+							}
+						});
+						Sock.Conns.clear();
+					}
+				}
+			}
+		}
+		console.log("KWONLINE (Wasm): Active WS-to-UDP relay base = " + Base);
+	} catch (Err) {
+	}
+});
 #endif // PLATFORM_WASM
 
 namespace
@@ -356,6 +450,30 @@ namespace
 			return true; // 169.254.0.0/16 link-local
 		}
 		return false;
+	}
+
+	bool IsLegacyMigratedApiUrl(const FString& NormalizedUrl)
+	{
+		return NormalizedUrl.Equals(TEXT("http://100.67.151.48:8090"), ESearchCase::IgnoreCase)
+			|| NormalizedUrl.Equals(TEXT("https://www.pcworth.com/kachiwar"), ESearchCase::IgnoreCase)
+			|| NormalizedUrl.Equals(TEXT("http://www.pcworth.com/kachiwar"), ESearchCase::IgnoreCase)
+			|| NormalizedUrl.Equals(TEXT("https://pcworth.com/kachiwar"), ESearchCase::IgnoreCase)
+			|| NormalizedUrl.Equals(TEXT("http://pcworth.com/kachiwar"), ESearchCase::IgnoreCase);
+	}
+
+	FString GetConfiguredDefaultServerApiUrl()
+	{
+		FString ConfiguredUrl;
+		if (GConfig)
+		{
+			GConfig->GetString(TEXT("KachiWars.Online"), TEXT("ServerApiUrl"), ConfiguredUrl, GGameIni);
+		}
+		ConfiguredUrl.TrimStartAndEndInline();
+		while (ConfiguredUrl.EndsWith(TEXT("/")))
+		{
+			ConfiguredUrl.LeftChopInline(1);
+		}
+		return !ConfiguredUrl.IsEmpty() ? ConfiguredUrl : FString(UKWOnlineSubsystem::DefaultServerApiUrl);
 	}
 
 	FString BuildDedicatedRelayRawUrl(const FString& ServerWsRelayPath, const FString& ActiveEndpoint)
@@ -514,6 +632,20 @@ namespace
 		RunOnBrowserMainThread([&]()
 		{
 			WasmBridge_ReturnToWebLobby(Utf8Summary.Length() > 0 ? double(UPTRINT(Utf8Summary.Get())) : 0.0);
+		});
+	}
+
+	void ApplyWasmRelayUrlOnMainThread(const FString& RelayUrl)
+	{
+		const FString Clean = RelayUrl.TrimStartAndEnd();
+		if (Clean.IsEmpty())
+		{
+			return;
+		}
+		const FTCHARToUTF8 Utf8Relay(*Clean);
+		RunOnBrowserMainThread([&]()
+		{
+			WasmSockets_SetActiveRelayUrl(Utf8Relay.Length() > 0 ? double(UPTRINT(Utf8Relay.Get())) : 0.0);
 		});
 	}
 
@@ -1126,12 +1258,12 @@ FString UKWOnlineSubsystem::GetIniPath() const
 FString UKWOnlineSubsystem::GetEffectiveDefaultServerApiUrl() const
 {
 #if PLATFORM_WASM
-	if (!BrowserOriginApiUrl.IsEmpty())
+	if (!BrowserOriginApiUrl.IsEmpty() && !IsLegacyMigratedApiUrl(BrowserOriginApiUrl))
 	{
 		return BrowserOriginApiUrl;
 	}
 #endif
-	return DefaultServerApiUrl;
+	return GetConfiguredDefaultServerApiUrl();
 }
 
 FString UKWOnlineSubsystem::NormalizeApiUrl(const FString& RawUrl, const FString& FallbackUrl)
@@ -1229,7 +1361,7 @@ void UKWOnlineSubsystem::LoadConfigFromDisk()
 	if (!SavedBrowserUrl.IsEmpty())
 	{
 		const FString NormalizedSaved = NormalizeApiUrl(SavedBrowserUrl, GetEffectiveDefaultServerApiUrl());
-		const bool bLegacyStaleUrl = NormalizedSaved.Equals(TEXT("http://100.67.151.48:8090"), ESearchCase::IgnoreCase);
+		const bool bLegacyStaleUrl = IsLegacyMigratedApiUrl(NormalizedSaved);
 		const bool bBareOriginUnderSubpath =
 			!BrowserOriginApiUrl.IsEmpty() &&
 			!BrowserOriginOnly.IsEmpty() &&
@@ -1260,7 +1392,8 @@ void UKWOnlineSubsystem::LoadConfigFromDisk()
 		WriteBrowserStorageOnMainThread(WasmKeyPlayerId, PersistentPlayerId);
 	}
 #else
-	ServerApiUrl = DefaultServerApiUrl;
+	const FString EffectiveDefaultUrl = GetEffectiveDefaultServerApiUrl();
+	ServerApiUrl = EffectiveDefaultUrl;
 	bool bNeedsSave = false;
 	const FString IniPath = GetIniPath();
 	if (FPaths::FileExists(IniPath))
@@ -1271,7 +1404,18 @@ void UKWOnlineSubsystem::LoadConfigFromDisk()
 		FString SavedUrl;
 		if (Cfg.GetString(OnlineConfigSection, TEXT("ServerApiUrl"), SavedUrl) && !SavedUrl.TrimStartAndEnd().IsEmpty())
 		{
-			ServerApiUrl = NormalizeApiUrl(SavedUrl);
+			const FString NormalizedSaved = NormalizeApiUrl(SavedUrl, EffectiveDefaultUrl);
+			if (IsLegacyMigratedApiUrl(NormalizedSaved))
+			{
+				ServerApiUrl = EffectiveDefaultUrl;
+				bNeedsSave = true;
+				UE_LOG(LogKachiWars, Display, TEXT("KWONLINE: Auto-upgraded saved ServerApiUrl %s -> %s"),
+					*NormalizedSaved, *ServerApiUrl);
+			}
+			else
+			{
+				ServerApiUrl = NormalizedSaved;
+			}
 		}
 
 		FString SavedId;
@@ -2442,23 +2586,42 @@ bool UKWOnlineSubsystem::JoinOnlineMatch(APlayerController* PC, const FString& E
 	}
 
 	// UE 5.9 SocketSubsystemWasm::GetAddressInfo only parses numeric IPv4 ("A.B.C.D") or "localhost",
-	// and sends datagrams via -WebRelay (/udp?to=ip:port). If connectEndpoint uses a DNS hostname
-	// (e.g. play.kachiwars.com:7777), resolve it to the numeric IPv4 relay target or 127.0.0.1:<port>.
-	if (bHasHostPort && !IsNumericIPv4Host(TargetHostPart))
+	// and sends datagrams via -WebRelay (/udp?to=ip:port). Prefer the server-computed numeric IPv4
+	// relay target when present (hairpin-NAT safe + guaranteed allowlisted on the relay), and map
+	// any DNS hostname connectEndpoint (e.g. game.pcworth.com:7777) to a numeric IPv4 target.
 	{
 		const FString OriginalTarget = Target;
 		FString RelayIpEndpoint;
 		if (TryExtractRelayTargetEndpoint(ResolvedRelay, RelayIpEndpoint))
 		{
 			Target = RelayIpEndpoint;
+			if (!Target.Equals(OriginalTarget, ESearchCase::IgnoreCase))
+			{
+				UE_LOG(LogKachiWars, Display, TEXT("KWONLINE (Wasm): Using relay target %s for room endpoint %s"),
+					*Target, *OriginalTarget);
+			}
 		}
-		else
+		else if (bHasHostPort && !IsNumericIPv4Host(TargetHostPart))
 		{
 			const int32 ParsedPort = TargetPortPart.IsNumeric() ? FCString::Atoi(*TargetPortPart) : UKWLanSubsystem::GamePort;
 			Target = FString::Printf(TEXT("127.0.0.1:%d"), FMath::Clamp(ParsedPort, 1, 65535));
+			UE_LOG(LogKachiWars, Display, TEXT("KWONLINE (Wasm): Mapped domain endpoint %s -> %s for -WebRelay UDP tunnel"),
+				*OriginalTarget, *Target);
 		}
-		UE_LOG(LogKachiWars, Display, TEXT("KWONLINE (Wasm): Mapped domain endpoint %s -> %s for -WebRelay UDP tunnel"),
-			*OriginalTarget, *Target);
+	}
+
+	// Switch the browser's active WS-to-UDP relay base dynamically before ClientTravel opens a new datagram socket.
+	{
+		FString EffectiveRelay = ResolvedRelay;
+		if (EffectiveRelay.IsEmpty() && !ServerWsRelayPath.IsEmpty())
+		{
+			EffectiveRelay = ResolveWsRelayUrl(ServerWsRelayPath);
+		}
+		if (EffectiveRelay.IsEmpty())
+		{
+			EffectiveRelay = ServerApiUrl;
+		}
+		ApplyWasmRelayUrlOnMainThread(EffectiveRelay);
 	}
 #endif
 

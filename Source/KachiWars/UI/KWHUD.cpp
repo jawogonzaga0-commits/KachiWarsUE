@@ -14,6 +14,7 @@
 #include "Engine/LocalPlayer.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #if !UE_SERVER
@@ -48,6 +49,7 @@ void AKWHUD::BeginPlay()
 
 	Popups.SetNum(96);
 	Feed.Reserve(20);
+	MatchChatLines.Reserve(40);
 	BannerQueue.Reserve(8);
 	ShopRowRects.Reserve(32);
 	ShopRowIds.Reserve(32);
@@ -92,6 +94,7 @@ void AKWHUD::BeginPlay()
 		bEndForced = Show.Contains(TEXT("end"));
 		bDeathForced = Show.Contains(TEXT("dead"));
 		bBossBarForced = Show.Contains(TEXT("boss"));
+		bMatchChatForced = Show.Contains(TEXT("chat"));
 		if (Show.Contains(TEXT("options_game"))) { bOptionsForced = true; OptionsTab = 4; }
 		else if (Show.Contains(TEXT("options_video"))) { bOptionsForced = true; OptionsTab = 1; }
 		else if (Show.Contains(TEXT("options_sound"))) { bOptionsForced = true; OptionsTab = 2; }
@@ -174,6 +177,7 @@ void AKWHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		Ev->OnMatchEnd.RemoveAll(this);
 		Ev->OnHeroLevelUp.RemoveAll(this);
 		Ev->OnHeroDied.RemoveAll(this);
+		Ev->OnMatchChat.RemoveAll(this);
 	}
 	Super::EndPlay(EndPlayReason);
 }
@@ -312,6 +316,7 @@ void AKWHUD::BindEvents()
 	Ev->OnMatchEnd.AddUniqueDynamic(this, &AKWHUD::HandleMatchEnd);
 	Ev->OnHeroLevelUp.AddUniqueDynamic(this, &AKWHUD::HandleLevelUp);
 	Ev->OnHeroDied.AddUniqueDynamic(this, &AKWHUD::HandleHeroDied);
+	Ev->OnMatchChat.AddUniqueDynamic(this, &AKWHUD::HandleMatchChat);
 }
 
 double AKWHUD::Now() const
@@ -434,18 +439,41 @@ void AKWHUD::Tick(float DeltaSeconds)
 		PreMatchLastCountInt = 0;
 	}
 	const bool bEnded = IsEndScreenVisible();
+	if (bMainMenu || IsInRoomLobby() || IsInHeroSelect())
+	{
+		if (bMatchChatOpen)
+		{
+			CloseMatchChat(true);
+		}
+		if (MatchChatLines.Num() > 0)
+		{
+			MatchChatLines.Reset();
+		}
+		MatchChatScrollOffset = 0;
+	}
+	else if (bMatchChatOpen && !CanUseMatchChat())
+	{
+		CloseMatchChat(false);
+	}
 	const FKWUserSettingsData& Settings = GetSettingsData();
 	if (PC)
 	{
 		const FKey ShopKey = Settings.ShopKey.IsValid() ? Settings.ShopKey : EKeys::N;
 		const FKey TabKey = Settings.ScoreboardKey.IsValid() ? Settings.ScoreboardKey : EKeys::Tab;
-		if (!bMainMenu && !IsInRoomLobby() && !IsInHeroSelect() && !IsInPreMatch() && !bEnded && !IsPauseMenuOpen() && !IsOptionsOpen() && PC->WasInputKeyJustPressed(ShopKey))
+		const bool bChatBlocksHotkeys = IsMatchChatOpen() || (Now() - LastMatchChatCloseTime <= 0.12);
+		if (!bMainMenu && !IsInRoomLobby() && !IsInHeroSelect() && !IsInPreMatch() && !bEnded && !IsPauseMenuOpen() && !IsOptionsOpen() && !bChatBlocksHotkeys && PC->WasInputKeyJustPressed(ShopKey))
 		{
 			ToggleShop();
 		}
-		if (!bMainMenu && !IsInRoomLobby() && !IsInHeroSelect() && !IsInPreMatch() && !bEnded && !IsPauseMenuOpen() && !IsOptionsOpen() && PC->WasInputKeyJustPressed(TabKey))
+		if (!bMainMenu && !IsInRoomLobby() && !IsInHeroSelect() && !IsInPreMatch() && !bEnded && !IsPauseMenuOpen() && !IsOptionsOpen() && !bChatBlocksHotkeys && PC->WasInputKeyJustPressed(TabKey))
 		{
 			ToggleScoreboard();
+		}
+		if (!IsMatchChatOpen() && CanUseMatchChat() && (Now() - LastMatchChatCloseTime > 0.15)
+			&& (PC->WasInputKeyJustPressed(EKeys::Enter) || PC->WasInputKeyJustPressed(EKeys::Virtual_Accept)))
+		{
+			const bool bShift = PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);
+			OpenMatchChat(bShift);
 		}
 		const bool bEsc = PC->WasInputKeyJustPressed(EKeys::Escape);
 		const bool bF10 = PC->WasInputKeyJustPressed(EKeys::F10);
@@ -474,6 +502,10 @@ void AKWHUD::Tick(float DeltaSeconds)
 				bLanIpFocused = false;
 				bOnlineServerFocused = false;
 			}
+			else if (IsMatchChatOpen() && bEsc)
+			{
+				CloseMatchChat(false);
+			}
 			else if ((bScoreboardOpen || bScoreboardForced) && bEsc)
 			{
 				bScoreboardOpen = false;
@@ -487,7 +519,7 @@ void AKWHUD::Tick(float DeltaSeconds)
 			{
 				GetKWController()->CancelTargeting();
 			}
-			else if (!bEnded)
+			else if (!bEnded && (Now() - LastMatchChatCloseTime > 0.15))
 			{
 				TogglePause();
 			}
@@ -593,6 +625,10 @@ void AKWHUD::TogglePause()
 	{
 		bShopOpen = false;
 		bScoreboardOpen = false;
+		if (bMatchChatOpen)
+		{
+			CloseMatchChat(false);
+		}
 	}
 	// Multiplayer MOBA rule: opening the in-game menu or Settings/Options NEVER pauses the live match.
 }
@@ -816,6 +852,10 @@ void AKWHUD::HandleMatchEnd(int32 WinningTeam, const FString& Reason)
 	EndReason = Reason;
 	EndTime = Now();
 	bShopOpen = false;
+	if (bMatchChatOpen)
+	{
+		CloseMatchChat(false);
+	}
 	BannerQueue.Reset();
 	bBannerActive = false;
 	if (UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this))
@@ -834,6 +874,137 @@ void AKWHUD::HandleLevelUp(AKWHeroCharacter* Hero, int32 NewLevel)
 
 void AKWHUD::HandleHeroDied(AKWHeroCharacter* Hero, float RespawnSeconds)
 {
+}
+
+void AKWHUD::HandleMatchChat(const FKWMatchChatMessage& Message)
+{
+	if (Message.SequenceId > 0)
+	{
+		for (const FMatchChatLine& Existing : MatchChatLines)
+		{
+			if (Existing.Msg.SequenceId == Message.SequenceId)
+			{
+				return;
+			}
+		}
+	}
+	FMatchChatLine Line;
+	Line.Msg = Message;
+	Line.LocalReceivedTime = Now();
+	if (MatchChatLines.Num() >= 40)
+	{
+		MatchChatLines.RemoveAt(0, EAllowShrinking::No);
+	}
+	MatchChatLines.Add(MoveTemp(Line));
+	if (MatchChatScrollOffset > 0)
+	{
+		MatchChatScrollOffset = FMath::Min(MatchChatScrollOffset + 1, FMath::Max(0, MatchChatLines.Num() - 1));
+	}
+}
+
+bool AKWHUD::CanUseMatchChat() const
+{
+	if (bMatchChatForced)
+	{
+		return true;
+	}
+	if (IsInMainMenu() || IsInRoomLobby() || IsInHeroSelect() || IsInPreMatch() || IsEndScreenVisible() || IsPauseMenuOpen() || IsOptionsOpen() || bControlsOpen)
+	{
+		return false;
+	}
+	const AKWGameState* GS = GetKWGameState();
+	return GS && GS->GetPhase() == EKWMatchPhase::Active;
+}
+
+void AKWHUD::OpenMatchChat(bool bStartAllChat)
+{
+	if (!CanUseMatchChat())
+	{
+		return;
+	}
+	bMatchChatOpen = true;
+	MatchChatScrollOffset = 0;
+	if (bStartAllChat || IsSpectating())
+	{
+		bMatchChatTeamOnly = false;
+	}
+	LastMatchChatOpenTime = Now();
+	if (AKWPlayerController* KWPC = GetKWController())
+	{
+		if (KWPC->IsTargeting())
+		{
+			KWPC->CancelTargeting();
+		}
+	}
+	if (HudWidget.IsValid() && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().SetKeyboardFocus(HudWidget.ToSharedRef(), EFocusCause::SetDirectly);
+	}
+	if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this))
+	{
+		Audio->PlayUiSfx(TEXT("ui_click"));
+	}
+}
+
+void AKWHUD::CloseMatchChat(bool bClearInput)
+{
+	const bool bWasOpen = bMatchChatOpen || bMatchChatForced;
+	bMatchChatOpen = false;
+	bMatchChatForced = false;
+	if (bClearInput)
+	{
+		MatchChatInput.Reset();
+	}
+	if (bWasOpen)
+	{
+		LastMatchChatCloseTime = Now();
+		if (FSlateApplication::IsInitialized())
+		{
+			FSlateApplication::Get().SetAllUserFocusToGameViewport();
+		}
+	}
+}
+
+void AKWHUD::SubmitMatchChat()
+{
+	FString Text = MatchChatInput.TrimStartAndEnd();
+	if (!Text.IsEmpty())
+	{
+		bool bTeamOnly = bMatchChatTeamOnly;
+		if (Text.StartsWith(TEXT("/all "), ESearchCase::IgnoreCase))
+		{
+			Text.RightChopInline(5);
+			bTeamOnly = false;
+			bMatchChatTeamOnly = false;
+		}
+		else if (Text.StartsWith(TEXT("/a "), ESearchCase::IgnoreCase))
+		{
+			Text.RightChopInline(3);
+			bTeamOnly = false;
+			bMatchChatTeamOnly = false;
+		}
+		else if (Text.StartsWith(TEXT("/team "), ESearchCase::IgnoreCase))
+		{
+			Text.RightChopInline(6);
+			bTeamOnly = true;
+			bMatchChatTeamOnly = true;
+		}
+		else if (Text.StartsWith(TEXT("/t "), ESearchCase::IgnoreCase))
+		{
+			Text.RightChopInline(3);
+			bTeamOnly = true;
+			bMatchChatTeamOnly = true;
+		}
+		Text = Text.TrimStartAndEnd();
+		if (!Text.IsEmpty())
+		{
+			if (AKWPlayerController* KWPC = GetKWController())
+			{
+				KWPC->RequestSendMatchChat(Text, bTeamOnly);
+			}
+		}
+	}
+	CloseMatchChat(true);
 }
 
 // ------------------------------------------------------------------------------------------------------------ helpers
@@ -1739,6 +1910,34 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 		return true;
 	}
 
+	// Live In-Game Chat click handling (channel pill, Send button, inside panel keeps focus; click outside closes & falls through)
+	if (IsMatchChatOpen())
+	{
+		if (Button == EKeys::LeftMouseButton)
+		{
+			if (MatchChatChannelRect.GetSize().X > 1.f && MatchChatChannelRect.IsInside(P))
+			{
+				bMatchChatTeamOnly = !bMatchChatTeamOnly;
+				if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+				return true;
+			}
+			if (MatchChatSendRect.GetSize().X > 1.f && MatchChatSendRect.IsInside(P))
+			{
+				SubmitMatchChat();
+				return true;
+			}
+			if (MatchChatPanelRect.GetSize().X > 1.f && MatchChatPanelRect.IsInside(P))
+			{
+				return true;
+			}
+		}
+		else if (MatchChatPanelRect.GetSize().X > 1.f && MatchChatPanelRect.IsInside(P))
+		{
+			return true;
+		}
+		CloseMatchChat(false);
+	}
+
 	// Live Battle Rock Music ("Medyo #1 na PC Store") ON/OFF toggle pill on Top HUD
 	if (Button == EKeys::LeftMouseButton && BattleRockToggleRect.GetSize().X > 1.f && BattleRockToggleRect.IsInside(P))
 	{
@@ -2167,6 +2366,12 @@ void AKWHUD::HandleMouseUp()
 
 bool AKWHUD::HandleMouseWheel(FVector2f P, float Delta)
 {
+	if (IsMatchChatOpen() && MatchChatPanelRect.GetSize().X > 1.f && MatchChatPanelRect.IsInside(P))
+	{
+		const int32 Step = Delta > 0.f ? 2 : (Delta < 0.f ? -2 : 0);
+		MatchChatScrollOffset = FMath::Clamp(MatchChatScrollOffset + Step, 0, FMath::Max(0, MatchChatLines.Num() * 2));
+		return true;
+	}
 	return IsInMainMenu() || IsInRoomLobby() || IsInHeroSelect() || IsPauseMenuOpen() || IsOptionsOpen() || bControlsOpen
 		|| (IsScoreboardOpen() && ScoreboardPanelRect.IsInside(P))
 		|| (bShopOpen && ShopPanelRect.IsInside(P))
@@ -2178,6 +2383,28 @@ bool AKWHUD::HandleKeyChar(TCHAR Ch)
 	if (!WantsKeyboardFocus())
 	{
 		return false;
+	}
+	if (IsMatchChatOpen())
+	{
+		// Printable ASCII only (excludes Backspace=8 emitted by UE 5.9 Wasm alongside OnKeyDown).
+		if (Ch >= 32 && Ch < 127 && MatchChatInput.Len() < 140)
+		{
+			MatchChatInput.AppendChar(Ch);
+			if (Ch == TEXT(' '))
+			{
+				if (MatchChatInput.Equals(TEXT("/all "), ESearchCase::IgnoreCase) || MatchChatInput.Equals(TEXT("/a "), ESearchCase::IgnoreCase))
+				{
+					bMatchChatTeamOnly = false;
+					MatchChatInput.Reset();
+				}
+				else if (MatchChatInput.Equals(TEXT("/team "), ESearchCase::IgnoreCase) || MatchChatInput.Equals(TEXT("/t "), ESearchCase::IgnoreCase))
+				{
+					bMatchChatTeamOnly = true;
+					MatchChatInput.Reset();
+				}
+			}
+		}
+		return true;
 	}
 	if ((IsInRoomLobby() || IsInHeroSelect()) && bLobbyChatFocused)
 	{
@@ -2234,6 +2461,13 @@ bool AKWHUD::HandleKeyDown(const FKey& Key)
 	}
 	if (!WantsKeyboardFocus())
 	{
+		if ((Key == EKeys::Enter || Key == EKeys::Virtual_Accept) && CanUseMatchChat() && (Now() - LastMatchChatCloseTime > 0.15))
+		{
+			const APlayerController* PC = GetOwningPlayerController();
+			const bool bShift = PC && (PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift));
+			OpenMatchChat(bShift);
+			return true;
+		}
 		const FKWUserSettingsData& Settings = GetSettingsData();
 		const FKey TabKey = Settings.ScoreboardKey.IsValid() ? Settings.ScoreboardKey : EKeys::Tab;
 		if (Key == TabKey && !IsInMainMenu() && !IsInRoomLobby() && !IsInHeroSelect() && !IsEndScreenVisible() && !IsPauseMenuOpen() && !IsOptionsOpen())
@@ -2242,6 +2476,62 @@ bool AKWHUD::HandleKeyDown(const FKey& Key)
 			return true;
 		}
 		return false;
+	}
+	if (IsMatchChatOpen())
+	{
+		const APlayerController* PC = GetOwningPlayerController();
+		const bool bCtrl = PC && (PC->IsInputKeyDown(EKeys::LeftControl) || PC->IsInputKeyDown(EKeys::RightControl));
+		if (Key == EKeys::BackSpace)
+		{
+			if (bCtrl)
+			{
+				MatchChatInput.Reset();
+			}
+			else if (MatchChatInput.Len() > 0)
+			{
+				MatchChatInput.LeftChopInline(1);
+			}
+			return true;
+		}
+		if (Key == EKeys::Tab)
+		{
+			bMatchChatTeamOnly = !bMatchChatTeamOnly;
+			if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this))
+			{
+				Audio->PlayUiSfx(TEXT("ui_click"));
+			}
+			return true;
+		}
+#if !UE_SERVER
+		if (bCtrl && Key == EKeys::V)
+		{
+			FString Clip;
+			FPlatformApplicationMisc::ClipboardPaste(Clip);
+			for (TCHAR C : Clip)
+			{
+				if (C >= 32 && C < 127 && MatchChatInput.Len() < 140)
+				{
+					MatchChatInput.AppendChar(C);
+				}
+			}
+			return true;
+		}
+#endif
+		if (Key == EKeys::Enter || Key == EKeys::Virtual_Accept)
+		{
+			if (Now() - LastMatchChatOpenTime >= 0.08)
+			{
+				SubmitMatchChat();
+			}
+			return true;
+		}
+		if (Key == EKeys::Escape)
+		{
+			CloseMatchChat(false);
+			return true;
+		}
+		// Consume all other keys while typing so Q/W/E/D/R/F/A/S/B/G/N/Space/1-6 never fire gameplay actions!
+		return true;
 	}
 	if ((IsInRoomLobby() || IsInHeroSelect()) && bLobbyChatFocused)
 	{
@@ -2490,6 +2780,11 @@ void AKWHUD::PaintHud(FKWDraw& D)
 		BuildGuidePanelRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 		BuildGuideToggleRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	}
+	const bool bChatOpenNow = IsMatchChatOpen() && !bEnded && !bPaused && !bOpt;
+	if (!bEnded && !bPaused && !bOpt && !bChatOpenNow)
+	{
+		D.L = 7; PaintMatchChat(D);
+	}
 	if (bShopOpen && !bEnded && !bPaused && !bOpt)
 	{
 		D.L = 8; PaintShop(D);
@@ -2506,6 +2801,17 @@ void AKWHUD::PaintHud(FKWDraw& D)
 	{
 		ScoreboardPanelRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 		ScoreboardCloseRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	}
+	if (bChatOpenNow)
+	{
+		D.L = 12; PaintMatchChat(D);
+	}
+	else if (bEnded || bPaused || bOpt)
+	{
+		MatchChatPanelRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+		MatchChatInputRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+		MatchChatChannelRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+		MatchChatSendRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	}
 	if (bPaused)
 	{

@@ -365,7 +365,9 @@ for (const level of ['log', 'warn', 'error']) {
   basePath = basePath.replace(/\/(?:engine|play)$/i, '').replace(/\/+$/, '');
   const mountPrefix = basePath || '';
   window.__kwMountPrefix = mountPrefix;
-  window.__kwBaseApiUrl = location.origin + mountPrefix;
+  if (!window.__kwBaseApiUrl || typeof window.__kwBaseApiUrl !== 'string') {
+    window.__kwBaseApiUrl = location.origin + mountPrefix;
+  }
 
   let matchSession = null;
   try {
@@ -380,6 +382,7 @@ for (const level of ['log', 'warn', 'error']) {
   } catch (e) { /* storage unavailable or malformed JSON */ }
 
   const safeArg = (v) => String(v || '').replace(/[\r\n"'`]/g, '').trim().replace(/\s+/g, '_');
+  const stripRelayScheme = (v) => String(v || '').trim().replace(/^(?:wss?|https?):\/\//i, '').replace(/\/+$/, '');
   const queryMode = pageMeta('ue-query-args', 'safe');
   const hasQueryRelay = queryMode === 'all' && /(?:^|[\s"])[-/]webrelay=/i.test(query.get('args') || '');
   const hasPageRelay = /(?:^|[\s"])[-/]webrelay=/i.test(pageMeta('ue-args'));
@@ -387,7 +390,15 @@ for (const level of ['log', 'warn', 'error']) {
   if (Array.isArray(window.ueExtraArgs)) extra = window.ueExtraArgs.slice();
   else if (typeof window.ueExtraArgs === 'string' && window.ueExtraArgs.trim()) extra = [window.ueExtraArgs.trim()];
 
-  let relayArg = location.host + mountPrefix;
+  let relayArg = '';
+  if (typeof window.__kwRelayHost === 'string' && window.__kwRelayHost.trim()) {
+    relayArg = stripRelayScheme(window.__kwRelayHost);
+  } else if (typeof window.__kwBaseApiUrl === 'string' && window.__kwBaseApiUrl.trim()) {
+    relayArg = stripRelayScheme(window.__kwBaseApiUrl);
+  }
+  if (!relayArg) {
+    relayArg = location.host + mountPrefix;
+  }
   if (matchSession) {
     if (!extra.some((a) => /(?:^|[\s"])[-/]kwautojoinmatch=/i.test(String(a)))) {
       extra.push('-KWAutoJoinMatch=1');
@@ -405,7 +416,7 @@ for (const level of ['log', 'warn', 'error']) {
       extra.push('-KWPlayerId=' + sPlayerId);
     }
     if (typeof matchSession.relayHost === 'string' && matchSession.relayHost.trim()) {
-      const cleanRelay = matchSession.relayHost.trim().replace(/^(?:wss?|https?):\/\//i, '').replace(/\/+$/, '');
+      const cleanRelay = stripRelayScheme(matchSession.relayHost);
       if (cleanRelay) relayArg = cleanRelay;
     }
   }
@@ -415,6 +426,39 @@ for (const level of ['log', 'warn', 'error']) {
     extra.push('-WebRelay=' + relayArg);
   }
   window.ueExtraArgs = extra;
+
+  // Dynamic WS-to-UDP relay URL rewriter for UE 5.9 SocketSubsystemWasm (/udp?to= & /beacon?port=):
+  // SocketSubsystemWasm reads -WebRelay once at boot; KWOnlineSubsystem updates window.__kwActiveRelayBase
+  // before ClientTravel so switching servers or joining a room on another relay host works at runtime.
+  if (!window.__kwWsRelayWrapped && typeof window.WebSocket === 'function') {
+    const NativeWS = window.WebSocket;
+    const WrappedWS = function (url, protocols) {
+      let urlStr = String(url || '');
+      try {
+        const override = window.__kwActiveRelayBase;
+        if (override && typeof override === 'string') {
+          const udpIdx = urlStr.indexOf('/udp?');
+          const beaconIdx = urlStr.indexOf('/beacon?');
+          const suffixIdx = udpIdx >= 0 ? udpIdx : beaconIdx;
+          if (suffixIdx >= 0) {
+            const rewritten = override + urlStr.slice(suffixIdx);
+            if (rewritten !== urlStr) {
+              console.log('KWONLINE (Wasm): Rerouted relay WS ' + urlStr + ' -> ' + rewritten);
+              urlStr = rewritten;
+            }
+          }
+        }
+      } catch (e) {}
+      return arguments.length > 1 ? new NativeWS(urlStr, protocols) : new NativeWS(urlStr);
+    };
+    WrappedWS.prototype = NativeWS.prototype;
+    WrappedWS.CONNECTING = NativeWS.CONNECTING;
+    WrappedWS.OPEN = NativeWS.OPEN;
+    WrappedWS.CLOSING = NativeWS.CLOSING;
+    WrappedWS.CLOSED = NativeWS.CLOSED;
+    window.WebSocket = WrappedWS;
+    window.__kwWsRelayWrapped = true;
+  }
 
   window.__kwNotifyMatchEnded = function (summaryJson) {
     const returnUrl = (mountPrefix || '') + '/?view=postgame';

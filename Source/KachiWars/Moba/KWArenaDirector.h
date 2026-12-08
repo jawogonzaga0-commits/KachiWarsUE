@@ -14,6 +14,7 @@
 #include "KWArenaDirector.generated.h"
 
 class AKWNeutralUnit;
+class AKWTeleportPad;
 class AKWWorldBoss;
 class AKWHeroCharacter;
 class AKWUnitBase;
@@ -99,6 +100,8 @@ class KACHIWARS_API AKWArenaDirector : public AActor
 public:
 	AKWArenaDirector();
 
+	/** Resolve & spawn replicated 3D holographic teleport pads on all 3 maps (idempotent; safe during PreMatch). */
+	void InitTeleportPads(const FKWArenaMarkers& Markers, float InGroundZ);
 	/** Read the Contracts §4 markers and start every timer (called once by AKWGameMode::SetupMatch). */
 	void StartDirector(const FKWArenaMarkers& Markers, float InGroundZ);
 	void StopDirector();
@@ -145,6 +148,9 @@ protected:
 	UPROPERTY() TObjectPtr<AKWWorldBoss> BossSecondary;
 	UPROPERTY() TArray<TObjectPtr<AKWNeutralUnit>> Corpses;
 	UPROPERTY() TArray<TObjectPtr<AKWPowerRune>> Runes;
+	/** Replicated 3D holographic teleport pad actors indexed by [Team * 2 + (0=Base, 1=Mid)]. */
+	UPROPERTY() TArray<TObjectPtr<AKWTeleportPad>> PadActors;
+	bool bPadsInitialized = false;
 
 	FVector BossSouthHome = FVector(-2820.f, 2820.f, 0.f);  // SW Boss Alcove -> Boss Jensen
 	FVector BossNorthHome = FVector(2820.f, -2820.f, 0.f); // NE Boss Alcove -> Boss Lisa

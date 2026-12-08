@@ -4,6 +4,7 @@
 #include "UI/KWHudDraw.h"
 #include "KWPublicApi.h"
 #include "KWFogOfWar.h"
+#include "KWTeleportPad.h"
 
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
@@ -507,7 +508,7 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 		case 4: D.Diamond(P, 4.5f, Mk.Color); D.Diamond(P, 2.f, Ink); break;             // secret shop
 		case 5: if (!bIsSkybridgeMap) { D.Rect(P.X - 2.5f, P.Y - 2.5f, 5.f, 5.f, Mk.Color); } break; // turret (live actors draw on Skybridge)
 		case 6: if (!bIsSkybridgeMap) { D.Ring(P, 4.f, 5.2f, WithA(Mk.Color, 0.8f)); } break;        // fountain
-		case 7: D.Ring(P, 1.8f, 2.8f, WithA(Mk.Color, 0.7f)); break;                    // teleport pad
+		case 7: break;                                                                               // teleport pads drawn post-FoW below
 		case 8: if (!bIsSkybridgeMap) { D.Diamond(P, 3.f, WithA(Mk.Color, 0.8f)); } break;           // base shop
 		default: break;
 		}
@@ -563,6 +564,128 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 						}
 					}
 				}
+			}
+		}
+	}
+
+	// ---- Teleportation Pads on minimap (drawn POST-FoW so allied portals shine cleanly even through Fog of War!) ----
+	{
+		const float TpPulse = 0.5f + 0.5f * FMath::Sin((float)Now() * 4.6f);
+		const AKWHeroCharacter* TpMe = GetViewHero();
+		const float LocalTpCd = (!IsSpectating() && TpMe) ? TpMe->GetTeleportCooldownRemaining() : 0.f;
+		const bool bLocalOnCd = (!IsSpectating() && LocalTpCd > 0.05f);
+		const float LocalChargeFrac = bLocalOnCd
+			? FMath::Clamp(1.f - (LocalTpCd / AKWTeleportPad::PadCooldownRef), 0.f, 1.f)
+			: 1.f;
+
+		int32 LivePadCount = 0;
+		if (GetWorld())
+		{
+			TArray<const AKWTeleportPad*, TInlineAllocator<8>> LivePads;
+			for (TActorIterator<AKWTeleportPad> It(GetWorld()); It; ++It)
+			{
+				const AKWTeleportPad* Pad = *It;
+				if (Pad && !Pad->IsPendingKillPending())
+				{
+					LivePads.Add(Pad);
+				}
+			}
+			LivePadCount = LivePads.Num();
+
+			// Subtle dashed link line connecting allied Base <-> Mid portal pair (both teams for spectators)
+			for (const AKWTeleportPad* Pad : LivePads)
+			{
+				if (!Pad->IsBasePad())
+				{
+					continue;
+				}
+				const bool bAlliedPad = IsSpectating() || (Pad->GetTeam() == ViewerTeam);
+				if (!bAlliedPad)
+				{
+					continue;
+				}
+				const FVector LinkedW = Pad->GetLinkedLocation();
+				if (LinkedW.IsNearlyZero())
+				{
+					continue;
+				}
+				const FVector2f P0 = WorldToMinimap(Pad->GetActorLocation());
+				const FVector2f P1 = WorldToMinimap(LinkedW);
+				const FLinearColor LinkCol = bLocalOnCd
+					? Hex(TEXT("F59E0B"), 0.24f)
+					: WithA((Pad->GetTeam() == KWTeam::Red) ? Hex(TEXT("FF3B30")) : Hex(TEXT("00E5FF")), 0.34f);
+				const int32 Segs = 7;
+				for (int32 s = 0; s < Segs; s += 2)
+				{
+					const float T0 = (float)s / (float)Segs;
+					const float T1 = FMath::Min(1.f, (float)(s + 1) / (float)Segs);
+					D.Line(P0 + (P1 - P0) * T0, P0 + (P1 - P0) * T1, LinkCol, 1.15f);
+				}
+			}
+
+			// Pulsing diamond + concentric ring portal icons
+			for (const AKWTeleportPad* Pad : LivePads)
+			{
+				const bool bAlliedPad = IsSpectating() || (Pad->GetTeam() == ViewerTeam);
+				if (bApplyFow && !bAlliedPad && !Fow->IsWorldPointVisible(ViewerTeam, Pad->GetActorLocation()))
+				{
+					continue;
+				}
+				const FVector2f P = WorldToMinimap(Pad->GetActorLocation());
+				const FLinearColor PadCol = (Pad->GetTeam() == KWTeam::Red) ? Hex(TEXT("FF3B30")) : Hex(TEXT("00E5FF"));
+				const bool bShowCd = (!IsSpectating() && bAlliedPad && bLocalOnCd);
+				const float WarpFlash = Pad->GetWarpFlashAlpha();
+
+				if (bShowCd)
+				{
+					const FLinearColor AmberCol = Hex(TEXT("F59E0B"));
+					D.Disc(P, 5.2f, Hex(TEXT("040C14"), 0.92f));
+					D.Ring(P, 3.6f, 5.0f, Hex(TEXT("475569"), 0.65f));
+					if (LocalChargeFrac > 0.01f)
+					{
+						D.Ring(P, 3.6f, 5.1f, AmberCol, -PI * 0.5f, -PI * 0.5f + 2.f * PI * LocalChargeFrac);
+					}
+					D.Diamond(P, 2.8f, WithA(AmberCol, 0.90f));
+				}
+				else
+				{
+					const float HaloR0 = 5.4f + 1.3f * TpPulse;
+					D.Ring(P, HaloR0, HaloR0 + 1.6f, WithA(PadCol, (bAlliedPad ? 0.36f : 0.20f) + 0.32f * TpPulse));
+					D.Disc(P, 5.2f, Hex(TEXT("040C14"), 0.92f));
+					D.Ring(P, 3.8f, 5.2f, PadCol);
+					D.Diamond(P, 3.5f, Lerp(PadCol, White, 0.32f));
+					D.Disc(P, 1.4f, White);
+				}
+
+				if (WarpFlash > 0.02f)
+				{
+					const float RippleR = 6.0f + (1.f - WarpFlash) * 8.5f;
+					D.Ring(P, RippleR, RippleR + 2.0f, WithA(White, WarpFlash * 0.95f));
+				}
+			}
+		}
+
+		// Fallback if live replicated AKWTeleportPad actors haven't arrived yet on frame 0
+		if (LivePadCount == 0)
+		{
+			for (const FMapMarker& Mk : MapMarkers)
+			{
+				if (Mk.Type != 7)
+				{
+					continue;
+				}
+				const uint8 MkTeam = (Mk.Color.B > Mk.Color.R) ? KWTeam::Blue : KWTeam::Red;
+				const bool bAlliedMk = IsSpectating() || (MkTeam == ViewerTeam);
+				const FVector MkWorld(Mk.P.X, Mk.P.Y, 0.0);
+				if (bApplyFow && !bAlliedMk && !Fow->IsWorldPointVisible(ViewerTeam, MkWorld))
+				{
+					continue;
+				}
+				const FVector2f P = WorldToMinimap(MkWorld);
+				const FLinearColor PadCol = (MkTeam == KWTeam::Red) ? Hex(TEXT("FF3B30")) : Hex(TEXT("00E5FF"));
+				D.Disc(P, 4.8f, Hex(TEXT("040C14"), 0.90f));
+				D.Ring(P, 3.6f, 4.9f, PadCol);
+				D.Diamond(P, 3.1f, Lerp(PadCol, White, 0.30f));
 			}
 		}
 	}

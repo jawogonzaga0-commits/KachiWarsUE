@@ -5,6 +5,7 @@
 #include "KWBossDropItem.h"
 #include "KWDefenseTower.h"
 #include "KWEventsSubsystem.h"
+#include "KWFogOfWar.h"
 #include "KWGameplayTags.h"
 #include "KWGameMode.h"
 #include "KWGameState.h"
@@ -103,6 +104,7 @@ void AKWHeroCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 	DOREPLIFETIME(AKWHeroCharacter, HeroDamageDealt);
 	DOREPLIFETIME(AKWHeroCharacter, DamageTaken);
 	DOREPLIFETIME(AKWHeroCharacter, RespawnAtTime);
+	DOREPLIFETIME(AKWHeroCharacter, TeleportReadyTime);
 }
 
 double AKWHeroCharacter::GetSyncedTime() const
@@ -995,7 +997,7 @@ void AKWHeroCharacter::OnDamaged(const FKWDamageEvent& Event)
 
 float AKWHeroCharacter::GetTeleportCooldownRemaining() const
 {
-	return GetWorld() ? FMath::Max(0.f, (float)(TeleportReadyTime - GetWorld()->GetTimeSeconds())) : 0.f;
+	return GetWorld() ? FMath::Max(0.f, (float)(TeleportReadyTime - GetSyncedTime())) : 0.f;
 }
 
 float AKWHeroCharacter::GetSecondsSinceHeroDamage() const
@@ -1098,7 +1100,11 @@ void AKWHeroCharacter::TeleportViaPad(const FVector& Destination, float Cooldown
 	if (AKWHeroAIController* HC = GetHeroController()) { HC->IssueStop(); }
 	ClearDirectMove();
 	TeleportTo(Destination + FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 5.f), GetActorRotation(), false, false);
-	TeleportReadyTime = GetWorld()->GetTimeSeconds() + CooldownSeconds;
+	TeleportReadyTime = GetSyncedTime() + CooldownSeconds;
+	if (AKWFogOfWarManager* Fow = AKWFogOfWarManager::Get(this))
+	{
+		Fow->ForceRefresh();
+	}
 	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 	{
 		Events->SpawnVfx(TEXT("NS_FlashStep"), From, FRotator::ZeroRotator, KWTeam::Color(TeamId), 1.2f, GetUnitRadius() * 2.f, &Destination);

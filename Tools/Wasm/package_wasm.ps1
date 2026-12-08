@@ -15,6 +15,7 @@ param(
   [string]$ArchiveDir = '',
   [string]$DeployDir = '',
   [int]$ServerPort = 8090,
+  [switch]$SkipBuild,
   [switch]$SkipCook,
   [switch]$Clean
 )
@@ -151,7 +152,43 @@ if ($Clean -and (Test-Path $ArchiveDir)) {
 }
 New-Item -ItemType Directory -Force -Path $ArchiveDir | Out-Null
 
-# 3. Run RunUAT.bat BuildCookRun for Wasm (official UE 5.9 web-deploy flags)
+# 3. Build Editor + Wasm binaries via UBT BEFORE RunUAT BuildCookRun.
+# Splitting UBT from RunUAT avoids UE 5.9's Global\UnrealBuildTool_Mutex race
+# during AutoSDKInfo ValidatePlatforms when -build and -cook run in one UAT call.
+$BuildBat = Join-Path $UE59 'Engine\Build\BatchFiles\Build.bat'
+function Wait-NoUnrealBuildTool {
+  param([int]$MaxSeconds = 15)
+  for ($i = 0; $i -lt $MaxSeconds; $i++) {
+    $ubt = Get-Process -Name 'UnrealBuildTool' -ErrorAction SilentlyContinue
+    if (-not $ubt) { return }
+    Start-Sleep -Seconds 1
+  }
+}
+
+if (-not $SkipBuild) {
+  if (-not (Test-Path $BuildBat)) {
+    throw "Build.bat not found at $BuildBat"
+  }
+  $cleanFlag = @()
+  if ($Clean) { $cleanFlag += '-Clean' }
+
+  Write-Host "`n[build 1/2] Building KachiWarsEditor (Win64 Development)..." -ForegroundColor Cyan
+  & $BuildBat KachiWarsEditor Win64 Development "-Project=$UProject" -NoHotReload -WaitMutex -FromMsBuild @cleanFlag
+  if ($LASTEXITCODE -ne 0) {
+    throw "KachiWarsEditor Win64 Development build failed with exit code $LASTEXITCODE"
+  }
+  Wait-NoUnrealBuildTool
+
+  Write-Host "`n[build 2/2] Building KachiWars (Wasm $Config)..." -ForegroundColor Cyan
+  & $BuildBat KachiWars Wasm $Config "-Project=$UProject" -NoHotReload -WaitMutex @cleanFlag
+  if ($LASTEXITCODE -ne 0) {
+    throw "KachiWars Wasm $Config build failed with exit code $LASTEXITCODE"
+  }
+  Wait-NoUnrealBuildTool
+  Start-Sleep -Seconds 2
+}
+
+# 4. Run RunUAT.bat BuildCookRun with -skipbuild for Wasm (official UE 5.9 web-deploy flags)
 $uatArgs = @(
   'BuildCookRun',
   "-project=$UProject",
@@ -159,7 +196,7 @@ $uatArgs = @(
   '-platform=Wasm',
   "-clientconfig=$Config",
   '-map=/Game/KachiWars/Maps/L_Arena+/Game/KachiWars/Maps/L_Arena_3Lane+/Game/KachiWars/Maps/L_Arena_Skybridge',
-  '-build',
+  '-skipbuild',
   ($(if ($SkipCook) { '-skipcook' } else { '-cook' })),
   '-stage',
   '-pak',
@@ -175,7 +212,7 @@ if ($Clean) {
   $uatArgs += '-clean'
 }
 
-Write-Host "`n[build] Running RunUAT.bat BuildCookRun..." -ForegroundColor Cyan
+Write-Host "`n[cook/package] Running RunUAT.bat BuildCookRun (-skipbuild)..." -ForegroundColor Cyan
 & $RunUAT @uatArgs
 if ($LASTEXITCODE -ne 0) {
   throw "RunUAT BuildCookRun failed with exit code $LASTEXITCODE"

@@ -98,15 +98,15 @@ nice -n 19 ionice -c 3 "${RUNUAT}" BuildCookRun \
 echo ""
 echo "Build complete: ${ARCHIVE_DIR}"
 if [[ "${IS_INSTALLED}" -eq 0 ]]; then
-  echo "Start command (registers to https://game.pcworth.com on UDP 7777):"
-  echo "  API_URL=https://game.pcworth.com PUBLIC_ENDPOINT=127.0.0.1:7777 PORT=7777 MAP_NAME=L_Arena \\"
+  echo "Start command (registers to https://game.pcworth.com on UDP 7777 — cross-play ready for .exe UDP + Browser Wasm relay):"
+  echo "  API_URL=https://game.pcworth.com PUBLIC_ENDPOINT=222.127.105.14:7777 PORT=7777 MAP_NAME=L_Arena \\"
   echo "    SERVER_BIN=${ARCHIVE_DIR}/LinuxServer/KachiWarsServer.sh \\"
   echo "    bash ${PROJECT_DIR}/Tools/OnlineServer/start_dedicated_server.sh"
 else
-  echo "Start command (headless game fallback on UDP 7777):"
+  echo "Start command (headless game fallback on UDP 7777 — cross-play ready for .exe UDP + Browser Wasm relay):"
   echo "  ${ARCHIVE_DIR}/Linux/KachiWars.sh '/Game/KachiWars/Maps/L_Arena?listen?KWDedicated=1' \\"
   echo "    -KWDedicatedServer -nullrhi -nosound -unattended -nop4 -log -Port=7777 \\"
   echo "    -KWOnline=1 -KWLobby=1 -KWOnlineApi=https://game.pcworth.com \\"
   echo "    -KWRoomId=kw-ded-7777 -KWRoomName=Kachi_Wars_Dedicated_Arena \\"
-  echo "    -KWPublicEndpoint=127.0.0.1:7777 -KWTeamSize=4 -KWKillLimit=50 -KWFillBots=1"
+  echo "    -KWPublicEndpoint=222.127.105.14:7777 -KWTeamSize=4 -KWKillLimit=50 -KWFillBots=1"
 fi

@@ -1,24 +1,24 @@
 <#
 .SYNOPSIS
-  End-to-end Kachi Wars Windows Release Packager:
-  1. Packages UE 5.8 Win64 build (unless -SkipBuild)
-  2. Creates Builds\KachiWars_Win64.zip (used by GitHub OTA Auto-Updater)
+  End-to-end Kachi Wars Windows Release Packager (UE 5.9 Win64 Cross-Play):
+  1. Packages UE 5.9 Win64 build (unless -SkipBuild)
+  2. Creates Builds\KachiWars_Win64_UE59.zip (used by GitHub OTA Auto-Updater)
   3. Compiles full Windows Setup EXE with Install Path Browser (Builds\KachiWars_Setup_v<Version>.exe) via Inno Setup 6
   4. Computes SHA-256 checksums and updates ota-manifest.json
   5. Optionally publishes GitHub Release + uploads ZIP & Setup EXE (-PublishRelease) so all installed games auto-download!
 .USAGE
-  powershell -ExecutionPolicy Bypass -File Tools\Build_Windows_Installer.ps1 -Version 1.1.0
-  powershell -ExecutionPolicy Bypass -File Tools\Build_Windows_Installer.ps1 -Version 1.1.0 -SkipBuild
-  powershell -ExecutionPolicy Bypass -File Tools\Build_Windows_Installer.ps1 -Version 1.2.0 -Notes "Balance & map update" -PublishRelease
+  powershell -ExecutionPolicy Bypass -File Tools\Build_Windows_Installer.ps1 -Version 1.3.3
+  powershell -ExecutionPolicy Bypass -File Tools\Build_Windows_Installer.ps1 -Version 1.3.3 -SkipBuild
+  powershell -ExecutionPolicy Bypass -File Tools\Build_Windows_Installer.ps1 -Version 1.3.3 -Notes "UE 5.9 cross-play release" -PublishRelease
 #>
 param(
   [string]$Version = '',
-  [string]$Notes = 'Windows/Mac LAN multiplayer stability + built-in GitHub OTA Auto-Updater',
+  [string]$Notes = 'UE 5.9 Windows <-> Website Cross-Play + Built-In GitHub OTA Auto-Updater',
   [switch]$SkipBuild,
   [switch]$SkipZip,
   [switch]$PublishRelease,
-  [ValidateSet('Development','Shipping')][string]$Config = 'Development',
-  [string]$EngineRoot = 'C:\Program Files\Epic Games\UE_5.8'
+  [ValidateSet('Development','Shipping')][string]$Config = 'Shipping',
+  [string]$EngineRoot = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -26,9 +26,18 @@ $ProjectDir  = Split-Path -Parent $PSScriptRoot
 $DefaultIni  = Join-Path $ProjectDir 'Config\DefaultGame.ini'
 $BuildsDir   = Join-Path $ProjectDir 'Builds'
 $WinOutDir   = Join-Path $BuildsDir 'Windows'
-$ZipOutPath  = Join-Path $BuildsDir 'KachiWars_Win64.zip'
+$ZipOutPath  = Join-Path $BuildsDir 'KachiWars_Win64_UE59.zip'
 $IssPath     = Join-Path $PSScriptRoot 'KachiWars_Installer.iss'
 $ManifestPath = Join-Path $ProjectDir 'ota-manifest.json'
+
+if (-not $EngineRoot) {
+  $candidates = @(
+    (Join-Path $env:USERPROFILE 'Epic Games\UE_5.9'),
+    'C:\Program Files\Epic Games\UE_5.9',
+    'C:\Program Files\Epic Games\UE_5.8'
+  )
+  $EngineRoot = $candidates | Where-Object { Test-Path (Join-Path $_ 'Engine\Build\BatchFiles\RunUAT.bat') } | Select-Object -First 1
+}
 
 # Read AppVersion from Config\DefaultGame.ini if -Version was not passed
 if ([string]::IsNullOrWhiteSpace($Version)) {
@@ -49,7 +58,8 @@ Write-Host "=== Kachi Wars Windows Release Builder (v$Version) ===" -ForegroundC
 
 # Step 1 & 2: Build/Cook/Package + ZIP (via Build_Windows_ZIP.ps1)
 if (-not $SkipZip) {
-  $zipArgs = @('-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'Build_Windows_ZIP.ps1'), '-Config', $Config, '-EngineRoot', $EngineRoot)
+  $zipArgs = @('-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'Build_Windows_ZIP.ps1'), '-Config', $Config, '-Version', $Version)
+  if ($EngineRoot) { $zipArgs += @('-EngineRoot', $EngineRoot) }
   if ($SkipBuild) { $zipArgs += '-ZipOnly' }
   & powershell.exe @zipArgs
   if ($LASTEXITCODE -ne 0) {
@@ -133,7 +143,7 @@ $ManifestObj = [ordered]@{
   published_at      = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
   notes             = $Notes
   release_url       = "https://github.com/$Repo/releases/tag/$Tag"
-  win64_url         = "https://github.com/$Repo/releases/download/$Tag/KachiWars_Win64.zip"
+  win64_url         = "https://github.com/$Repo/releases/download/$Tag/KachiWars_Win64_UE59.zip"
   win64_size        = $ZipSize
   sha256_win64      = $ZipSha
   win64_installer_url = "https://github.com/$Repo/releases/download/$Tag/$SetupBaseName.exe"

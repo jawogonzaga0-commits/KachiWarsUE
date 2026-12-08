@@ -131,7 +131,7 @@ public:
 	void AddHealOverTime(float Total, float Seconds);
 	/** Teleport pads (AKWArenaDirector): instant move + 45 s cooldown. */
 	void TeleportViaPad(const FVector& Destination, float CooldownSeconds);
-	double TeleportReadyTime = 0.0;
+	UPROPERTY(Replicated) double TeleportReadyTime = 0.0;
 	double LastHeroDamageTime = -100.0;
 
 	// ---------------- match stats (scoreboard) ----------------

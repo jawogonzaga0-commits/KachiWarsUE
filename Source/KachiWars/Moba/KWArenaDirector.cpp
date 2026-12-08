@@ -9,6 +9,7 @@
 #include "KWHeroCharacter.h"
 #include "KWItemComponent.h"
 #include "KWNeutralUnit.h"
+#include "KWTeleportPad.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -189,6 +190,86 @@ FVector AKWArenaDirector::GroundAt(const FVector& P, float HalfHeight) const
 	return FVector(P.X, P.Y, GroundZ + HalfHeight + 5.f);
 }
 
+void AKWArenaDirector::InitTeleportPads(const FKWArenaMarkers& Markers, float InGroundZ)
+{
+	if (bPadsInitialized)
+	{
+		return;
+	}
+	bPadsInitialized = true;
+	GroundZ = InGroundZ;
+
+	UWorld* World = GetWorld();
+	FVector ThreeLaneMarker, SkybridgeMarker;
+	const FString LvlName = World ? UGameplayStatics::GetCurrentLevelName(World, true) : FString();
+	bThreeLaneMode = Markers.Get(TEXT("KW.Map.ThreeLane"), ThreeLaneMarker) || LvlName.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase);
+	bSkybridgeMode = !bThreeLaneMode && (Markers.Get(TEXT("KW.Map.Skybridge"), SkybridgeMarker) || LvlName.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase));
+
+	for (uint8 T = 0; T < 2; ++T)
+	{
+		const FString Team = KWTeam::Name(T);
+		bPad[T][0] = Markers.Get(FString::Printf(TEXT("KW.Teleport.%s.Base"), *Team), Pads[T][0]);
+		bPad[T][1] = Markers.Get(FString::Printf(TEXT("KW.Teleport.%s.Mid"), *Team), Pads[T][1]);
+
+		// Map-aware fallback pairs when a level does not have baked KW.Teleport.* TargetPoints yet
+		if ((!bPad[T][0] || !bPad[T][1]) && bThreeLaneMode)
+		{
+			const float Sign = (T == KWTeam::Red) ? 1.f : -1.f;
+			Pads[T][0] = FVector(-6050.f * Sign, 6550.f * Sign, 120.f);
+			Pads[T][1] = FVector(-2350.f * Sign, 2350.f * Sign, 0.f);
+			bPad[T][0] = true;
+			bPad[T][1] = true;
+		}
+		else if ((!bPad[T][0] || !bPad[T][1]) && bSkybridgeMode)
+		{
+			const float Sign = (T == KWTeam::Red) ? 1.f : -1.f;
+			Pads[T][0] = FVector(-5150.f * Sign, -720.f * Sign, 0.f);
+			Pads[T][1] = FVector(-2750.f * Sign, -650.f * Sign, 0.f);
+			bPad[T][0] = true;
+			bPad[T][1] = true;
+		}
+
+		for (int32 k = 0; k < 2; ++k)
+		{
+			if (bPad[T][k])
+			{
+				Pads[T][k] = GroundAt(Pads[T][k], 0.f);
+			}
+		}
+	}
+
+	PadActors.SetNum(4);
+	int32 SpawnedCount = 0;
+	if (World && HasAuthority())
+	{
+		FActorSpawnParameters SP;
+		SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		for (uint8 T = 0; T < 2; ++T)
+		{
+			if (!bPad[T][0] || !bPad[T][1])
+			{
+				continue;
+			}
+			for (int32 k = 0; k < 2; ++k)
+			{
+				const int32 Idx = T * 2 + k;
+				// Seat the armored plinth flush on the static floor surface (GroundAt adds +5 cm safety offset)
+				const FVector FloorLoc(Pads[T][k].X, Pads[T][k].Y, Pads[T][k].Z - 5.f);
+				const FVector LinkedLoc = Pads[T][1 - k];
+				const FString DestLabel = (k == 0) ? TEXT("MID") : TEXT("BASE");
+				if (AKWTeleportPad* Pad = World->SpawnActor<AKWTeleportPad>(AKWTeleportPad::StaticClass(), FloorLoc, FRotator::ZeroRotator, SP))
+				{
+					Pad->InitPad(T, k == 0, LinkedLoc, DestLabel);
+					PadActors[Idx] = Pad;
+					++SpawnedCount;
+				}
+			}
+		}
+	}
+	UE_LOG(LogKachiWars, Display, TEXT("KWTeleport: initialized %d holographic pads (3lane=%d skybridge=%d red=%d/%d blue=%d/%d)"),
+		SpawnedCount, bThreeLaneMode ? 1 : 0, bSkybridgeMode ? 1 : 0, bPad[0][0], bPad[0][1], bPad[1][0], bPad[1][1]);
+}
+
 void AKWArenaDirector::StartDirector(const FKWArenaMarkers& Markers, float InGroundZ)
 {
 	GroundZ = InGroundZ;
@@ -261,19 +342,7 @@ void AKWArenaDirector::StartDirector(const FKWArenaMarkers& Markers, float InGro
 		RuneShrines.Add(TEXT("South"), Markers.GetOr(TEXT("KW.Rune.South"), FVector(-950.f, 2500.f, GroundZ)));
 		NextRuneTime = StartTime + RuneInterval;
 	}
-	for (uint8 T = 0; T < 2; ++T)
-	{
-		const FString Team = KWTeam::Name(T);
-		bPad[T][0] = Markers.Get(FString::Printf(TEXT("KW.Teleport.%s.Base"), *Team), Pads[T][0]);
-		bPad[T][1] = Markers.Get(FString::Printf(TEXT("KW.Teleport.%s.Mid"), *Team), Pads[T][1]);
-		for (int32 k = 0; k < 2; ++k)
-		{
-			if (bPad[T][k])
-			{
-				Pads[T][k] = GroundAt(Pads[T][k], 0.f);
-			}
-		}
-	}
+	InitTeleportPads(Markers, InGroundZ);
 
 	FTimerManager& TM = GetWorldTimerManager();
 	TM.SetTimer(ThinkTimer, this, &AKWArenaDirector::Think, 0.2f, true);
@@ -848,14 +917,26 @@ void AKWArenaDirector::Think()
 					continue;
 				}
 				H->TeleportViaPad(Pads[T][1 - k], PadCooldown);
+				const int32 SrcIdx = T * 2 + k;
+				const int32 DstIdx = T * 2 + (1 - k);
+				if (PadActors.IsValidIndex(SrcIdx) && IsValid(PadActors[SrcIdx]))
+				{
+					PadActors[SrcIdx]->MulticastTriggerWarp(false);
+				}
+				if (PadActors.IsValidIndex(DstIdx) && IsValid(PadActors[DstIdx]))
+				{
+					PadActors[DstIdx]->MulticastTriggerWarp(true);
+				}
 				if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this))
 				{
-					Audio->PlayWorldSfx(TEXT("teleport_pad"), Pads[T][1 - k], 1.f, 0.90f);
+					Audio->PlayWorldSfx(TEXT("flash_step"), Pads[T][k], 0.96f, 0.78f);
+					Audio->PlayWorldSfx(TEXT("teleport_pad"), Pads[T][1 - k], 1.f, 0.92f);
 				}
 				if (World->GetNetMode() == NM_ListenServer || World->GetNetMode() == NM_DedicatedServer)
 				{
 					if (AKWGameState* GS = World->GetGameState<AKWGameState>())
 					{
+						GS->MulticastWorldSfx(TEXT("flash_step"), Pads[T][k], 0.96f);
 						GS->MulticastWorldSfx(TEXT("teleport_pad"), Pads[T][1 - k], 1.f);
 					}
 				}

@@ -2124,7 +2124,7 @@ void AKWHUD::PaintControlsOverlay(FKWDraw& D)
 	D.L = BaseL;
 	D.Rect(0.f, 0.f, D.Size.X, D.Size.Y, FLinearColor(0.01f, 0.03f, 0.06f, 0.76f));
 
-	const float W = 740.f, H = 474.f;
+	const float W = 740.f, H = 522.f;
 	const float X = D.Size.X * 0.5f - W * 0.5f;
 	const float Y = D.Size.Y * 0.5f - H * 0.5f;
 	ControlsPanelRect = FBox2f(FVector2f(X, Y), FVector2f(X + W, Y + H));
@@ -2152,6 +2152,7 @@ void AKWHUD::PaintControlsOverlay(FKWDraw& D)
 		{ TEXT("CTRL + KEY"), TEXT("Level Up Skill") },
 		{ TEXT("ALT + F"), TEXT("Limit Burst (at 100% Gauge)") },
 		{ TEXT("SPACE"), TEXT("Hold to Aim Flash Step · Release") },
+		{ TEXT("ENTER / TAB"), TEXT("In-Game Chat  (Tab switches Team / All)") },
 	};
 	static const FRow RightCol[] = {
 		{ TEXT("G"), TEXT("Guard & Perfect Parry") },

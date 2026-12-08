@@ -12,7 +12,7 @@ param(
   # Release version (e.g. 1.3.3). Written to Config\DefaultGame.ini AppVersion BEFORE building so the
   # packaged game's OTA knows its own version; a build that under-reports it re-downloads the same update forever.
   [string]$Version = '',
-  [ValidateSet('Development','Shipping')][string]$Config = 'Development',
+  [ValidateSet('Development','Shipping')][string]$Config = 'Shipping',
   [string]$EngineRoot = '',
   [string]$Maps = '/Game/KachiWars/Maps/L_Arena+/Game/KachiWars/Maps/L_Arena_3Lane+/Game/KachiWars/Maps/L_Arena_Skybridge'
 )
@@ -54,9 +54,23 @@ if (-not $ZipOnly) {
   if (-not (Test-Path $RunUAT)) {
     throw "RunUAT.bat not found at $RunUAT"
   }
+  $BuildBat = Join-Path $EngineRoot 'Engine\Build\BatchFiles\Build.bat'
   Write-Host "=== Packaging KachiWarsUE (UE 5.9 Win64 $Config) ===" -ForegroundColor Cyan
   Write-Host "  Engine : $EngineRoot" -ForegroundColor DarkCyan
   Write-Host "  Maps   : $Maps" -ForegroundColor DarkCyan
+
+  # Build Win64 binary via UBT first so RunUAT -skipbuild avoids UE 5.9's AutoSDK UBT mutex race
+  Write-Host "[build] Building KachiWars Win64 $Config via Build.bat..." -ForegroundColor Cyan
+  & $BuildBat KachiWars Win64 $Config "-Project=$UProject" -NoHotReload -WaitMutex
+  if ($LASTEXITCODE -ne 0) {
+    throw "KachiWars Win64 $Config build failed with exit code $LASTEXITCODE"
+  }
+  for ($i = 0; $i -lt 15; $i++) {
+    if (-not (Get-Process -Name 'UnrealBuildTool' -ErrorAction SilentlyContinue)) { break }
+    Start-Sleep -Seconds 1
+  }
+  Start-Sleep -Seconds 2
+
   & $RunUAT BuildCookRun `
     "-project=$UProject" `
     -noP4 `
@@ -64,7 +78,7 @@ if (-not $ZipOnly) {
     "-clientconfig=$Config" `
     "-serverconfig=$Config" `
     "-map=$Maps" `
-    -build `
+    -skipbuild `
     -cook `
     -stage `
     -pak `
@@ -97,14 +111,14 @@ KACHI WARS (UE 5.9 - Windows 64-bit Client & Headless Dedicated Server)
    - Double-click KachiWars.exe to launch.
    - Includes all 3 maps: Classic Coliseum v2, 3-Lane Cyber Rift, and Skybridge ARAM.
 3. HEADLESS DEDICATED GAME SERVER (registers automatically to Online Lobby API):
-   - Run start_headless_server.ps1 (defaults: UDP 7777, https://game.pcworth.com):
+   - Run start_headless_server.ps1 (defaults: UDP 7777, https://game.pcworth.com, PublicEndpoint 222.127.105.14:7777):
        powershell -ExecutionPolicy Bypass -File .\start_headless_server.ps1 ^
          -ApiUrl https://game.pcworth.com ^
-         -PublicEndpoint 127.0.0.1:7777 ^
+         -PublicEndpoint 222.127.105.14:7777 ^
          -MapName L_Arena -Port 7777
    - Or invoke KachiWars.exe directly:
-       KachiWars.exe "/Game/KachiWars/Maps/L_Arena?listen?KWDedicated=1" -KWDedicatedServer -nullrhi -nosound -unattended -nop4 -log -Port=7777 -KWOnline=1 -KWLobby=1 -KWOnlineApi=https://game.pcworth.com -KWRoomId=kw-ded-7777 -KWRoomName="Kachi_Wars_Dedicated_Arena" -KWPublicEndpoint=127.0.0.1:7777 -KWTeamSize=4 -KWKillLimit=50 -KWFillBots=1
-   - Only the /ws-relay bridge talks UDP (default port 7777) to this server; browsers need no public UDP.
+       KachiWars.exe "/Game/KachiWars/Maps/L_Arena?listen?KWDedicated=1" -KWDedicatedServer -nullrhi -nosound -unattended -nop4 -log -Port=7777 -KWOnline=1 -KWLobby=1 -KWOnlineApi=https://game.pcworth.com -KWRoomId=kw-ded-7777 -KWRoomName="Kachi_Wars_Dedicated_Arena" -KWPublicEndpoint=222.127.105.14:7777 -KWTeamSize=4 -KWKillLimit=50 -KWFillBots=1
+   - Windows .exe clients connect directly via UDP 7777 (222.127.105.14:7777); Browser Wasm clients tunnel through /udp (and /ws-relay).
 "@
 Set-Content -Path (Join-Path $WinOutDir 'README_LAN.txt') -Value $ReadmeText -Encoding UTF8
 
@@ -123,7 +137,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $ApiUrl = $ApiUrl.TrimEnd('/')
 if (-not $RoomId) { $RoomId = "kw-ded-$Port" }
-if (-not $PublicEndpoint) { $PublicEndpoint = "127.0.0.1:$Port" }
+if (-not $PublicEndpoint) { $PublicEndpoint = "222.127.105.14:$Port" }
 $MapPath = if ($MapName.StartsWith('/Game/')) { $MapName } else { "/Game/KachiWars/Maps/$MapName" }
 $FillBots = if ($NoBots) { 0 } else { 1 }
 $Exe = Join-Path $PSScriptRoot 'KachiWars.exe'
@@ -160,7 +174,7 @@ Write-Host "=== Creating $ZipOutPath ===" -ForegroundColor Cyan
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $BaseFull = (Resolve-Path -LiteralPath $WinOutDir).Path.TrimEnd('\')
-$Files = Get-ChildItem -LiteralPath $BaseFull -Recurse -File
+$Files = Get-ChildItem -LiteralPath $BaseFull -Recurse -File | Where-Object { $_.Extension -ine '.pdb' }
 $Zip = [System.IO.Compression.ZipFile]::Open($ZipOutPath, [System.IO.Compression.ZipArchiveMode]::Create)
 try {
   foreach ($F in $Files) {
