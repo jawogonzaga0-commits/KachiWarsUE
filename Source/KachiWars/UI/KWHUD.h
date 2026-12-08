@@ -108,6 +108,8 @@ protected:
 	void PaintShop(FKWDraw& D);
 	void PaintEndScreen(FKWDraw& D);
 	void PaintMainMenu(FKWDraw& D);
+	/** Opens Blu's Kachi Arena (KACHI ARENA tab or the KACHI ARENA map): leaves the queue cleanly, then launches. */
+	bool LaunchKachiArenaFromMenu(bool bHost);
 	void PaintRoomLobby(FKWDraw& D);
 	void PaintHeroSelect(FKWDraw& D);
 	void PaintPreMatchOverlay(FKWDraw& D);
@@ -281,7 +283,9 @@ protected:
 	int32 MenuAttrFilter = 0; // 0 = All, 1 = STR, 2 = AGI, 3 = INT
 	int32 MenuKillLimit = 50;
 	int32 MenuTeamSize = 4;
-	int32 MenuMapIndex = 0; // 0 = Classic Coliseum (L_Arena), 1 = 3-Lane Cyber Rift (L_Arena_3Lane), 2 = Skybridge ARAM (L_Arena_Skybridge)
+	int32 MenuMapIndex = 0; // 0 = Classic Coliseum (L_Arena), 1 = 3-Lane Cyber Rift (L_Arena_3Lane), 2 = Skybridge ARAM (L_Arena_Skybridge), 3 = Kachi Arena (solo tab only; opens Blu's arena)
+	static constexpr int32 MenuMapKachiArena = 3;
+	bool bForceMenuMapArena = false; // -KWUIShow=menu_map_arena (screenshot QA)
 	EKWAiDifficulty MenuAiDifficulty = EKWAiDifficulty::Normal;
 	bool MenuFillBots = true;
 	int32 MenuModeTab = 0; // 0 = Local Solo, 1 = LAN Multiplayer, 2 = Online Multiplayer, 3 = Kachi Arena (browser brawl, FKWArenaLauncher)
@@ -443,7 +447,7 @@ protected:
 	FBox2f MenuTeamRects[5];
 	FBox2f MenuKillRects[4];
 	FBox2f MenuDiffRects[4];
-	FBox2f MenuMapRects[3];
+	FBox2f MenuMapRects[4];
 	FBox2f MenuAttrFilterRects[4];
 	TArray<FBox2f> MenuClassRects;
 	TArray<FName> MenuClassIds;

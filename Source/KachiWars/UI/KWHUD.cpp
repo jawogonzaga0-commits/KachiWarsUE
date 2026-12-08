@@ -72,6 +72,14 @@ void AKWHUD::BeginPlay()
 			bMenuForced = true;
 			MenuModeTab = 2;
 		}
+		else if (Show.Contains(TEXT("map_arena")))
+		{
+			// Solo tab with the KACHI ARENA map selected (screenshot QA)
+			bMenuForced = true;
+			MenuModeTab = 0;
+			bForceMenuMapArena = true;
+			MenuMapIndex = MenuMapKachiArena;
+		}
 		else if (Show.Contains(TEXT("menu_arena")))
 		{
 			bMenuForced = true;
@@ -340,6 +348,10 @@ void AKWHUD::Tick(float DeltaSeconds)
 			MenuMapIndex = CurLvl.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase)
 				? 1
 				: (CurLvl.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase) ? 2 : 0);
+			if (bForceMenuMapArena)
+			{
+				MenuMapIndex = MenuMapKachiArena;
+			}
 			bMenuSynced = true;
 		}
 	}
@@ -1226,6 +1238,57 @@ float AKWHUD::MvpScore(const AKWHeroCharacter* H, int32 WinningTeam) const
 
 // -------------------------------------------------------------------------------------------------------------- input
 
+bool AKWHUD::LaunchKachiArenaFromMenu(bool bHost)
+{
+	if (bMenuArenaLaunchPending)
+	{
+		return true; // a deferred Wasm navigation is already on its way
+	}
+	if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("hero_lock_in")); }
+	UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this);
+	const bool bLeftQueue = Online && Online->IsInMatchmakingQueue();
+	if (bLeftQueue)
+	{
+		Online->CancelMatchmakingQueue();
+	}
+#if defined(PLATFORM_WASM) && PLATFORM_WASM
+	if (bLeftQueue)
+	{
+		// location.assign unloads the page and would abort the /api/matchmaking/leave request just sent,
+		// leaving a stale queue entry on the server; give it ~0.35 s to go out before navigating.
+		bMenuArenaLaunchPending = true;
+		bMenuArenaStatusError = false;
+		MenuArenaStatus = TEXT("Leaving matchmaking queue - loading Kachi Arena...");
+		MenuArenaStatusTime = FPlatformTime::Seconds();
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this, bHost](float) -> bool
+		{
+			bMenuArenaLaunchPending = false;
+			FString DeferredError;
+			const bool bDeferredOpened = FKWArenaLauncher::Open(this, bHost, &DeferredError);
+			bMenuArenaStatusError = !bDeferredOpened;
+			MenuArenaStatus = bDeferredOpened
+				? FString(TEXT("Loading Kachi Arena..."))
+				: FString::Printf(TEXT("Could not open Kachi Arena: %s"), DeferredError.IsEmpty() ? TEXT("unknown error") : *DeferredError);
+			MenuArenaStatusTime = FPlatformTime::Seconds();
+			return false; // one-shot
+		}), 0.35f);
+		return true;
+	}
+#endif
+	FString ArenaError;
+	const bool bOpened = FKWArenaLauncher::Open(this, bHost, &ArenaError);
+	bMenuArenaStatusError = !bOpened;
+	MenuArenaStatus = bOpened
+#if defined(PLATFORM_WASM) && PLATFORM_WASM
+		? FString(TEXT("Loading Kachi Arena..."))
+#else
+		? FString(bHost ? TEXT("Kachi Arena opened in your browser - creating your room...") : TEXT("Kachi Arena opened in your browser."))
+#endif
+		: FString::Printf(TEXT("Could not open Kachi Arena: %s"), ArenaError.IsEmpty() ? TEXT("unknown error") : *ArenaError);
+	MenuArenaStatusTime = FPlatformTime::Seconds();
+	return true;
+}
+
 bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 {
 	MouseRef = P;
@@ -1333,6 +1396,11 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 				if (MenuModeTabRects[I].IsInside(P))
 				{
 					MenuModeTab = I;
+					// KACHI ARENA is a solo-tab map only; LAN / Online hosting need one of the three UE maps
+					if ((I == 1 || I == 2) && MenuMapIndex == MenuMapKachiArena)
+					{
+						MenuMapIndex = 0;
+					}
 					if (I == 2 && Online)
 					{
 						if (OnlineServerInput.IsEmpty())
@@ -1351,6 +1419,12 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 					if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
 					return true;
 				}
+			}
+			// KACHI ARENA map selected on the solo tab: PLAY = arena quick play, the spectate slot = host an arena room
+			if (MenuModeTab == 0 && MenuMapIndex == MenuMapKachiArena
+				&& (MenuPlayRect.IsInside(P) || MenuSpectateLocalRect.IsInside(P)))
+			{
+				return LaunchKachiArenaFromMenu(MenuSpectateLocalRect.IsInside(P));
 			}
 			if (MenuModeTab == 0 && MenuPlayRect.IsInside(P))
 			{
@@ -1665,52 +1739,7 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 				const bool bArenaHost = !bArenaPlay && MenuArenaHostRect.GetSize().X > 1.f && MenuArenaHostRect.IsInside(P);
 				if (bArenaPlay || bArenaHost)
 				{
-					if (bMenuArenaLaunchPending)
-					{
-						return true; // a deferred Wasm navigation is already on its way
-					}
-					if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("hero_lock_in")); }
-					const bool bLeftQueue = Online && Online->IsInMatchmakingQueue();
-					if (bLeftQueue)
-					{
-						Online->CancelMatchmakingQueue();
-					}
-#if defined(PLATFORM_WASM) && PLATFORM_WASM
-					if (bLeftQueue)
-					{
-						// location.assign unloads the page and would abort the /api/matchmaking/leave request just sent,
-						// leaving a stale queue entry on the server; give it ~0.35 s to go out before navigating.
-						bMenuArenaLaunchPending = true;
-						bMenuArenaStatusError = false;
-						MenuArenaStatus = TEXT("Leaving matchmaking queue - loading Kachi Arena...");
-						MenuArenaStatusTime = FPlatformTime::Seconds();
-						FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this, bArenaHost](float) -> bool
-						{
-							bMenuArenaLaunchPending = false;
-							FString DeferredError;
-							const bool bDeferredOpened = FKWArenaLauncher::Open(this, bArenaHost, &DeferredError);
-							bMenuArenaStatusError = !bDeferredOpened;
-							MenuArenaStatus = bDeferredOpened
-								? FString(TEXT("Loading Kachi Arena..."))
-								: FString::Printf(TEXT("Could not open Kachi Arena: %s"), DeferredError.IsEmpty() ? TEXT("unknown error") : *DeferredError);
-							MenuArenaStatusTime = FPlatformTime::Seconds();
-							return false; // one-shot
-						}), 0.35f);
-						return true;
-					}
-#endif
-					FString ArenaError;
-					const bool bOpened = FKWArenaLauncher::Open(this, bArenaHost, &ArenaError);
-					bMenuArenaStatusError = !bOpened;
-					MenuArenaStatus = bOpened
-#if defined(PLATFORM_WASM) && PLATFORM_WASM
-						? FString(TEXT("Loading Kachi Arena..."))
-#else
-						? FString(bArenaHost ? TEXT("Kachi Arena opened in your browser - creating your room...") : TEXT("Kachi Arena opened in your browser."))
-#endif
-						: FString::Printf(TEXT("Could not open Kachi Arena: %s"), ArenaError.IsEmpty() ? TEXT("unknown error") : *ArenaError);
-					MenuArenaStatusTime = FPlatformTime::Seconds();
-					return true;
+					return LaunchKachiArenaFromMenu(bArenaHost);
 				}
 			}
 			if (MenuControlsRect.GetSize().X > 1.f && MenuControlsRect.IsInside(P))
@@ -1763,7 +1792,7 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 					return true;
 				}
 			}
-			for (int32 I = 0; I < 3; ++I)
+			for (int32 I = 0; I < 4; ++I)
 			{
 				if (MenuMapRects[I].GetSize().X > 1.f && MenuMapRects[I].IsInside(P))
 				{

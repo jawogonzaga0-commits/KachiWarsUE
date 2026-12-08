@@ -629,43 +629,67 @@ def b_sky_crystal_brush(k):
 # ==============================================================================
 # 11b. SM_KW_SkyStealthGrass — Lush Tall Cyber-Emerald Stealth Grass Patch (hides players!)
 # ==============================================================================
+def _grass_blade(k, slot, x, y, h, half_w, yaw, pitch0, bend, flat=0.38):
+    """One long tapering hand-painted-style grass blade: 3 stacked thin segments, each bending further toward `yaw`.
+    pitch < 0 leans the blade toward its yaw direction (UE rotator: negative pitch tips +Z toward +X)."""
+    segs = ((0.44, 1.00, 0.70), (0.33, 0.70, 0.40), (0.27, 0.40, 0.0))   # (length share, r_bottom, r_top) x half_w
+    px, py, pz = x, y, 2.0
+    pitch = pitch0
+    yr = math.radians(yaw)
+    for i, (share, rb, rt) in enumerate(segs):
+        seg_h = h * share * 1.04                                        # slight overlap hides the joints
+        k.cone(slot, half_w * rb, max(half_w * rt, 0.05), seg_h,
+               TF(x=px, y=py, z=pz, yaw=yaw, pitch=pitch, s=(1.0, flat, 1.0)), steps=3, capped=(i == 0))
+        tilt = math.radians(-pitch)
+        step = h * share
+        px += math.sin(tilt) * math.cos(yr) * step
+        py += math.sin(tilt) * math.sin(yr) * step
+        pz += math.cos(tilt) * step
+        pitch -= bend                                                    # each segment droops a little more
+
+
 @builder('SM_KW_SkyStealthGrass', [S_GRASS_SOIL, S_GRASS_LUSH, S_GRASS_TEAL],
          nanite=False, collision=None, split_angle=42.0)
 def b_sky_stealth_grass(k):
-    # League-of-Legends-style brush: one dense, rounded clump of broad leafy fronds on an oval ~560 x 340 cm footprint.
-    # The C++ hide zone is derived from this mesh's bounds (inset 0.8), so what you see is exactly what hides you.
-    AX, AY = 265.0, 165.0
+    # League-of-Legends-style river grass: dense clusters of long, thin, tapering blades, mostly upright with a gentle bend,
+    # dark forest green at the base to bright lime at the tips (colours come from MI_KW_SkyGrass_*). Oval ~560 x 340 cm footprint;
+    # the C++ hide zone is derived from this mesh's bounds (inset 0.8), so what you see is exactly what hides you.
+    AX, AY = 262.0, 162.0
+    WIND = 28.0   # shared lean direction (deg) so the patch reads as one swaying field, like the reference
 
-    # Dark earthy pad flush with the deck (no curb: heroes walk straight in)
-    k.cyl('GrassSoil', 255.0, 6.0, TF(z=0.0, s=(1.20, 0.76, 1.0)), steps=28)
+    # Dark, almost hidden ground pad flush with the deck (no curb: heroes walk straight in)
+    k.cyl('GrassSoil', 255.0, 5.0, TF(z=0.0, s=(1.18, 0.74, 1.0)), steps=28)
 
-    # Leafy undergrowth mounds fill the inside so the deck never shows through the bush
     golden = 137.507764
-    for i in range(14):
-        ring = math.sqrt((i + 0.5) / 14.0) * 0.78
-        a = math.radians((i * golden) % 360.0)
-        mx, my = math.cos(a) * ring * AX, math.sin(a) * ring * AY
-        r = 78.0 - ring * 26.0 + ((i * 13) % 12)
-        slot = 'GrassTeal' if (i % 4 == 0) else 'GrassLush'
-        k.sphere(slot, r, TF(x=mx, y=my, z=r * 0.30, yaw=(i * 53.0) % 360.0, s=(1.25, 0.95, 0.62)), lat=8, lon=12)
+    # 46 clumps spread evenly over the oval; each clump fans 8 tall blades out from a tight root
+    CLUMPS, PER = 46, 8
+    for c in range(CLUMPS):
+        ring = math.sqrt((c + 0.5) / CLUMPS)
+        a = math.radians((c * golden) % 360.0)
+        cx, cy = math.cos(a) * ring * AX * 0.94, math.sin(a) * ring * AY * 0.94
+        clump_h = 168.0 - ring * 46.0 + ((c * 23) % 18) - 9.0          # taller in the middle, ~120 cm at the rim
+        for b in range(PER):
+            j = c * PER + b
+            ang = (b * 360.0 / PER) + ((j * 41) % 37)
+            off = 6.0 + ((j * 13) % 14)
+            bx = cx + math.cos(math.radians(ang)) * off
+            by = cy + math.sin(math.radians(ang)) * off
+            # Lean: mostly the shared wind direction, spread a little around the clump so it fans
+            yaw = WIND + (ang - 180.0) * 0.35 + ((j * 29) % 24) - 12.0
+            pitch0 = -(4.0 + ((j * 17) % 13))                           # near-upright roots
+            bend = 7.0 + ((j * 11) % 8)                                 # tips curl over
+            h = clump_h * (0.78 + ((j * 7) % 23) / 100.0)
+            half_w = 5.2 + ((j * 5) % 3)
+            slot = 'GrassTeal' if (j % 3 == 0) else 'GrassLush'
+            _grass_blade(k, slot, bx, by, h, half_w, yaw, pitch0, bend)
 
-    # 132 broad leaf fronds: tallest in the middle (~170 cm, hero shoulder height), arching out into a low leafy skirt at the rim
-    N = 132
-    for i in range(N):
-        ring = math.sqrt((i + 0.5) / N)
-        a = math.radians((i * golden) % 360.0)
-        rx, ry = math.cos(a) * ring * AX * 0.96, math.sin(a) * ring * AY * 0.96
-
-        h = 172.0 - ring * 78.0 + ((i * 29) % 22) - 11.0
-        base_r = 24.0 - ring * 6.0 + ((i * 11) % 6)
-        out_yaw = math.degrees(math.atan2(ry, rx)) if ring > 0.10 else (i * 47.0) % 360.0
-        out_yaw += ((i * 37) % 30) - 15.0                      # break the perfect radial fan
-        lean_pitch = -(12.0 + ring * 40.0 + ((i * 17) % 12))   # rim fronds droop outward
-        lean_roll = ((i % 9) - 4) * 4.0
-        slot = 'GrassTeal' if (i % 4 == 0) else 'GrassLush'
-        # Flat, wide 4-sided leaf (scaled thin across) = broad stylized frond rather than a spiky blade
-        k.crystal_shard(slot, base_r, base_r * 0.92, h * 0.58, h * 0.42, 4,
-                        TF(x=rx, y=ry, z=8.0, yaw=out_yaw, pitch=lean_pitch, roll=lean_roll, s=(1.75, 0.30, 1.0)))
+    # 70 short filler blades fill the base so the deck never shows through between clumps
+    for i in range(70):
+        ring = math.sqrt((i + 0.5) / 70.0)
+        a = math.radians((i * golden + 61.0) % 360.0)
+        fx, fy = math.cos(a) * ring * AX * 0.97, math.sin(a) * ring * AY * 0.97
+        _grass_blade(k, 'GrassLush', fx, fy, 62.0 + ((i * 19) % 26), 5.5, WIND + ((i * 47) % 140) - 70.0,
+                     -(10.0 + ((i * 13) % 12)), 9.0)
 
 
 # ==============================================================================

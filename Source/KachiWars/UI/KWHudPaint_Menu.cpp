@@ -222,7 +222,7 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 	MenuFillBotsRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	for (int32 I = 0; I < 5; ++I) { MenuTeamRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector); }
 	for (int32 I = 0; I < 4; ++I) { MenuKillRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector); MenuLanTeamRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector); MenuDiffRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector); }
-	for (int32 I = 0; I < 3; ++I) { MenuMapRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector); }
+	for (int32 I = 0; I < 4; ++I) { MenuMapRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector); }
 	MenuLanRoomRects.Reset();
 	MenuLanWatchRects.Reset();
 	MenuLanRoomEndpoints.Reset();
@@ -246,12 +246,22 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 		D.Chamfer(BtnX + 14.f, CurY + 17.f, 40.f, 40.f, 6.f, 6.f, 6.f, 6.f, FLinearColor(0.f, 0.f, 0.f, 0.24f));
 		DrawPlayTriangle(D, FVector2f(BtnX + 34.f, CurY + 37.f), 9.5f, White);
 		D.L = BaseL + 2;
-		D.Text(TEXT("PLAY LOCAL ARENA"), BtnX + 66.f, CurY + 14.f, Font(TEXT("Black"), 15.f), White);
-		D.Text(FString::Printf(TEXT("%dv%d  \u00B7  %dK  \u00B7  %s  \u00B7  %s"),
-			MenuTeamSize, MenuTeamSize, MenuKillLimit,
-			MenuFillBots ? KWAiDifficultyName(MenuAiDifficulty) : TEXT("AI OFF"),
-			MenuMapIndex == 1 ? TEXT("3-Lane Rift") : (MenuMapIndex == 2 ? TEXT("Skybridge ARAM") : TEXT("Classic"))),
-			BtnX + 66.f, CurY + 42.f, Font(TEXT("Medium"), 7.8f), FLinearColor(1.f, 1.f, 1.f, 0.88f));
+		// KACHI ARENA map: PLAY = arena quick play, the spectate slot below = host an arena room (see HandleMouseDown)
+		const bool bSoloArenaMap = MenuMapIndex == MenuMapKachiArena;
+		D.Text(bSoloArenaMap ? TEXT("PLAY KACHI ARENA") : TEXT("PLAY LOCAL ARENA"), BtnX + 66.f, CurY + 14.f, Font(TEXT("Black"), 15.f), White);
+		if (bSoloArenaMap)
+		{
+			D.Text(TEXT("16-Hero Brawl  \u00B7  Quick Play  \u00B7  Browser Mode"),
+				BtnX + 66.f, CurY + 42.f, Font(TEXT("Medium"), 7.8f), FLinearColor(1.f, 1.f, 1.f, 0.88f));
+		}
+		else
+		{
+			D.Text(FString::Printf(TEXT("%dv%d  \u00B7  %dK  \u00B7  %s  \u00B7  %s"),
+				MenuTeamSize, MenuTeamSize, MenuKillLimit,
+				MenuFillBots ? KWAiDifficultyName(MenuAiDifficulty) : TEXT("AI OFF"),
+				MenuMapIndex == 1 ? TEXT("3-Lane Rift") : (MenuMapIndex == 2 ? TEXT("Skybridge ARAM") : TEXT("Classic"))),
+				BtnX + 66.f, CurY + 42.f, Font(TEXT("Medium"), 7.8f), FLinearColor(1.f, 1.f, 1.f, 0.88f));
+		}
 		D.TextV(TEXT("\u25B6"), BtnX + BtnW - 18.f, CurY + 37.f, Font(TEXT("Black"), 12.5f), White, EAlign::Right);
 
 		// ---- Watch AI Match (Spectator Mode) CTA ----
@@ -271,10 +281,19 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 		D.Ring(EyeC, 7.5f, 9.5f, bSpecHover ? Cyan : SpecCol);
 		D.Disc(EyeC, 4.f, bSpecHover ? White : Cyan);
 		D.L = BaseL + 2;
-		D.Text(TEXT("WATCH AI MATCH  (SPECTATE)"), BtnX + 48.f, CurY + 8.f, Font(TEXT("Black"), 10.4f), White);
-		D.Text(FString::Printf(TEXT("Full %dv%d AI Battle  \u00B7  %s  \u00B7  Broadcast HUD"),
-			MenuTeamSize, MenuTeamSize, MenuMapIndex == 1 ? TEXT("3-Lane Cyber Rift") : (MenuMapIndex == 2 ? TEXT("Skybridge ARAM") : TEXT("Classic Coliseum"))),
-			BtnX + 48.f, CurY + 26.f, Font(TEXT("Medium"), 7.3f), Hex(TEXT("D8B4FE")));
+		if (bSoloArenaMap)
+		{
+			D.Text(TEXT("HOST KACHI ARENA ROOM"), BtnX + 48.f, CurY + 8.f, Font(TEXT("Black"), 10.4f), White);
+			D.Text(TEXT("Create your own brawl room  \u00B7  invite friends"),
+				BtnX + 48.f, CurY + 26.f, Font(TEXT("Medium"), 7.3f), Hex(TEXT("D8B4FE")));
+		}
+		else
+		{
+			D.Text(TEXT("WATCH AI MATCH  (SPECTATE)"), BtnX + 48.f, CurY + 8.f, Font(TEXT("Black"), 10.4f), White);
+			D.Text(FString::Printf(TEXT("Full %dv%d AI Battle  \u00B7  %s  \u00B7  Broadcast HUD"),
+				MenuTeamSize, MenuTeamSize, MenuMapIndex == 1 ? TEXT("3-Lane Cyber Rift") : (MenuMapIndex == 2 ? TEXT("Skybridge ARAM") : TEXT("Classic Coliseum"))),
+				BtnX + 48.f, CurY + 26.f, Font(TEXT("Medium"), 7.3f), Hex(TEXT("D8B4FE")));
+		}
 		D.TextV(TEXT("\u25B6"), BtnX + BtnW - 18.f, CurY + SpecH * 0.5f, Font(TEXT("Black"), 10.5f), bSpecHover ? Cyan : SpecCol, EAlign::Right);
 
 		// ---- Inline Match Settings Card (Team Size + Kill Limit + AI Difficulty + Arena Map) ----
@@ -366,21 +385,23 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 			D.TextV(DiffLabels[I], PX + PillW * 0.5f, PY + PillH * 0.5f, Font(TEXT("Black"), I == 3 ? 7.6f : 8.2f), bAct ? White : Silver, EAlign::Center);
 		}
 
-		// ---- ARENA MAP selector: CLASSIC COLISEUM (L_Arena) | 3-LANE CYBER RIFT (L_Arena_3Lane) | SKYBRIDGE ARAM (L_Arena_Skybridge) ----
+		// ---- ARENA MAP selector: CLASSIC (L_Arena) | 3-LANE RIFT (L_Arena_3Lane) | SKYBRIDGE (L_Arena_Skybridge) | KACHI ARENA (browser brawl) ----
 		D.L = BaseL + 2;
 		D.Text(TEXT("ARENA MAP"), BtnX + 16.f, CurY + 205.f, Font(TEXT("Bold"), 7.2f), Hex(TEXT("8FB3CC")));
-		const float MapPillW = (BtnW - 32.f - PillGap * 2.f) / 3.f;
+		const float MapPillW = (BtnW - 32.f - PillGap * 3.f) / 4.f;
 		const float MapPillH = 52.f;
-		static const TCHAR* MapTitles[3] = { TEXT("CLASSIC COLISEUM"), TEXT("3-LANE CYBER RIFT"), TEXT("SKYBRIDGE ARAM") };
-		static const TCHAR* MapSubs[3] = { TEXT("Tactical 5v5 Arena"), TEXT("Fog \u00B7 Towers \u00B7 Jungle"), TEXT("1-Lane Skybridge \u00B7 Towers") };
-		for (int32 I = 0; I < 3; ++I)
+		// Short titles: four pills share the row (LAN / Online keep the three full-length UE map names)
+		static const TCHAR* MapTitles[4] = { TEXT("CLASSIC"), TEXT("3-LANE RIFT"), TEXT("SKYBRIDGE"), TEXT("KACHI ARENA") };
+		static const TCHAR* MapSubs[4] = { TEXT("Coliseum 5v5"), TEXT("Fog \u00B7 Jungle"), TEXT("1-Lane ARAM"), TEXT("16-Hero Brawl") };
+		for (int32 I = 0; I < 4; ++I)
 		{
 			const float PX = BtnX + 16.f + I * (MapPillW + PillGap);
 			const float PY = CurY + 223.f;
 			MenuMapRects[I] = FBox2f(FVector2f(PX, PY), FVector2f(PX + MapPillW, PY + MapPillH));
 			const bool bAct = MenuMapIndex == I;
 			const bool bHov = MenuMapRects[I].IsInside(MouseRef);
-			const FLinearColor MapCol = I == 2 ? Cyan : (I == 1 ? Lerp(Cyan, Hex(TEXT("A855F7")), 0.48f) : Gold);
+			const FLinearColor MapCol = I == MenuMapKachiArena ? Hex(TEXT("F5B82E"))
+				: (I == 2 ? Cyan : (I == 1 ? Lerp(Cyan, Hex(TEXT("A855F7")), 0.48f) : Gold));
 			D.L = BaseL + 1;
 			D.Chamfer(PX, PY, MapPillW, MapPillH, 7.f, 2.f, 7.f, 2.f,
 				bAct ? WithA(MapCol, 0.28f) : (bHov ? Hex(TEXT("22618A"), 0.55f) : Hex(TEXT("0C263B"), 0.85f)));
@@ -390,17 +411,26 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 			{
 				D.Rect(PX + 8.f, PY + MapPillH - 3.f, MapPillW - 16.f, 2.5f, MapCol);
 			}
-			if (I == 2)
+			if (I == MenuMapKachiArena)
 			{
-				D.Chamfer(PX + MapPillW - 28.f, PY + 3.f, 25.f, 11.f, 3.f, 1.f, 3.f, 1.f, Cyan);
+				D.Chamfer(PX + MapPillW - 28.f, PY + 3.f, 25.f, 11.f, 3.f, 1.f, 3.f, 1.f, MapCol);
 			}
 			D.L = BaseL + 2;
-			if (I == 2)
+			if (I == MenuMapKachiArena)
 			{
 				D.TextV(TEXT("NEW"), PX + MapPillW - 15.5f, PY + 8.5f, Font(TEXT("Black"), 5.3f), Ink, EAlign::Center);
 			}
-			D.TextV(MapTitles[I], PX + MapPillW * 0.5f, PY + 21.f, Font(TEXT("BoldCondensed"), 7.4f), bAct ? White : Silver, EAlign::Center);
+			D.TextV(MapTitles[I], PX + MapPillW * 0.5f, PY + 22.f, Font(TEXT("BoldCondensed"), 7.4f), bAct ? White : Silver, EAlign::Center);
 			D.TextV(MapSubs[I], PX + MapPillW * 0.5f, PY + 37.f, Font(TEXT("BoldCondensed"), 5.8f), bAct ? MapCol : Hex(TEXT("7FA6C2")), EAlign::Center);
+		}
+
+		// KACHI ARENA launch status / error (same message the KACHI ARENA tab shows), in the strip under the map pills
+		if (bSoloArenaMap && !MenuArenaStatus.IsEmpty()
+			&& (FPlatformTime::Seconds() - MenuArenaStatusTime) < (bMenuArenaStatusError ? 20.0 : 8.0))
+		{
+			D.L = BaseL + 2;
+			D.TextV(MenuArenaStatus.Left(64), BtnX + 16.f, CurY + 285.f, Font(TEXT("Bold"), 6.8f),
+				bMenuArenaStatusError ? Hex(TEXT("FF9A9E")) : Gold);
 		}
 
 		// ---- Secondary Buttons: CONTROLS & QUIT GAME ----

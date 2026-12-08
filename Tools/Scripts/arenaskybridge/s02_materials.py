@@ -578,8 +578,9 @@ def build_sky_grass():
     c_root = g.vec('RootColor', lin('#123B1C'), 'Grass')
     c_mid = g.vec('MidColor', lin('#2F7A2B'), 'Grass')
     c_tip = g.vec('TipColor', lin('#9CCB4A'), 'Grass')
-    c1 = g.lerp(c_root, c_mid, g.un('Saturate', g.mul(h_frac, g.const(1.7))))
-    base_col = g.lerp(c1, c_tip, g.power(h_frac, g.const(2.2)))
+    # Long painterly gradient like League river grass: dark forest base, green body, lime upper third
+    c1 = g.lerp(c_root, c_mid, g.un('Saturate', g.mul(h_frac, g.const(2.0))))
+    base_col = g.lerp(c1, c_tip, g.power(h_frac, g.const(1.45)))
 
     # Soft painterly colour variation between neighbouring leaves (world-space, slow breeze)
     wave_in = g.add(g.div(g.add(wx, wy), g.const(160.0)), g.mul(t, g.const(0.35)))
@@ -761,15 +762,16 @@ mi('MI_KW_SkyOvercast', M_SKY,
    {'HorizonColor': lin('#C2D3E6'), 'ZenithColor': lin('#8EA7C2'), 'GroundColor': lin('#A9BDD4')})
 
 # League-style brush instances: deep leafy green body, lighter yellow-green leaf clusters, dark earthy base pad
+# League river-grass look (reference art): dark forest-green roots -> vibrant green blades -> bright lime tips
 mi('MI_KW_SkyGrass_Lush', M_GRASS,
-   {'BladeHeight': 165.0, 'Roughness': 0.64, 'TipGlow': 0.10, 'Fade': 1.0},
-   {'RootColor': lin('#0F3519'), 'MidColor': lin('#2A7227'), 'TipColor': lin('#7FBF3F')})
+   {'BladeHeight': 160.0, 'Roughness': 0.66, 'TipGlow': 0.16, 'Fade': 1.0},
+   {'RootColor': lin('#0C3320'), 'MidColor': lin('#2C8040'), 'TipColor': lin('#9EDB5C')})
 mi('MI_KW_SkyGrass_TealTip', M_GRASS,
-   {'BladeHeight': 150.0, 'Roughness': 0.60, 'TipGlow': 0.14, 'Fade': 1.0},
-   {'RootColor': lin('#17401C'), 'MidColor': lin('#3E8A2E'), 'TipColor': lin('#B5D65A')})
+   {'BladeHeight': 150.0, 'Roughness': 0.62, 'TipGlow': 0.20, 'Fade': 1.0},
+   {'RootColor': lin('#113D26'), 'MidColor': lin('#379447'), 'TipColor': lin('#B8EC72')})
 mi('MI_KW_SkyGrass_Soil', M_HULL,
-   {'TileSize': 340.0, 'TexStrength': 0.65, 'DetailGain': 22.0, 'NormalStrength': 0.50,
-    'Roughness': 0.88, 'RoughnessDetail': 0.40, 'Metallic': 0.0, 'Specular': 0.20},
-   {'BaseColor': lin('#1E2A14')})
+   {'TileSize': 340.0, 'TexStrength': 0.55, 'DetailGain': 22.0, 'NormalStrength': 0.45,
+    'Roughness': 0.90, 'RoughnessDetail': 0.40, 'Metallic': 0.0, 'Specular': 0.18},
+   {'BaseColor': lin('#0F2A1C')})
 
 log('DONE s02_materials')
