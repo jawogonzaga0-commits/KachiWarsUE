@@ -122,6 +122,7 @@
 <!-- The end card: an optional https link offered when the game ends, and its text -->
 <meta name="ue-end-link" content="">
 <meta name="ue-end-link-text" content="">
+<meta name="ue-native-build" content="https://github.com/jawogonzaga0-commits/KachiWarsUE/releases/latest">
 <!-- An intro shell: a script the project stages (Build/Wasm/Template) that registers with ue.shell; empty: none -->
 <meta name="ue-shell" content="">
 <!-- Error reports (Docs/CrashReporting.md): an https endpoint (empty: none), when to send (ask|always), the upload format (json,
@@ -217,6 +218,7 @@ body:has(#cover:not([hidden]):not(.lifting):not(.click)) canvas{visibility:hidde
 #error .row+.row{margin-top:10px}
 #error-fix[hidden]{display:none}
 a.button{display:inline-block;font:inherit;padding:9px 18px;border-radius:6px;border:1px solid var(--line);background:#2a2a2a;color:var(--text);text-decoration:none}
+a.button.primary{background:var(--accent);border-color:var(--accent);color:#111;font-weight:700}
 @container (max-height: 500px){#cover.unsupported #error{padding:14px 18px}#cover.unsupported #error-title{font-size:20px}#cover.unsupported #error-text{font-size:15px;margin:8px 0 12px}}
 /* The playing page's top left (#corner): the key hint (and its sound prompt) with the toast under it, one column, so a plate
    that shows, grows or goes after the other moves it instead of covering it; each plate is as tall as its wrapped text */

@@ -63,3 +63,15 @@ Preserved all `v1.3.6` work intact (double-quoted URLs in `Config/DefaultGame.in
    - `v1.3.7-wasm` (`--latest=false`): `KachiWars_Wasm_v1.3.7.zip` (`195.34 MB`, Epic `check_stage.py` -> **`all passed`**) + `KachiArena_Web_v1.3.7.zip` (`182.1 MB`), `Tools/OnlineServer/update_pcworth_kachiwar.sh` updated to default to `v1.3.7-wasm`.
    - `v1.3.7` (`--latest`): `KachiWars_Win64_UE59.zip` (`583.2 MB`, `611,493,163` bytes, SHA-256 `2253e686ce2cac16df4d3be4906b58f2b0728ffcbf1355ab21dee441b4db2cb1`, `AppVersion=1.3.7`, `ota-manifest.json` updated).
    - Pushed to both GitHub (`jawogonzaga0-commits/KachiWarsUE`, `main`) and Simso Gitea (`https://git.simsotech.com/rainierz97/kachiwars-web`, `main` under `KachiWarsUE/`).
+
+---
+## Update (2026-12-09 01:00 +08:00) — `v1.3.8-wasm` WebGPU Adapter Fallback & Intel UHD Playable Recovery
+Shipped on top of `6ac5745` (left your uncommitted `Tools/DedicatedServer/*` diffs untouched on disk):
+1. **`Build/Wasm/Template/wasm-compat.js`:**
+   - Added idempotent `navigator.gpu.requestAdapter` fallback wrapper (runs before `wasm-prewarm.js` and Emscripten `WebGPUDevice.cpp`): retries `low-power` → browser default → WebGPU `compatibility` mode (validated against BC textures + `maxStorageBuffersPerShaderStage >= 9`) in one parallel `Promise.all` when `high-performance` returns `null`, plus opt-in `?fallback=1` software mode (forcing `forward` tier).
+   - Upgraded `noAdapterDesktop()` hardware-WebGL message (e.g. `Intel(R) UHD Graphics` blocked by Chrome for WebGPU) with clear Windows dual-GPU, driver update, and `chrome://flags` (`#ignore-gpu-blocklist`, `#enable-unsafe-webgpu`) steps while preserving Epic's `page_smoke.mjs` invariants.
+2. **`Build/Wasm/Template/wasm-play.js` & `Build/Wasm/Template/index.html`:**
+   - Dynamically injects `#kw-gpu-actions` into `#error` on GPU/browser WebGPU stop cards (works even on `www.pcworth.com/kachiwar/` where Rain's custom `index.html` is preserved): **Play Kachi Arena (WebGL)** (`./arena/` or `../arena/`), **Download Windows App (DirectX)** (`ue-native-build` -> `releases/latest`), **Copy `chrome://flags`**, and conditional **Try Software WebGPU (Slow)** when the browser exposes a capable fallback adapter.
+3. **Validation & Release (`v1.3.8-wasm`, `--latest=false`):**
+   - Verified with UE 5.9 `syntax_floor.mjs` (`all passed`), `check_stage.py` (`all passed`), and 4 real Chrome 158 scenarios (`normal`, `lowpower` auto-recovery, `blocked-uhd`, `blocked-uhd-with-sw`).
+   - Updated `Tools/OnlineServer/update_pcworth_kachiwar.sh` default tag to `v1.3.8-wasm` and added `wasm-compat.js` / `wasm-play.js` to its Cloudflare purge reminder.
