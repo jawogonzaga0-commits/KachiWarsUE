@@ -46,6 +46,16 @@ public:
 	void HideVisualMeshes();
 
 	/**
+	 * Enable Skybridge ARAM tower combat rules:
+	 *  - Consecutive-hit damage ramp on the same target (+40% per consecutive hit, up to 2.20x at 3 bonus stacks)
+	 *  - 40% Defense Penetration (ignores 40% of positive target Armor/MR)
+	 *  - Closest valid enemy targeting (heroes & minions prioritized purely by distance)
+	 *  - Immediate sticky hero-aggro shift whenever an enemy hero attacks an allied hero near/under the tower
+	 */
+	UFUNCTION(BlueprintCallable, Category = "KW|Tower")
+	void EnableSkybridgeRules(float InDefensePenPct = 0.40f, float InRampPerHit = 0.40f, int32 InMaxRampStacks = 3);
+
+	/**
 	 * True Dota 2 hero-aggro hook (called from KWCombat / AKWHeroCharacter::OnDamaged).
 	 * Any enemy AKWDefenseTower within AttackRangeCm of both Attacker and Victim immediately
 	 * switches target to Attacker for 3.5 s and triggers a warning alert pulse on its range ring.
@@ -61,6 +71,10 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "KW|Tower") AKWUnitBase* GetCurrentTarget() const { return ReplicatedTarget.Get(); }
 	UFUNCTION(BlueprintCallable, Category = "KW|Tower") bool IsHeroAggroActive() const { return bHeroAggroActive; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Tower") bool IsSkybridgeRules() const { return bSkybridgeRules; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Tower") int32 GetConsecutiveHitStacks() const { return ConsecutiveHitStacks; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Tower") float GetCurrentRampMultiplier() const { return bSkybridgeRules ? (1.f + (float)ConsecutiveHitStacks * SameTargetRampPerHit) : 1.f; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Tower") float GetDefensePenetrationPct() const { return DefensePenetrationPct; }
 	UFUNCTION(BlueprintCallable, Category = "KW|Tower") float GetTeamGoldBounty() const { return TeamGoldBounty; }
 	UFUNCTION(BlueprintCallable, Category = "KW|Tower") FVector GetMuzzleWorldLocation() const;
 
@@ -88,6 +102,22 @@ public:
 	/** Stat multiplier computed from TowerTier in InitTower(). */
 	UPROPERTY(Replicated, EditAnywhere, BlueprintReadWrite, Category = "KW|Tower")
 	float TierStatMultiplier = 1.f;
+
+	/** True on Skybridge ARAM towers: closest-target priority, sticky hero-aggro shift, defense penetration, and same-target damage ramp. */
+	UPROPERTY(Replicated, EditAnywhere, BlueprintReadWrite, Category = "KW|Tower")
+	bool bSkybridgeRules = false;
+
+	/** Fractional defense penetration (0..1) applied to tower bolts (0.40 = 40% Armor/MR ignored on Skybridge ARAM). */
+	UPROPERTY(Replicated, EditAnywhere, BlueprintReadWrite, Category = "KW|Tower")
+	float DefensePenetrationPct = 0.f;
+
+	/** Bonus damage multiplier added per consecutive shot against the same target (0.40 = +40% per consecutive hit). */
+	UPROPERTY(Replicated, EditAnywhere, BlueprintReadWrite, Category = "KW|Tower")
+	float SameTargetRampPerHit = 0.40f;
+
+	/** Maximum consecutive-hit bonus stacks (3 stacks = 1.0x -> 1.4x -> 1.8x -> 2.2x damage). */
+	UPROPERTY(Replicated, EditAnywhere, BlueprintReadWrite, Category = "KW|Tower")
+	int32 MaxRampStacks = 3;
 
 protected:
 	virtual void ApplyTint(const FLinearColor& Tint) override;
@@ -130,6 +160,8 @@ protected:
 	// ---------------- combat / aggro state ----------------
 	TWeakObjectPtr<AKWUnitBase> AggroHeroTarget;
 	double HeroAggroUntil = 0.0;
+	TWeakObjectPtr<AKWUnitBase> LastRampTarget;
+	double LastRampShotTime = 0.0;
 
 	UPROPERTY(Replicated)
 	TObjectPtr<AKWUnitBase> ReplicatedTarget = nullptr;
@@ -139,6 +171,9 @@ protected:
 
 	UPROPERTY(Replicated)
 	bool bTargetingHero = false;
+
+	UPROPERTY(Replicated)
+	int32 ConsecutiveHitStacks = 0;
 
 	UPROPERTY(ReplicatedUsing = OnRep_UseAuthoredVisuals)
 	bool bUseAuthoredVisuals = false;

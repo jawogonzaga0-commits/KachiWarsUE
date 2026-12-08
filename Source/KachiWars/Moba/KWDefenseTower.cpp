@@ -165,9 +165,14 @@ void AKWDefenseTower::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(AKWDefenseTower, TrueSightRadiusCm);
 	DOREPLIFETIME(AKWDefenseTower, AttackInterval);
 	DOREPLIFETIME(AKWDefenseTower, TierStatMultiplier);
+	DOREPLIFETIME(AKWDefenseTower, bSkybridgeRules);
+	DOREPLIFETIME(AKWDefenseTower, DefensePenetrationPct);
+	DOREPLIFETIME(AKWDefenseTower, SameTargetRampPerHit);
+	DOREPLIFETIME(AKWDefenseTower, MaxRampStacks);
 	DOREPLIFETIME(AKWDefenseTower, ReplicatedTarget);
 	DOREPLIFETIME(AKWDefenseTower, bHeroAggroActive);
 	DOREPLIFETIME(AKWDefenseTower, bTargetingHero);
+	DOREPLIFETIME(AKWDefenseTower, ConsecutiveHitStacks);
 	DOREPLIFETIME(AKWDefenseTower, bUseAuthoredVisuals);
 }
 
@@ -240,6 +245,24 @@ void AKWDefenseTower::HideVisualMeshes()
 {
 	bUseAuthoredVisuals = true;
 	ApplyAuthoredVisualState();
+}
+
+void AKWDefenseTower::EnableSkybridgeRules(float InDefensePenPct, float InRampPerHit, int32 InMaxRampStacks)
+{
+	bSkybridgeRules = true;
+	DefensePenetrationPct = FMath::Clamp(InDefensePenPct, 0.f, 0.90f);
+	SameTargetRampPerHit = FMath::Clamp(InRampPerHit, 0.f, 1.50f);
+	MaxRampStacks = FMath::Clamp(InMaxRampStacks, 0, 10);
+	ConsecutiveHitStacks = 0;
+	LastRampTarget.Reset();
+	LastRampShotTime = 0.0;
+
+	UE_LOG(LogKachiWars, Display,
+		TEXT("KWTower: Enabled Skybridge ARAM rules on %s (DefPen %.0f%%, SameTargetRamp +%.0f%%/hit up to %.2fx, ClosestTarget + StickyHeroAggro)"),
+		*DisplayName.ToString(),
+		DefensePenetrationPct * 100.f,
+		SameTargetRampPerHit * 100.f,
+		1.f + (float)MaxRampStacks * SameTargetRampPerHit);
 }
 
 void AKWDefenseTower::OnRep_UseAuthoredVisuals()
@@ -494,10 +517,21 @@ void AKWDefenseTower::NotifyHeroDamagedByHero(UWorld* World, AKWHeroCharacter* A
 		{
 			continue;
 		}
-		// Allied tower of Victim (hostile to Attacker) switches immediately if both heroes are within AttackRangeCm
+		// Allied tower of Victim (hostile to Attacker) switches immediately when Attacker attacks an allied hero
 		if (Tower->GetTeam() == Victim->GetTeam() && Tower->GetTeam() != Attacker->GetTeam())
 		{
-			if (Tower->IsUnitInAttackRange(Attacker) && Tower->IsUnitInAttackRange(Victim))
+			if (Tower->bSkybridgeRules)
+			{
+				// On Skybridge ARAM: any enemy hero inside tower attack range damaging an allied hero defending under or near the tower draws immediate sticky aggro.
+				const float AllyProtectRange = Tower->AttackRangeCm + Victim->GetUnitRadius() + 650.f;
+				const bool bVictimNearTower = Tower->IsUnitInAttackRange(Victim)
+					|| FVector::DistSquared2D(Tower->GetActorLocation(), Victim->GetActorLocation()) <= AllyProtectRange * AllyProtectRange;
+				if (Tower->IsUnitInAttackRange(Attacker) && bVictimNearTower)
+				{
+					Tower->TriggerHeroAggro(Attacker, 9999.f);
+				}
+			}
+			else if (Tower->IsUnitInAttackRange(Attacker) && Tower->IsUnitInAttackRange(Victim))
 			{
 				Tower->TriggerHeroAggro(Attacker, 3.5f);
 			}
@@ -518,8 +552,26 @@ void AKWDefenseTower::TriggerHeroAggro(AKWUnitBase* Attacker, float DurationSec)
 	}
 
 	const bool bWasAlreadyOnAttacker = bHeroAggroActive && AggroHeroTarget.Get() == Attacker;
+	// On Skybridge ARAM, once locked onto an enemy hero who attacked an ally, keep focus on that diver until they leave range or die
+	// (prevents tag-team tapping from resetting consecutive-hit damage ramp).
+	if (bSkybridgeRules && bHeroAggroActive && !bWasAlreadyOnAttacker)
+	{
+		if (AKWUnitBase* ExistingAggro = AggroHeroTarget.Get(); ExistingAggro && IsUnitInAttackRange(ExistingAggro))
+		{
+			return;
+		}
+	}
+
+	// Reset same-target damage ramp if shifting onto a new hero target (keep existing stacks if already hitting Attacker!)
+	if (bSkybridgeRules && LastRampTarget.Get() != Attacker)
+	{
+		ConsecutiveHitStacks = 0;
+		LastRampTarget.Reset();
+		LastRampShotTime = 0.0;
+	}
+
 	AggroHeroTarget = Attacker;
-	HeroAggroUntil = World->GetTimeSeconds() + FMath::Max(0.5f, DurationSec);
+	HeroAggroUntil = bSkybridgeRules ? (World->GetTimeSeconds() + 9999.0) : (World->GetTimeSeconds() + FMath::Max(0.5f, DurationSec));
 	ReplicatedTarget = Attacker;
 	bHeroAggroActive = true;
 	bTargetingHero = true;
@@ -543,8 +595,8 @@ void AKWDefenseTower::TriggerHeroAggro(AKWUnitBase* Attacker, float DurationSec)
 
 AKWUnitBase* AKWDefenseTower::AcquireTarget(double Now)
 {
-	// 1. Active Dota 2 hero-aggro override (triggered when enemy hero damages allied hero in range)
-	if (Now < HeroAggroUntil)
+	// 1. Active hero-aggro override (triggered when an enemy hero attacks an allied hero)
+	if (bHeroAggroActive && (bSkybridgeRules || Now < HeroAggroUntil))
 	{
 		AKWUnitBase* Aggro = AggroHeroTarget.Get();
 		if (Aggro && IsUnitInAttackRange(Aggro))
@@ -567,8 +619,49 @@ AKWUnitBase* AKWDefenseTower::AcquireTarget(double Now)
 		return nullptr;
 	}
 
-	// 2. Normal priority: Enemy Minions/Creeps FIRST; Enemy Heroes ONLY when zero minions are in range!
 	AKWUnitBase* Cur = ReplicatedTarget.Get();
+
+	if (bSkybridgeRules)
+	{
+		// Skybridge ARAM priority:
+		//  - Keep lock on current valid in-range target so consecutive-hit damage ramp builds cleanly (unless hero-aggro shifts it above).
+		//  - When acquiring a new target, attack the SINGLE CLOSEST valid enemy (hero or minion, purely by distance).
+		if (Cur && Cur->GetTeam() != TeamId && Cur->GetTeam() != KWTeam::Neutral
+			&& (Cur->GetKind() == EKWUnitKind::Minion || Cur->GetKind() == EKWUnitKind::Hero)
+			&& IsUnitInAttackRange(Cur))
+		{
+			bTargetingHero = (Cur->GetKind() == EKWUnitKind::Hero);
+			return Cur;
+		}
+
+		AKWUnitBase* ClosestEnemy = nullptr;
+		double BestDistSq = BIG_NUMBER;
+		const FVector MyLoc = GetActorLocation();
+		for (const TObjectPtr<AKWUnitBase>& UnitPtr : Events->GetUnits())
+		{
+			AKWUnitBase* U = UnitPtr.Get();
+			if (!U || U->GetTeam() == TeamId || U->GetTeam() == KWTeam::Neutral || !IsUnitInAttackRange(U))
+			{
+				continue;
+			}
+			const EKWUnitKind UnitKind = U->GetKind();
+			if (UnitKind != EKWUnitKind::Minion && UnitKind != EKWUnitKind::Hero)
+			{
+				continue;
+			}
+			const double DistSq = FVector::DistSquared2D(MyLoc, U->GetActorLocation());
+			if (DistSq < BestDistSq)
+			{
+				BestDistSq = DistSq;
+				ClosestEnemy = U;
+			}
+		}
+
+		bTargetingHero = ClosestEnemy && (ClosestEnemy->GetKind() == EKWUnitKind::Hero);
+		return ClosestEnemy;
+	}
+
+	// 2. Classic 3-Lane Dota 2 priority: Enemy Minions/Creeps FIRST; Enemy Heroes ONLY when zero minions are in range!
 	AKWUnitBase* StickyMinion = (Cur && Cur->GetKind() == EKWUnitKind::Minion && Cur->GetTeam() != TeamId && IsUnitInAttackRange(Cur)) ? Cur : nullptr;
 	AKWUnitBase* StickyHero = (Cur && Cur->GetKind() == EKWUnitKind::Hero && Cur->GetTeam() != TeamId && IsUnitInAttackRange(Cur)) ? Cur : nullptr;
 
@@ -628,17 +721,42 @@ void AKWDefenseTower::FirePlasmaBolt(AKWUnitBase* Target)
 		return;
 	}
 
-	const float Damage = Attributes ? Attributes->GetAttackDamage() : 130.f;
+	const float BaseDamage = Attributes ? Attributes->GetAttackDamage() : 130.f;
+	float RampMult = 1.f;
+	if (bSkybridgeRules)
+	{
+		const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+		if (LastRampTarget.Get() == Target && (Now - LastRampShotTime) <= 4.0)
+		{
+			ConsecutiveHitStacks = FMath::Min(ConsecutiveHitStacks + 1, MaxRampStacks);
+		}
+		else
+		{
+			LastRampTarget = Target;
+			ConsecutiveHitStacks = 0;
+		}
+		LastRampShotTime = Now;
+		RampMult = 1.f + (float)ConsecutiveHitStacks * SameTargetRampPerHit;
+	}
+
 	FKWDamageSpec Spec;
-	Spec.RawAmount = Damage;
+	Spec.RawAmount = BaseDamage * RampMult;
 	Spec.Type = EKWDamageType::Physical;
 	Spec.Slot = EKWSkillSlot::Basic;
 	Spec.bBasicAttack = false;
+	Spec.ArmorPenPct = DefensePenetrationPct;
 
 	const FLinearColor TeamCol = KWTeam::Color(TeamId);
-	const FLinearColor BoltColor = bHeroAggroActive
+	FLinearColor BoltColor = bHeroAggroActive
 		? KWColors::Hex(TEXT("FF3B30"))
 		: FMath::Lerp(TeamCol, KWColors::Hex(TEXT("00E5FF")), 0.25f);
+	if (bSkybridgeRules && ConsecutiveHitStacks > 0)
+	{
+		const float HeatAlpha = FMath::Clamp((float)ConsecutiveHitStacks / (float)FMath::Max(1, MaxRampStacks), 0.f, 1.f);
+		const FLinearColor WarmHeat = KWColors::Hex(TEXT("FF9E2C"));
+		const FLinearColor MaxHeat = KWColors::Hex(TEXT("FF243C"));
+		BoltColor = FMath::Lerp(WarmHeat, MaxHeat, HeatAlpha);
+	}
 
 	const FVector MuzzleLoc = GetMuzzleWorldLocation();
 	const FVector TargetLoc = Target->GetActorLocation();
@@ -654,14 +772,16 @@ void AKWDefenseTower::FirePlasmaBolt(AKWUnitBase* Target)
 		Bolt->SetActorLocation(MuzzleLoc);
 	}
 
-	// Crisp plasma muzzle discharge VFX
+	// Crisp plasma muzzle discharge VFX (scales slightly larger as heat stacks build on Skybridge ARAM)
 	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 	{
-		Events->SpawnVfx(TEXT("NS_HitImpact"), MuzzleLoc, (TargetLoc - MuzzleLoc).Rotation(), BoltColor, 0.55f, 45.f);
+		const float MuzzleScale = 0.55f + (bSkybridgeRules ? 0.14f * (float)ConsecutiveHitStacks : 0.f);
+		Events->SpawnVfx(TEXT("NS_HitImpact"), MuzzleLoc, (TargetLoc - MuzzleLoc).Rotation(), BoltColor, MuzzleScale, 45.f + 12.f * (float)ConsecutiveHitStacks);
 	}
 
-	// Tower plasma fire SFX (pitch scales slightly deeper on higher-tier towers)
-	const float Pitch = FMath::Clamp(1.12f - 0.08f * (float)(TowerTier - 1), 0.78f, 1.15f);
+	// Tower plasma fire SFX (pitch rises slightly as same-target ramp stacks climb on Skybridge ARAM)
+	const float RampPitchBoost = bSkybridgeRules ? (0.06f * (float)ConsecutiveHitStacks) : 0.f;
+	const float Pitch = FMath::Clamp(1.12f - 0.08f * (float)(TowerTier - 1) + RampPitchBoost, 0.78f, 1.40f);
 	if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this))
 	{
 		Audio->PlayWorldSfx(TEXT("laser_gun"), MuzzleLoc, Pitch, 0.85f);
@@ -766,6 +886,16 @@ void AKWDefenseTower::Tick(float DeltaSeconds)
 			AKWUnitBase* Target = AcquireTarget(Now);
 			ReplicatedTarget = Target;
 
+			// Reset Skybridge same-target ramp immediately when target disappears, switches, or cools down
+			if (bSkybridgeRules)
+			{
+				if (!Target || LastRampTarget.Get() != Target || (ConsecutiveHitStacks > 0 && (Now - LastRampShotTime) > 4.0))
+				{
+					ConsecutiveHitStacks = 0;
+					LastRampTarget.Reset();
+				}
+			}
+
 			if (Target && Now >= NextAttackTime)
 			{
 				FirePlasmaBolt(Target);
@@ -783,6 +913,8 @@ void AKWDefenseTower::Tick(float DeltaSeconds)
 			ReplicatedTarget = nullptr;
 			bHeroAggroActive = false;
 			bTargetingHero = false;
+			ConsecutiveHitStacks = 0;
+			LastRampTarget.Reset();
 		}
 	}
 
@@ -823,6 +955,15 @@ void AKWDefenseTower::Tick(float DeltaSeconds)
 			const FLinearColor TeamCol = KWTeam::Color(TeamId);
 			MuzzleGlowMid->SetVectorParameterValue(TEXT("Color"), TeamCol * (6.5f + 12.f * MuzzleFlashAlpha));
 		}
+	}
+
+	if (TowerLight && bSkybridgeRules)
+	{
+		const float HeatAlpha = FMath::Clamp((float)ConsecutiveHitStacks / (float)FMath::Max(1, MaxRampStacks), 0.f, 1.f);
+		const FLinearColor BaseCol = KWTeam::Color(TeamId);
+		const FLinearColor HeatCol = FMath::Lerp(BaseCol, KWColors::Hex(TEXT("FF3B30")), bHeroAggroActive ? FMath::Max(0.65f, HeatAlpha) : HeatAlpha);
+		TowerLight->SetLightColor(HeatCol);
+		TowerLight->SetIntensity((bUseAuthoredVisuals ? 8500.f : 6000.f) + 3200.f * (float)ConsecutiveHitStacks + 4000.f * MuzzleFlashAlpha);
 	}
 
 	UpdateRangeRingVisual(DeltaSeconds);
@@ -884,6 +1025,9 @@ void AKWDefenseTower::Die(AKWUnitBase* Killer)
 
 	AggroHeroTarget.Reset();
 	HeroAggroUntil = 0.0;
+	LastRampTarget.Reset();
+	LastRampShotTime = 0.0;
+	ConsecutiveHitStacks = 0;
 	ReplicatedTarget = nullptr;
 	bHeroAggroActive = false;
 	bTargetingHero = false;

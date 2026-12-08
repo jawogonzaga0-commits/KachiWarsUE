@@ -1,5 +1,6 @@
 #include "KWProjectile.h"
 #include "KWCombat.h"
+#include "KWDefenseTower.h"
 #include "KWEventsSubsystem.h"
 #include "KWHeroCharacter.h"
 #include "KWUnitBase.h"
@@ -132,7 +133,10 @@ AKWProjectile* UKWProjectilePool::Fire(AKWUnitBase* Source, AKWUnitBase* Target,
 		P = Pool->Free.Pop(EAllowShrinking::No);
 	}
 	const AKWHeroCharacter* HeroSrc = Cast<AKWHeroCharacter>(Source);
-	const FVector Start = HeroSrc ? HeroSrc->GetWeaponTipLocation() : (Source->GetActorLocation() + Source->GetActorForwardVector() * 60.f + FVector(0, 0, 40.f));
+	const AKWDefenseTower* TowerSrc = Cast<AKWDefenseTower>(Source);
+	const FVector Start = HeroSrc
+		? HeroSrc->GetWeaponTipLocation()
+		: (TowerSrc ? TowerSrc->GetMuzzleWorldLocation() : (Source->GetActorLocation() + Source->GetActorForwardVector() * 60.f + FVector(0, 0, 40.f)));
 	if (!P)
 	{
 		FActorSpawnParameters SP;

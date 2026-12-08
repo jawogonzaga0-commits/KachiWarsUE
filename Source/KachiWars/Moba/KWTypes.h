@@ -299,6 +299,8 @@ struct KACHIWARS_API FKWDamageSpec
 	UPROPERTY(BlueprintReadWrite) EKWSkillSlot Slot = EKWSkillSlot::Basic;
 	/** Basic attacks roll crit (PRD) and are parryable by the perfect window. */
 	UPROPERTY(BlueprintReadWrite) bool bBasicAttack = false;
+	/** Fractional defense penetration (0..1): ignores this fraction of positive target Armor / Magic Resist. */
+	UPROPERTY(BlueprintReadWrite) float ArmorPenPct = 0.f;
 	/** seconds (before tenacity) */
 	UPROPERTY(BlueprintReadWrite) float Stun = 0.f;
 	/** metres, pushed away from KnockOrigin; wall slam if it hits a pillar / wall */

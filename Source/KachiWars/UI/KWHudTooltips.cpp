@@ -882,7 +882,9 @@ void AKWHUD::PaintUnitStatusTooltip(FKWDraw& D, const AKWUnitBase* Unit, const F
 	}
 	else if (Tower)
 	{
-		KindTag = FString::Printf(TEXT("TIER %d %s DEFENSE TOWER"), Tower->TowerTier, *Tower->LaneId.ToString().ToUpper());
+		KindTag = Tower->IsSkybridgeRules()
+			? FString::Printf(TEXT("TIER %d SKYBRIDGE ARAM TOWER"), Tower->TowerTier)
+			: FString::Printf(TEXT("TIER %d %s DEFENSE TOWER"), Tower->TowerTier, *Tower->LaneId.ToString().ToUpper());
 		Accent = TeamCol;
 	}
 	else if (Core)
@@ -937,6 +939,15 @@ void AKWHUD::PaintUnitStatusTooltip(FKWDraw& D, const AKWUnitBase* Unit, const F
 	}
 	else if (Tower)
 	{
+		if (Tower->GetDefensePenetrationPct() > 0.001f)
+		{
+			StatCells.Add({ TEXT("DEFENSE PEN"), FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Tower->GetDefensePenetrationPct() * 100.f)), Orange, Hex(TEXT("FDBA74")) });
+		}
+		if (Tower->IsSkybridgeRules())
+		{
+			const float MaxMult = 1.f + (float)Tower->MaxRampStacks * Tower->SameTargetRampPerHit;
+			StatCells.Add({ TEXT("SAME-TARGET RAMP"), FString::Printf(TEXT("+%d%%/HIT (MAX %.1fx)"), FMath::RoundToInt(Tower->SameTargetRampPerHit * 100.f), MaxMult), Hex(TEXT("FF8A8D")), Hex(TEXT("FCA5A5")) });
+		}
 		StatCells.Add({ TEXT("TEAM BOUNTY"), FormatNum(Tower->GetTeamGoldBounty()) + TEXT(" g"), Gold, Hex(TEXT("FFE27A")) });
 	}
 	else if (Unit->GetGoldBounty() > 0.f)
@@ -964,6 +975,14 @@ void AKWHUD::PaintUnitStatusTooltip(FKWDraw& D, const AKWUnitBase* Unit, const F
 	if (Tower)
 	{
 		Pills.Add({ FString::Printf(TEXT("TRUE SIGHT %.0fm"), Tower->TrueSightRadiusCm / 100.f), Cyan, White, false });
+		if (Tower->IsSkybridgeRules())
+		{
+			Pills.Add({ TEXT("CLOSEST TARGET \u00B7 HERO AGGRO SHIFT"), Orange, White, false });
+			if (Tower->GetConsecutiveHitStacks() > 0)
+			{
+				Pills.Add({ FString::Printf(TEXT("HEAT x%d (%.1fx DMG)"), Tower->GetConsecutiveHitStacks(), Tower->GetCurrentRampMultiplier()), HpLow, White, true });
+			}
+		}
 		if (Tower->IsHeroAggroActive())
 		{
 			Pills.Add({ TEXT("HERO AGGRO LOCKED"), HpLow, White, true });

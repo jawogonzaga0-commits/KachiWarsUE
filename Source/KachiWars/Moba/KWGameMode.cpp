@@ -3052,6 +3052,7 @@ void AKWGameMode::SpawnStructures()
 					{
 						T->InitTower(Team, Tier, TEXT("Mid"));
 						T->HideVisualMeshes();
+						T->EnableSkybridgeRules(0.40f, 0.40f, 3);
 						++TowersSpawned;
 					}
 				}

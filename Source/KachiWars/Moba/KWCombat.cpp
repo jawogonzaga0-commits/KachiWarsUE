@@ -4,6 +4,7 @@
 #include "KWAttributeSet.h"
 #include "KWGameplayTags.h"
 #include "KWEventsSubsystem.h"
+#include "KWDefenseTower.h"
 #include "KWStructures.h"
 #include "AbilitySystemComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -179,6 +180,12 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 	AKWHeroCharacter* SourceHero = Cast<AKWHeroCharacter>(Source);
 	AKWHeroCharacter* TargetHero = Cast<AKWHeroCharacter>(Target);
 
+	// Alert allied defense towers immediately whenever an enemy hero attacks an allied hero (including shielded/parried hits).
+	if (SourceHero && TargetHero && SourceHero != TargetHero && SourceHero->GetTeam() != TargetHero->GetTeam())
+	{
+		AKWDefenseTower::NotifyHeroDamagedByHero(TargetHero->GetWorld(), SourceHero, TargetHero);
+	}
+
 	auto Broadcast = [&]()
 	{
 		if (Events)
@@ -278,16 +285,24 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 		}
 	}
 
-	// 11. Mitigation
+	// 11. Mitigation (with optional fractional defense penetration on positive Armor / Magic Resist)
+	const float Pen = FMath::Clamp(Spec.ArmorPenPct, 0.f, 1.f);
 	switch (Spec.Type)
 	{
 	case EKWDamageType::Physical:
 	case EKWDamageType::Siege:
-		Amount *= ArmorMultiplier(TA->GetArmor());
+	{
+		const float RawArmor = TA->GetArmor();
+		const float EffArmor = RawArmor > 0.f ? RawArmor * (1.f - Pen) : RawArmor;
+		Amount *= ArmorMultiplier(EffArmor);
 		break;
+	}
 	case EKWDamageType::Magical:
-		Amount *= 1.f - FMath::Clamp(TA->GetMagicResist(), 0.f, 0.8f);
+	{
+		const float RawMR = FMath::Clamp(TA->GetMagicResist(), 0.f, 0.8f);
+		Amount *= 1.f - RawMR * (1.f - Pen);
 		break;
+	}
 	default:
 		break; // pure
 	}
