@@ -3080,6 +3080,8 @@ void AKWGameMode::SpawnStructures()
 						if (AKWDefenseTower* T = World->SpawnActor<AKWDefenseTower>(AKWDefenseTower::StaticClass(), SnapToGround(TP, 210.f), FRotator::ZeroRotator, SP))
 						{
 							T->InitTower(Team, Tier, FName(LaneNames[L]));
+							// Same tower combat rules as Skybridge ARAM: closest target, sticky hero-aggro, defense pen, same-target ramp.
+							T->EnableSkybridgeRules(0.40f, 0.40f, 3);
 							++TowersSpawned;
 						}
 					}
@@ -3094,6 +3096,7 @@ void AKWGameMode::SpawnStructures()
 					if (AKWDefenseTower* T = World->SpawnActor<AKWDefenseTower>(AKWDefenseTower::StaticClass(), SnapToGround(TP, 210.f), FRotator::ZeroRotator, SP))
 					{
 						T->InitTower(Team, 4, TEXT("Core"));
+						T->EnableSkybridgeRules(0.40f, 0.40f, 3);
 						++TowersSpawned;
 					}
 				}

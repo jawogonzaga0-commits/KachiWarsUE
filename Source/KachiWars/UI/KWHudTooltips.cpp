@@ -882,9 +882,8 @@ void AKWHUD::PaintUnitStatusTooltip(FKWDraw& D, const AKWUnitBase* Unit, const F
 	}
 	else if (Tower)
 	{
-		KindTag = Tower->IsSkybridgeRules()
-			? FString::Printf(TEXT("TIER %d SKYBRIDGE ARAM TOWER"), Tower->TowerTier)
-			: FString::Printf(TEXT("TIER %d %s DEFENSE TOWER"), Tower->TowerTier, *Tower->LaneId.ToString().ToUpper());
+		// Skybridge ARAM and 3-Lane Cyber Rift towers both use the Skybridge rules, so label by lane rather than by map.
+		KindTag = FString::Printf(TEXT("TIER %d %s DEFENSE TOWER"), Tower->TowerTier, *Tower->LaneId.ToString().ToUpper());
 		Accent = TeamCol;
 	}
 	else if (Core)
