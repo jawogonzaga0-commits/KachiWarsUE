@@ -5,7 +5,10 @@
 #include "KWCombat.h"
 #include "KWEventsSubsystem.h"
 #include "KWGameMode.h"
+#include "KWGameState.h"
 #include "KWHeroCharacter.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "KWFogOfWar.h"
 #include "AbilitySystemComponent.h"
 #include "AIController.h"
@@ -561,6 +564,13 @@ void AKWWaveManager::ConfigureSkybridge(float InRedSpawnX, float InBlueSpawnX, f
 {
 	bThreeLaneMode = false;
 	bSkybridgeMode = true;
+	// League-style minion timer: the first wave waits after FIGHT (override with -KWMinionDelay=N, 0 = immediate)
+	FirstWaveDelay = SkybridgeFirstWaveDelay;
+	float DelayOverride = 0.f;
+	if (FParse::Value(FCommandLine::Get(), TEXT("KWMinionDelay="), DelayOverride))
+	{
+		FirstWaveDelay = FMath::Clamp(DelayOverride, 0.f, 120.f);
+	}
 	RedSpawnX = InRedSpawnX;
 	BlueSpawnX = InBlueSpawnX;
 	RedGoalX = InRedGoalX;
@@ -580,13 +590,34 @@ void AKWWaveManager::ConfigureThreeLanes(const TArray<FVector>& TopPts, const TA
 
 void AKWWaveManager::StartWaves()
 {
-	StartTime = GetWorld()->GetTimeSeconds();
+	const double Now = GetWorld()->GetTimeSeconds();
 	const int32 ReservePerTeam = (!bThreeLaneMode && !bSkybridgeMode) ? ClassicMaxActivePerTeam : MaxActivePerTeam;
 	Pool.Reserve(ReservePerTeam * 2);
 	Active.Reserve(ReservePerTeam * 2);
-	SpawnWave();
-	NextWaveTime = GetWorld()->GetTimeSeconds() + WaveInterval;
-	GetWorldTimerManager().SetTimer(WaveTimer, this, &AKWWaveManager::SpawnWave, WaveInterval, true);
+	if (FirstWaveDelay > 0.f && WaveCount == 0)
+	{
+		// League-style: no minions until the timer runs out; escalation counts from the first wave
+		bWaitingForFirstWave = true;
+		StartTime = Now + FirstWaveDelay;
+		NextWaveTime = Now + FirstWaveDelay;
+		GetWorldTimerManager().SetTimer(WaveTimer, this, &AKWWaveManager::SpawnWave, WaveInterval, true, FirstWaveDelay);
+		if (AKWGameState* GS = GetWorld()->GetGameState<AKWGameState>())
+		{
+			GS->FirstMinionWaveAt = GS->GetServerWorldTimeSeconds() + (double)FirstWaveDelay;
+		}
+		if (FirstWaveDelay > 10.5f)
+		{
+			GetWorldTimerManager().SetTimer(MinionsSoonTimer, this, &AKWWaveManager::AnnounceMinionsSoon, FirstWaveDelay - 10.f, false);
+		}
+		UE_LOG(LogKachiWars, Display, TEXT("KWWaves: first wave in %.0fs (minion timer)"), FirstWaveDelay);
+	}
+	else
+	{
+		StartTime = Now;
+		SpawnWave();
+		NextWaveTime = GetWorld()->GetTimeSeconds() + WaveInterval;
+		GetWorldTimerManager().SetTimer(WaveTimer, this, &AKWWaveManager::SpawnWave, WaveInterval, true);
+	}
 	GetWorldTimerManager().SetTimer(ThinkTimer, this, &AKWWaveManager::ThinkAll, 0.2f, true);
 }
 
@@ -594,6 +625,7 @@ void AKWWaveManager::StopWaves()
 {
 	GetWorldTimerManager().ClearTimer(WaveTimer);
 	GetWorldTimerManager().ClearTimer(ThinkTimer);
+	GetWorldTimerManager().ClearTimer(MinionsSoonTimer);
 	for (AKWMinion* M : Active)
 	{
 		if (M && M->GetController())
@@ -673,11 +705,35 @@ void AKWWaveManager::NotifyMinionPooled(AKWMinion* Minion)
 	}
 }
 
+void AKWWaveManager::AnnounceMinionsSoon()
+{
+	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
+	{
+		GM->Announce(TEXT("minions_soon"), NSLOCTEXT("KW", "MinionsSoon", "10 SECONDS UNTIL MINIONS SPAWN"),
+			NSLOCTEXT("KW", "MinionsSoonSub", "Take position — use the grass to set up an ambush"),
+			KWColors::Hex(TEXT("F5C542")), KWTeam::Red, 4);
+	}
+}
+
 void AKWWaveManager::SpawnWave()
 {
 	UWorld* World = GetWorld();
 	const double Now = World->GetTimeSeconds();
 	NextWaveTime = Now + WaveInterval;
+	if (bWaitingForFirstWave)
+	{
+		bWaitingForFirstWave = false;
+		if (AKWGameState* GS = World->GetGameState<AKWGameState>())
+		{
+			GS->FirstMinionWaveAt = 0.0;
+		}
+		if (AKWGameMode* GM = World->GetAuthGameMode<AKWGameMode>())
+		{
+			GM->Announce(TEXT("minions_spawned"), NSLOCTEXT("KW", "MinionsSpawned", "MINIONS HAVE SPAWNED!"),
+				NSLOCTEXT("KW", "MinionsSpawnedSub", "Waves now march down the Skybridge every 18 seconds"),
+				KWColors::Hex(TEXT("00E5FF")), KWTeam::Red, 5);
+		}
+	}
 	const bool bInitial = WaveCount == 0;
 	const bool bClassicColiseum = !bThreeLaneMode && !bSkybridgeMode;
 	const int32 Escalation = FMath::FloorToInt((Now - StartTime) / EscalationInterval);

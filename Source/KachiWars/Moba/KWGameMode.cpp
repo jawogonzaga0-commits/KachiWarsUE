@@ -2905,6 +2905,8 @@ void AKWGameMode::SetupMatch()
 				FogOfWarManager->CoreVisionRadiusCm = 1500.f;
 				FogOfWarManager->InitBounds(CameraBounds.Min - FVector2D(200.f, 200.f), CameraBounds.Max + FVector2D(200.f, 200.f));
 			}
+			// League-style brush: oval zones that match each placed grass/bush mesh, then circle fallbacks for bare markers
+			FogOfWarManager->RegisterGrassActorsFromLevel();
 			TArray<FVector> BushPts;
 			Markers.GetPrefixed(TEXT("KW.Bush."), BushPts);
 			for (const FVector& BP : BushPts)

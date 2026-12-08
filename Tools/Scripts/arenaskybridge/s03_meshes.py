@@ -632,35 +632,40 @@ def b_sky_crystal_brush(k):
 @builder('SM_KW_SkyStealthGrass', [S_GRASS_SOIL, S_GRASS_LUSH, S_GRASS_TEAL],
          nanite=False, collision=None, split_angle=42.0)
 def b_sky_stealth_grass(k):
-    # Subtle low-profile dark moss/soil turf pad flush with deck (no tripping curb, heroes walk straight inside!)
-    k.cyl('GrassSoil', 250.0, 7.0, TF(z=0.0, s=(1.22, 0.78, 1.0)), steps=28)
-    k.cyl('GrassSoil', 215.0, 11.0, TF(z=0.0, s=(1.12, 0.72, 1.0)), steps=24)
+    # League-of-Legends-style brush: one dense, rounded clump of broad leafy fronds on an oval ~560 x 340 cm footprint.
+    # The C++ hide zone is derived from this mesh's bounds (inset 0.8), so what you see is exactly what hides you.
+    AX, AY = 265.0, 165.0
 
-    # 76 dense organically fanned tall grass blades (height 125..210 cm) — tall & unmistakable hiding grass!
-    # Deterministic golden-angle + elliptic ring distribution across ~560 x 340 cm patch
+    # Dark earthy pad flush with the deck (no curb: heroes walk straight in)
+    k.cyl('GrassSoil', 255.0, 6.0, TF(z=0.0, s=(1.20, 0.76, 1.0)), steps=28)
+
+    # Leafy undergrowth mounds fill the inside so the deck never shows through the bush
     golden = 137.507764
-    for i in range(76):
-        ring = math.sqrt((i + 0.5) / 76.0)
-        ang_deg = (i * golden) % 360.0
-        ang_rad = math.radians(ang_deg)
-        rx = math.cos(ang_rad) * ring * 265.0
-        ry = math.sin(ang_rad) * ring * 165.0
+    for i in range(14):
+        ring = math.sqrt((i + 0.5) / 14.0) * 0.78
+        a = math.radians((i * golden) % 360.0)
+        mx, my = math.cos(a) * ring * AX, math.sin(a) * ring * AY
+        r = 78.0 - ring * 26.0 + ((i * 13) % 12)
+        slot = 'GrassTeal' if (i % 4 == 0) else 'GrassLush'
+        k.sphere(slot, r, TF(x=mx, y=my, z=r * 0.30, yaw=(i * 53.0) % 360.0, s=(1.25, 0.95, 0.62)), lat=8, lon=12)
 
-        # Taller dense canopy in center (170..210 cm), gently arching outward toward rim (115..160 cm)
-        h_core = 195.0 - ring * 62.0 + ((i * 29) % 28) - 12.0
-        shaft_h = h_core * 0.56
-        tip_h = h_core * 0.44
-        base_r = 16.0 - ring * 4.5 + ((i * 11) % 5)
-        mid_r = base_r * 0.78
+    # 132 broad leaf fronds: tallest in the middle (~170 cm, hero shoulder height), arching out into a low leafy skirt at the rim
+    N = 132
+    for i in range(N):
+        ring = math.sqrt((i + 0.5) / N)
+        a = math.radians((i * golden) % 360.0)
+        rx, ry = math.cos(a) * ring * AX * 0.96, math.sin(a) * ring * AY * 0.96
 
-        # Arch outward from patch center for lush swaying silhouette
-        out_yaw = math.degrees(math.atan2(ry, rx)) if ring > 0.12 else (i * 47.0) % 360.0
-        lean_pitch = -(10.0 + ring * 26.0 + ((i * 17) % 10))
-        lean_roll = ((i % 7) - 3) * 3.5
-        slot = 'GrassTeal' if (i % 3 == 0) else 'GrassLush'
-        # Tapered 3-sided blade spire (looks razor-clean like stylized tall MOBA stealth grass!)
-        k.crystal_shard(slot, base_r, mid_r, shaft_h, tip_h, 3,
-                        TF(x=rx, y=ry, z=5.0, yaw=out_yaw, pitch=lean_pitch, roll=lean_roll, s=(1.45, 0.52, 1.0)))
+        h = 172.0 - ring * 78.0 + ((i * 29) % 22) - 11.0
+        base_r = 24.0 - ring * 6.0 + ((i * 11) % 6)
+        out_yaw = math.degrees(math.atan2(ry, rx)) if ring > 0.10 else (i * 47.0) % 360.0
+        out_yaw += ((i * 37) % 30) - 15.0                      # break the perfect radial fan
+        lean_pitch = -(12.0 + ring * 40.0 + ((i * 17) % 12))   # rim fronds droop outward
+        lean_roll = ((i % 9) - 4) * 4.0
+        slot = 'GrassTeal' if (i % 4 == 0) else 'GrassLush'
+        # Flat, wide 4-sided leaf (scaled thin across) = broad stylized frond rather than a spiky blade
+        k.crystal_shard(slot, base_r, base_r * 0.92, h * 0.58, h * 0.42, 4,
+                        TF(x=rx, y=ry, z=8.0, yaw=out_yaw, pitch=lean_pitch, roll=lean_roll, s=(1.75, 0.30, 1.0)))
 
 
 # ==============================================================================

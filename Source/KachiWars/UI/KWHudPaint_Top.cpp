@@ -911,7 +911,25 @@ void AKWHUD::PaintTopBar(FKWDraw& D)
 	struct FChip { FString Text; FLinearColor Color; };
 	FChip Chips[8];
 	int32 NumChips = 0;
-	Chips[NumChips++] = { FString::Printf(TEXT("WAVE  %ds"), FMath::CeilToInt(GS->GetNextWaveIn())), Hex(TEXT("9AD7FF")) };
+	const float MinionsSpawnIn = GS->GetMinionsSpawnIn();
+	Chips[NumChips++] = MinionsSpawnIn > 0.f
+		? FChip{ FString::Printf(TEXT("MINIONS IN  %ds"), FMath::CeilToInt(MinionsSpawnIn)), Gold }
+		: FChip{ FString::Printf(TEXT("WAVE  %ds"), FMath::CeilToInt(GS->GetNextWaveIn())), Hex(TEXT("9AD7FF")) };
+	// League-style minion timer banner under the score bar ("MINIONS SPAWN IN 0:14")
+	if (MinionsSpawnIn > 0.f)
+	{
+		const int32 SecLeft = FMath::CeilToInt(MinionsSpawnIn);
+		const FString BannerTxt = FString::Printf(TEXT("MINIONS SPAWN IN  0:%02d"), SecLeft);
+		const FSlateFontInfo BannerF = Font(TEXT("Black"), SecLeft <= 5 ? 12.f : 10.5f);
+		const float BW = D.Measure(BannerTxt, BannerF).X + 44.f, BH = 28.f, BY = SubY + 26.f;
+		const float Pulse = SecLeft <= 5 ? (0.55f + 0.45f * FMath::Abs(FMath::Sin((float)GS->GetServerWorldTimeSeconds() * 3.2f))) : 0.85f;
+		D.L = BaseL + 1;
+		D.Chamfer(Cx - BW * 0.5f, BY, BW, BH, 9.f, 3.f, 9.f, 3.f, Hex(TEXT("2A1E08"), 0.92f));
+		D.ChamferStroke(Cx - BW * 0.5f, BY, BW, BH, 9.f, 3.f, 9.f, 3.f, WithA(Gold, Pulse), 1.4f);
+		D.L = BaseL + 2;
+		D.TextV(BannerTxt, Cx, BY + BH * 0.5f, BannerF, Gold, EAlign::Center);
+		D.L = BaseL;
+	}
 	const AKWArenaDirector* Dir = GetArenaDirector();
 	const AKWWorldBoss* BossSouth = nullptr;
 	const AKWWorldBoss* BossNorth = nullptr;

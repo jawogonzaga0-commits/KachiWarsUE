@@ -93,7 +93,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|Waves") int32 GetActiveTotal() const { return GetActiveCount(0) + GetActiveCount(1); }
 	UFUNCTION(BlueprintCallable, Category = "KW|Waves") int32 GetWaveCount() const { return WaveCount; }
 	UFUNCTION(BlueprintCallable, Category = "KW|Waves") float GetNextWaveIn() const;
+	/** True until the first wave of this match has spawned (League-style "minions spawn in Ns" phase). */
+	UFUNCTION(BlueprintCallable, Category = "KW|Waves") bool IsWaitingForFirstWave() const { return bWaitingForFirstWave; }
 	void NotifyMinionPooled(AKWMinion* Minion);
+
+	/** Skybridge ARAM: seconds after FIGHT before the first wave spawns (League-style minion timer). Override with -KWMinionDelay=N. */
+	static constexpr float SkybridgeFirstWaveDelay = 20.f;
 
 	static constexpr float WaveInterval = 18.f;
 	static constexpr float EscalationInterval = 35.f;
@@ -108,6 +113,7 @@ public:
 protected:
 	void SpawnWave();
 	void ThinkAll();
+	void AnnounceMinionsSoon();
 	AKWMinion* Acquire(bool bGpu = false);
 
 	UPROPERTY() TArray<TObjectPtr<AKWMinion>> Pool;
@@ -115,7 +121,11 @@ protected:
 	UPROPERTY() TArray<TObjectPtr<AKWMinion>> Active;
 	FTimerHandle WaveTimer;
 	FTimerHandle ThinkTimer;
+	FTimerHandle MinionsSoonTimer;
 	int32 WaveCount = 0;
+	/** Delay before the first wave (0 = spawn the first wave immediately, as on the other maps). */
+	float FirstWaveDelay = 0.f;
+	bool bWaitingForFirstWave = false;
 	double StartTime = 0.0;
 	double NextWaveTime = 0.0;
 	float RedSpawnX = -3250.f, BlueSpawnX = 3250.f, RedGoalX = 3750.f, BlueGoalX = -3750.f, GroundZ = 0.f;

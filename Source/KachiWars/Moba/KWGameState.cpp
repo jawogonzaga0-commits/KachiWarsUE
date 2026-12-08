@@ -29,6 +29,7 @@ void AKWGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(AKWGameState, MatchStartTime);
 	DOREPLIFETIME(AKWGameState, MatchEndTime);
 	DOREPLIFETIME(AKWGameState, NextWaveIn);
+	DOREPLIFETIME(AKWGameState, FirstMinionWaveAt);
 	DOREPLIFETIME(AKWGameState, NextRuneIn);
 	DOREPLIFETIME(AKWGameState, BossRespawnIn);
 	DOREPLIFETIME(AKWGameState, ActivePlayerCount);
@@ -165,6 +166,15 @@ TArray<AKWHeroCharacter*> AKWGameState::GetTeamHeroes(uint8 Team) const
 float AKWGameState::GetNextWaveIn() const
 {
 	return WaveManager.IsValid() ? WaveManager->GetNextWaveIn() : NextWaveIn;
+}
+
+float AKWGameState::GetMinionsSpawnIn() const
+{
+	if (FirstMinionWaveAt <= 0.0 || Phase != EKWMatchPhase::Active)
+	{
+		return 0.f;
+	}
+	return (float)FMath::Max(0.0, FirstMinionWaveAt - GetServerWorldTimeSeconds());
 }
 
 bool AKWGameState::IsInShopZone(uint8 Team, FVector Location) const

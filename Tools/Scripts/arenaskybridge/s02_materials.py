@@ -13,6 +13,9 @@ from kwsky_common import *
 
 mel = unreal.MaterialEditingLibrary
 MP = unreal.MaterialProperty
+
+# `-ScriptArgs grass` rebuilds only M_KW_SkyGrass and its instances (leaves the other Skybridge materials untouched)
+GRASS_ONLY = any(a.lower() == 'grass' for a in sys.argv[1:])
 LIN_GRAY = unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_GRAYSCALE
 
 ensure_dir(SKY)
@@ -86,7 +89,8 @@ class G:
     def c(self, src, dst, inp):
         se, so = src if isinstance(src, tuple) else (src, '')
         ok = False
-        for name in ([inp] + {'Input': [''], 'Exponent': ['Exp', 'E'], 'ExponentIn': ['Exponent', 'ExponentIn']}.get(inp, [])):
+        for name in ([inp] + {'Input': [''], 'Exponent': ['Exp', 'E'], 'ExponentIn': ['Exponent', 'ExponentIn'],
+                              'AlphaThreshold': ['Alpha Threshold', '']}.get(inp, [])):
             if mel.connect_material_expressions(se, so, dst, name):
                 ok = True
                 break
@@ -558,64 +562,82 @@ def build_sky_overcast():
 
 
 # ==============================================================================
-# 11. M_KW_SkyGrass — Lush bioluminescent cyber-emerald tall stealth grass blades
+# 11. M_KW_SkyGrass — League-style brush: lush leafy green clumps that turn see-through around your own hero
 # ==============================================================================
 def build_sky_grass():
-    g = G(MAT + '/M_KW_SkyGrass', two_sided=True)
+    # Masked + dithered opacity so the brush your own hero stands in can fade (C++ sets scalar "Fade" 1 -> 0.35)
+    g = G(MAT + '/M_KW_SkyGrass', two_sided=True, blend_mode=unreal.BlendMode.BLEND_MASKED)
     wp = g.e('WorldPosition')
     wx = g.mask(wp, 'r')
     wy = g.mask(wp, 'g')
     wz = g.mask(wp, 'b')
     t = g.e('Time')
 
-    # Vertical gradient from lush deep-emerald root (Z=0) to vibrant sunlit mint-emerald tips (Z=185 cm)
-    h_frac = g.un('Saturate', g.div(wz, g.scalar('BladeHeight', 180.0, 'Grass')))
-    c_root = g.vec('RootColor', col('grassDark'), 'Grass')
-    c_mid = g.vec('MidColor', col('grassMid'), 'Grass')
-    c_tip = g.vec('TipColor', col('grassTip'), 'Grass')
-    c1 = g.lerp(c_root, c_mid, g.un('Saturate', g.mul(h_frac, g.const(1.8))))
-    base_col = g.lerp(c1, c_tip, g.power(h_frac, g.const(1.6)))
+    # Vertical gradient: shadowed deep-green base -> leafy mid green -> sunlit yellow-green leaf tips
+    h_frac = g.un('Saturate', g.div(wz, g.scalar('BladeHeight', 170.0, 'Grass')))
+    c_root = g.vec('RootColor', lin('#123B1C'), 'Grass')
+    c_mid = g.vec('MidColor', lin('#2F7A2B'), 'Grass')
+    c_tip = g.vec('TipColor', lin('#9CCB4A'), 'Grass')
+    c1 = g.lerp(c_root, c_mid, g.un('Saturate', g.mul(h_frac, g.const(1.7))))
+    base_col = g.lerp(c1, c_tip, g.power(h_frac, g.const(2.2)))
 
-    # Organic dappled color variation across each tuft using world XY sine ripples
-    wave_in = g.add(g.div(g.add(wx, wy), g.const(220.0)), g.mul(t, g.const(0.28)))
+    # Soft painterly colour variation between neighbouring leaves (world-space, slow breeze)
+    wave_in = g.add(g.div(g.add(wx, wy), g.const(160.0)), g.mul(t, g.const(0.35)))
     w_s = g.e('Sine', period=1.0)
     g.c(wave_in, w_s, 'Input')
-    dapple = g.add(g.const(0.90), g.mul(w_s, g.const(0.14)))
+    dapple = g.add(g.const(0.92), g.mul(w_s, g.const(0.10)))
 
     g.out(g.mul(base_col, dapple), MP.MP_BASE_COLOR)
-    g.out(g.scalar('Roughness', 0.44, 'Surface'), MP.MP_ROUGHNESS)
-    g.out(g.scalar('Metallic', 0.04, 'Surface'), MP.MP_METALLIC)
-    g.out(g.scalar('Specular', 0.48, 'Surface'), MP.MP_SPECULAR)
+    g.out(g.scalar('Roughness', 0.62, 'Surface'), MP.MP_ROUGHNESS)
+    g.out(g.scalar('Metallic', 0.0, 'Surface'), MP.MP_METALLIC)
+    g.out(g.scalar('Specular', 0.38, 'Surface'), MP.MP_SPECULAR)
 
-    # Gentle cyber-emerald bioluminescent tip glow so stealth grass pops unmistakably against dark steel & fog!
+    # Very subtle sunlit rim on the leaf tips so the bush reads clearly from the top-down camera (no neon glow)
     fres = g.e('Fresnel')
-    g.c(g.const(2.4), fres, 'ExponentIn')
-    tip_glow = g.mul(c_tip, g.mul(g.add(g.mul(g.power(h_frac, g.const(2.0)), g.const(0.45)), g.mul(fres, g.const(0.35))),
-                                  g.scalar('TipGlow', 0.65, 'Grass')))
-    g.out(g.mul(tip_glow, pulse_term(g, 0.9, 0.08)), MP.MP_EMISSIVE_COLOR)
+    g.c(g.const(3.0), fres, 'ExponentIn')
+    tip_glow = g.mul(c_tip, g.mul(g.add(g.mul(g.power(h_frac, g.const(3.0)), g.const(0.30)), g.mul(fres, g.const(0.20))),
+                                  g.scalar('TipGlow', 0.12, 'Grass')))
+    g.out(tip_glow, MP.MP_EMISSIVE_COLOR)
+
+    # See-through fade (screen-space stipple): Fade 1 = solid brush, ~0.35 = stippled so your own hero stays visible inside.
+    # Per-pixel hash noise n in [0,1); a pixel is kept when n < Fade. Opacity-mask clip is 0.3333, so mask = Fade - n + 0.3333.
+    sp = g.e('ScreenPosition')
+    hash_in = g.op('DotProduct', (sp, 'PixelPosition'), g.const2(12.9898, 78.233))
+    h_sin = g.e('Sine', period=1.0)
+    g.c(hash_in, h_sin, 'Input')
+    noise = g.un('Frac', g.mul(h_sin, g.const(43758.5453)))
+    fade = g.scalar('Fade', 1.0, 'Grass')
+    g.out(g.add(g.sub(fade, noise), g.const(0.3333)), MP.MP_OPACITY_MASK)
     return g.done()
 
 
 # ==============================================================================
 # Build all 11 master materials
 # ==============================================================================
-M_DECK = build_sky_deck()
-M_HULL = build_sky_hull()
-M_CRYSTAL = build_sky_crystal()
-M_GLOW = build_sky_glow()
-M_SHIELD = build_sky_shield()
-M_BEAM = build_sky_beam()
-M_WATERFALL = build_sky_waterfall()
-M_CLOUDS = build_sky_clouds()
-M_WISP = build_sky_cloud_wisp()
-M_SKY = build_sky_overcast()
-M_GRASS = build_sky_grass()
+if GRASS_ONLY:
+    M_HULL = unreal.load_asset(MAT + '/M_KW_SkyHull')
+    M_DECK = M_CRYSTAL = M_GLOW = M_SHIELD = M_BEAM = M_WATERFALL = M_CLOUDS = M_WISP = M_SKY = None
+    M_GRASS = build_sky_grass()
+else:
+    M_DECK = build_sky_deck()
+    M_HULL = build_sky_hull()
+    M_CRYSTAL = build_sky_crystal()
+    M_GLOW = build_sky_glow()
+    M_SHIELD = build_sky_shield()
+    M_BEAM = build_sky_beam()
+    M_WATERFALL = build_sky_waterfall()
+    M_CLOUDS = build_sky_clouds()
+    M_WISP = build_sky_cloud_wisp()
+    M_SKY = build_sky_overcast()
+    M_GRASS = build_sky_grass()
 
 
 # ==============================================================================
 # Build all Material Instances
 # ==============================================================================
 def mi(name, parent, scalars=None, vectors=None, textures=None):
+    if GRASS_ONLY and not name.startswith('MI_KW_SkyGrass'):
+        return None
     path = MI + '/' + name
     if eal.does_asset_exist(path):
         inst = unreal.load_asset(path)
@@ -738,16 +760,16 @@ mi('MI_KW_SkyOvercast', M_SKY,
    {'SkyIntensity': 0.94},
    {'HorizonColor': lin('#C2D3E6'), 'ZenithColor': lin('#8EA7C2'), 'GroundColor': lin('#A9BDD4')})
 
-# Stealth Grass instances (lush emerald-jade hiding bushes + dark mossy base pad)
+# League-style brush instances: deep leafy green body, lighter yellow-green leaf clusters, dark earthy base pad
 mi('MI_KW_SkyGrass_Lush', M_GRASS,
-   {'BladeHeight': 175.0, 'Roughness': 0.42, 'TipGlow': 0.58},
-   {'RootColor': lin('#072E20'), 'MidColor': lin('#127A3E'), 'TipColor': lin('#38F28A')})
+   {'BladeHeight': 165.0, 'Roughness': 0.64, 'TipGlow': 0.10, 'Fade': 1.0},
+   {'RootColor': lin('#0F3519'), 'MidColor': lin('#2A7227'), 'TipColor': lin('#7FBF3F')})
 mi('MI_KW_SkyGrass_TealTip', M_GRASS,
-   {'BladeHeight': 185.0, 'Roughness': 0.38, 'TipGlow': 0.72},
-   {'RootColor': lin('#06342C'), 'MidColor': lin('#0D8A6A'), 'TipColor': lin('#38F8CE')})
+   {'BladeHeight': 150.0, 'Roughness': 0.60, 'TipGlow': 0.14, 'Fade': 1.0},
+   {'RootColor': lin('#17401C'), 'MidColor': lin('#3E8A2E'), 'TipColor': lin('#B5D65A')})
 mi('MI_KW_SkyGrass_Soil', M_HULL,
    {'TileSize': 340.0, 'TexStrength': 0.65, 'DetailGain': 22.0, 'NormalStrength': 0.50,
-    'Roughness': 0.82, 'RoughnessDetail': 0.40, 'Metallic': 0.12, 'Specular': 0.24},
-   {'BaseColor': lin('#0E231D')})
+    'Roughness': 0.88, 'RoughnessDetail': 0.40, 'Metallic': 0.0, 'Specular': 0.20},
+   {'BaseColor': lin('#1E2A14')})
 
 log('DONE s02_materials')

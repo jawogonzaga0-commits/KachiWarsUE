@@ -37,6 +37,32 @@ struct KACHIWARS_API FKWStealthGrassZone
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "KW|FogOfWar")
 	float RadiusCm = 350.f;
+
+	/** League-style brush: oval half-extents (cm) matching the visible grass patch. 0 = plain circle of RadiusCm. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "KW|FogOfWar")
+	float RadiusX = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "KW|FogOfWar")
+	float RadiusY = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "KW|FogOfWar")
+	float YawDeg = 0.f;
+
+	bool IsEllipse() const { return RadiusX > 0.f && RadiusY > 0.f; }
+
+	bool Contains(const FVector2D& P) const
+	{
+		const FVector2D D = P - Center;
+		if (!IsEllipse())
+		{
+			return D.SizeSquared() <= RadiusCm * RadiusCm;
+		}
+		float S = 0.f, C = 1.f;
+		FMath::SinCos(&S, &C, FMath::DegreesToRadians(YawDeg));
+		const float LX = D.X * C + D.Y * S;
+		const float LY = -D.X * S + D.Y * C;
+		return FMath::Square(LX / RadiusX) + FMath::Square(LY / RadiusY) <= 1.f;
+	}
 };
 
 /**
@@ -141,6 +167,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|FogOfWar")
 	void AddStealthGrassZone(const FVector& Center, float RadiusCm = 350.f);
 
+	/** Register an oval League-style brush zone (half-extents in cm, rotated by YawDeg). */
+	void AddStealthGrassEllipse(const FVector& Center, float RadiusX, float RadiusY, float YawDeg);
+
+	/** Server: register a brush zone that exactly matches every placed grass/bush actor (tag KW.Foliage). Returns count. */
+	int32 RegisterGrassActorsFromLevel();
+
 	/** Index of the Stealth Grass zone containing WorldLoc (or INDEX_NONE). */
 	UFUNCTION(BlueprintCallable, Category = "KW|FogOfWar")
 	int32 FindGrassZoneAt(const FVector& WorldLoc) const;
@@ -230,6 +262,8 @@ protected:
 	void UpdateVisibility();
 	void StampVisionSource(uint8 Team, const FVector& SourceLoc, float ViewerZ, float RadiusCm);
 	void UpdateLocalActorVisibility(uint8 LocalTeam, bool bRevealAll);
+	/** Client: make the brush your own hero stands in see-through (League-style), restore it when you leave. */
+	void UpdateLocalGrassFade();
 	void RestoreAllFogHiddenActors();
 	void ResolveLocalViewer(uint8& OutTeam, bool& OutRevealAll) const;
 	void SyncDisplayVisImmediate();
@@ -262,6 +296,12 @@ protected:
 
 	TArray<TWeakObjectPtr<AKWVisionWard>> ActiveWards;
 	TSet<TWeakObjectPtr<AActor>> FogHiddenActors;
+
+	/** Client-side grass meshes and the brush zone each belongs to (for the see-through fade). */
+	TArray<TWeakObjectPtr<UStaticMeshComponent>> GrassFadeComps;
+	TArray<int32> GrassFadeCompZone;
+	int32 LocalFadedGrassZone = INDEX_NONE;
+	int32 GrassFadeResolvedZoneCount = -1;
 
 	FTimerHandle VisibilityTimer;
 	bool bBoundsInitialized = false;

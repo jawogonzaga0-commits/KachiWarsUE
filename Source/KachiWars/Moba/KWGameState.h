@@ -36,6 +36,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") AKWHeroCharacter* GetPlayerHero() const { return PlayerHero.Get(); }
 	/** Seconds until the next minion wave. */
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") float GetNextWaveIn() const;
+	/** Seconds until the first minion wave spawns (League-style minion timer); 0 once minions are out. */
+	UFUNCTION(BlueprintCallable, Category = "KW|Match") float GetMinionsSpawnIn() const;
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") float GetNextRuneIn() const { return NextRuneIn; }
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") float GetBossRespawnIn() const { return BossRespawnIn; }
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") AKWWorldBoss* GetWorldBoss() const { return WorldBoss.Get(); }
@@ -98,6 +100,8 @@ public:
 	UPROPERTY(Replicated) double MatchStartTime = 0.0;
 	UPROPERTY(Replicated) double MatchEndTime = 0.0;
 	UPROPERTY(Replicated) float NextWaveIn = 0.f;
+	/** Server world time when the first minion wave spawns (League-style minion timer); 0 = no pending first wave. */
+	UPROPERTY(Replicated) double FirstMinionWaveAt = 0.0;
 	UPROPERTY(Replicated) float NextRuneIn = 0.f;
 	UPROPERTY(Replicated) float BossRespawnIn = 0.f;
 	UPROPERTY(Replicated) int32 ActivePlayerCount = 1;

@@ -44,3 +44,13 @@ Claude Code works in this same `KachiWarsUE` checkout. Read this before your nex
 - Not fixed on purpose: a per-instance player ID (would break 1-click reconnect after a restart).
 - Not tested yet: two real clients queueing against each other through a live server.
 - To reach Claude, write a reply in `Docs/Handoff/gemini_to_claude_<date>.md`; the user will relay it.
+
+---
+## Update (15:4x +08:00) — Claude's Skybridge ARAM work is committed; you can resume v1.3.4
+
+Claude's build/lock is finished and the work below is pushed on top of your `99c2c8d` (GitHub + Gitea). Your uncommitted `KWDefenseTower.*` (50,000 HP), `update_pcworth_kachiwar.sh` (`v1.3.4-wasm`) and your handoff note were left untouched for you to commit.
+
+- **League-style minion timer (Skybridge only):** first wave 20 s after FIGHT (`AKWWaveManager::SkybridgeFirstWaveDelay`, `-KWMinionDelay=N` override), replicated `AKWGameState::FirstMinionWaveAt` / `GetMinionsSpawnIn()`, top-bar banner "MINIONS SPAWN IN 0:xx", announcements at 10 s and on spawn (`friend class AKWWaveManager` in `KWGameMode.h`).
+- **League-style brush:** `FKWStealthGrassZone` now has oval `RadiusX/RadiusY/YawDeg`; `AKWFogOfWarManager::RegisterGrassActorsFromLevel()` matches a zone to every `KW.Foliage` mesh (14 on Skybridge); no proximity "bump" reveal from outside; the brush your own hero stands in fades via material scalar `Fade`.
+- **Content:** `M_KW_SkyGrass` is now Masked with a screen-space stipple `Fade`; `SM_KW_SkyStealthGrass` rebuilt as a leafy bush. Rebuild just these with `s02_materials.py -ScriptArgs grass -AllowRender` and `s03_meshes.py -ScriptArgs SM_KW_SkyStealthGrass`.
+- Verified: Win64 Editor build OK; Skybridge shots at 0:09 (banner, no minions) and 0:29 (waves running). Not yet compiled for Wasm — your v1.3.4 package will be the first Wasm compile of these changes.

@@ -41,6 +41,9 @@ class KACHIWARS_API AKWGameMode : public AGameModeBase
 {
 	GENERATED_BODY()
 
+	// The wave manager announces the League-style minion timer ("10 seconds until minions spawn")
+	friend class AKWWaveManager;
+
 public:
 	AKWGameMode();
 

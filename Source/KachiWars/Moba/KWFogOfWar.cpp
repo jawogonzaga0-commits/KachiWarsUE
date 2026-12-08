@@ -479,9 +479,10 @@ void AKWFogOfWarManager::BeginPlay()
 				}
 			}
 
-			// Auto-register any KW.Bush.* stealth grass markers present in the map
+			// Auto-register brush: oval zones from the placed grass/bush meshes first, then any KW.Bush.* markers left over
 			if (HasAuthority() && ReplicatedGrassZones.Num() == 0)
 			{
+				RegisterGrassActorsFromLevel();
 				TArray<FVector> BushMarkers;
 				Markers.GetPrefixed(TEXT("KW.Bush."), BushMarkers);
 				for (const FVector& BushPt : BushMarkers)
@@ -574,10 +575,15 @@ void AKWFogOfWarManager::AddStealthGrassZone(const FVector& Center, float Radius
 	const FVector2D Center2D(Center.X, Center.Y);
 	for (FKWStealthGrassZone& Existing : ReplicatedGrassZones)
 	{
-		if (FVector2D::DistSquared(Existing.Center, Center2D) <= 180.f * 180.f)
+		// A marker sitting on a patch that already has a mesh-matched oval zone must not replace it with a circle
+		if (Existing.IsEllipse() ? Existing.Contains(Center2D)
+			: FVector2D::DistSquared(Existing.Center, Center2D) <= 180.f * 180.f)
 		{
-			Existing.Center = Center2D;
-			Existing.RadiusCm = SafeRadius;
+			if (!Existing.IsEllipse())
+			{
+				Existing.Center = Center2D;
+				Existing.RadiusCm = SafeRadius;
+			}
 			return;
 		}
 	}
@@ -587,13 +593,68 @@ void AKWFogOfWarManager::AddStealthGrassZone(const FVector& Center, float Radius
 	ReplicatedGrassZones.Add(Zone);
 }
 
+void AKWFogOfWarManager::AddStealthGrassEllipse(const FVector& Center, float RadiusX, float RadiusY, float YawDeg)
+{
+	FKWStealthGrassZone Zone;
+	Zone.Center = FVector2D(Center.X, Center.Y);
+	Zone.RadiusX = FMath::Max(90.f, RadiusX);
+	Zone.RadiusY = FMath::Max(90.f, RadiusY);
+	Zone.YawDeg = YawDeg;
+	Zone.RadiusCm = FMath::Max(Zone.RadiusX, Zone.RadiusY);
+	for (FKWStealthGrassZone& Existing : ReplicatedGrassZones)
+	{
+		if (FVector2D::DistSquared(Existing.Center, Zone.Center) <= 120.f * 120.f)
+		{
+			Existing = Zone;
+			return;
+		}
+	}
+	ReplicatedGrassZones.Add(Zone);
+}
+
+int32 AKWFogOfWarManager::RegisterGrassActorsFromLevel()
+{
+	UWorld* World = GetWorld();
+	if (!World || !HasAuthority())
+	{
+		return 0;
+	}
+	// Blades lean outward past the soil pad; hide only where the bush is visibly dense (League: the brush you see is the brush that hides)
+	constexpr float CoreInset = 0.80f;
+	int32 Added = 0;
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		AActor* A = *It;
+		if (!A || !A->ActorHasTag(TEXT("KW.Foliage")))
+		{
+			continue;
+		}
+		const UStaticMeshComponent* SMC = A->FindComponentByClass<UStaticMeshComponent>();
+		const UStaticMesh* Mesh = SMC ? SMC->GetStaticMesh() : nullptr;
+		if (!Mesh)
+		{
+			continue;
+		}
+		const FBox LocalBox = Mesh->GetBoundingBox();
+		const FVector Scale = SMC->GetComponentScale().GetAbs();
+		const FVector Ext = LocalBox.GetExtent() * Scale;
+		const FVector WorldCenter = SMC->GetComponentTransform().TransformPosition(LocalBox.GetCenter());
+		AddStealthGrassEllipse(WorldCenter, Ext.X * CoreInset, Ext.Y * CoreInset, SMC->GetComponentRotation().Yaw);
+		++Added;
+	}
+	if (Added > 0)
+	{
+		UE_LOG(LogKachiWars, Display, TEXT("KWFog: %d brush zones matched to placed grass/bush meshes"), Added);
+	}
+	return Added;
+}
+
 int32 AKWFogOfWarManager::FindGrassZoneAt(const FVector& WorldLoc) const
 {
 	const FVector2D XY(WorldLoc.X, WorldLoc.Y);
 	for (int32 i = 0; i < ReplicatedGrassZones.Num(); ++i)
 	{
-		const FKWStealthGrassZone& Z = ReplicatedGrassZones[i];
-		if (FVector2D::DistSquared(XY, Z.Center) <= Z.RadiusCm * Z.RadiusCm)
+		if (ReplicatedGrassZones[i].Contains(XY))
 		{
 			return i;
 		}
@@ -634,8 +695,7 @@ bool AKWFogOfWarManager::IsUnitHiddenInGrass(const AKWUnitBase* Unit, uint8 View
 	{
 		return false;
 	}
-	// Shared bush vision OR very close bump sight (280 cm) reveals enemies inside the same grass patch
-	constexpr float BumpRevealSq = 280.f * 280.f;
+	// League-style brush: only a viewer standing INSIDE the same patch sees in (no proximity "bump" reveal from outside)
 	if (const UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 	{
 		for (const TObjectPtr<AKWUnitBase>& AllyPtr : Events->GetUnits())
@@ -651,7 +711,7 @@ bool AKWFogOfWarManager::IsUnitHiddenInGrass(const AKWUnitBase* Unit, uint8 View
 				continue;
 			}
 			const FVector AllyLoc = Ally->GetActorLocation();
-			if (FindGrassZoneAt(AllyLoc) == GrassIdx || FVector::DistSquared2D(AllyLoc, UnitLoc) <= BumpRevealSq)
+			if (FindGrassZoneAt(AllyLoc) == GrassIdx)
 			{
 				return false;
 			}
@@ -1283,9 +1343,88 @@ void AKWFogOfWarManager::UpdateVisibility()
 		bool bRevealAll = false;
 		ResolveLocalViewer(LocalTeam, bRevealAll);
 		UpdateLocalActorVisibility(LocalTeam, bRevealAll);
+		UpdateLocalGrassFade();
 	}
 
 	bTextureDirty = true;
+}
+
+void AKWFogOfWarManager::UpdateLocalGrassFade()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	// (Re)collect grass meshes whenever the replicated zone list changes
+	if (GrassFadeResolvedZoneCount != ReplicatedGrassZones.Num())
+	{
+		GrassFadeResolvedZoneCount = ReplicatedGrassZones.Num();
+		for (const TWeakObjectPtr<UStaticMeshComponent>& Old : GrassFadeComps)
+		{
+			if (UStaticMeshComponent* OldSMC = Old.Get())
+			{
+				OldSMC->SetScalarParameterValueOnMaterials(TEXT("Fade"), 1.f);
+			}
+		}
+		GrassFadeComps.Reset();
+		GrassFadeCompZone.Reset();
+		LocalFadedGrassZone = INDEX_NONE;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			AActor* A = *It;
+			if (!A || !A->ActorHasTag(TEXT("KW.Foliage")))
+			{
+				continue;
+			}
+			if (UStaticMeshComponent* SMC = A->FindComponentByClass<UStaticMeshComponent>())
+			{
+				const int32 Zone = FindGrassZoneAt(SMC->Bounds.Origin);
+				if (Zone != INDEX_NONE)
+				{
+					GrassFadeComps.Add(SMC);
+					GrassFadeCompZone.Add(Zone);
+				}
+			}
+		}
+	}
+	if (GrassFadeComps.Num() == 0)
+	{
+		return;
+	}
+
+	int32 HeroZone = INDEX_NONE;
+	const AKWGameState* GS = World->GetGameState<AKWGameState>();
+	if (GS && GS->GetPhase() == EKWMatchPhase::Active)
+	{
+		if (const AKWPlayerController* PC = Cast<AKWPlayerController>(World->GetFirstPlayerController()))
+		{
+			const AKWHeroCharacter* Hero = PC->GetHero();
+			if (Hero && Hero->IsTargetable())
+			{
+				HeroZone = FindGrassZoneAt(Hero->GetActorLocation());
+			}
+		}
+	}
+	if (HeroZone == LocalFadedGrassZone)
+	{
+		return;
+	}
+	// Material param "Fade" (M_KW_SkyGrass dither mask): 1 = solid, ~0.35 = see-through around your own hero
+	for (int32 i = 0; i < GrassFadeComps.Num(); ++i)
+	{
+		UStaticMeshComponent* SMC = GrassFadeComps[i].Get();
+		if (!SMC)
+		{
+			continue;
+		}
+		const int32 Zone = GrassFadeCompZone[i];
+		if (Zone == LocalFadedGrassZone || Zone == HeroZone)
+		{
+			SMC->SetScalarParameterValueOnMaterials(TEXT("Fade"), Zone == HeroZone ? 0.35f : 1.f);
+		}
+	}
+	LocalFadedGrassZone = HeroZone;
 }
 
 void AKWFogOfWarManager::ResolveLocalViewer(uint8& OutTeam, bool& OutRevealAll) const
