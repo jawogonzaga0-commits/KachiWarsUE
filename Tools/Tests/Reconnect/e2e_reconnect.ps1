@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Continue'
-$P = 'C:\Users\My PC\Documents\Unreal Projects\KachiWarsUE'; $U = "$P\KachiWarsUE.uproject"
-$E = 'C:\Users\My PC\Epic Games\UE_5.9\Engine\Binaries\Win64'
+$P = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path; $U = "$P\KachiWarsUE.uproject"
+$E = Join-Path $env:USERPROFILE 'Epic Games\UE_5.9\Engine\Binaries\Win64'
 $D = Join-Path $env:TEMP 'kw_reconnect_e2e'; New-Item -ItemType Directory -Force -Path $D | Out-Null; $Api = 'http://127.0.0.1:18190'
 $Lock = "$P\Saved\kw.lock"
 if (Get-Process | Where-Object { $_.ProcessName -match 'UnrealEditor|dotnet' }) { 'ENGINE BUSY'; exit 1 }
