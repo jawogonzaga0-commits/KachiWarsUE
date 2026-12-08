@@ -344,247 +344,77 @@ def verify_seamless(name: str, arr: np.ndarray) -> None:
 # ---------------------------------------------------------------------------
 
 def generate_sky_deck() -> None:
-    print("Generating Skybridge Highway Deck PBR set (T_KW_SkyDeck_{D,N,R})...")
+    print("Generating Skybridge Highway Deck PBR set (T_KW_SkyDeck_{D,N,R} — sleek spotless brushed satin highway)...")
     rng = np.random.default_rng(71024)
     coords = (np.arange(SIZE, dtype=np.float64) + 0.5) / SIZE
     u, v = np.meshgrid(coords, coords)  # u = longitudinal highway axis, v = transverse bridge width
 
-    # Sleek charcoal-slate cyber-road palette (#1C222D .. #2A3242)
-    col_seam_dark = hex_rgb("#0D1119")     # deep recessed expansion seam trough
-    col_deck_dark = hex_rgb("#1C222D")     # dark charcoal-slate outer alloy
-    col_deck_mid  = hex_rgb("#222937")     # main polished cyber-asphalt/alloy slab
-    col_deck_hi   = hex_rgb("#2A3242")     # subtle specular-sheen raised deck plates
-    col_chamfer   = hex_rgb("#3A455A")     # crisp machined bevel catchlight
-    col_trace_bg  = hex_rgb("#121824")     # recessed circuit channel bed
-    col_trace_in  = hex_rgb("#7486A2")     # delicate silver-white metallic circuit filament inlay
+    # Sleek charcoal-slate cyber-road palette (#1C222D .. #2A3242) — clean continuous satin highway deck
+    col_deck_dark = hex_rgb("#1C222D")     # dark charcoal-slate asphalt/alloy
+    col_deck_hi   = hex_rgb("#2A3242")     # subtle specular-sheen highway polish
 
-    # --- 2x2 Precision Highway Deck Panels ---
-    # u = 0.0, 0.5: transverse bridge expansion seams
-    # v = 0.0, 0.5: longitudinal highway deck joints
-    pu = (u * 2.0) % 1.0
-    pv = (v * 2.0) % 1.0
-    pcx = pu - 0.5
-    pcy = pv - 0.5
-
-    # Per-panel subtle architectural alloy variation (periodic)
-    bi = (u >= 0.5).astype(np.int64)
-    bj = (v >= 0.5).astype(np.int64)
-    panel_tone = np.array([[+0.025, -0.020], [-0.018, +0.022]], dtype=np.float64)[bj, bi]
-    panel_rgh_off = np.array([[-0.022, +0.018], [+0.015, -0.020]], dtype=np.float64)[bj, bi]
-
-    # Distance to primary longitudinal & transverse expansion seams (razor-sleek modern highway joints!)
-    du_exp = np.minimum(pu, 1.0 - pu)  # transverse seams at u = 0, 0.5
-    dv_exp = np.minimum(pv, 1.0 - pv)  # longitudinal seams at v = 0, 0.5
-
-    seam_d = np.minimum(du_exp, dv_exp)
-    # Fine sleek architectural expansion seam (narrow & razor sharp!)
-    seam_w = 0.0038
-    bevel_w = 0.0115
-    seam_open = smoothstep(seam_w - 0.0012, seam_w + 0.0015, seam_d)
-    bevel_ramp = smoothstep(seam_w, bevel_w, seam_d)
-    bevel_crest = np.exp(-((seam_d - (bevel_w + 0.0022)) / 0.0035) ** 2)
-
-    # Subtle refined recessed bridge expansion anchor tabs spaced cleanly along transverse seams (2 per bay)
-    tab_v = np.minimum(np.abs(pv - 0.25), np.abs(pv - 0.75))
-    exp_tabs = (
-        (1.0 - smoothstep(0.018, 0.024, tab_v))
-        * (1.0 - smoothstep(0.012, 0.017, du_exp))
-        * smoothstep(seam_w + 0.001, seam_w + 0.004, du_exp)
-    )
-
-    # Subtle secondary inner deck plate frame (very clean wide traffic lanes!)
-    sd_sub = sd_chamfer_box(pcx, pcy, bx=0.440, by=0.425, ch=0.045)
-    sub_groove = 1.0 - smoothstep(0.0013, 0.0034, np.abs(sd_sub))
-    sub_plate = 1.0 - smoothstep(-0.004, 0.004, sd_sub)
-    sub_lip = np.exp(-((np.abs(sd_sub) - 0.0048) / 0.0028) ** 2)
-
-    # --- Crisp Recessed Geometric Cyber-Circuit Trace Grooves (100% periodic, strictly non-crossing!) ---
-    # Two symmetrical longitudinal cyber-circuit buses running seamlessly along U,
-    # positioned in the side-lane shoulder bands (leaving center highway bands sleek & glassy!).
-    trace_segs: list[tuple[float, float, float, float]] = []
-    node_pts: list[tuple[float, float, float]] = []
-
-    for base_v, sgn in ((0.130, 1.0), (0.370, -1.0), (0.630, 1.0), (0.870, -1.0)):
-        # Primary continuous periodic trace rail with crisp 45-deg geometric dogleg jogs
-        dy_j = 0.030 * sgn
-        pts = [
-            (0.00, base_v),
-            (0.14, base_v),
-            (0.17, base_v + dy_j),
-            (0.32, base_v + dy_j),
-            (0.35, base_v),
-            (0.64, base_v),
-            (0.67, base_v + dy_j),
-            (0.82, base_v + dy_j),
-            (0.85, base_v),
-            (1.00, base_v),
-        ]
-        for (x0, y0), (x1, y1) in zip(pts[:-1], pts[1:]):
-            trace_segs.append((x0, y0, x1, y1))
-
-        # Companion strictly-parallel offset trace on the outer shoulder (zero line crossings!)
-        off_v = base_v - 0.022 * sgn
-        trace_segs.append((0.065, off_v, 0.149, off_v))
-        trace_segs.append((0.149, off_v, 0.179, off_v + dy_j))
-        trace_segs.append((0.179, off_v + dy_j, 0.255, off_v + dy_j))
-
-        trace_segs.append((0.565, off_v, 0.649, off_v))
-        trace_segs.append((0.649, off_v, 0.679, off_v + dy_j))
-        trace_segs.append((0.679, off_v + dy_j, 0.755, off_v + dy_j))
-
-        # Crisp 45-deg inward spur branching cleanly from the outer bend toward the highway interior
-        trace_segs.append((0.35, base_v, 0.392, base_v + 0.042 * sgn))
-        trace_segs.append((0.85, base_v, 0.892, base_v + 0.042 * sgn))
-
-        # Circular relay node terminals at trace ends
-        node_pts.extend([
-            (0.065, off_v, 0.0080),
-            (0.255, off_v + dy_j, 0.0085),
-            (0.392, base_v + 0.042 * sgn, 0.0090),
-            (0.565, off_v, 0.0080),
-            (0.755, off_v + dy_j, 0.0085),
-            (0.892, base_v + 0.042 * sgn, 0.0090),
-        ])
-
-    # Crisp subtle centerline dashed highway guide groove along v = 0.25 and v = 0.75
-    for vc in (0.25, 0.75):
-        trace_segs.append((0.055, vc, 0.205, vc))
-        trace_segs.append((0.295, vc, 0.445, vc))
-        trace_segs.append((0.555, vc, 0.705, vc))
-        trace_segs.append((0.795, vc, 0.945, vc))
-
-    d_trace = np.full((SIZE, SIZE), 10.0, dtype=np.float64)
-    for x0, y0, x1, y1 in trace_segs:
-        d_trace = np.minimum(d_trace, sd_segment_periodic(u, v, x0, y0, x1, y1))
-
-    d_node_ring = np.full((SIZE, SIZE), 10.0, dtype=np.float64)
-    d_node_core = np.full((SIZE, SIZE), 10.0, dtype=np.float64)
-    for nx, ny, nr in node_pts:
-        r = sd_circle_periodic(u, v, nx, ny)
-        d_node_ring = np.minimum(d_node_ring, np.abs(r - nr))
-        d_node_core = np.minimum(d_node_core, r - nr * 0.42)
-
-    # Groove profiles: crisp recessed V-channel + bright thin metallic silver centerline filament!
-    trace_ch = (1.0 - smoothstep(0.0018, 0.0044, d_trace)) * seam_open
-    trace_core = (1.0 - smoothstep(0.0005, 0.0020, d_trace)) * seam_open
-    trace_lip = np.exp(-((d_trace - 0.0056) / 0.0026) ** 2) * seam_open
-
-    node_ring = (1.0 - smoothstep(0.0014, 0.0036, d_node_ring)) * seam_open
-    node_core_m = (1.0 - smoothstep(0.0004, 0.0020, d_node_core)) * seam_open
-    node_lip = np.exp(-((d_node_ring - 0.0048) / 0.0024) ** 2) * seam_open
-
-    all_groove = np.clip(np.maximum(trace_ch, node_ring), 0.0, 1.0)
-    all_inlay = np.clip(np.maximum(trace_core, node_core_m), 0.0, 1.0)
-    all_lip = np.clip(np.maximum(trace_lip, node_lip), 0.0, 1.0)
-
-    # --- Subtle Longitudinal Brushed Steel-Asphalt Grain & Wet-Satin Sheen ---
-    # Low px, high py => long fine brushed grain running along U (longitudinal bridge length!)
+    # --- Subtle Longitudinal Brushed Steel-Asphalt Grain & Wet-Satin Sheen (ZERO PCB circuit lines / grid lines!) ---
+    # Low px, high py => smooth longitudinal highway brushing running along bridge length (U)
     brush_long = periodic_fbm([(4, 48, 0.45), (8, 96, 0.35), (16, 192, 0.20)], rng)
     sheen_bands = periodic_fbm([(2, 12, 0.60), (4, 24, 0.40)], rng)
     mottle = periodic_fbm([(2, 2, 0.45), (4, 4, 0.35), (8, 8, 0.20)], rng)
     asphalt_micro = periodic_fbm([(64, 64, 0.45), (128, 128, 0.35), (256, 256, 0.20)], rng)
     ultra_fine = periodic_perlin(256, 256, rng) * 0.55 + periodic_perlin(512, 512, rng) * 0.45
 
-    # Glossy center-lane highway polish profile along V (smoother specular reflections near v=0.25 & v=0.75!)
-    lane_polish = 0.5 + 0.5 * np.cos(2.0 * math.pi * (v * 2.0 - 0.5))  # 1.0 at v=0.25/0.75, 0.0 at v=0/0.5
+    # Glossy center-lane highway polish profile along V
+    lane_polish = 0.5 + 0.5 * np.cos(2.0 * math.pi * (v * 2.0 - 0.5))
 
-    # ---------------- Height Field ----------------
-    height = np.zeros((SIZE, SIZE), dtype=np.float64)
-    height += 1.00 * bevel_ramp
-    height += 0.022 * sub_plate * seam_open
-    height -= 0.16 * sub_groove * seam_open
-    height -= 0.10 * exp_tabs
-    # Crisp recessed circuit-trace channels + micro-raised metallic trace inlay at groove bottom
-    height -= 0.26 * all_groove
-    height += 0.06 * all_inlay
-    # Subtle longitudinal brushed steel-asphalt micro-relief
-    height += (
-        0.016 * brush_long
-        + 0.010 * asphalt_micro
-        + 0.007 * ultra_fine
-        + 0.008 * mottle
-    ) * seam_open * (1.0 - 0.6 * all_groove)
+    # ---------------- Height Field (pure brushed satin road micro-relief, zero baked lines) ----------------
+    height = (
+        0.022 * brush_long
+        + 0.014 * asphalt_micro
+        + 0.010 * ultra_fine
+        + 0.012 * mottle
+    )
 
-    # ---------------- Albedo (Sleek Charcoal-Slate #1C222D .. #2A3242) ----------------
-    # Smooth gradient between dark charcoal-slate & slightly brighter glossy alloy sheen
+    # ---------------- Albedo (Clean Sleek Charcoal-Slate #1C222D .. #2A3242) ----------------
     t_sheen = np.clip(
-        0.48
-        + 0.22 * lane_polish
+        0.46
+        + 0.18 * lane_polish
         + 0.18 * sheen_bands
-        + 0.14 * mottle
+        + 0.16 * mottle
         + 0.14 * brush_long
-        + 0.06 * asphalt_micro
-        + panel_tone * 2.8,
+        + 0.06 * asphalt_micro,
         0.0,
         1.0,
     )
-    # Smooth gradient across dark charcoal-slate (#1C222D .. #2A3242)
-    deck_rgb = (
+    albedo = (
         col_deck_dark * (1.0 - t_sheen[..., None])
         + col_deck_hi * t_sheen[..., None]
-    ) * (1.0 + 0.045 * brush_long[..., None] + 0.028 * asphalt_micro[..., None] + 0.015 * ultra_fine[..., None])
-    deck_rgb += 0.008 * sub_plate[..., None]
+    ) * (1.0 + 0.045 * brush_long[..., None] + 0.028 * asphalt_micro[..., None] + 0.016 * ultra_fine[..., None])
 
-    # Expansion seam shading + crisp machined bevel shoulder
-    bevel_shade = 0.62 + 0.38 * bevel_ramp[..., None]
-    albedo = col_seam_dark * (1.0 - seam_open[..., None]) + (deck_rgb * bevel_shade) * seam_open[..., None]
-    albedo = albedo * (1.0 - 0.30 * bevel_crest[..., None]) + col_chamfer * (0.30 * bevel_crest[..., None])
-    albedo = albedo * (1.0 - 0.16 * sub_lip[..., None]) + col_chamfer * (0.16 * sub_lip[..., None])
-    albedo *= 1.0 - 0.34 * sub_groove[..., None]
-    albedo *= 1.0 - 0.24 * exp_tabs[..., None]
-
-    # Circuit trace channel darkening + crisp bevel shoulder + subtle silver-white filament inlay
-    albedo = albedo * (1.0 - 0.26 * all_lip[..., None]) + col_chamfer * (0.26 * all_lip[..., None])
-    albedo = albedo * (1.0 - 0.75 * all_groove[..., None]) + col_trace_bg * (0.75 * all_groove[..., None])
-    albedo = albedo * (1.0 - 0.68 * all_inlay[..., None]) + col_trace_in * (0.68 * all_inlay[..., None])
-
-    # ---------------- Roughness (0.22..0.48 glossy-satin deck + 0.68..0.82 matte seams) ----------------
-    # Center lane polish gives rich wet-satin reflections (~0.24..0.34), outer brushed bands (~0.36..0.46)
+    # ---------------- Roughness (0.24..0.46 smooth wet-satin highway reflections) ----------------
     rough = (
-        0.375
-        - 0.088 * lane_polish
-        + panel_rgh_off
-        + 0.048 * sheen_bands
-        + 0.042 * mottle
+        0.355
+        - 0.075 * lane_polish
+        + 0.052 * sheen_bands
+        + 0.046 * mottle
         + 0.036 * brush_long
         + 0.024 * asphalt_micro
-        - 0.035 * bevel_crest
-        - 0.025 * all_lip
     )
-    rough = np.clip(rough, 0.22, 0.48)
+    rough = np.clip(rough, 0.24, 0.46)
+    albedo = np.clip(albedo, 0.04, 0.92)
 
-    # Matte recessed expansion seams (0.72..0.82) & bevel transition
-    rough = (0.78 + 0.03 * asphalt_micro) * (1.0 - seam_open) + (
-        0.66 * (1.0 - bevel_ramp) + rough * bevel_ramp
-    ) * seam_open
-    # Sub-panel groove matte
-    rough = np.maximum(rough, 0.72 * sub_groove)
-    rough = np.maximum(rough, 0.68 * exp_tabs)
-    # Circuit trace channel walls matte (~0.70..0.76), metallic inlay satin-gloss (~0.26)
-    rough = rough * (1.0 - all_groove) + (0.74 + 0.03 * asphalt_micro) * all_groove
-    rough = rough * (1.0 - all_inlay) + 0.26 * all_inlay
-
-    albedo = np.clip(albedo, 0.03, 0.92)
-    rough = np.clip(rough, 0.22, 0.82)
-
-    height_n = periodic_gaussian_blur(height, 0.55)
-    normal_rgb = height_to_directx_normal(height_n, strength=14.0)
+    height_n = periodic_gaussian_blur(height, 0.6)
+    normal_rgb = height_to_directx_normal(height_n, strength=12.0)
 
     save_rgb(os.path.join(OUT_DIR, "T_KW_SkyDeck_D.png"), albedo)
     save_u8_rgb(os.path.join(OUT_DIR, "T_KW_SkyDeck_N.png"), normal_rgb)
     save_gray(os.path.join(OUT_DIR, "T_KW_SkyDeck_R.png"), rough)
 
-    deck_only = (seam_d > 0.020) & (all_groove < 0.05) & (sub_groove < 0.05)
-    seam_only = seam_d < 0.0038
     mean_hex = "#{:02X}{:02X}{:02X}".format(
-        int(albedo[deck_only, 0].mean() * 255),
-        int(albedo[deck_only, 1].mean() * 255),
-        int(albedo[deck_only, 2].mean() * 255),
+        int(albedo[..., 0].mean() * 255),
+        int(albedo[..., 1].mean() * 255),
+        int(albedo[..., 2].mean() * 255),
     )
     print(
         f"  [stats] SkyDeck_D deck_mean={mean_hex} | SkyDeck_R "
-        f"deck=[{rough[deck_only].min():.2f}..{rough[deck_only].max():.2f}] (mean={rough[deck_only].mean():.2f}) "
-        f"seam={rough[seam_only].mean():.2f}"
+        f"mean={rough.mean():.3f} (min={rough.min():.3f}, max={rough.max():.3f})"
     )
     verify_seamless("T_KW_SkyDeck_D", albedo * 255.0)
     verify_seamless("T_KW_SkyDeck_N", normal_rgb)

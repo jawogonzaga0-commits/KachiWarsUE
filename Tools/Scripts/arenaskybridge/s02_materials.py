@@ -594,11 +594,11 @@ def mi(name, parent, scalars=None, vectors=None, textures=None):
     return inst
 
 
-# Deck — sleek dark wet-graphite metallic highway with subtle team-colored circuit traces & reflections
+# Deck — sleek spotless dark wet-graphite metallic highway with smooth specular reflections (zero baked PCB lines)
 mi('MI_KW_SkyDeck_Main', M_DECK,
-   {'TileSize': 1200.0, 'MacroScale': 0.173, 'Brightness': 1.12, 'TeamTintStrength': 0.28,
-    'NormalStrength': 0.85, 'RoughnessScale': 0.72, 'RoughnessBias': -0.04, 'Metallic': 0.50,
-    'Specular': 0.76, 'TeamBounceGlow': 0.12, 'TraceThreshold': 0.056, 'TraceGlow': 0.68},
+   {'TileSize': 1200.0, 'MacroScale': 0.173, 'Brightness': 1.15, 'TeamTintStrength': 0.28,
+    'NormalStrength': 0.55, 'RoughnessScale': 0.72, 'RoughnessBias': -0.04, 'Metallic': 0.50,
+    'Specular': 0.76, 'TeamBounceGlow': 0.12, 'TraceThreshold': 1.0, 'TraceGlow': 0.0},
    {'DeckTint': lin('#E6EEF8'), 'RedDeckTint': lin('#FFC8BC'), 'BlueDeckTint': lin('#B8E8FF'),
     'MidTraceColor': lin('#8CC4E4'), 'RedGlowColor': lin('#FF3E18'), 'BlueGlowColor': lin('#00C8F8')})
 
