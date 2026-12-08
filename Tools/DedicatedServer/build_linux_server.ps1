@@ -190,7 +190,12 @@ $RequiredTargetFile = if ($Config -eq 'Shipping') {
 } else {
   Join-Path $UE59 'Engine\Binaries\Linux\UnrealGame.target'
 }
-$LinuxTargetPlatformDll = Join-Path $UE59 'Engine\Binaries\Win64\UnrealEditor-LinuxTargetPlatform.dll'
+# UE 5.9 Launcher builds put platform-extension editor modules in Binaries\Win64\<Platform>\; older builds used Binaries\Win64\
+$LinuxTargetPlatformDll = @(
+  (Join-Path $UE59 'Engine\Binaries\Win64\Linux\UnrealEditor-LinuxTargetPlatform.dll'),
+  (Join-Path $UE59 'Engine\Binaries\Win64\UnrealEditor-LinuxTargetPlatform.dll')
+) | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $LinuxTargetPlatformDll) { $LinuxTargetPlatformDll = Join-Path $UE59 'Engine\Binaries\Win64\Linux\UnrealEditor-LinuxTargetPlatform.dll' }
 $HasLinuxPlatform = (Test-Path $RequiredTargetFile) -and (Test-Path $LinuxTargetPlatformDll)
 
 Write-Host "=================================================================" -ForegroundColor Cyan
