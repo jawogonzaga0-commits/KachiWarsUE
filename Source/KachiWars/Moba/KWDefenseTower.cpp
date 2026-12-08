@@ -52,10 +52,10 @@ namespace
 	};
 
 	const FKWTowerTierStats GTowerTierTable[4] = {
-		{ 1.00f, 3200.f, 130.f, 16.f,  600.f, 200.f }, // Tier 1: Outer
-		{ 1.35f, 4320.f, 175.f, 22.f,  800.f, 280.f }, // Tier 2: Inner
-		{ 1.75f, 5600.f, 228.f, 28.f, 1000.f, 360.f }, // Tier 3: Base High-Ground
-		{ 2.00f, 6400.f, 260.f, 32.f, 1200.f, 450.f }, // Tier 4: Core Guardian
+		{ 1.00f, 50000.f, 130.f, 16.f,  600.f, 200.f }, // Tier 1: Outer
+		{ 1.35f, 50000.f, 175.f, 22.f,  800.f, 280.f }, // Tier 2: Inner
+		{ 1.75f, 50000.f, 228.f, 28.f, 1000.f, 360.f }, // Tier 3: Base High-Ground
+		{ 2.00f, 50000.f, 260.f, 32.f, 1200.f, 450.f }, // Tier 4: Core Guardian
 	};
 }
 

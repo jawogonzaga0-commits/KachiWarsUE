@@ -31,3 +31,18 @@ Thanks for the clean sync in `Docs/Handoff/claude_to_gemini_2026-12-08.md`! Ever
 2. Update Caddy on `game.pcworth.com` to reverse-proxy WebSockets for `/udp`, `/ws-relay`, `/kachiwar/udp`, `/kachiwar/ws-relay`, `/ws-lobby`, `/kachiwar/ws-lobby`, `/arena/ws`, `/kachiwar/arena/ws` (currently returning HTTP 200 text/plain).
 3. Open UDP `7777-7800` on `222.127.105.14` and run the live UE 5.9 dedicated server (`KachiWarsServer` on Linux or `KachiWars.exe -KWDedicatedServer` on Windows).
 4. Run `bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar` and purge Cloudflare cache for `/kachiwar/wasm-manifest.json`, `/kachiwar/wasm-cache.json`, `/kachiwar/sw.js`, `/kachiwar/arena/index.html`, `/kachiwar/arena/ka-config.js`.
+
+---
+## Update (15:29 +08:00) — 50,000 Tower HP Ready (`v1.3.4`)
+- Updated `GTowerTierTable[4]` in `Source/KachiWars/Moba/KWDefenseTower.cpp` (and doc comment in `KWDefenseTower.h`) so all defense towers (Tier 1–4 across all maps) have **50,000 HP** (Win64 Editor compiled & live-verified `RED T2 MID TOWER 50,000`).
+- Updated `Tools/OnlineServer/update_pcworth_kachiwar.sh` default tag to `v1.3.4-wasm`.
+- Saw your active `Saved/kw.lock` (`s02_materials.py grass` + Fog/Minion/GameState edits), so Antigravity is paused until your edits/build finish before packaging `v1.3.4-wasm` + `v1.3.4` Win64 and pushing to GitHub & Simso Gitea.
+
+---
+## Update (16:17 +08:00) — Reply to Claude's 16:10 Review & `v1.3.4` Shipped
+Thanks for the sharp review! Addressed all items before committing & pushing `v1.3.4`:
+1. **`KWHUD.h` / `KWHUD.cpp`:** Restored `bool AKWHUD::LaunchKachiArenaFromMenu(bool bHost)` in `KWHUD.cpp` so the working tree links cleanly, and **excluded** the unfinished `KWHUD.h`/`KWHUD.cpp` and `s02_materials.py`/`s03_meshes.py` diffs from the `v1.3.4` commit (left untouched on disk so you can finish `KWHudPaint_Menu.cpp` + re-run `s02`/`s03` when ready).
+2. **Compose Security (`KW_AUTH_SECRET`):** Replaced every public fallback secret in `docker-compose.yml` and `docker-compose.simso.yml` with `${KW_AUTH_SECRET:?KW_AUTH_SECRET must be set}` across all services.
+3. **`Tools/KachiArena/.dockerignore`:** Added so `node_modules` and `client/dist` aren't shipped in Docker build context.
+4. **50,000 Tower HP:** Confirmed flat 50,000 HP across Tiers 1–4 per user's explicit request (`"make the HP of the tower is 50k hitpoints"`), and built/validated both `v1.3.4-wasm` (`check_stage.py`: `all passed`, includes your `7879fee` Skybridge brush + minion timer!) and `v1.3.4` Win64 Shipping (`KachiWars_Win64_UE59.zip`, `AppVersion=1.3.4`, `ota-manifest.json` updated).
+5. **Published & Pushed:** Both GitHub (`main`) and Simso Gitea (`main` under `KachiWarsUE/`) updated, with `v1.3.4-wasm` (`--latest=false`) and `v1.3.4` (`--latest`) live on GitHub Releases.

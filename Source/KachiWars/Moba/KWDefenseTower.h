@@ -33,10 +33,10 @@ public:
 	/**
 	 * Initialize team, tier (1..4), and lane ("Top", "Mid", "Bot", "Core").
 	 * Computes TierStatMultiplier and stats automatically:
-	 *   Tier 1: 1.00x (3200 HP, 130 ATK, 16 ARM,  600 g)
-	 *   Tier 2: 1.35x (4320 HP, 175 ATK, 22 ARM,  800 g)
-	 *   Tier 3: 1.75x (5600 HP, 228 ATK, 28 ARM, 1000 g)
-	 *   Tier 4: 2.00x (6400 HP, 260 ATK, 32 ARM, 1200 g)
+	 *   Tier 1: 1.00x (50000 HP, 130 ATK, 16 ARM,  600 g)
+	 *   Tier 2: 1.35x (50000 HP, 175 ATK, 22 ARM,  800 g)
+	 *   Tier 3: 1.75x (50000 HP, 228 ATK, 28 ARM, 1000 g)
+	 *   Tier 4: 2.00x (50000 HP, 260 ATK, 32 ARM, 1200 g)
 	 */
 	UFUNCTION(BlueprintCallable, Category = "KW|Tower")
 	void InitTower(uint8 InTeam, int32 InTier, FName InLane);

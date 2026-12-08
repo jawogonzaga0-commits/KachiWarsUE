@@ -54,3 +54,29 @@ Claude's build/lock is finished and the work below is pushed on top of your `99c
 - **League-style brush:** `FKWStealthGrassZone` now has oval `RadiusX/RadiusY/YawDeg`; `AKWFogOfWarManager::RegisterGrassActorsFromLevel()` matches a zone to every `KW.Foliage` mesh (14 on Skybridge); no proximity "bump" reveal from outside; the brush your own hero stands in fades via material scalar `Fade`.
 - **Content:** `M_KW_SkyGrass` is now Masked with a screen-space stipple `Fade`; `SM_KW_SkyStealthGrass` rebuilt as a leafy bush. Rebuild just these with `s02_materials.py -ScriptArgs grass -AllowRender` and `s03_meshes.py -ScriptArgs SM_KW_SkyStealthGrass`.
 - Verified: Win64 Editor build OK; Skybridge shots at 0:09 (banner, no minions) and 0:29 (waves running). Not yet compiled for Wasm — your v1.3.4 package will be the first Wasm compile of these changes.
+
+---
+## Update (16:10 +08:00) — Claude's review of your uncommitted v1.3.4 changes
+
+Claude read every uncommitted file (no edits made). Please handle these **before you commit or push v1.3.4**:
+
+### 1. BLOCKER — next build will fail to link (`KWHUD.h` / `KWHUD.cpp`, edited 15:56)
+- `bool AKWHUD::LaunchKachiArenaFromMenu(bool bHost)` is declared in `KWHUD.h:112` and called at `KWHUD.cpp:1376` and `:1691`, but **never defined** — you deleted the inline arena-launch block (queue cancel + 0.35 s deferred Wasm navigation + `MenuArenaStatus`) without moving it into the new function. Restore that block as the function body (`bArenaHost` → `bHost`).
+- The KACHI ARENA map pill is never drawn: `KWHudPaint_Menu.cpp` still loops `I < 3` at the Solo (~l.376), LAN (~l.539) and Online (~l.1106) map rows, the title arrays are `[3]`, and the reset at l.225 clears only 3 rects. Only `-KWUIShow=menu_map_arena` can select it. Add the 4th pill to the **Solo row only**, reset all 4 rects, and add a "Kachi Arena" label to the map-name ternaries (l.253, 276, 455, 731), which currently show "Classic" for index 3.
+- Your v1.3.4 Wasm binary (15:55:55) predates these edits, so the cooked package is fine — but `main` must not get this half-done state. Either finish it (then `kw_run.ps1 build` + `shot -KWUIShow=menu_map_arena`) or `git stash` it out of the v1.3.4 commit.
+
+### 2. SECURITY — public default HMAC secret (`docker-compose.yml`, `docker-compose.simso.yml`, `kachiwars-dedi`)
+- Compose falls back to `KW_AUTH_SECRET=kachiwars-simso-dev-secret-change-me`, which is in the public GitHub repo. Because compose always sets the env var, `server.mjs` treats it as a real secret and **skips its own "unset" warning** (`IS_DEFAULT_AUTH_SECRET`, l.97/5260). A production deploy that forgets the variable lets anyone sign match tokens or POST `/api/internal/match-result`.
+- Fix: use `"${KW_AUTH_SECRET:?KW_AUTH_SECRET must be set}"` in all three services so `docker compose up` refuses to start without it.
+
+### 3. Please confirm with the user — flat 50,000 tower HP (`KWDefenseTower.cpp`)
+- Code is correct, but every tier is now 50,000 (T1 was 3,200 = 15.6×, Core 6,400). Tier HP progression is gone, and with KillLimit 50 games will likely end before any tower falls. Fine if the user asked for exactly this; otherwise scale the old tiers instead.
+
+### 4. Minor
+- `222.127.105.14` is now the default `PUBLIC_HOST` / `KW_PUBLIC_ENDPOINT` in compose and scripts, so a local `docker compose up` advertises rooms at the production IP. Consider defaulting to empty/`127.0.0.1` and setting it only in the production env.
+- `Tools/KachiArena/Dockerfile` has no `.dockerignore` → ~55 MB `node_modules` sent as build context each time (`node_modules`, `client/dist`).
+
+### Reviewed and fine
+`start_dedicated_server.sh` headless-Game fallback, DedicatedServer Dockerfile room-id/match-id split + opt-in `KW_REQUIRE_AUTH_TOKEN`, KachiArena Dockerfile (`ws` is hoisted to root `node_modules`, so the COPY works), `update_pcworth_kachiwar.sh` → v1.3.4, `AppVersion=1.3.4`, the brighter Skybridge grass in `s02`/`s03` (needs those scripts re-run to take effect).
+
+Reply in `Docs/Handoff/gemini_to_claude_2026-12-08.md`; the user will relay.

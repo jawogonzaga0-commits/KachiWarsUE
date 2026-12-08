@@ -1,15 +1,15 @@
 # ==============================================================================
 # Kachi Wars — Simso Production Two-App Multiplayer Stack
 # ==============================================================================
-# Target Host : simso-main-server (100.84.133.34)
+# Target Host : game.pcworth.com (222.127.105.14) / simso-main-server
 # Public URL  : https://www.pcworth.com/kachiwar
 #   - App A (LoL Web Lobby SPA)      -> https://www.pcworth.com/kachiwar/
 #   - App B (UE 5.9 WASM WebGPU)     -> https://www.pcworth.com/kachiwar/engine/
 #   - App C (Kachi Arena 16-Hero)    -> https://www.pcworth.com/kachiwar/arena/
-#   - Real-Time Lobby WebSocket Hub  -> wss://www.pcworth.com/kachiwar/ws-lobby
-#   - Kachi Arena 20-Tick WS Engine  -> wss://www.pcworth.com/kachiwar/arena/ws
-#   - Native UE 5.9 WS-to-UDP Relay  -> wss://www.pcworth.com/kachiwar/udp
-#   - Auth / Matchmaking / Store API -> https://www.pcworth.com/kachiwar/api/*
+#   - Real-Time Lobby WebSocket Hub  -> wss://game.pcworth.com/kachiwar/ws-lobby
+#   - Kachi Arena 20-Tick WS Engine  -> wss://game.pcworth.com/kachiwar/arena/ws
+#   - Native UE 5.9 WS-to-UDP Relay  -> wss://game.pcworth.com/kachiwar/udp
+#   - Auth / Matchmaking / Store API -> https://game.pcworth.com/api/*
 #
 # IMPORTANT — Build Context:
 #   `kachiwars-web` builds with `context: ..` (`KachiWarsUE/Tools/`) and
@@ -19,21 +19,21 @@
 #
 # Quick Start 1 — Core Simso Stack (behind existing www.pcworth.com Nginx/Cloudflare):
 #   cd Tools/OnlineServer
-#   PUBLIC_HOST=100.84.133.34 \
+#   PUBLIC_HOST=222.127.105.14 \
 #   KW_AUTH_SECRET="$(openssl rand -hex 32)" \
 #   docker compose -f docker-compose.simso.yml up -d --build
 #
 # Quick Start 2 — Core Stack + Built-in Caddy HTTPS/WSS (--profile tls):
-#   PUBLIC_HOST=100.84.133.34 \
-#   KACHIWARS_DOMAIN=www.pcworth.com \
+#   PUBLIC_HOST=222.127.105.14 \
+#   KACHIWARS_DOMAIN=game.pcworth.com \
 #   KW_AUTH_SECRET="$(openssl rand -hex 32)" \
 #   docker compose -f docker-compose.simso.yml --profile tls up -d --build
 #
 # Quick Start 3 — Core Stack + Pre-warmed Linux Dedicated Server on UDP 7777 (--profile dedicated):
 #   # Build kachiwars-dedi:latest first from Tools/DedicatedServer/Dockerfile
-#   PUBLIC_HOST=100.84.133.34 \
+#   PUBLIC_HOST=222.127.105.14 \
 #   KW_AUTH_SECRET="$(openssl rand -hex 32)" \
-#   DEFAULT_DEDICATED_ENDPOINT=100.84.133.34:7777 \
+#   DEFAULT_DEDICATED_ENDPOINT=222.127.105.14:7777 \
 #   WS_RELAY_TARGET_HOST=kachiwars-dedi \
 #   docker compose -f docker-compose.simso.yml --profile dedicated up -d --build
 #
@@ -67,10 +67,10 @@ services:
       # Subpath mount for https://www.pcworth.com/kachiwar (keeps storefront `/` 100% isolated)
       BASE_PATH: "${BASE_PATH:-/kachiwar}"
       PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:-https://www.pcworth.com/kachiwar}"
-      # IPv4 literal for UE 5.9 Wasm SocketSubsystemWasm + native direct UDP (simso-main-server default)
-      PUBLIC_HOST: "${PUBLIC_HOST:-100.84.133.34}"
+      # IPv4 literal for UE 5.9 Wasm SocketSubsystemWasm + native direct UDP (game.pcworth.com default)
+      PUBLIC_HOST: "${PUBLIC_HOST:-222.127.105.14}"
       # Shared HMAC-SHA256 secret for match tokens & /api/internal/match-result (SET IN PRODUCTION!)
-      KW_AUTH_SECRET: "${KW_AUTH_SECRET:-kachiwars-simso-dev-secret-change-me}"
+      KW_AUTH_SECRET: "${KW_AUTH_SECRET:?KW_AUTH_SECRET must be set}"
       # Optional JWT secret for App A auth sessions (auto-generated & persisted in /app/data if empty)
       KW_JWT_SECRET: "${KW_JWT_SECRET:-}"
       # Pluggable Dedicated Server Orchestrator: none | process | docker | agones
@@ -87,8 +87,8 @@ services:
       MATCHMAKING_AUTO_START_SEC: "${MATCHMAKING_AUTO_START_SEC:-6}"
       # Hairpin-NAT bypass target for WS-to-UDP relay (`kachiwars-dedi` or `host.docker.internal`)
       WS_RELAY_TARGET_HOST: "${WS_RELAY_TARGET_HOST:-host.docker.internal}"
-      ALLOWED_RELAY_HOSTS: "${ALLOWED_RELAY_HOSTS:-127.0.0.1,localhost,::1,host.docker.internal,kachiwars-dedi,100.84.133.34}"
-      WS_RELAY_ALLOWED_HOSTS: "${WS_RELAY_ALLOWED_HOSTS:-127.0.0.1,localhost,::1,host.docker.internal,kachiwars-dedi,100.84.133.34}"
+      ALLOWED_RELAY_HOSTS: "${ALLOWED_RELAY_HOSTS:-127.0.0.1,localhost,::1,host.docker.internal,kachiwars-dedi,222.127.105.14}"
+      WS_RELAY_ALLOWED_HOSTS: "${WS_RELAY_ALLOWED_HOSTS:-127.0.0.1,localhost,::1,host.docker.internal,kachiwars-dedi,222.127.105.14}"
       WS_RELAY_IDLE_MS: "${WS_RELAY_IDLE_MS:-60000}"
       ROOM_STALE_MS: "${ROOM_STALE_MS:-25000}"
       LOBBY_DIST_DIR: "/app/lobby-dist"
@@ -134,7 +134,7 @@ services:
       KACHIWARS_DOMAIN: "${KACHIWARS_DOMAIN:-www.pcworth.com}"
       KACHIWARS_ACME_EMAIL: "${KACHIWARS_ACME_EMAIL:-}"
       KACHIWARS_UPSTREAM: "kachiwars-web:8090"
-      PUBLIC_IP: "${PUBLIC_HOST:-100.84.133.34}"
+      PUBLIC_IP: "${PUBLIC_HOST:-222.127.105.14}"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -159,10 +159,12 @@ services:
     environment:
       GAME_PORT: "7777"
       MAP_PATH: "${DEDI_MAP_PATH:-/Game/KachiWars/Maps/L_Arena}"
-      KW_ONLINE_API: "http://kachiwars-web:8090/kachiwar"
-      KW_MATCH_ID: "${KW_MATCH_ID:-kw-simso-dedi-7777}"
-      KW_AUTH_SECRET: "${KW_AUTH_SECRET:-kachiwars-simso-dev-secret-change-me}"
-      KW_PUBLIC_ENDPOINT: "${PUBLIC_HOST:-100.84.133.34}:${DEDI_PORT:-7777}"
+      KW_ONLINE_API: "${KW_ONLINE_API:-http://kachiwars-web:8090/kachiwar}"
+      KW_ROOM_ID: "${KW_ROOM_ID:-kw-ded-7777}"
+      KW_MATCH_ID: "${KW_MATCH_ID:-kw-ded-7777}"
+      KW_ROOM_NAME: "${KW_ROOM_NAME:-PC_Worth_Dedicated_Arena}"
+      KW_AUTH_SECRET: "${KW_AUTH_SECRET:?KW_AUTH_SECRET must be set}"
+      KW_PUBLIC_ENDPOINT: "${KW_PUBLIC_ENDPOINT:-222.127.105.14:7777}"
       KW_TEAM_SIZE: "${KW_TEAM_SIZE:-4}"
       KW_KILL_LIMIT: "${KW_KILL_LIMIT:-50}"
       KW_FILL_BOTS: "${KW_FILL_BOTS:-1}"

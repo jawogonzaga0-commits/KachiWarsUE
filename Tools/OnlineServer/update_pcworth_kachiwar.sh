@@ -8,7 +8,7 @@
 #
 # Usage:
 #   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar
-#   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar /path/to/KachiWars_Wasm_v1.3.3.zip
+#   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar /path/to/KachiWars_Wasm_v1.3.4.zip
 #   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar <wasm_zip> <arena_zip_url|arena_zip|arena_dist_dir>
 #
 # Kachi Arena (Blu's Three.js client) is deployed next to the Wasm game at <webroot>/arena
@@ -25,7 +25,7 @@
 set -euo pipefail
 
 WEBROOT="${1:-}"
-ZIP_SRC="${2:-https://github.com/jawogonzaga0-commits/KachiWarsUE/releases/download/v1.3.3-wasm/KachiWars_Wasm_v1.3.3.zip}"
+ZIP_SRC="${2:-https://github.com/jawogonzaga0-commits/KachiWarsUE/releases/download/v1.3.4-wasm/KachiWars_Wasm_v1.3.4.zip}"
 ARENA_SRC="${3:-${ARENA_SRC:-}}"
 ARENA_WS_URL_EXPLICIT="${ARENA_WS_URL:+1}"
 ARENA_WS_URL="${ARENA_WS_URL:-wss://game.pcworth.com/kachiwar/arena/ws}"
@@ -238,7 +238,7 @@ EOF
   echo "[arena] Kachi Arena deployed to $ARENA_DIR (WebSocket: see $ARENA_DIR/ka-config.js)"
 fi
 
-echo "[4/4] Done! Updated $WEBROOT with v1.3.3-wasm (Extended Skybridge Top/Bottom wings, Fog of War, Stealth Grass + Battle Reveal, Classic Coliseum 1-min waves, Browser host UX fix)."
+echo "[4/4] Done! Updated $WEBROOT with v1.3.4-wasm (50,000 HP Towers, Cross-Play, Holographic Teleport Pads, Live In-Game Chat, Dota-dark Fog of War, Extended Skybridge ARAM)."
 echo "Note: Remember to purge Cloudflare cache for /kachiwar/wasm-manifest.json, /kachiwar/wasm-cache.json, and /kachiwar/sw.js so browsers load the new build immediately."
 if [[ "$SKIP_ARENA" != "1" ]]; then
   echo "Kachi Arena: also purge /kachiwar/arena/, /kachiwar/arena/index.html and /kachiwar/arena/ka-config.js"

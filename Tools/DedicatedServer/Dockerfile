@@ -25,8 +25,10 @@
 #   docker run --rm -p 7777:7777/udp \
 #     -e GAME_PORT=7777 \
 #     -e MAP_PATH=/Game/KachiWars/Maps/L_Arena \
-#     -e KW_ONLINE_API=https://www.pcworth.com/kachiwar \
-#     -e KW_MATCH_ID=match-001 \
+#     -e KW_ONLINE_API=https://game.pcworth.com \
+#     -e KW_PUBLIC_ENDPOINT=222.127.105.14:7777 \
+#     -e KW_ROOM_ID=kw-ded-7777 \
+#     -e KW_ROOM_NAME=PC_Worth_Dedicated_Arena \
 #     -e KW_AUTH_SECRET=replace-with-shared-hmac-secret \
 #     kachiwars-dedi:latest
 # ==============================================================================
@@ -72,15 +74,20 @@ set -euo pipefail
 GAME_PORT="${GAME_PORT:-7777}"
 MAP_PATH="${MAP_PATH:-/Game/KachiWars/Maps/L_Arena}"
 KW_ONLINE_API="${KW_ONLINE_API:-}"
+KW_ROOM_ID="${KW_ROOM_ID:-}"
 KW_MATCH_ID="${KW_MATCH_ID:-}"
 KW_AUTH_SECRET="${KW_AUTH_SECRET:-}"
+KW_REQUIRE_AUTH_TOKEN="${KW_REQUIRE_AUTH_TOKEN:-0}"
 KW_PUBLIC_ENDPOINT="${KW_PUBLIC_ENDPOINT:-}"
 KW_TEAM_SIZE="${KW_TEAM_SIZE:-4}"
 KW_KILL_LIMIT="${KW_KILL_LIMIT:-50}"
 KW_FILL_BOTS="${KW_FILL_BOTS:-1}"
-KW_ROOM_NAME="${KW_ROOM_NAME:-Kachi Wars Dedicated Arena}"
+KW_ROOM_NAME="${KW_ROOM_NAME:-PC_Worth_Dedicated_Arena}"
+KW_ROOM_NAME="${KW_ROOM_NAME// /_}"
 KW_EXTRA_ARGS="${KW_EXTRA_ARGS:-}"
 AGONES_SDK_HTTP_PORT="${AGONES_SDK_HTTP_PORT:-}"
+
+EFFECTIVE_ROOM_ID="${KW_ROOM_ID:-${KW_MATCH_ID}}"
 
 # Normalize short map names (e.g. L_Arena -> /Game/KachiWars/Maps/L_Arena)
 if [[ "${MAP_PATH}" != /Game/* ]]; then
@@ -94,6 +101,9 @@ SERVER_MODE=""
 for candidate in \
   "/game/KachiWarsServer.sh" \
   "/game/LinuxServer/KachiWarsServer.sh" \
+  "/game/KachiWarsUE/Binaries/Linux/KachiWarsServer" \
+  "/game/KachiWarsUE/Binaries/Linux/KachiWarsServer-Linux-Shipping" \
+  "/game/LinuxServer/KachiWarsUE/Binaries/Linux/KachiWarsServer" \
   "/game/KachiWars/Binaries/Linux/KachiWarsServer" \
   "/game/LinuxServer/KachiWars/Binaries/Linux/KachiWarsServer" \
   "/game/KachiWarsUEServer.sh" \
@@ -111,6 +121,9 @@ if [[ -z "${SERVER_BIN}" ]]; then
   for candidate in \
     "/game/KachiWars.sh" \
     "/game/Linux/KachiWars.sh" \
+    "/game/KachiWarsUE/Binaries/Linux/KachiWars" \
+    "/game/KachiWarsUE/Binaries/Linux/KachiWars-Linux-Shipping" \
+    "/game/Linux/KachiWarsUE/Binaries/Linux/KachiWars" \
     "/game/KachiWars/Binaries/Linux/KachiWars" \
     "/game/Linux/KachiWars/Binaries/Linux/KachiWars" \
     "/game/KachiWarsUE.sh" \
@@ -162,14 +175,26 @@ if [[ -n "${KW_ONLINE_API}" ]]; then
 fi
 
 if [[ -n "${KW_MATCH_ID}" ]]; then
-  ARGS+=("-KWMatchId=${KW_MATCH_ID}" "-KWRoomId=${KW_MATCH_ID}")
+  ARGS+=("-KWMatchId=${KW_MATCH_ID}")
+fi
+
+if [[ -n "${EFFECTIVE_ROOM_ID}" ]]; then
+  ARGS+=("-KWRoomId=${EFFECTIVE_ROOM_ID}")
 fi
 
 if [[ -n "${KW_AUTH_SECRET}" ]]; then
   ARGS+=("-KWAuthSecret=${KW_AUTH_SECRET}")
-else
-  echo "[kw-dedi] WARNING: KW_AUTH_SECRET is empty; HMAC PreLogin verification is disabled." >&2
 fi
+
+# Opt-in PreLogin HMAC token gate: OFF by default so always-on public kachiwars-dedi stays
+# joinable from Room Browser + Quick Play cross-play (.exe + Wasm).
+REQUIRE_AUTH_GATE=0
+case "${KW_REQUIRE_AUTH_TOKEN,,}" in
+  1|true|yes|on)
+    REQUIRE_AUTH_GATE=1
+    ARGS+=("-KWRequireAuthToken=1")
+    ;;
+esac
 
 if [[ -n "${KW_PUBLIC_ENDPOINT}" ]]; then
   ARGS+=("-KWPublicEndpoint=${KW_PUBLIC_ENDPOINT}")
@@ -187,14 +212,18 @@ fi
 
 echo "================================================================"
 echo " Kachi Wars UE 5.9 Dedicated Server Container"
-echo " Mode      : ${SERVER_MODE}"
-echo " Binary    : ${SERVER_BIN}"
-echo " Map Arg   : ${MAP_ARG}"
-echo " UDP Port  : ${GAME_PORT}"
-echo " Online API: ${KW_ONLINE_API:-<unset>}"
-echo " Match ID  : ${KW_MATCH_ID:-<unset>}"
-echo " HMAC Auth : $(if [[ -n "${KW_AUTH_SECRET}" ]]; then echo 'ENABLED'; else echo 'DISABLED (unset)'; fi)"
-echo " Agones SDK: $(if [[ -n "${AGONES_SDK_HTTP_PORT}" ]]; then echo "ENABLED (http://127.0.0.1:${AGONES_SDK_HTTP_PORT})"; else echo 'OFF'; fi)"
+echo " Mode         : ${SERVER_MODE}"
+echo " Binary       : ${SERVER_BIN}"
+echo " Map Arg      : ${MAP_ARG}"
+echo " UDP Port     : ${GAME_PORT}"
+echo " Endpoint     : ${KW_PUBLIC_ENDPOINT:-<unset>}"
+echo " Online API   : ${KW_ONLINE_API:-<unset>}"
+echo " Room ID      : ${EFFECTIVE_ROOM_ID:-<auto>}"
+echo " Room Name    : ${KW_ROOM_NAME}"
+echo " Match ID     : ${KW_MATCH_ID:-<unset>}"
+echo " Auth Secret  : $(if [[ -n "${KW_AUTH_SECRET}" ]]; then echo 'SET'; else echo 'UNSET'; fi)"
+echo " PreLogin Gate: $(if [[ "${REQUIRE_AUTH_GATE}" -eq 1 ]]; then echo 'STRICT (-KWRequireAuthToken=1)'; else echo 'OPEN (Room Browser + Cross-Play)'; fi)"
+echo " Agones SDK   : $(if [[ -n "${AGONES_SDK_HTTP_PORT}" ]]; then echo "ENABLED (http://127.0.0.1:${AGONES_SDK_HTTP_PORT})"; else echo 'OFF'; fi)"
 echo "================================================================"
 
 exec "${SERVER_BIN}" "${MAP_ARG}" "${ARGS[@]}" "$@"
@@ -206,8 +235,12 @@ USER ue
 ENV GAME_PORT=7777 \
     MAP_PATH=/Game/KachiWars/Maps/L_Arena \
     KW_ONLINE_API="" \
+    KW_PUBLIC_ENDPOINT="" \
+    KW_ROOM_ID="" \
     KW_MATCH_ID="" \
+    KW_ROOM_NAME="PC_Worth_Dedicated_Arena" \
     KW_AUTH_SECRET="" \
+    KW_REQUIRE_AUTH_TOKEN="0" \
     KW_TEAM_SIZE=4 \
     KW_KILL_LIMIT=50 \
     KW_FILL_BOTS=1

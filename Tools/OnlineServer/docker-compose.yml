@@ -1,32 +1,41 @@
 # Kachi Wars — Production Public-IP Multiplayer + UE 5.9 Wasm Docker Stack
 # Production Public URL: https://www.pcworth.com/kachiwar
+# Game API / Relay Host: https://game.pcworth.com (222.127.105.14)
 #
 # Services:
-#   - kachiwars-online : Zero-dependency Node.js server mounted under BASE_PATH=/kachiwar
-#                        (Lobby API, Matchmaking Queue, UE 5.9 /kachiwar/udp + /udp Relay, Wasm Host)
-#   - caddy (optional) : Automatic Let's Encrypt HTTPS + WSS reverse proxy (--profile tls)
+#   - kachiwars-online            : Zero-dependency Node.js server mounted under BASE_PATH=/kachiwar
+#                                   (Lobby API, Matchmaking Queue, UE 5.9 /kachiwar/udp + /udp Relay,
+#                                    Wasm Host, and embedded Kachi Arena engine at /kachiwar/arena/ws)
+#   - kachiwars-dedi (optional)   : Pre-warmed UE 5.9 Linux match host on UDP 7777 (--profile dedicated)
+#   - kachiwars-arena (optional)  : Standalone Kachi Arena 20-tick server on TCP 7350 (--profile arena)
+#   - caddy (optional)            : Automatic Let's Encrypt HTTPS + WSS reverse proxy (--profile tls)
 #
-# Quick Start 1 — Behind www.pcworth.com Nginx/Cloudflare subpath proxy (/kachiwar/*):
-#   PUBLIC_HOST=203.0.113.10 \
-#   PUBLIC_ORIGIN=https://www.pcworth.com/kachiwar \
+# Quick Start 1 — Behind www.pcworth.com / game.pcworth.com reverse proxy:
+#   PUBLIC_HOST=222.127.105.14 \
+#   PUBLIC_ORIGIN=https://game.pcworth.com \
 #   BASE_PATH=/kachiwar \
-#   DEFAULT_DEDICATED_ENDPOINT=203.0.113.10:7777 \
-#   WS_RELAY_TARGET_HOST=host.docker.internal \
-#   docker compose up -d --build
+#   DEFAULT_DEDICATED_ENDPOINT=222.127.105.14:7777 \
+#   WS_RELAY_TARGET_HOST=kachiwars-dedi \
+#   KW_AUTH_SECRET="$(openssl rand -hex 32)" \
+#   docker compose --profile dedicated up -d --build
 #
 # Quick Start 2 — Standalone HTTPS + WSS with built-in Caddy TLS (--profile tls):
-#   PUBLIC_HOST=203.0.113.10 \
-#   KACHIWARS_DOMAIN=www.pcworth.com \
-#   PUBLIC_ORIGIN=https://www.pcworth.com/kachiwar \
+#   PUBLIC_HOST=222.127.105.14 \
+#   KACHIWARS_DOMAIN=game.pcworth.com \
+#   PUBLIC_ORIGIN=https://game.pcworth.com \
 #   BASE_PATH=/kachiwar \
-#   DEFAULT_DEDICATED_ENDPOINT=203.0.113.10:7777 \
-#   WS_RELAY_TARGET_HOST=host.docker.internal \
-#   docker compose --profile tls up -d --build
+#   DEFAULT_DEDICATED_ENDPOINT=222.127.105.14:7777 \
+#   WS_RELAY_TARGET_HOST=kachiwars-dedi \
+#   KW_AUTH_SECRET="$(openssl rand -hex 32)" \
+#   docker compose --profile tls --profile dedicated up -d --build
+#
+# Quick Start 3 — Add standalone Kachi Arena Server OS service on TCP 7350 (--profile arena):
+#   docker compose --profile arena up -d --build
 #
 # Note on Cloudflare + Native UDP (7777-7800/udp):
-#   Browser traffic flows through orange-cloud `wss://www.pcworth.com/kachiwar/udp`.
-#   Set PUBLIC_HOST to your server's direct Public IPv4 (or grey-cloud DNS-only IP)
-#   so native Windows/Mac clients connect via direct UDP `<PUBLIC_HOST>:7777-7800`.
+#   Browser traffic flows over HTTPS/WSS (`wss://game.pcworth.com/kachiwar/udp` or `/udp`).
+#   Set PUBLIC_HOST to the server's direct Public IPv4 (grey-cloud DNS-only `game.pcworth.com`
+#   = `222.127.105.14`) so native Windows/Mac clients connect via direct UDP `<PUBLIC_HOST>:7777-7800`.
 
 services:
   kachiwars-online:
@@ -34,29 +43,37 @@ services:
       # Build context is KachiWarsUE/Tools/ so OnlineServer/, LobbyWeb/, and KachiArena/ are included
       context: ..
       dockerfile: OnlineServer/Dockerfile
+    image: kachiwars-web:latest
     container_name: kachiwars-online
     restart: unless-stopped
     ports:
       - "${PORT:-8090}:8090/tcp"
-      - "7777-7800:7777-7800/udp"
+      # Uncomment ONLY if using ORCHESTRATOR_MODE=process inside kachiwars-online (conflicts with kachiwars-dedi):
+      # - "7777-7800:7777-7800/udp"
     environment:
+      NODE_ENV: "production"
       HOST: "0.0.0.0"
       PORT: "${PORT:-8090}"
-      # Subpath mount for https://www.pcworth.com/kachiwar (also keeps /play/, /api/*, /udp live)
+      # Subpath mount for https://www.pcworth.com/kachiwar (also keeps /play/, /api/*, /udp, /arena/ws live)
       BASE_PATH: "${BASE_PATH:-/kachiwar}"
-      # Set PUBLIC_HOST to your server's public IPv4 (UE 5.9 Wasm SocketSubsystemWasm uses IPv4 literals)
-      PUBLIC_HOST: "${PUBLIC_HOST:-127.0.0.1}"
-      # Set PUBLIC_ORIGIN to your full public URL (e.g. https://www.pcworth.com/kachiwar)
-      PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:-https://www.pcworth.com/kachiwar}"
+      # Set PUBLIC_HOST to your server's direct IPv4 literal (UE 5.9 Wasm SocketSubsystemWasm requires IPv4)
+      PUBLIC_HOST: "${PUBLIC_HOST:-222.127.105.14}"
+      # Set PUBLIC_ORIGIN to your full public URL (e.g. https://game.pcworth.com or https://www.pcworth.com/kachiwar)
+      PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:-https://game.pcworth.com}"
+      # Shared HMAC-SHA256 secret for match tokens & /api/internal/match-result (SET IN PRODUCTION!)
+      KW_AUTH_SECRET: "${KW_AUTH_SECRET:?KW_AUTH_SECRET must be set}"
+      KW_JWT_SECRET: "${KW_JWT_SECRET:-}"
+      ORCHESTRATOR_MODE: "${ORCHESTRATOR_MODE:-none}"
+      DEDICATED_DOCKER_IMAGE: "${DEDICATED_DOCKER_IMAGE:-kachiwars-dedi:latest}"
       DEFAULT_DEDICATED_ENDPOINT: "${DEFAULT_DEDICATED_ENDPOINT:-}"
       DEDICATED_SERVER_BIN: "${DEDICATED_SERVER_BIN:-}"
       DEDICATED_SERVER_EXTRA_ARGS: "${DEDICATED_SERVER_EXTRA_ARGS:-}"
       DEDICATED_PORT_MIN: "${DEDICATED_PORT_MIN:-7777}"
       DEDICATED_PORT_MAX: "${DEDICATED_PORT_MAX:-7800}"
       MATCHMAKING_AUTO_START_SEC: "${MATCHMAKING_AUTO_START_SEC:-6}"
-      WS_RELAY_TARGET_HOST: "${WS_RELAY_TARGET_HOST:-}"
-      ALLOWED_RELAY_HOSTS: "${ALLOWED_RELAY_HOSTS:-127.0.0.1,localhost,::1,host.docker.internal}"
-      WS_RELAY_ALLOWED_HOSTS: "${WS_RELAY_ALLOWED_HOSTS:-127.0.0.1,localhost,::1,host.docker.internal}"
+      WS_RELAY_TARGET_HOST: "${WS_RELAY_TARGET_HOST:-host.docker.internal}"
+      ALLOWED_RELAY_HOSTS: "${ALLOWED_RELAY_HOSTS:-127.0.0.1,localhost,::1,host.docker.internal,kachiwars-dedi,222.127.105.14}"
+      WS_RELAY_ALLOWED_HOSTS: "${WS_RELAY_ALLOWED_HOSTS:-127.0.0.1,localhost,::1,host.docker.internal,kachiwars-dedi,222.127.105.14}"
       WS_RELAY_IDLE_MS: "${WS_RELAY_IDLE_MS:-60000}"
       ROOM_STALE_MS: "${ROOM_STALE_MS:-25000}"
       LOBBY_DIST_DIR: "/app/lobby-dist"
@@ -68,8 +85,75 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       - ./wasm-dist:/app/wasm-dist:ro
+      - kachiwars_data:/app/data
       # Uncomment for Mode 1 (auto-spawning Linux UE Dedicated Server inside container):
       # - /opt/kachiwars/dedicated:/opt/kachiwars/dedicated:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 8090) + '/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # ----------------------------------------------------------------------------
+  # Optional Profile `dedicated`: Pre-warmed UE 5.9 Match Host on UDP 7777
+  # Build kachiwars-dedi:latest first from Tools/DedicatedServer/Dockerfile
+  # Enable with: docker compose --profile dedicated up -d
+  # ----------------------------------------------------------------------------
+  kachiwars-dedi:
+    image: "${DEDICATED_DOCKER_IMAGE:-kachiwars-dedi:latest}"
+    container_name: kachiwars-dedi
+    profiles: ["dedicated"]
+    restart: unless-stopped
+    depends_on:
+      kachiwars-online:
+        condition: service_healthy
+    ports:
+      - "${DEDI_PORT:-7777}:7777/udp"
+    environment:
+      GAME_PORT: "7777"
+      MAP_PATH: "${DEDI_MAP_PATH:-/Game/KachiWars/Maps/L_Arena}"
+      KW_ONLINE_API: "${KW_ONLINE_API:-http://kachiwars-online:8090/kachiwar}"
+      KW_ROOM_ID: "${KW_ROOM_ID:-kw-ded-7777}"
+      KW_MATCH_ID: "${KW_MATCH_ID:-kw-ded-7777}"
+      KW_ROOM_NAME: "${KW_ROOM_NAME:-PC_Worth_Dedicated_Arena}"
+      KW_AUTH_SECRET: "${KW_AUTH_SECRET:?KW_AUTH_SECRET must be set}"
+      KW_PUBLIC_ENDPOINT: "${KW_PUBLIC_ENDPOINT:-222.127.105.14:7777}"
+      KW_TEAM_SIZE: "${KW_TEAM_SIZE:-4}"
+      KW_KILL_LIMIT: "${KW_KILL_LIMIT:-50}"
+      KW_FILL_BOTS: "${KW_FILL_BOTS:-1}"
+    deploy:
+      resources:
+        limits:
+          cpus: "${DEDI_CPUS:-2.0}"
+          memory: "${DEDI_MEM:-2G}"
+
+  # ----------------------------------------------------------------------------
+  # Optional Profile `arena`: Standalone Kachi Arena Service on TCP 7350
+  # (Use only if deploying Kachi Arena as a separate service from kachiwars-online)
+  # Enable with: docker compose --profile arena up -d --build
+  # ----------------------------------------------------------------------------
+  kachiwars-arena:
+    build:
+      context: ../KachiArena
+      dockerfile: Dockerfile
+    image: kachiwars-arena:latest
+    container_name: kachiwars-arena
+    profiles: ["arena"]
+    restart: unless-stopped
+    ports:
+      - "${ARENA_PORT:-7350}:7350/tcp"
+    environment:
+      NODE_ENV: "production"
+      PORT: "7350"
+      STATIC_DIR: "/app/client/dist"
+      MIN_APP_VERSION: "${ARENA_MIN_APP_VERSION:-0.0.0}"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 7350) + '/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   caddy:
     image: caddy:2-alpine
@@ -77,7 +161,8 @@ services:
     profiles: ["tls"]
     restart: unless-stopped
     depends_on:
-      - kachiwars-online
+      kachiwars-online:
+        condition: service_healthy
     ports:
       - "80:80/tcp"
       - "443:443/tcp"
@@ -87,12 +172,13 @@ services:
       KACHIWARS_ACME_EMAIL: "${KACHIWARS_ACME_EMAIL:-}"
       KACHIWARS_UPSTREAM: "kachiwars-online:8090"
       KACHIWARS_BASE_PATH: "${BASE_PATH:-/kachiwar}"
-      PUBLIC_IP: "${PUBLIC_HOST:-127.0.0.1}"
+      PUBLIC_IP: "${PUBLIC_HOST:-222.127.105.14}"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
 
 volumes:
+  kachiwars_data:
   caddy_data:
   caddy_config:
