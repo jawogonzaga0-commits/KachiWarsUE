@@ -112,10 +112,11 @@ services:
       - "${DEDI_PORT:-7777}:7777/udp"
     environment:
       GAME_PORT: "7777"
-      MAP_PATH: "${DEDI_MAP_PATH:-/Game/KachiWars/Maps/L_Arena}"
+      MAP_PATH: "${MAP_PATH:-${DEDI_MAP_PATH:-/Game/KachiWars/Maps/L_Arena}}"
       KW_ONLINE_API: "${KW_ONLINE_API:-http://kachiwars-online:8090/kachiwar}"
       KW_ROOM_ID: "${KW_ROOM_ID:-kw-ded-7777}"
-      KW_MATCH_ID: "${KW_MATCH_ID:-kw-ded-7777}"
+      # Leave KW_MATCH_ID blank on reusable hosts so Champ Select m-<id> HMAC tokens & match #2+ results work
+      KW_MATCH_ID: "${KW_MATCH_ID:-}"
       KW_ROOM_NAME: "${KW_ROOM_NAME:-PC_Worth_Dedicated_Arena}"
       KW_AUTH_SECRET: "${KW_AUTH_SECRET:?KW_AUTH_SECRET must be set}"
       KW_PUBLIC_ENDPOINT: "${KW_PUBLIC_ENDPOINT:-222.127.105.14:7777}"

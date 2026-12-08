@@ -10,12 +10,23 @@
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/App.h"
+#include "Misc/CommandLine.h"
 #include "Misc/PackageName.h"
+#include "Misc/Parse.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
 {
+	bool IsHeadlessGoalServer(const AActor* Actor)
+	{
+		return !Actor
+			|| Actor->GetNetMode() == NM_DedicatedServer
+			|| !FApp::CanEverRender()
+			|| FParse::Param(FCommandLine::Get(), TEXT("KWDedicatedServer"));
+	}
+
 	UMaterialInterface* LoadOptionalGoalMaterial(const TCHAR* ObjectPath)
 	{
 		if (!ObjectPath || !*ObjectPath)
@@ -172,8 +183,8 @@ void AKWGoalZone::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// Dedicated server never spends CPU on visual ring ticks
-	if (GetNetMode() == NM_DedicatedServer)
+	// Dedicated / headless server never spends CPU on visual ring ticks
+	if (IsHeadlessGoalServer(this))
 	{
 		SetActorTickEnabled(false);
 		return;
@@ -199,7 +210,7 @@ void AKWGoalZone::InitGoal(uint8 InTeam, int32 InTier, FName InLane, int32 InMax
 	WeakenedUntilTime = 0.0;
 	ScoreFlashRemaining = 0.f;
 
-	if (GetNetMode() != NM_DedicatedServer)
+	if (!IsHeadlessGoalServer(this))
 	{
 		SetActorTickEnabled(true);
 		ApplyGeometryScale();
@@ -252,7 +263,7 @@ void AKWGoalZone::SetWeakenedFor(float Seconds)
 		const double TargetEnd = GetSyncedServerTime() + (double)Seconds;
 		WeakenedUntilTime = FMath::Max(WeakenedUntilTime, TargetEnd);
 	}
-	if (GetNetMode() != NM_DedicatedServer)
+	if (!IsHeadlessGoalServer(this))
 	{
 		SetActorTickEnabled(true);
 		EnsureDynamicMaterials();
@@ -295,7 +306,7 @@ int32 AKWGoalZone::ApplyScoredPoints(int32 Points, bool& bOutBrokeGoal)
 
 void AKWGoalZone::MulticastGoalScored_Implementation(int32 Points, bool bBrokeGoal)
 {
-	if (GetNetMode() == NM_DedicatedServer)
+	if (IsHeadlessGoalServer(this))
 	{
 		return;
 	}
@@ -339,7 +350,7 @@ void AKWGoalZone::MulticastGoalScored_Implementation(int32 Points, bool bBrokeGo
 
 void AKWGoalZone::OnRep_GoalState()
 {
-	if (GetNetMode() != NM_DedicatedServer)
+	if (!IsHeadlessGoalServer(this))
 	{
 		SetActorTickEnabled(true);
 		ApplyGeometryScale();
@@ -406,7 +417,7 @@ void AKWGoalZone::ApplyGeometryScale()
 
 void AKWGoalZone::EnsureDynamicMaterials()
 {
-	if (bMaterialsCreated || GetNetMode() == NM_DedicatedServer)
+	if (bMaterialsCreated || IsHeadlessGoalServer(this))
 	{
 		return;
 	}
@@ -464,7 +475,7 @@ void AKWGoalZone::Tick(float DeltaSeconds)
 
 void AKWGoalZone::UpdateVisualState(float DeltaSeconds)
 {
-	if (GetNetMode() == NM_DedicatedServer)
+	if (IsHeadlessGoalServer(this))
 	{
 		return;
 	}

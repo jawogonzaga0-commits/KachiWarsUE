@@ -260,11 +260,18 @@ void AKWGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 	{
 		OnlineMatchId = V.TrimStartAndEnd();
 	}
+	ActiveMatchReportId.Reset();
 	if (ReadOption(Options, TEXT("KWAuthSecret"), V) && !V.TrimStartAndEnd().IsEmpty())
 	{
 		OnlineAuthSecret = V.TrimStartAndEnd();
 	}
-	bRequireAuthToken = ReadOption(Options, TEXT("KWRequireAuthToken"), V) && V != TEXT("0");
+	// Default: require HMAC-SHA256 KWToken whenever KW_AUTH_SECRET is configured; explicit -KWRequireAuthToken=0/false/off/no disables strict gate.
+	bRequireAuthToken = !OnlineAuthSecret.IsEmpty();
+	if (ReadOption(Options, TEXT("KWRequireAuthToken"), V) && !V.TrimStartAndEnd().IsEmpty())
+	{
+		const FString Low = V.TrimStartAndEnd().ToLower();
+		bRequireAuthToken = (Low != TEXT("0") && Low != TEXT("false") && Low != TEXT("off") && Low != TEXT("no"));
+	}
 	if (ReadOption(Options, TEXT("KWRoomName"), V) && !V.TrimStartAndEnd().IsEmpty())
 	{
 		OnlineRoomName = V.TrimStartAndEnd();
@@ -326,13 +333,23 @@ void AKWGameMode::PreLogin(const FString& Options, const FString& Address, const
 		return;
 	}
 
-	if (!IsAuthoritativeDedicatedMode() || !bRequireAuthToken || OnlineAuthSecret.IsEmpty())
+	if (!IsAuthoritativeDedicatedMode() || OnlineAuthSecret.IsEmpty())
 	{
 		return;
 	}
 
 	const FString Token = UGameplayStatics::ParseOption(Options, TEXT("KWToken")).TrimStartAndEnd();
 	const FString PlayerId = UGameplayStatics::ParseOption(Options, TEXT("KWPlayerId")).TrimStartAndEnd();
+
+	// Explicit open mode (-KWRequireAuthToken=0): allow tokenless joins, but still verify any token that IS supplied!
+	if (!bRequireAuthToken && Token.IsEmpty())
+	{
+		if (!PlayerId.IsEmpty())
+		{
+			VerifiedPlayersByPlayerId.Remove(PlayerId);
+		}
+		return;
+	}
 
 	FString RawHeroId = UGameplayStatics::ParseOption(Options, TEXT("KWHero")).TrimStartAndEnd();
 	if (RawHeroId.IsEmpty())
@@ -365,9 +382,25 @@ void AKWGameMode::PreLogin(const FString& Options, const FString& Address, const
 		return;
 	}
 
-	const FString EffectiveMatchId = !OnlineMatchId.IsEmpty()
-		? OnlineMatchId
-		: (!OnlineRoomId.IsEmpty() ? OnlineRoomId : UGameplayStatics::ParseOption(Options, TEXT("KWMatchId")).TrimStartAndEnd());
+	const FString UrlMatchId = UGameplayStatics::ParseOption(Options, TEXT("KWMatchId")).TrimStartAndEnd();
+	FString EffectiveMatchId;
+	if (!OnlineMatchId.IsEmpty())
+	{
+		// Container pinned to a specific -KWMatchId: strictly verify against it
+		EffectiveMatchId = OnlineMatchId;
+	}
+	else
+	{
+		// Reusable 24/7 dedicated host: accept signed UrlMatchId (Champ Select) or fallback to registered roomId (Quick Play / Reconnect)
+		EffectiveMatchId = !UrlMatchId.IsEmpty() ? UrlMatchId : OnlineRoomId;
+		if (EffectiveMatchId.IsEmpty())
+		{
+			if (const UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this))
+			{
+				EffectiveMatchId = Online->GetActiveRoomId();
+			}
+		}
+	}
 
 	const int64 NowUnixSec = FDateTime::UtcNow().ToUnixTimestamp();
 	FString AuthErr;
@@ -377,6 +410,12 @@ void AKWGameMode::PreLogin(const FString& Options, const FString& Address, const
 		UE_LOG(LogKachiWars, Warning, TEXT("KWAuth: rejected playerId=%s from %s matchId=%s hero=%s team=%d (%s)"),
 			*PlayerId, *Address, *EffectiveMatchId, *RawHeroId, TeamInt, *AuthErr);
 		return;
+	}
+
+	// If a reusable host verified a Champ Select session matchId, report match results under that exact session matchId
+	if (OnlineMatchId.IsEmpty() && !UrlMatchId.IsEmpty() && ActiveMatchReportId.IsEmpty())
+	{
+		ActiveMatchReportId = UrlMatchId;
 	}
 
 	FKWVerifiedPlayerInfo Verified;
@@ -485,6 +524,8 @@ void AKWGameMode::PostLogin(APlayerController* NewPlayer)
 	}
 	if (IsAuthoritativeDedicatedMode() && !IsRunningDedicatedServer() && PC->IsLocalController())
 	{
+		// Destroy the dummy local HUD on headless-game hosts (keep HUDClass=KWHUD intact so remote clients receive it via PostLogin!)
+		PC->ClientSetHUD(nullptr);
 		return;
 	}
 	CancelDedicatedReset();
@@ -741,7 +782,9 @@ void AKWGameMode::AssignHumanPlayerToMatch(AKWPlayerController* PC)
 	// an open (token-less) room keeps its hero, so a made-up player id cannot kick someone.
 	if (!PC->PersistentPlayerId.IsEmpty())
 	{
-		const bool bTokenVerified = IsAuthoritativeDedicatedMode() && bRequireAuthToken && !OnlineAuthSecret.IsEmpty();
+		const bool bTokenVerified = IsAuthoritativeDedicatedMode()
+			&& !OnlineAuthSecret.IsEmpty()
+			&& (bRequireAuthToken || VerifiedPlayersByPlayerId.Contains(PC->PersistentPlayerId));
 		for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 		{
 			AKWPlayerController* Stale = Cast<AKWPlayerController>(It->Get());
@@ -1241,6 +1284,10 @@ void AKWGameMode::InitOnlineHeartbeatIfConfigured(const FString& InitialPhase)
 	}
 	if (Online->IsRoomHeartbeatActive())
 	{
+		if (OnlineRoomId.IsEmpty())
+		{
+			OnlineRoomId = Online->GetActiveRoomId();
+		}
 		SyncOnlineHeartbeat();
 		return;
 	}
@@ -1249,6 +1296,10 @@ void AKWGameMode::InitOnlineHeartbeatIfConfigured(const FString& InitialPhase)
 	const FString RoomId = !OnlineRoomId.IsEmpty()
 		? OnlineRoomId
 		: (!OnlineMatchId.IsEmpty() ? OnlineMatchId : FGuid::NewGuid().ToString(EGuidFormats::DigitsLower).Left(12));
+	if (OnlineRoomId.IsEmpty())
+	{
+		OnlineRoomId = RoomId;
+	}
 	const FString RoomName = !OnlineRoomName.IsEmpty() ? OnlineRoomName
 		: (bIsAuthDedicated ? TEXT("Kachi Wars Dedicated") : TEXT("Kachi Wars Online Lobby"));
 	FString Endpoint = OnlinePublicEndpoint;
@@ -1268,7 +1319,7 @@ void AKWGameMode::InitOnlineHeartbeatIfConfigured(const FString& InitialPhase)
 			Endpoint = FString::Printf(TEXT("127.0.0.1:%d"), Port);
 		}
 	}
-	Online->StartRoomHeartbeat(RoomId, RoomName, Endpoint, MapShort, TeamSize, KillLimit, bFillWithBots, bIsAuthDedicated, InitialPhase);
+	Online->StartRoomHeartbeat(RoomId, RoomName, Endpoint, MapShort, TeamSize, KillLimit, bFillWithBots, bIsAuthDedicated, InitialPhase, OnlineMatchId);
 }
 
 void AKWGameMode::SyncOnlineHeartbeat()
@@ -1453,6 +1504,10 @@ FString AKWGameMode::BuildMatchResultSummaryJson(uint8 WinningTeam, const FStrin
 	const UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this);
 
 	FString EffectiveMatchId = OnlineMatchId;
+	if (EffectiveMatchId.IsEmpty() && !ActiveMatchReportId.IsEmpty())
+	{
+		EffectiveMatchId = ActiveMatchReportId;
+	}
 	if (EffectiveMatchId.IsEmpty() && Online && !Online->GetActiveWebMatchId().IsEmpty())
 	{
 		EffectiveMatchId = Online->GetActiveWebMatchId();
@@ -1460,6 +1515,10 @@ FString AKWGameMode::BuildMatchResultSummaryJson(uint8 WinningTeam, const FStrin
 	if (EffectiveMatchId.IsEmpty())
 	{
 		EffectiveMatchId = OnlineRoomId;
+	}
+	if (EffectiveMatchId.IsEmpty() && Online)
+	{
+		EffectiveMatchId = Online->GetActiveRoomId();
 	}
 
 	TMap<const AKWHeroCharacter*, const AKWPlayerController*> HeroToPC;
@@ -1488,6 +1547,14 @@ FString AKWGameMode::BuildMatchResultSummaryJson(uint8 WinningTeam, const FStrin
 
 	TSharedRef<FJsonObject> RootObj = MakeShared<FJsonObject>();
 	RootObj->SetStringField(TEXT("matchId"), EffectiveMatchId);
+	const FString EffectiveRoomId = !OnlineRoomId.IsEmpty()
+		? OnlineRoomId
+		: (Online ? Online->GetActiveRoomId() : FString());
+	if (!EffectiveRoomId.IsEmpty())
+	{
+		RootObj->SetStringField(TEXT("roomId"), EffectiveRoomId);
+	}
+	RootObj->SetStringField(TEXT("mapName"), UGameplayStatics::GetCurrentLevelName(this, true));
 	RootObj->SetNumberField(TEXT("winningTeam"), static_cast<int32>(WinningTeam));
 	RootObj->SetStringField(TEXT("reason"), Reason);
 	RootObj->SetNumberField(TEXT("durationSec"), GS ? FMath::RoundToInt(GS->GetMatchTime()) : 0);
@@ -1570,7 +1637,7 @@ FString AKWGameMode::BuildMatchResultSummaryJson(uint8 WinningTeam, const FStrin
 void AKWGameMode::PostDedicatedMatchResult(const FString& SummaryJson)
 {
 #if !PLATFORM_WASM
-	if (OnlineApiUrl.IsEmpty() || OnlineMatchId.IsEmpty() || SummaryJson.IsEmpty())
+	if (OnlineApiUrl.IsEmpty() || SummaryJson.IsEmpty())
 	{
 		return;
 	}
@@ -1601,7 +1668,9 @@ void AKWGameMode::PostDedicatedMatchResult(const FString& SummaryJson)
 	Req->SetContentAsString(SummaryJson);
 	Req->SetTimeout(10.0f);
 
-	const FString MatchIdCopy = OnlineMatchId;
+	const FString MatchIdCopy = !OnlineMatchId.IsEmpty()
+		? OnlineMatchId
+		: (!ActiveMatchReportId.IsEmpty() ? ActiveMatchReportId : OnlineRoomId);
 	Req->OnProcessRequestComplete().BindLambda(
 		[MatchIdCopy](FHttpRequestPtr Request, FHttpResponsePtr Response, bool bSucceeded)
 		{
@@ -3278,6 +3347,10 @@ void AKWGameMode::RecomputePreMatchReadyCounts()
 
 void AKWGameMode::HandlePlayerArenaLoaded(AKWPlayerController* PC)
 {
+	if (IsAuthoritativeDedicatedMode() && PC && PC->IsLocalController())
+	{
+		return;
+	}
 	AKWGameState* GS = GetGameState<AKWGameState>();
 	if (!PC || !GS || GS->Phase != EKWMatchPhase::PreMatch)
 	{
@@ -4200,6 +4273,22 @@ void AKWGameMode::EndMatch(uint8 WinningTeam, const FString& Reason)
 	GS->EndReason = Reason;
 	GS->MatchEndTime = GS->GetServerWorldTimeSeconds();
 
+	// Ensure reusable 24/7 dedicated hosts generate a unique per-match report ID once per match (avoiding duplicate drops on match #2+)
+	if (OnlineMatchId.IsEmpty() && ActiveMatchReportId.IsEmpty())
+	{
+		FString RoomPrefix = OnlineRoomId;
+		if (RoomPrefix.IsEmpty())
+		{
+			if (const UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this))
+			{
+				RoomPrefix = Online->GetActiveRoomId();
+			}
+		}
+		ActiveMatchReportId = FString::Printf(TEXT("%s-%lld"),
+			RoomPrefix.IsEmpty() ? TEXT("kw-ded") : *RoomPrefix,
+			FDateTime::UtcNow().ToUnixTimestamp());
+	}
+
 	// Capture authoritative match summary BEFORE clearing DisconnectedHeroesByPlayerId
 	const FString MatchSummaryJson = BuildMatchResultSummaryJson(WinningTeam, Reason);
 	LastMatchSummaryJson = MatchSummaryJson;
@@ -4233,7 +4322,7 @@ void AKWGameMode::EndMatch(uint8 WinningTeam, const FString& Reason)
 		}
 #endif
 	}
-	if (IsAuthoritativeDedicatedMode() && !OnlineApiUrl.IsEmpty() && !OnlineMatchId.IsEmpty())
+	if (IsAuthoritativeDedicatedMode() && !OnlineApiUrl.IsEmpty())
 	{
 		PostDedicatedMatchResult(MatchSummaryJson);
 	}

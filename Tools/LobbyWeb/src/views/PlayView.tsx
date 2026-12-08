@@ -419,7 +419,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
             )}
           </div>
 
-          {/* 4-Card Game Mode Selector (3 UE 5.9 Maps + Featured Kachi Arena 16-Hero Brawl) */}
+          {/* 5-Card Game Mode Selector (4 UE 5.9 Maps + Featured Kachi Arena 16-Hero Brawl) */}
           <div className="kw-map-cards kw-mode-cards-4">
             {MAPS.map((m) => {
               const selected = !showArenaMode && config.mapName === m.id;

@@ -21,9 +21,11 @@ WORK_ROOT="${WORK_ROOT:-/srv/kachiwars-ue}"
 PROJECT_DIR="${PROJECT_DIR:-${WORK_ROOT}/KachiWarsUE}"
 UPROJECT="${PROJECT_DIR}/KachiWarsUE.uproject"
 UE_ROOT="${UE_ROOT:-/srv/ue59-src}"
-CONFIG="${CONFIG:-Shipping}"
+# Default to Development: UE 5.9 Linux Shipping headless builds hang before opening
+# UDP 7777 and suppress -log stdout diagnostics; Development opens UDP 7777 reliably.
+CONFIG="${CONFIG:-Development}"
 MAX_CORES="${MAX_CORES:-24}"
-MAPS="${MAPS:-/Game/KachiWars/Maps/L_Arena+/Game/KachiWars/Maps/L_Arena_3Lane+/Game/KachiWars/Maps/L_Arena_Skybridge}"
+MAPS="${MAPS:-/Game/KachiWars/Maps/L_Arena+/Game/KachiWars/Maps/L_Arena_3Lane+/Game/KachiWars/Maps/L_Arena_Skybridge+/Game/KachiWars/Maps/L_Arena_Tropical}"
 
 if [[ ! -f "${UPROJECT}" ]]; then
   echo "ERROR: KachiWarsUE.uproject not found at ${UPROJECT}" >&2

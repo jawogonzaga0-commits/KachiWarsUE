@@ -20,7 +20,10 @@
 #include "EngineUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/App.h"
+#include "Misc/CommandLine.h"
 #include "Misc/PackageName.h"
+#include "Misc/Parse.h"
 #include "Net/UnrealNetwork.h"
 #include "PixelFormat.h"
 #include "RHITypes.h"
@@ -41,6 +44,14 @@ namespace
 				It.RemoveCurrent();
 			}
 		}
+	}
+
+	bool IsHeadlessDedicatedServer(const UWorld* World)
+	{
+		return !World
+			|| World->GetNetMode() == NM_DedicatedServer
+			|| !FApp::CanEverRender()
+			|| FParse::Param(FCommandLine::Get(), TEXT("KWDedicatedServer"));
 	}
 
 	UMaterialInterface* LoadOptionalMaterial(const TCHAR* ObjectPath)
@@ -967,7 +978,7 @@ void AKWFogOfWarManager::RebuildPitGrid()
 void AKWFogOfWarManager::SetupFogTextureAndOverlay()
 {
 	UWorld* World = GetWorld();
-	if (!World || World->GetNetMode() == NM_DedicatedServer)
+	if (IsHeadlessDedicatedServer(World))
 	{
 		return;
 	}
@@ -1335,9 +1346,9 @@ void AKWFogOfWarManager::UpdateVisibility()
 		Ward->SetRevealedByTrueSight(HasTrueSightAt(OpposingTeam, Ward->GetActorLocation()));
 	}
 
-	// 5. Update local actor visibility (skip on dedicated server)
+	// 5. Update local actor visibility (skip on dedicated / headless server so bHidden is never replicated to clients)
 	const UWorld* World = GetWorld();
-	if (World && World->GetNetMode() != NM_DedicatedServer)
+	if (!IsHeadlessDedicatedServer(World))
 	{
 		uint8 LocalTeam = KWTeam::Red;
 		bool bRevealAll = false;
@@ -1352,7 +1363,7 @@ void AKWFogOfWarManager::UpdateVisibility()
 void AKWFogOfWarManager::UpdateLocalGrassFade()
 {
 	UWorld* World = GetWorld();
-	if (!World)
+	if (IsHeadlessDedicatedServer(World))
 	{
 		return;
 	}
@@ -1473,6 +1484,11 @@ void AKWFogOfWarManager::ResolveLocalViewer(uint8& OutTeam, bool& OutRevealAll) 
 
 void AKWFogOfWarManager::UpdateLocalActorVisibility(uint8 LocalTeam, bool bRevealAll)
 {
+	if (IsHeadlessDedicatedServer(GetWorld()))
+	{
+		return;
+	}
+
 	// Toggle 3D fog overlay (hidden for spectators and menu/ended phases)
 	if (bOverlayUsesPlane)
 	{
@@ -1599,7 +1615,7 @@ void AKWFogOfWarManager::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 
 	const UWorld* World = GetWorld();
-	if (!World || World->GetNetMode() == NM_DedicatedServer || !FogTexture)
+	if (IsHeadlessDedicatedServer(World) || !FogTexture)
 	{
 		return;
 	}
@@ -1655,7 +1671,7 @@ void AKWFogOfWarManager::Tick(float DeltaSeconds)
 void AKWFogOfWarManager::SyncDisplayVisImmediate()
 {
 	const UWorld* World = GetWorld();
-	if (!World || World->GetNetMode() == NM_DedicatedServer)
+	if (IsHeadlessDedicatedServer(World))
 	{
 		return;
 	}
@@ -1679,7 +1695,7 @@ void AKWFogOfWarManager::SyncDisplayVisImmediate()
 
 void AKWFogOfWarManager::UploadFogTexture()
 {
-	if (!FogTexture || !FogTexture->GetResource())
+	if (IsHeadlessDedicatedServer(GetWorld()) || !FogTexture || !FogTexture->GetResource())
 	{
 		return;
 	}

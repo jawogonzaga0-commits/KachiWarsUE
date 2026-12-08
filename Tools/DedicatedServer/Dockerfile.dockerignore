@@ -1,0 +1,11 @@
+# Exclude large debug symbols, transient runtime logs, Slate debug assets,
+# and unused Vulkan validation layers (~600 MB) from the Ubuntu 24.04 headless
+# dedicated server image (BuildKit auto-loads Dockerfile.dockerignore).
+**/*.debug
+**/*.sym
+**/Saved
+**/Saved/**
+**/Engine/Content/SlateDebug
+**/Engine/Content/SlateDebug/**
+**/libVkLayer_*.so
+**/libVkLayer_*.so.*

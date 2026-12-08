@@ -10,6 +10,9 @@
 #include "Components/AudioComponent.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/App.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Sound/SoundWave.h"
 #include "TimerManager.h"
 
@@ -82,7 +85,11 @@ UKWAudioSubsystem* UKWAudioSubsystem::Get(const UObject* WorldContext)
 bool UKWAudioSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
 	const UWorld* W = Cast<UWorld>(Outer);
-	return W && W->IsGameWorld() && W->GetNetMode() != NM_DedicatedServer;
+	return W
+		&& W->IsGameWorld()
+		&& W->GetNetMode() != NM_DedicatedServer
+		&& FApp::CanEverRender()
+		&& !FParse::Param(FCommandLine::Get(), TEXT("KWDedicatedServer"));
 }
 
 void UKWAudioSubsystem::OnWorldBeginPlay(UWorld& InWorld)

@@ -2470,9 +2470,11 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 			const FString SafePlayerId = SanitizeUrlOptionValue(Self->PersistentPlayerId);
 			const FString SafeRoomId = SanitizeUrlOptionValue(RoomId);
 			const FString MapPath = ResolveArenaMapPath(CleanMap);
-			const FString MapTag = CleanMap.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase)
-				? TEXT("3Lane")
-				: (CleanMap.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase) ? TEXT("Skybridge") : TEXT("Classic"));
+			const FString MapTag = CleanMap.Contains(TEXT("Tropical"), ESearchCase::IgnoreCase)
+				? TEXT("Tropical")
+				: (CleanMap.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase)
+					? TEXT("3Lane")
+					: (CleanMap.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase) ? TEXT("Skybridge") : TEXT("Classic")));
 
 			const FString Opts = FString::Printf(
 				TEXT("listen?KWNoMenu=1?KWLan=1?KWOnline=1?KWLobby=1?KWRoomId=%s?KWMap=%s?KWPlayerId=%s?KWPlayerClass=%s?KWKillLimit=%d?KWTeamSize=%d?KWFillBots=%d?KWTeam=%s?KWName=%s"),
@@ -3090,6 +3092,7 @@ bool UKWOnlineSubsystem::TryAutoJoinFromWebLobby(APlayerController* PC)
 	{
 		if (Name.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase)) return 1;
 		if (Name.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase)) return 2;
+		if (Name.Contains(TEXT("Tropical"), ESearchCase::IgnoreCase) || Name.Contains(TEXT("Unite"), ESearchCase::IgnoreCase)) return 3;
 		return 0;
 	};
 	const bool bSameMap = MapName.IsEmpty() || (ClassifyMap(MapName) == ClassifyMap(CurrentLevel));
@@ -3157,8 +3160,8 @@ FString UKWOnlineSubsystem::BuildClientMatchEndSummaryJson(UWorld* World) const
 	RootObj->SetNumberField(TEXT("winningTeam"), GS ? GS->GetWinningTeam() : -1);
 	RootObj->SetStringField(TEXT("reason"), GS ? GS->GetEndReason() : FString());
 	RootObj->SetNumberField(TEXT("durationSec"), GS ? FMath::RoundToInt(GS->GetMatchTime()) : 0);
-	RootObj->SetNumberField(TEXT("redScore"), GS ? GS->RedScore : 0);
-	RootObj->SetNumberField(TEXT("blueScore"), GS ? GS->BlueScore : 0);
+	RootObj->SetNumberField(TEXT("redScore"), GS ? (GS->IsUniteMode() ? GS->GetUniteScore(KWTeam::Red) : GS->RedScore) : 0);
+	RootObj->SetNumberField(TEXT("blueScore"), GS ? (GS->IsUniteMode() ? GS->GetUniteScore(KWTeam::Blue) : GS->BlueScore) : 0);
 
 	TArray<TSharedPtr<FJsonValue>> PlayersArr;
 	if (Events)
@@ -3271,13 +3274,14 @@ void UKWOnlineSubsystem::NotifyEnteredMainMenu()
 	QueryActiveMatchFromServer();
 }
 
-void UKWOnlineSubsystem::StartRoomHeartbeat(const FString& InRoomId, const FString& InRoomName, const FString& InEndpoint, const FString& InMapName, int32 InTeamSize, int32 InKillLimit, bool bInFillBots, bool bInDedicated, const FString& InitialPhase)
+void UKWOnlineSubsystem::StartRoomHeartbeat(const FString& InRoomId, const FString& InRoomName, const FString& InEndpoint, const FString& InMapName, int32 InTeamSize, int32 InKillLimit, bool bInFillBots, bool bInDedicated, const FString& InitialPhase, const FString& InMatchId)
 {
 	ActiveRoomId = InRoomId.TrimStartAndEnd();
 	if (ActiveRoomId.IsEmpty())
 	{
 		ActiveRoomId = FGuid::NewGuid().ToString(EGuidFormats::DigitsLower).Left(12);
 	}
+	ActiveMatchId = InMatchId.TrimStartAndEnd();
 	ActiveRoomName = InRoomName.TrimStartAndEnd();
 	if (ActiveRoomName.IsEmpty())
 	{
@@ -3354,6 +3358,7 @@ void UKWOnlineSubsystem::StopRoomHeartbeat()
 
 	bHeartbeatActive = false;
 	ActiveRoomId.Reset();
+	ActiveMatchId.Reset();
 	ActiveEndpoint.Reset();
 
 	if (bWasActive && !RoomIdCopy.IsEmpty())
@@ -3381,6 +3386,10 @@ void UKWOnlineSubsystem::SendRoomRegister()
 
 	TSharedRef<FJsonObject> BodyObj = MakeShared<FJsonObject>();
 	BodyObj->SetStringField(TEXT("roomId"), ActiveRoomId);
+	if (!ActiveMatchId.IsEmpty())
+	{
+		BodyObj->SetStringField(TEXT("matchId"), ActiveMatchId);
+	}
 	BodyObj->SetStringField(TEXT("roomName"), ActiveRoomName);
 	BodyObj->SetStringField(TEXT("hostName"), LocalPlayerName);
 	BodyObj->SetStringField(TEXT("connectEndpoint"), ActiveEndpoint);
@@ -3433,6 +3442,10 @@ void UKWOnlineSubsystem::SendRoomHeartbeatOnce()
 
 	TSharedRef<FJsonObject> BodyObj = MakeShared<FJsonObject>();
 	BodyObj->SetStringField(TEXT("roomId"), ActiveRoomId);
+	if (!ActiveMatchId.IsEmpty())
+	{
+		BodyObj->SetStringField(TEXT("matchId"), ActiveMatchId);
+	}
 	BodyObj->SetStringField(TEXT("roomName"), ActiveRoomName);
 	BodyObj->SetStringField(TEXT("hostName"), LocalPlayerName);
 	BodyObj->SetStringField(TEXT("connectEndpoint"), ActiveEndpoint);

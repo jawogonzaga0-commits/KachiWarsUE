@@ -9,12 +9,23 @@
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/App.h"
+#include "Misc/CommandLine.h"
 #include "Misc/PackageName.h"
+#include "Misc/Parse.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
 {
+	bool IsHeadlessOrbServer(const AActor* Actor)
+	{
+		return !Actor
+			|| Actor->GetNetMode() == NM_DedicatedServer
+			|| !FApp::CanEverRender()
+			|| FParse::Param(FCommandLine::Get(), TEXT("KWDedicatedServer"));
+	}
+
 	UMaterialInterface* LoadOptionalOrbMaterial(const TCHAR* ObjectPath)
 	{
 		if (!ObjectPath || !*ObjectPath)
@@ -181,7 +192,7 @@ void AKWEnergyOrb::InitOrb(int32 InEnergyValue, const FVector& InSpawnOrigin, co
 		ForceNetUpdate();
 	}
 
-	if (GetNetMode() != NM_DedicatedServer)
+	if (!IsHeadlessOrbServer(this))
 	{
 		EnsureDynamicMaterials();
 		ApplyOrbScaleAndMaterials();
@@ -220,8 +231,8 @@ void AKWEnergyOrb::BeginPlay()
 		SetLifeSpan(OrbLifetimeSeconds);
 	}
 
-	// Zero Tick overhead on Dedicated Server (lifetime handled via AActor::SetLifeSpan timer)
-	if (GetNetMode() == NM_DedicatedServer)
+	// Zero Tick overhead on Dedicated / Headless Server (lifetime handled via AActor::SetLifeSpan timer)
+	if (IsHeadlessOrbServer(this))
 	{
 		SetActorTickEnabled(false);
 		return;
@@ -253,7 +264,7 @@ void AKWEnergyOrb::BeginPlay()
 
 void AKWEnergyOrb::OnRep_OrbConfig()
 {
-	if (GetNetMode() != NM_DedicatedServer && !bConsumed)
+	if (!IsHeadlessOrbServer(this) && !bConsumed)
 	{
 		EnsureDynamicMaterials();
 		ApplyOrbScaleAndMaterials();
@@ -272,7 +283,7 @@ void AKWEnergyOrb::OnRep_Consumed()
 
 void AKWEnergyOrb::EnsureDynamicMaterials()
 {
-	if (bMaterialsCreated || GetNetMode() == NM_DedicatedServer)
+	if (bMaterialsCreated || IsHeadlessOrbServer(this))
 	{
 		return;
 	}
@@ -306,7 +317,7 @@ void AKWEnergyOrb::EnsureDynamicMaterials()
 
 void AKWEnergyOrb::ApplyOrbScaleAndMaterials()
 {
-	if (GetNetMode() == NM_DedicatedServer)
+	if (IsHeadlessOrbServer(this))
 	{
 		return;
 	}
@@ -398,7 +409,7 @@ void AKWEnergyOrb::ApplyOrbScaleAndMaterials()
 void AKWEnergyOrb::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (bConsumed || GetNetMode() == NM_DedicatedServer)
+	if (bConsumed || IsHeadlessOrbServer(this))
 	{
 		return;
 	}

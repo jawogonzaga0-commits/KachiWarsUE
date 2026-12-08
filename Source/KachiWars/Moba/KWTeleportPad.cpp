@@ -11,12 +11,23 @@
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/App.h"
+#include "Misc/CommandLine.h"
 #include "Misc/PackageName.h"
+#include "Misc/Parse.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
 {
+	bool IsHeadlessPadServer(const AActor* Actor)
+	{
+		return !Actor
+			|| Actor->GetNetMode() == NM_DedicatedServer
+			|| !FApp::CanEverRender()
+			|| FParse::Param(FCommandLine::Get(), TEXT("KWDedicatedServer"));
+	}
+
 	UMaterialInterface* LoadOptionalPadMaterial(const TCHAR* ObjectPath)
 	{
 		if (!ObjectPath || !*ObjectPath)
@@ -246,7 +257,7 @@ void AKWTeleportPad::InitPad(uint8 InTeamId, bool bInBasePad, const FVector& InL
 	LinkedLocation = InLinkedLocation;
 	DestinationLabel = InDestinationLabel;
 
-	if (GetNetMode() != NM_DedicatedServer)
+	if (!IsHeadlessPadServer(this))
 	{
 		EnsureDynamicMaterials();
 		UpdateVisualState(0.f);
@@ -261,8 +272,8 @@ void AKWTeleportPad::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// Dedicated servers replicate pad state & warp RPCs without spending CPU on client VFX ticks
-	if (GetNetMode() == NM_DedicatedServer)
+	// Dedicated / headless servers replicate pad state & warp RPCs without spending CPU on client VFX ticks
+	if (IsHeadlessPadServer(this))
 	{
 		SetActorTickEnabled(false);
 		return;
@@ -278,7 +289,7 @@ void AKWTeleportPad::BeginPlay()
 
 void AKWTeleportPad::OnRep_PadConfig()
 {
-	if (GetNetMode() != NM_DedicatedServer)
+	if (!IsHeadlessPadServer(this))
 	{
 		EnsureDynamicMaterials();
 		UpdateVisualState(0.f);
@@ -287,7 +298,7 @@ void AKWTeleportPad::OnRep_PadConfig()
 
 void AKWTeleportPad::MulticastTriggerWarp_Implementation(bool bIsArrival)
 {
-	if (GetNetMode() == NM_DedicatedServer)
+	if (IsHeadlessPadServer(this))
 	{
 		return;
 	}

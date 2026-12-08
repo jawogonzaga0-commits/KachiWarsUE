@@ -77,7 +77,7 @@ KW_ONLINE_API="${KW_ONLINE_API:-}"
 KW_ROOM_ID="${KW_ROOM_ID:-}"
 KW_MATCH_ID="${KW_MATCH_ID:-}"
 KW_AUTH_SECRET="${KW_AUTH_SECRET:-}"
-KW_REQUIRE_AUTH_TOKEN="${KW_REQUIRE_AUTH_TOKEN:-0}"
+KW_REQUIRE_AUTH_TOKEN="${KW_REQUIRE_AUTH_TOKEN:-}"
 KW_PUBLIC_ENDPOINT="${KW_PUBLIC_ENDPOINT:-}"
 KW_TEAM_SIZE="${KW_TEAM_SIZE:-4}"
 KW_KILL_LIMIT="${KW_KILL_LIMIT:-50}"
@@ -186,13 +186,36 @@ if [[ -n "${KW_AUTH_SECRET}" ]]; then
   ARGS+=("-KWAuthSecret=${KW_AUTH_SECRET}")
 fi
 
-# Opt-in PreLogin HMAC token gate: OFF by default so always-on public kachiwars-dedi stays
-# joinable from Room Browser + Quick Play cross-play (.exe + Wasm).
+# PreLogin HMAC token gate: auto-enabled whenever KW_AUTH_SECRET is provided at runtime.
+# Set KW_REQUIRE_AUTH_TOKEN=0/false/no/off to explicitly allow unsigned Room Browser joins,
+# or 1/true/yes/on to force strict mode explicitly.
 REQUIRE_AUTH_GATE=0
+AUTH_GATE_SOURCE="open-no-secret"
 case "${KW_REQUIRE_AUTH_TOKEN,,}" in
+  "")
+    if [[ -n "${KW_AUTH_SECRET}" ]]; then
+      REQUIRE_AUTH_GATE=1
+      AUTH_GATE_SOURCE="auto-from-secret"
+      ARGS+=("-KWRequireAuthToken=1")
+    fi
+    ;;
   1|true|yes|on)
     REQUIRE_AUTH_GATE=1
+    AUTH_GATE_SOURCE="explicit"
     ARGS+=("-KWRequireAuthToken=1")
+    ;;
+  0|false|no|off)
+    REQUIRE_AUTH_GATE=0
+    AUTH_GATE_SOURCE="explicit-open"
+    ARGS+=("-KWRequireAuthToken=0")
+    ;;
+  *)
+    echo "[kw-dedi] WARNING: Unrecognized KW_REQUIRE_AUTH_TOKEN='${KW_REQUIRE_AUTH_TOKEN}'; falling back to auto." >&2
+    if [[ -n "${KW_AUTH_SECRET}" ]]; then
+      REQUIRE_AUTH_GATE=1
+      AUTH_GATE_SOURCE="auto-from-secret"
+      ARGS+=("-KWRequireAuthToken=1")
+    fi
     ;;
 esac
 
@@ -210,6 +233,20 @@ if [[ -n "${KW_EXTRA_ARGS}" ]]; then
   ARGS+=("${EXTRA_ARR[@]}")
 fi
 
+if [[ "${REQUIRE_AUTH_GATE}" -eq 1 ]]; then
+  if [[ "${AUTH_GATE_SOURCE}" == "auto-from-secret" ]]; then
+    PRELOGIN_GATE_DESC="STRICT (-KWRequireAuthToken=1, auto from KW_AUTH_SECRET)"
+  else
+    PRELOGIN_GATE_DESC="STRICT (-KWRequireAuthToken=1, explicit)"
+  fi
+else
+  if [[ "${AUTH_GATE_SOURCE}" == "explicit-open" ]]; then
+    PRELOGIN_GATE_DESC="OPEN (-KWRequireAuthToken=0, explicit)"
+  else
+    PRELOGIN_GATE_DESC="OPEN (no KW_AUTH_SECRET)"
+  fi
+fi
+
 echo "================================================================"
 echo " Kachi Wars UE 5.9 Dedicated Server Container"
 echo " Mode         : ${SERVER_MODE}"
@@ -222,7 +259,7 @@ echo " Room ID      : ${EFFECTIVE_ROOM_ID:-<auto>}"
 echo " Room Name    : ${KW_ROOM_NAME}"
 echo " Match ID     : ${KW_MATCH_ID:-<unset>}"
 echo " Auth Secret  : $(if [[ -n "${KW_AUTH_SECRET}" ]]; then echo 'SET'; else echo 'UNSET'; fi)"
-echo " PreLogin Gate: $(if [[ "${REQUIRE_AUTH_GATE}" -eq 1 ]]; then echo 'STRICT (-KWRequireAuthToken=1)'; else echo 'OPEN (Room Browser + Cross-Play)'; fi)"
+echo " PreLogin Gate: ${PRELOGIN_GATE_DESC}"
 echo " Agones SDK   : $(if [[ -n "${AGONES_SDK_HTTP_PORT}" ]]; then echo "ENABLED (http://127.0.0.1:${AGONES_SDK_HTTP_PORT})"; else echo 'OFF'; fi)"
 echo "================================================================"
 
@@ -240,7 +277,7 @@ ENV GAME_PORT=7777 \
     KW_MATCH_ID="" \
     KW_ROOM_NAME="PC_Worth_Dedicated_Arena" \
     KW_AUTH_SECRET="" \
-    KW_REQUIRE_AUTH_TOKEN="0" \
+    KW_REQUIRE_AUTH_TOKEN="" \
     KW_TEAM_SIZE=4 \
     KW_KILL_LIMIT=50 \
     KW_FILL_BOTS=1

@@ -12,6 +12,9 @@
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/App.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -198,7 +201,11 @@ void AKWSecretShopVolume::BeginPlay()
 	{
 		ProximitySphere->SetSphereRadius(FMath::Max(150.f, ShopRadiusCm));
 	}
-	SetupMaterials();
+	const bool bHeadless = GetNetMode() == NM_DedicatedServer || !FApp::CanEverRender() || FParse::Param(FCommandLine::Get(), TEXT("KWDedicatedServer"));
+	if (!bHeadless)
+	{
+		SetupMaterials();
+	}
 	VisualPhase = FMath::FRandRange(0.f, 10.f);
 	UE_LOG(LogKachiWars, Display, TEXT("KWSecretShop: %s ready at (%.0f, %.0f, %.0f) radius=%.0fcm"),
 		*ShopId.ToString(), GetActorLocation().X, GetActorLocation().Y, GetActorLocation().Z, ShopRadiusCm);
@@ -216,6 +223,10 @@ void AKWSecretShopVolume::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void AKWSecretShopVolume::UpdateVisuals(float DeltaSeconds)
 {
+	if (GetNetMode() == NM_DedicatedServer || !FApp::CanEverRender() || FParse::Param(FCommandLine::Get(), TEXT("KWDedicatedServer")))
+	{
+		return;
+	}
 	VisualPhase += DeltaSeconds;
 
 	// Hovering autonomous drone bob + slow scan yaw
@@ -269,7 +280,7 @@ bool AKWSecretShopVolume::IsLocalPlayerHero(const AKWHeroCharacter* Hero) const
 		return false;
 	}
 	const UWorld* World = GetWorld();
-	if (!World || World->GetNetMode() == NM_DedicatedServer)
+	if (!World || World->GetNetMode() == NM_DedicatedServer || !FApp::CanEverRender() || FParse::Param(FCommandLine::Get(), TEXT("KWDedicatedServer")))
 	{
 		return false;
 	}

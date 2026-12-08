@@ -319,17 +319,63 @@ export async function fetchRooms(): Promise<CustomRoom[]> {
       roomName: String(r.roomName ?? r.name ?? 'Kachi Arena Room'),
       mapName: String(r.mapName ?? 'L_Arena'),
       hostName: String(r.hostName ?? r.host ?? 'Dedicated Server'),
-      players: Number(r.currentPlayers ?? r.players ?? 0) || 0,
+      players: Number(r.playerCount ?? r.currentPlayers ?? r.players ?? 0) || 0,
       maxPlayers: Number(r.maxPlayers ?? (Number(r.teamSize ?? 5) * 2 || 10)) || 10,
       teamSize: Number(r.teamSize ?? 5) || 5,
       killLimit: Number(r.killLimit ?? 30) || 30,
-      status: String(r.status ?? 'open'),
+      status: String(r.phase ?? r.status ?? 'LOBBY'),
       connectEndpoint: String(r.connectEndpoint ?? r.endpoint ?? ''),
       wsRelayUrl: typeof r.wsRelayUrl === 'string' ? r.wsRelayUrl : undefined,
-      dedicated: Boolean(r.dedicated ?? true),
+      dedicated: Boolean(r.isDedicated ?? r.dedicated ?? true),
+      requireAuthToken: Boolean(r.requireAuthToken ?? false),
       pingMs: typeof r.pingMs === 'number' ? r.pingMs : undefined,
     };
   });
+}
+
+export interface CustomRoomJoinTokenResponse {
+  ok: boolean;
+  matchId: string;
+  matchToken: string;
+  tokenExpiresAt?: number | null;
+  roomId: string;
+  roomName?: string;
+  connectEndpoint: string;
+  wsRelayUrl?: string;
+  mapName: string;
+  heroId: string;
+  team: number;
+  teamSize?: number;
+  killLimit?: number;
+  fillBots?: boolean;
+  dedicatedAvailable?: boolean;
+  spectator?: boolean;
+}
+
+export async function requestRoomJoinToken(
+  token: string | null,
+  roomId: string,
+  params: {
+    playerId: string;
+    playerName: string;
+    heroId: string;
+    spectator?: boolean;
+  }
+): Promise<CustomRoomJoinTokenResponse> {
+  return apiRequest<CustomRoomJoinTokenResponse>(
+    `/api/rooms/${encodeURIComponent(roomId)}/join-token`,
+    {
+      method: 'POST',
+      token,
+      body: {
+        playerId: params.playerId,
+        playerName: params.playerName,
+        heroId: normalizeHeroId(params.heroId),
+        spectator: Boolean(params.spectator),
+      },
+      timeoutMs: 6000,
+    }
+  );
 }
 
 export async function addFriendRequest(

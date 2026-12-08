@@ -173,7 +173,7 @@ public:
 	void NotifyEnteredMainMenu();
 
 	// ---- Active Room Heartbeat (Dedicated Server & Listen Host) ----
-	void StartRoomHeartbeat(const FString& InRoomId, const FString& InRoomName, const FString& InEndpoint, const FString& InMapName, int32 InTeamSize, int32 InKillLimit, bool bInFillBots, bool bInDedicated, const FString& InitialPhase = TEXT("LOBBY"));
+	void StartRoomHeartbeat(const FString& InRoomId, const FString& InRoomName, const FString& InEndpoint, const FString& InMapName, int32 InTeamSize, int32 InKillLimit, bool bInFillBots, bool bInDedicated, const FString& InitialPhase = TEXT("LOBBY"), const FString& InMatchId = FString());
 	void UpdateRoomHeartbeatStats(int32 InPlayerCount, int32 InMaxPlayers, const FString& InPhase, int32 InTeamSize = 0, int32 InKillLimit = 0);
 	void StopRoomHeartbeat();
 	bool IsRoomHeartbeatActive() const { return bHeartbeatActive; }
@@ -318,6 +318,7 @@ private:
 	bool bHeartbeatActive = false;
 	double LastHeartbeatSentTime = -100.0;
 	FString ActiveRoomId;
+	FString ActiveMatchId;
 	FString ActiveRoomName;
 	FString ActiveEndpoint;
 	FString ActiveMapName = TEXT("L_Arena");

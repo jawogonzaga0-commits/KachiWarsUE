@@ -207,6 +207,7 @@ protected:
 	FString OnlineApiUrl;
 	FString OnlineRoomId;
 	FString OnlineMatchId;
+	FString ActiveMatchReportId;
 	FString OnlineAuthSecret;
 	bool bRequireAuthToken = false;
 	FString OnlineRoomName;

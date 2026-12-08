@@ -8,15 +8,15 @@
   1. Auto-detects Unreal Engine 5.9 (%USERPROFILE%\Epic Games\UE_5.9, C:\Program Files\Epic Games\UE_5.9,
      EGL v2 manifest, Registry) and reads Engine\Config\Linux\Linux_SDK.json (v26_clang-20.1.8-rockylinux8).
   2. Auto-detects Engine\Build\InstalledBuild.txt:
-       - Installed Build -> defaults to `-Mode HeadlessGame` (`KachiWars` Linux Shipping,
+       - Installed Build -> defaults to `-Mode HeadlessGame` (`KachiWars` Linux Development,
          launched by Tools\DedicatedServer\Dockerfile with `?listen?KWDedicated=1 -KWDedicatedServer -nullrhi -nosound`)
          and packages `Builds\KachiWars_LinuxHeadless_UE59.tar.gz`.
-       - Source Build    -> defaults to `-Mode DedicatedServer` (`KachiWarsServer` Linux Shipping)
+       - Source Build    -> defaults to `-Mode DedicatedServer` (`KachiWarsServer` Linux Development)
          and packages `Builds\KachiWars_LinuxServer_UE59.tar.gz`.
   3. Verifies Linux Target Platform binaries (`platform_Linux`) and the UE 5.9 Linux cross-compile
      toolchain (`v26_clang-20.1.8-rockylinux8` via `LINUX_MULTIARCH_ROOT` + RunUAT Turnkey).
   4. Splits UBT compile (`Build.bat`) before `RunUAT.bat BuildCookRun -skipbuild` to avoid UE 5.9's
-     `Global\UnrealBuildTool_Mutex` AutoSDK race, cooking all 3 maps (L_Arena, L_Arena_3Lane, L_Arena_Skybridge).
+     `Global\UnrealBuildTool_Mutex` AutoSDK race, cooking all 4 maps (L_Arena, L_Arena_3Lane, L_Arena_Skybridge, L_Arena_Tropical).
   5. Packages the staged Linux output into a ready-to-upload `.tar.gz` archive for `kachiwars-dedi`.
 
 .USAGE
@@ -24,14 +24,16 @@
   powershell -ExecutionPolicy Bypass -File Tools\DedicatedServer\build_linux_server.ps1
 
   # Explicit Headless Linux Game Server (works with Epic Launcher UE 5.9 + platform_Linux + v26 clang):
-  powershell -ExecutionPolicy Bypass -File Tools\DedicatedServer\build_linux_server.ps1 -Mode HeadlessGame -Config Shipping
+  powershell -ExecutionPolicy Bypass -File Tools\DedicatedServer\build_linux_server.ps1 -Mode HeadlessGame -Config Development
 
   # True Linux Dedicated Server (requires UE 5.9 source build):
-  powershell -ExecutionPolicy Bypass -File Tools\DedicatedServer\build_linux_server.ps1 -Mode DedicatedServer -EngineRoot "D:\UE_5.9_Source" -Config Shipping
+  powershell -ExecutionPolicy Bypass -File Tools\DedicatedServer\build_linux_server.ps1 -Mode DedicatedServer -EngineRoot "D:\UE_5.9_Source" -Config Development
 #>
 param(
   [ValidateSet('Auto', 'HeadlessGame', 'DedicatedServer')][string]$Mode = 'Auto',
-  [ValidateSet('Shipping', 'Development', 'Test')][string]$Config = 'Shipping',
+  # Default to Development: UE 5.9 Linux Shipping headless builds hang before opening
+  # UDP 7777 and suppress -log stdout diagnostics; Development opens UDP 7777 reliably.
+  [ValidateSet('Shipping', 'Development', 'Test')][string]$Config = 'Development',
   [string]$EngineRoot = '',
   [string]$ArchiveDir = '',
   [string]$TarOutPath = '',
@@ -435,7 +437,13 @@ if (-not $SkipTar) {
   if ($tarParent) { New-Item -ItemType Directory -Force -Path $tarParent | Out-Null }
   if (Test-Path $TarOutPath) { Remove-Item -LiteralPath $TarOutPath -Force }
 
-  & $tarExe.Source -czf $TarOutPath --exclude='*.debug' --exclude='KachiWarsUE/Saved' -C $stagedSubDir .
+  & $tarExe.Source -czf $TarOutPath `
+    --exclude='*.debug' `
+    --exclude='*.sym' `
+    --exclude='KachiWarsUE/Saved' `
+    --exclude='Engine/Content/SlateDebug' `
+    --exclude='*libVkLayer_*.so*' `
+    -C $stagedSubDir .
   if ($LASTEXITCODE -ne 0) {
     throw "tar.exe failed with exit code $LASTEXITCODE while creating $TarOutPath"
   }

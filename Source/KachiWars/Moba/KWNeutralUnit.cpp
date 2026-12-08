@@ -22,7 +22,10 @@
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/App.h"
+#include "Misc/CommandLine.h"
 #include "Misc/PackageName.h"
+#include "Misc/Parse.h"
 #include "TimerManager.h"
 #include "Engine/World.h"
 #include "Net/UnrealNetwork.h"
@@ -30,6 +33,14 @@
 
 namespace
 {
+	bool IsHeadlessNeutralServer(const AActor* Actor)
+	{
+		return !Actor
+			|| Actor->GetNetMode() == NM_DedicatedServer
+			|| !FApp::CanEverRender()
+			|| FParse::Param(FCommandLine::Get(), TEXT("KWDedicatedServer"));
+	}
+
 	const TCHAR* MonsterFolder = TEXT("/Game/KachiWars/Characters/GpuMonster");
 	const TCHAR* MonsterMesh = TEXT("/Game/KachiWars/Characters/GpuMonster/SKM_GpuMonster.SKM_GpuMonster");
 	const TCHAR* MonsterAnim = TEXT("/Game/KachiWars/Characters/GpuMonster/ABP_GpuMonster.ABP_GpuMonster_C");
@@ -182,7 +193,7 @@ void AKWNeutralUnit::BeginPlay()
 void AKWNeutralUnit::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (GetNetMode() != NM_DedicatedServer && IsBluMonster() && !bDead && !bPooled)
+	if (!IsHeadlessNeutralServer(this) && IsBluMonster() && !bDead && !bPooled)
 	{
 		UpdateBluVisualPose(DeltaSeconds);
 	}
@@ -436,7 +447,7 @@ void AKWNeutralUnit::ApplyCustomMeshVisual()
 			FallbackHeadSphere->SetVisibility(true, false);
 		}
 
-		if (GetNetMode() != NM_DedicatedServer)
+		if (!IsHeadlessNeutralServer(this))
 		{
 			UMaterialInterface* BaseMat = nullptr;
 			const FString GlowPath(TEXT("/Game/KachiWars/Environment/Materials/M_KW_Glow.M_KW_Glow"));
@@ -481,7 +492,7 @@ void AKWNeutralUnit::ApplyCustomMeshVisual()
 
 void AKWNeutralUnit::MulticastBluAttackLunge_Implementation(bool bHeavyLunge)
 {
-	if (GetNetMode() == NM_DedicatedServer)
+	if (IsHeadlessNeutralServer(this))
 	{
 		return;
 	}

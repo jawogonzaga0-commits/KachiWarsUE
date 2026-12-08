@@ -25,6 +25,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Containers/Ticker.h"
+#include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ScopeExit.h"
 #include "SceneView.h"
@@ -102,6 +103,13 @@ AKWHUD::AKWHUD()
 void AKWHUD::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// Skip all client HUD texture loads, menu notifications, Slate widget creation, and PreMatch loading ticks on headless dedicated hosts
+	if (IsRunningDedicatedServer() || !FApp::CanEverRender() || FParse::Param(FCommandLine::Get(), TEXT("KWDedicatedServer")))
+	{
+		SetActorTickEnabled(false);
+		return;
+	}
 
 	Popups.SetNum(96);
 	Feed.Reserve(20);
@@ -407,6 +415,10 @@ double AKWHUD::Now() const
 void AKWHUD::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (IsRunningDedicatedServer() || !FApp::CanEverRender() || FParse::Param(FCommandLine::Get(), TEXT("KWDedicatedServer")))
+	{
+		return;
+	}
 	if (!bMenuSynced)
 	{
 		if (const AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)

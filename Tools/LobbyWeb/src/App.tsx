@@ -32,6 +32,7 @@ import {
   pollMatchmakingStatus,
   readPostGameSummary,
   readQueueCount,
+  requestRoomJoinToken,
   saveAuthSession,
   saveFavoriteHero,
   selectHeroApi,
@@ -754,22 +755,61 @@ export const App: React.FC = () => {
     });
   };
 
-  const handleJoinCustomRoom = (room: CustomRoom, spectator: boolean) => {
+  const handleJoinCustomRoom = async (room: CustomRoom, spectator: boolean) => {
     if (!user) return;
+    let matchId = room.roomId || `room_${Date.now()}`;
+    let matchToken = '';
+    let connectEndpoint = room.connectEndpoint || 'LOCAL_PRACTICE';
+    let mapName = room.mapName || 'L_Arena';
+    let heroId = favoriteHeroId;
+    let team = 0;
+    let teamSize = room.teamSize ?? 5;
+    let killLimit = room.killLimit ?? 30;
+    let fillBots = true;
+
+    if (room.roomId && room.connectEndpoint) {
+      try {
+        const res = await requestRoomJoinToken(token, room.roomId, {
+          playerId: user.playerId,
+          playerName: user.username,
+          heroId: favoriteHeroId,
+          spectator,
+        });
+        matchId = res.matchId || matchId;
+        matchToken = res.matchToken || '';
+        connectEndpoint = res.connectEndpoint || connectEndpoint;
+        mapName = res.mapName || mapName;
+        heroId = res.heroId || heroId;
+        team = typeof res.team === 'number' ? res.team : team;
+        teamSize = res.teamSize ?? teamSize;
+        killLimit = res.killLimit ?? killLimit;
+        fillBots = res.fillBots ?? fillBots;
+      } catch (err) {
+        if (room.dedicated || room.requireAuthToken) {
+          pushToast(
+            err instanceof Error ? err.message : 'Could not obtain a signed room token. Refreshing rooms...',
+            'error'
+          );
+          void refreshRooms();
+          return;
+        }
+      }
+    }
+
     const payload: MatchHandoffPayload = {
-      matchId: room.roomId || `room_${Date.now()}`,
-      matchToken: '',
-      connectEndpoint: room.connectEndpoint || 'LOCAL_PRACTICE',
-      mapName: room.mapName || 'L_Arena',
-      heroId: favoriteHeroId,
-      team: 0,
+      matchId,
+      matchToken,
+      connectEndpoint,
+      mapName,
+      heroId,
+      team,
       playerId: user.playerId,
       playerName: user.username,
       relayHost: getDefaultRelayHost(),
-      dedicatedAvailable: Boolean(room.connectEndpoint),
-      teamSize: room.teamSize ?? 5,
-      killLimit: room.killLimit ?? 30,
-      fillBots: true,
+      dedicatedAvailable: Boolean(connectEndpoint && connectEndpoint !== 'LOCAL_PRACTICE'),
+      teamSize,
+      killLimit,
+      fillBots,
       spectator,
     };
     triggerMatchHandoff(payload);

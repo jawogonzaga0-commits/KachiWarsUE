@@ -32,8 +32,16 @@ export const MAPS: MapDef[] = [
     name: 'SKYBRIDGE ARAM',
     titleCase: 'Skybridge ARAM',
     subtitle: 'Single-lane high-altitude cyber skybridge with 4 crystal spire towers, center relic, and nonstop siege.',
-    tag: 'NEW · 1-LANE ARAM',
+    tag: '1-LANE ARAM',
     pacing: '10–16 MIN',
+  },
+  {
+    id: 'L_Arena_Tropical',
+    name: 'TROPICAL UNITE ISLAND',
+    titleCase: 'Tropical Unite Island',
+    subtitle: 'Sunlit tropical island arena with wild Blu monsters, Aeos energy orbs, score goals, and 5v5 Unite brawls.',
+    tag: 'NEW · UNITE ISLAND',
+    pacing: '8–12 MIN',
     isNew: true,
   },
 ];
@@ -128,6 +136,9 @@ export function formatMapName(mapName?: string, uppercase = true): string {
   const low = raw.toLowerCase();
   if (low.includes('kachi_arena') || low.includes('kachi-arena')) {
     return uppercase ? 'KACHI ARENA' : 'Kachi Arena';
+  }
+  if (low.includes('tropical') || low.includes('unite')) {
+    return uppercase ? 'TROPICAL UNITE ISLAND' : 'Tropical Unite Island';
   }
   if (low.includes('skybridge')) {
     return uppercase ? 'SKYBRIDGE ARAM' : 'Skybridge ARAM';

@@ -1062,6 +1062,7 @@ function serializeRoom(room, req) {
     protocolVersion: room.protocolVersion,
     isDedicated: room.isDedicated,
     fillBots: room.fillBots,
+    requireAuthToken: Boolean(room.requireAuthToken),
     matchId: room.matchId || null,
     orchestrator: room.orchestrator || null,
     updatedAt: room.updatedAt,
@@ -3319,8 +3320,16 @@ async function handleApiRequest(req, res, urlObj) {
     const winningTeam = clampInt(body.winningTeam, 0, 0, 1);
     const durationSec = clampInt(body.durationSec, 0, 0, 86_400);
     const reason = sanitizeSingleLine(body.reason || 'MatchComplete', 64) || 'MatchComplete';
+    const reportedRoomId = sanitizeRoomId(body.roomId || '');
     const activeRec = activeMatches.get(matchId);
-    const mapName = extractShortMapName(body.mapName || (activeRec && activeRec.mapName) || 'L_Arena');
+    const reportedRoom = reportedRoomId ? rooms.get(reportedRoomId) : null;
+    const mapName = extractShortMapName(
+      body.mapName || (activeRec && activeRec.mapName) || (reportedRoom && reportedRoom.mapName) || 'L_Arena'
+    );
+    const hasRedScore = body.redScore !== undefined && body.redScore !== null && Number.isFinite(Number(body.redScore));
+    const hasBlueScore = body.blueScore !== undefined && body.blueScore !== null && Number.isFinite(Number(body.blueScore));
+    const redScore = hasRedScore ? clampInt(body.redScore, 0, 0, 100_000) : undefined;
+    const blueScore = hasBlueScore ? clampInt(body.blueScore, 0, 0, 100_000) : undefined;
     const playersList = Array.isArray(body.players) ? body.players : [];
     const playedAt = Date.now();
 
@@ -3376,6 +3385,8 @@ async function handleApiRequest(req, res, urlObj) {
           durationSec,
           mapName,
           reason,
+          ...(hasRedScore ? { redScore } : {}),
+          ...(hasBlueScore ? { blueScore } : {}),
           coinsDelta,
           mmrDelta,
           newMmr: user.mmr,
@@ -3412,6 +3423,18 @@ async function handleApiRequest(req, res, urlObj) {
     }
     store.recordedMatches[matchId] = playedAt;
     activeMatches.delete(matchId);
+    if (reportedRoomId) {
+      openRoomRosters.delete(reportedRoomId);
+    }
+    for (const [rosterKey, rosterRec] of openRoomRosters.entries()) {
+      if (
+        rosterKey === matchId ||
+        (rosterRec &&
+          (rosterRec.matchId === matchId || (reportedRoomId && rosterRec.roomId === reportedRoomId)))
+      ) {
+        openRoomRosters.delete(rosterKey);
+      }
+    }
     saveStoreToDisk();
 
     sendJson(res, 200, {
@@ -3420,6 +3443,8 @@ async function handleApiRequest(req, res, urlObj) {
       winningTeam,
       durationSec,
       mapName,
+      ...(hasRedScore ? { redScore } : {}),
+      ...(hasBlueScore ? { blueScore } : {}),
       updatedPlayers,
     });
     return;
@@ -4181,6 +4206,114 @@ async function handleApiRequest(req, res, urlObj) {
       roomId,
       updatedAt: room.updatedAt,
       room: serializeRoom(room, req),
+    });
+    return;
+  }
+
+  const joinTokenMatch = pathname.match(/^\/api\/rooms\/([^/]+)\/join-token$/);
+  if (method === 'POST' && joinTokenMatch) {
+    const roomId = sanitizeRoomId(decodeURIComponent(joinTokenMatch[1]));
+    if (!roomId) {
+      sendJson(res, 400, { ok: false, error: 'Invalid roomId' });
+      return;
+    }
+
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      sendJson(res, err.statusCode || 400, { ok: false, error: err.message });
+      return;
+    }
+
+    pruneStaleRooms();
+    const room = rooms.get(roomId);
+    if (!room) {
+      sendJson(res, 404, { ok: false, error: 'Room not found', roomId });
+      return;
+    }
+
+    const authUser = getAuthenticatedUser(req, urlObj);
+    const playerId = sanitizeSingleLine(
+      (authUser && authUser.playerId) || body.playerId || '',
+      64
+    );
+    const playerName =
+      sanitizeSingleLine(
+        (authUser && authUser.username) || body.playerName || 'Player',
+        32
+      ) || 'Player';
+    if (!playerId) {
+      sendJson(res, 400, { ok: false, error: 'playerId is required' });
+      return;
+    }
+
+    const spectator = Boolean(body.spectator);
+    const existingRoster = openRoomRosters.get(room.roomId);
+    const existingMember =
+      existingRoster && Array.isArray(existingRoster.players)
+        ? existingRoster.players.find((p) => p.playerId === playerId && !p.isBot && !p.abandoned)
+        : null;
+
+    const requestedHero = body.heroId || body.classId;
+    const heroId = normalizeHeroId(
+      requestedHero || (existingMember && existingMember.heroId) || 'kachi',
+      'kachi'
+    );
+
+    let team;
+    if (body.team === 0 || body.team === 1 || body.team === '0' || body.team === '1') {
+      team = Number(body.team);
+    } else if (existingMember && (existingMember.team === 0 || existingMember.team === 1)) {
+      team = existingMember.team;
+    } else {
+      const occupied = (Number(room.playerCount) || 0) + roomReservedSlots(room);
+      team = occupied % 2;
+    }
+
+    const signMatchId = String(room.matchId || room.roomId);
+    let matchToken = '';
+    let tokenExpiresAt = null;
+    if (room.isDedicated) {
+      const signed = signMatchToken({
+        matchId: signMatchId,
+        playerId,
+        heroId,
+        team,
+      });
+      matchToken = signed.matchToken;
+      tokenExpiresAt = signed.expUnixSec;
+    }
+
+    if (!spectator) {
+      reserveRoomSlot(room, playerId);
+      rememberOpenRoomPlayer(room, {
+        playerId,
+        playerName,
+        heroId,
+        team,
+        signMatchId,
+      });
+    }
+
+    const serialized = serializeRoom(room, req);
+    sendJson(res, 200, {
+      ok: true,
+      matchId: signMatchId,
+      matchToken,
+      tokenExpiresAt,
+      roomId: room.roomId,
+      roomName: room.roomName,
+      connectEndpoint: room.connectEndpoint,
+      wsRelayUrl: serialized.wsRelayUrl,
+      mapName: room.mapName,
+      heroId,
+      team,
+      teamSize: room.teamSize,
+      killLimit: room.killLimit,
+      fillBots: room.fillBots,
+      dedicatedAvailable: Boolean(room.isDedicated),
+      spectator,
     });
     return;
   }

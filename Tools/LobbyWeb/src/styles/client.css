@@ -1095,6 +1095,10 @@ select {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+.kw-map-cards.kw-mode-cards-4 .kw-map-card-arena {
+  grid-column: 1 / -1;
+}
+
 .kw-map-card {
   position: relative;
   text-align: left;
