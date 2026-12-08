@@ -24,6 +24,9 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FKWOnMatchEnd, int32, WinningTeam, 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FKWOnSkillCast, AKWHeroCharacter*, Hero, EKWSkillSlot, Slot);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FKWOnToast, const FText&, Message);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FKWOnMatchChat, const FKWMatchChatMessage&, Message);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_FiveParams(FKWOnUniteScore, uint8, Team, int32, Points, bool, bDoubled, const FString&, ScorerName, FVector, GoalLoc);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FKWOnGoalBroken, uint8, GoalTeam, int32, Tier, FName, Lane, FVector, GoalLoc);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FKWOnFinalStretch);
 
 UCLASS()
 class KACHIWARS_API UKWEventsSubsystem : public UWorldSubsystem
@@ -53,6 +56,12 @@ public:
 	UPROPERTY(BlueprintAssignable) FKWOnSkillCast OnSkillCast;
 	UPROPERTY(BlueprintAssignable) FKWOnToast OnToast;
 	UPROPERTY(BlueprintAssignable) FKWOnMatchChat OnMatchChat;
+	/** Unite mode: hero dunked Aeos energy into a Goal Zone. */
+	UPROPERTY(BlueprintAssignable) FKWOnUniteScore OnUniteScore;
+	/** Unite mode: a Goal Zone reached 0 remaining points and broke. */
+	UPROPERTY(BlueprintAssignable) FKWOnGoalBroken OnGoalBroken;
+	/** Unite mode: Final Stretch (last 2 minutes, 2x scoring) started. */
+	UPROPERTY(BlueprintAssignable) FKWOnFinalStretch OnFinalStretch;
 
 	void Toast(const FText& Message) { OnToast.Broadcast(Message); }
 	/** Broadcast damage/heal popup locally and relay to LAN clients when running on a listen/dedicated server. */

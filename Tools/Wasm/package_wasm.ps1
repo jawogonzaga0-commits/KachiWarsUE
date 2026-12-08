@@ -195,7 +195,7 @@ $uatArgs = @(
   '-noP4',
   '-platform=Wasm',
   "-clientconfig=$Config",
-  '-map=/Game/KachiWars/Maps/L_Arena+/Game/KachiWars/Maps/L_Arena_3Lane+/Game/KachiWars/Maps/L_Arena_Skybridge',
+  '-map=/Game/KachiWars/Maps/L_Arena+/Game/KachiWars/Maps/L_Arena_3Lane+/Game/KachiWars/Maps/L_Arena_Skybridge+/Game/KachiWars/Maps/L_Arena_Tropical',
   '-skipbuild',
   ($(if ($SkipCook) { '-skipcook' } else { '-cook' })),
   '-stage',

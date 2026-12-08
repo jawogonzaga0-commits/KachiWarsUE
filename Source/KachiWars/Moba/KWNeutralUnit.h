@@ -14,6 +14,8 @@
 
 class UNiagaraComponent;
 class UAnimInstance;
+class UStaticMeshComponent;
+class UMaterialInstanceDynamic;
 struct FBranchingPointNotifyPayload;
 
 UCLASS(Blueprintable, BlueprintType)
@@ -30,7 +32,14 @@ public:
 	/** Skeletal visual (GPU monster mesh by default) scaled to HeightCm and tinted. */
 	void SetupNeutralVisual(float HeightCm, const FLinearColor& Tint, float CapsuleRadius, float CapsuleHalfHeight);
 
+	/** Configure this neutral unit as a Pokémon UNITE Tropical Arena Blu 3D Monster (loads UStaticMesh dynamically on Server & Clients,
+	 *  falls back gracefully to tinted primitives if uncooked, grounds neatly on capsule bottom with hover/bob + attack lunge). */
+	UFUNCTION(BlueprintCallable, Category = "KW|Unite")
+	void ConfigureBluMonster(const FText& InName, const FString& MeshAssetPath, float InScale, float InHp, float InAtk, float InArmor,
+		float InGold, float InXp, int32 InEnergyDrop, EKWUniteObjKind InObjKind, bool bInIsBoss);
+
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 	virtual void Die(AKWUnitBase* Killer) override;
 	virtual void OnDamaged(const FKWDamageEvent& Event) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -49,6 +58,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|Neutral") bool IsBoss() const { return bBoss; }
 	UFUNCTION(BlueprintCallable, Category = "KW|Neutral") FName GetCampId() const { return CampId; }
 	UFUNCTION(BlueprintCallable, Category = "KW|Neutral") int32 GetTier() const { return Tier; }
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unite") int32 GetEnergyDropCount() const { return EnergyDropCount; }
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unite") EKWUniteObjKind GetUniteObjKind() const { return UniteObjKind; }
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unite") FName GetCampLane() const { return CampLane; }
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unite") bool IsBluMonster() const { return bBluMonsterMode || !CustomMeshAssetPath.IsEmpty(); }
 	FVector GetMouthLocation() const;
 
 	UPROPERTY(Replicated, EditAnywhere, BlueprintReadWrite, Category = "KW|Neutral") FName CampId;
@@ -72,15 +85,49 @@ public:
 	/** Fraction of max HP regenerated per second while walking home. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "KW|Neutral") float LeashRegenPct = 0.08f;
 	UPROPERTY(ReplicatedUsing = OnRep_NeutralVisual, EditAnywhere, BlueprintReadWrite, Category = "KW|Neutral") FLinearColor CreepTint = FLinearColor(0.2f, 0.9f, 0.4f);
+
+	// ---- Pokémon UNITE / Blu's Monsters replicated properties ----
+	UPROPERTY(ReplicatedUsing = OnRep_CustomMesh, EditAnywhere, BlueprintReadWrite, Category = "KW|Unite") FString CustomMeshAssetPath;
+	UPROPERTY(ReplicatedUsing = OnRep_CustomMesh, EditAnywhere, BlueprintReadWrite, Category = "KW|Unite") float CustomMeshScale = 1.f;
+	UPROPERTY(Replicated, EditAnywhere, BlueprintReadWrite, Category = "KW|Unite") int32 EnergyDropCount = 4;
+	UPROPERTY(Replicated, EditAnywhere, BlueprintReadWrite, Category = "KW|Unite") EKWUniteObjKind UniteObjKind = EKWUniteObjKind::Wild;
+	UPROPERTY(Replicated, EditAnywhere, BlueprintReadWrite, Category = "KW|Unite") FName CampLane = NAME_None;
+
 	/** Real seconds after death before the director removes the corpse. */
 	double DiedAt = 0.0;
 
 protected:
 	virtual void ApplyTint(const FLinearColor& Tint) override;
 	virtual void ApplyReplicatedVisual();
+	virtual void OnRep_Dead() override;
 	virtual const TCHAR* GetAnimFolder() const;
 	virtual const TCHAR* GetAnimPrefix() const;
 	UFUNCTION() void OnRep_NeutralVisual();
+	UFUNCTION() void OnRep_CustomMesh();
+	UFUNCTION(NetMulticast, Unreliable) void MulticastBluAttackLunge(bool bHeavyLunge);
+	void ApplyCustomMeshVisual();
+	void UpdateBluVisualPose(float DeltaSeconds);
+	void ApplyBluDeathPose(bool bDeadPose);
+	float ComputeBluTargetHeightCm() const;
+
+	UPROPERTY(VisibleAnywhere, Category = "KW|Unite") TObjectPtr<UStaticMeshComponent> BluMonsterMesh;
+	UPROPERTY(VisibleAnywhere, Category = "KW|Unite") TObjectPtr<UStaticMeshComponent> FallbackBodySphere;
+	UPROPERTY(VisibleAnywhere, Category = "KW|Unite") TObjectPtr<UStaticMeshComponent> FallbackHeadSphere;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> FallbackBodyMid;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> FallbackHeadMid;
+	UPROPERTY(ReplicatedUsing = OnRep_CustomMesh) bool bBluMonsterMode = false;
+	FVector BluMeshBaseRelLoc = FVector::ZeroVector;
+	FRotator BluMeshBaseRelRot = FRotator::ZeroRotator;
+	FVector BluMeshBaseRelScale = FVector::OneVector;
+	FVector FallbackBodyBaseLoc = FVector::ZeroVector;
+	FVector FallbackHeadBaseLoc = FVector::ZeroVector;
+	float BluAnimPhase = 0.f;
+	float BluLungeElapsed = 0.f;
+	float BluLungeDuration = 0.36f;
+	bool bBluLungeActive = false;
+	bool bBluLungeHeavy = false;
+	bool bHasLoadedBluMesh = false;
+
 	UPROPERTY(ReplicatedUsing = OnRep_NeutralVisual) float RepVisualHeight = 0.f;
 	UPROPERTY(ReplicatedUsing = OnRep_NeutralVisual) float RepCapsuleRadius = 48.f;
 	UPROPERTY(ReplicatedUsing = OnRep_NeutralVisual) float RepCapsuleHalfHeight = 75.f;

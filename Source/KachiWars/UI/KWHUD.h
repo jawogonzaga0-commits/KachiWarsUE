@@ -90,6 +90,8 @@ protected:
 	UFUNCTION() void HandleLevelUp(AKWHeroCharacter* Hero, int32 NewLevel);
 	UFUNCTION() void HandleHeroDied(AKWHeroCharacter* Hero, float RespawnSeconds);
 	UFUNCTION() void HandleMatchChat(const FKWMatchChatMessage& Message);
+	UFUNCTION() void HandleUniteScore(uint8 Team, int32 Points, bool bDoubled, const FString& ScorerName, FVector GoalLoc);
+	UFUNCTION() void HandleGoalBroken(uint8 GoalTeam, int32 Tier, FName Lane, FVector GoalLoc);
 	void BindEvents();
 
 	// ---- painting (KWHudPaint_*.cpp) ----
@@ -283,8 +285,10 @@ protected:
 	int32 MenuAttrFilter = 0; // 0 = All, 1 = STR, 2 = AGI, 3 = INT
 	int32 MenuKillLimit = 50;
 	int32 MenuTeamSize = 4;
-	int32 MenuMapIndex = 0; // 0 = Classic Coliseum (L_Arena), 1 = 3-Lane Cyber Rift (L_Arena_3Lane), 2 = Skybridge ARAM (L_Arena_Skybridge), 3 = Kachi Arena (solo tab only; opens Blu's arena)
-	static constexpr int32 MenuMapKachiArena = 3;
+	int32 MenuMapIndex = 0; // 0 = Classic Coliseum (L_Arena), 1 = 3-Lane Cyber Rift (L_Arena_3Lane), 2 = Skybridge ARAM (L_Arena_Skybridge), 3 = Tropical Unite (L_Arena_Tropical), 4 = Kachi Arena (solo tab only; opens Blu's arena)
+	static constexpr int32 MenuMapTropical = 3;
+	static constexpr int32 MenuMapKachiArena = 4;
+	bool bForceMenuMapTropical = false; // -KWUIShow=menu_map_tropical (screenshot QA)
 	bool bForceMenuMapArena = false; // -KWUIShow=menu_map_arena (screenshot QA)
 	EKWAiDifficulty MenuAiDifficulty = EKWAiDifficulty::Normal;
 	bool MenuFillBots = true;
@@ -334,7 +338,9 @@ protected:
 	FName HeroSelectPreviewClass = NAME_None;
 	double LastHeroClickTime = -100.0;
 	FName LastHeroClickId = NAME_None;
-	int32 ShopTab = 0; // 0=STR, 1=AGI, 2=INT, 3=Core, 4=Fusions, 5=Consumables, 6=SecretTier
+	int32 ShopTab = 0; // 0=ALL, 1=CORE*, 2=T1, 3=T2, 4=T3, 5=T4, 6=T5, 7=T6, 8=USE
+	int32 ShopScrollRow = 0;
+	int32 ShopMaxScrollRow = 0;
 	bool bShopTabAutoPicked = false;
 	int32 ShopHover = INDEX_NONE;
 	FVector2f MouseRef = FVector2f::ZeroVector;
@@ -356,6 +362,11 @@ protected:
 	FBox2f ShopInvSlotRects[6];
 	FBox2f InventorySlotRects[6];
 	FBox2f ShopCloseRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f ShopScrollUpRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f ShopScrollDownRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f UniteScorePromptRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f UniteEnergyGaugeRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f JumpPadBtnRects[3];
 	FBox2f HeroCardRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f BuildGuidePanelRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f BuildGuideCloseRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
@@ -447,7 +458,7 @@ protected:
 	FBox2f MenuTeamRects[5];
 	FBox2f MenuKillRects[4];
 	FBox2f MenuDiffRects[4];
-	FBox2f MenuMapRects[4];
+	FBox2f MenuMapRects[5];
 	FBox2f MenuAttrFilterRects[4];
 	TArray<FBox2f> MenuClassRects;
 	TArray<FName> MenuClassIds;
@@ -498,11 +509,14 @@ protected:
 	FBox2f HeroLeaveRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	/** True while the boss context bar is shown under the top bar (banners / toasts move down). */
 	bool bContextBar = false;
+	/** True while Unite Final Stretch 2x banner pill is shown under the top bar. */
+	bool bFinalStretchBanner = false;
 
 	// ---- arena (minimap) ----
 	bool bArenaGathered = false;
 	bool bIsThreeLaneMap = false;
 	bool bIsSkybridgeMap = false;
+	bool bIsTropicalMap = false;
 	FBox2D ArenaBounds = FBox2D(FVector2D(-5500.0, -4000.0), FVector2D(5500.0, 4000.0));
 	struct FMapMarker { FVector2D P; uint8 Type = 0; FLinearColor Color; };
 	TArray<FMapMarker> MapMarkers;

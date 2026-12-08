@@ -35,7 +35,7 @@ param(
   [string]$EngineRoot = '',
   [string]$ArchiveDir = '',
   [string]$TarOutPath = '',
-  [string]$Maps = '/Game/KachiWars/Maps/L_Arena+/Game/KachiWars/Maps/L_Arena_3Lane+/Game/KachiWars/Maps/L_Arena_Skybridge',
+  [string]$Maps = '/Game/KachiWars/Maps/L_Arena+/Game/KachiWars/Maps/L_Arena_3Lane+/Game/KachiWars/Maps/L_Arena_Skybridge+/Game/KachiWars/Maps/L_Arena_Tropical',
   [switch]$HeadlessGame,
   [switch]$SkipSdkCheck,
   [switch]$SkipCook,

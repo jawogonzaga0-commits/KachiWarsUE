@@ -12,6 +12,7 @@ class UKWItemComponent;
 class UKWClassEquipmentComponent;
 class UNiagaraComponent;
 class AKWHeroAIController;
+class AKWGoalZone;
 
 UCLASS()
 class KACHIWARS_API AKWHeroCharacter : public AKWUnitBase
@@ -84,6 +85,32 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetSecondsSinceHeroDamage() const;
 	/** Rough net worth (gold + item value), for bots / scoreboards. */
 	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetNetWorth() const;
+
+	// ---------------- Pokémon UNITE scoring, energy & jump pad queries ----------------
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unite") int32 GetCarriedEnergy() const { return CarriedEnergy; }
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unite") int32 GetMaxEnergyCapacity() const { return MaxEnergyCapacity; }
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unite") bool IsScoring() const { return bIsScoring; }
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unite") float GetScoreChannelProgress() const { return ScoreChannelProgress; }
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unite") float GetScoreChannelDuration() const { return ScoreChannelDuration; }
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unite") AKWGoalZone* GetScoringGoal() const { return ScoringGoal.Get(); }
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unite") bool IsOnJumpPad() const { return bOnJumpPad; }
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unite") bool IsJumpingFromPad() const { return bIsJumpingFromPad; }
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unite") float GetJumpPadCooldownRemaining() const { return JumpPadCooldownRemaining; }
+	/** Checks if hero is inside an active enemy Goal Zone and enforces unlock chain (T1 -> T2 same lane -> Base after any T2). */
+	AKWGoalZone* FindScorableEnemyGoal(FText* OutBlocker = nullptr) const;
+
+	// ---------------- Pokémon UNITE scoring, energy & jump pad commands ----------------
+	/** Authority: add Aeos Energy clamped to MaxEnergyCapacity; returns actual energy added. */
+	UFUNCTION(BlueprintCallable, Category = "KW|Unite") int32 AddCarriedEnergy(int32 Amount);
+	/** Authority: drop half of CarriedEnergy (min 2 if > 0) as AKWEnergyOrbs on death in Unite mode. Returns dropped amount. */
+	UFUNCTION(BlueprintCallable, Category = "KW|Unite") int32 DropHalfEnergyOnDeath();
+	/** Authority: begin vulnerable channel-to-score inside an unlocked enemy Goal Zone. */
+	UFUNCTION(BlueprintCallable, Category = "KW|Unite") bool StartScoreChannel();
+	/** Authority: abort an active score channel (shows interruption toast if interrupted by enemy damage). */
+	UFUNCTION(BlueprintCallable, Category = "KW|Unite") void CancelScoreChannel(bool bInterruptedByDamage = false);
+	/** Authority: launch hero along a 0.95s high-arc parabolic jump pad trajectory with landing stun/knockback. */
+	UFUNCTION(BlueprintCallable, Category = "KW|Unite") bool LaunchFromJumpPad(const FVector& TargetWorldLoc);
+	void SetOnJumpPad(bool bInOnPad);
 
 	// ---------------- commands ----------------
 	/** Cast Q..F / FlashStep / Guard / Recall / LimitBurst at a world point (+ optional unit). Auto-learns an unlearned skill if a point is available. */
@@ -163,6 +190,10 @@ protected:
 	void GrantAbilities();
 	void LevelUp();
 	void UpdateBuffs(float DeltaSeconds);
+	void UpdateUniteSystems(float DeltaSeconds);
+	void UpdateJumpPadArc(float DeltaSeconds);
+	void CompleteScoreChannel();
+	void NotifyOwnerToast(const FText& Message) const;
 	void ApplyClientClassVisuals();
 	UFUNCTION() void OnRep_ClassId();
 	UFUNCTION() void OnRep_CombatStats();
@@ -222,10 +253,30 @@ protected:
 	float HotRemaining = 0.f;
 	float HotRate = 0.f;
 
+	// ---------------- Pokémon UNITE replicated state ----------------
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Unite") int32 CarriedEnergy = 0;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Unite") int32 MaxEnergyCapacity = 30;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Unite") bool bIsScoring = false;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Unite") float ScoreChannelProgress = 0.f;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Unite") float ScoreChannelDuration = 0.f;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Unite") TObjectPtr<AKWGoalZone> ScoringGoal = nullptr;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Unite") bool bOnJumpPad = false;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Unite") bool bIsJumpingFromPad = false;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Unite") float JumpPadCooldownRemaining = 0.f;
+
+	FVector ScoreChannelStartLoc = FVector::ZeroVector;
+	FVector JumpPadStartLoc = FVector::ZeroVector;
+	FVector JumpPadEndLoc = FVector::ZeroVector;
+	float JumpPadElapsed = 0.f;
+	float JumpPadDuration = 0.95f;
+	float UniteOrbCheckAccum = 0.f;
+	float UniteGoalBuffAccum = 0.f;
+
 	UPROPERTY() TObjectPtr<UNiagaraComponent> HasteVfx;
 	UPROPERTY() TObjectPtr<UNiagaraComponent> DoubleDamageVfx;
 	UPROPERTY() TObjectPtr<UNiagaraComponent> AuraVfx;
 	UPROPERTY() TObjectPtr<UNiagaraComponent> RecallVfx;
+	UPROPERTY() TObjectPtr<UNiagaraComponent> ScoreVfx;
 	UPROPERTY() TObjectPtr<UNiagaraComponent> FountainVfx;
 	UPROPERTY() TObjectPtr<UNiagaraComponent> GuardVfx;
 };

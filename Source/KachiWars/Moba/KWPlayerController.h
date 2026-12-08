@@ -68,8 +68,11 @@ public:
 	void RequestLevelUpSkill(EKWSkillSlot Slot);
 	void RequestBuyItem(FName ItemId);
 	void RequestSellItem(int32 SlotIndex);
+	void RequestUpgradeItemSlot(int32 SlotIndex);
 	void RequestUseItemSlotAt(int32 SlotIndex, bool bHasTarget, const FVector& TargetLocation);
 	void RequestSetAutoAttack(bool bEnabled);
+	void RequestStartScoreChannel();
+	void RequestLaunchJumpPad(int32 LaneIndex);
 
 	UFUNCTION(Server, Reliable) void ServerMoveTo(FVector Destination);
 	UFUNCTION(Server, Unreliable) void ServerMoveToHeld(FVector Destination);
@@ -79,8 +82,11 @@ public:
 	UFUNCTION(Server, Reliable) void ServerLevelUpSkill(EKWSkillSlot Slot);
 	UFUNCTION(Server, Reliable) void ServerBuyItem(FName ItemId);
 	UFUNCTION(Server, Reliable) void ServerSellItem(int32 SlotIndex);
+	UFUNCTION(Server, Reliable) void ServerUpgradeItemSlot(int32 SlotIndex);
 	UFUNCTION(Server, Reliable) void ServerUseItemSlotAt(int32 SlotIndex, bool bHasTarget, FVector TargetLocation);
 	UFUNCTION(Server, Reliable) void ServerSetAutoAttack(bool bEnabled);
+	UFUNCTION(Server, Reliable) void ServerStartScoreChannel();
+	UFUNCTION(Server, Reliable) void ServerLaunchJumpPad(int32 LaneIndex);
 	UFUNCTION(Client, Reliable) void ClientToast(const FText& Message);
 	UFUNCTION(Client, Unreliable) void ClientPlayUiSfx(FName CueId);
 
@@ -192,6 +198,7 @@ protected:
 	void OnAttackMove() { BeginAttackMoveTargeting(); }
 	void OnGuard() { CancelTargeting(); CastAtCursor(EKWSkillSlot::Guard); }
 	void OnRecall() { CancelTargeting(); CastAtCursor(EKWSkillSlot::Recall); }
+	void OnScoreGoal();
 	void OnItem(int32 Index);
 	void OnItem1() { OnItem(0); }
 	void OnItem2() { OnItem(1); }
@@ -215,6 +222,7 @@ protected:
 	UPROPERTY() TObjectPtr<UInputAction> IA_FlashStep;
 	UPROPERTY() TObjectPtr<UInputAction> IA_Guard;
 	UPROPERTY() TObjectPtr<UInputAction> IA_Recall;
+	UPROPERTY() TObjectPtr<UInputAction> IA_ScoreGoal;
 	UPROPERTY() TObjectPtr<UInputAction> IA_Item[6];
 	UPROPERTY() TObjectPtr<UInputAction> IA_AttackMove;
 	UPROPERTY() TObjectPtr<UInputAction> IA_CameraLock;

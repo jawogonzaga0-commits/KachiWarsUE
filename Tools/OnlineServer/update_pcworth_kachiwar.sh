@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Safe, idempotent updater for https://www.pcworth.com/kachiwar/
-# Deploys the UE 5.9 Wasm + WebGPU 3-map Shipping bundle (Classic Coliseum v2 PBR,
-# 3-Lane Cyber Rift, extended Skybridge ARAM with Top/Bottom wings, Fog of War,
-# Stealth Grass + Battle Reveal, and improved browser hosting UX)
+# Deploys the UE 5.9 Wasm + WebGPU 4-map Shipping bundle (Classic Coliseum v2 PBR,
+# 3-Lane Cyber Rift, Skybridge ARAM, and Tropical Unite Island with PC Worth Center Logo,
+# Pokémon UNITE scoring/goals/jump pads/final-2-min 2x, Blu's 3D monsters, and T1-T6 + Core Lv.5 Shop)
 # while STRICTLY PRESERVING PC Worth's SSO files (kw-config.js, kw-account.js) and
 # Rain's customized index.html!
 #
 # Usage:
 #   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar
-#   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar /path/to/KachiWars_Wasm_v1.3.5.zip
+#   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar /path/to/KachiWars_Wasm_v1.3.7.zip
 #   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar <wasm_zip> <arena_zip_url|arena_zip|arena_dist_dir>
 #
 # Kachi Arena (Blu's Three.js client) is deployed next to the Wasm game at <webroot>/arena
@@ -25,7 +25,7 @@
 set -euo pipefail
 
 WEBROOT="${1:-}"
-ZIP_SRC="${2:-https://github.com/jawogonzaga0-commits/KachiWarsUE/releases/download/v1.3.5-wasm/KachiWars_Wasm_v1.3.5.zip}"
+ZIP_SRC="${2:-https://github.com/jawogonzaga0-commits/KachiWarsUE/releases/download/v1.3.7-wasm/KachiWars_Wasm_v1.3.7.zip}"
 ARENA_SRC="${3:-${ARENA_SRC:-}}"
 ARENA_WS_URL_EXPLICIT="${ARENA_WS_URL:+1}"
 ARENA_WS_URL="${ARENA_WS_URL:-wss://game.pcworth.com/kachiwar/arena/ws}"
@@ -238,7 +238,7 @@ EOF
   echo "[arena] Kachi Arena deployed to $ARENA_DIR (WebSocket: see $ARENA_DIR/ka-config.js)"
 fi
 
-echo "[4/4] Done! Updated $WEBROOT with v1.3.5-wasm (Solo Kachi Arena map choice, League-style Skybridge river grass, 50,000 HP Towers, Cross-Play, Holographic Teleport Pads, Live In-Game Chat, Dota-dark Fog of War)."
+echo "[4/4] Done! Updated $WEBROOT with v1.3.7-wasm (Tropical Unite Island + PC Worth Center Logo + Blu 3D Monsters + Unite Scoring/Goals/Jump Pads/2x Final Stretch + T1-T6 & Core Lv.5 Shop + Reconnect + Solo Kachi Arena + Skybridge River Grass + 50k Towers)."
 echo "Note: Remember to purge Cloudflare cache for /kachiwar/wasm-manifest.json, /kachiwar/wasm-cache.json, and /kachiwar/sw.js so browsers load the new build immediately."
 if [[ "$SKIP_ARENA" != "1" ]]; then
   echo "Kachi Arena: also purge /kachiwar/arena/, /kachiwar/arena/index.html and /kachiwar/arena/ka-config.js"

@@ -347,12 +347,40 @@ namespace
 		return ActiveId.ToString();
 	}
 
-	FString ItemTierBadgeLabel(const FKWItemDef& Def, FLinearColor& OutColor)
+	FString ItemTierBadgeLabel(const FKWItemDef& Def, int32 OwnedCoreLevel, int32 CoreMaxLevel, FLinearColor& OutColor)
 	{
-		if (Def.Tier >= 4 || Def.Shop == TEXT("secret"))
+		if (UKWItemData::IsSecretItem(Def))
 		{
 			OutColor = Hex(TEXT("C084FC"));
-			return TEXT("T4 SECRET");
+			return TEXT("SECRET SHOP");
+		}
+		if (UKWItemData::IsCoreItem(Def))
+		{
+			OutColor = Gold;
+			const int32 MaxL = FMath::Max(1, CoreMaxLevel > 0 ? CoreMaxLevel : Def.MaxUpgradeLevel);
+			return OwnedCoreLevel > 0
+				? FString::Printf(TEXT("CORE LV %d/%d"), FMath::Clamp(OwnedCoreLevel, 1, MaxL), MaxL)
+				: FString::Printf(TEXT("CORE LV 1-%d"), MaxL);
+		}
+		if (Def.Tier <= 0 || Def.Shop == TEXT("consumables"))
+		{
+			OutColor = Emerald;
+			return TEXT("SUPPLY");
+		}
+		if (Def.Tier >= 6)
+		{
+			OutColor = Hex(TEXT("A78BFA"));
+			return TEXT("T6 SINGULARITY");
+		}
+		if (Def.Tier == 5)
+		{
+			OutColor = Hex(TEXT("F43F5E"));
+			return TEXT("T5 OMEGA");
+		}
+		if (Def.Tier == 4)
+		{
+			OutColor = Hex(TEXT("FB923C"));
+			return TEXT("T4 EXASCALE");
 		}
 		if (Def.Tier == 3)
 		{
@@ -364,13 +392,55 @@ namespace
 			OutColor = Gold;
 			return TEXT("T2 PC BUILD");
 		}
-		if (Def.Tier <= 0 || Def.Shop == TEXT("consumables"))
-		{
-			OutColor = Emerald;
-			return TEXT("SUPPLY");
-		}
 		OutColor = Cyan;
 		return TEXT("T1 PC PART");
+	}
+
+	FString FormatCoreUpgradeDelta(const FKWItemDef& Def, int32 FromLevel, int32 ToLevel)
+	{
+		const FKWItemStats A = Def.GetStatsAtLevel(FromLevel);
+		const FKWItemStats B = Def.GetStatsAtLevel(ToLevel);
+		TArray<FString> Parts;
+		auto AddInt = [&](float DVal, const TCHAR* Suffix)
+		{
+			const int32 N = FMath::RoundToInt(DVal);
+			if (N > 0) Parts.Add(FString::Printf(TEXT("+%d %s"), N, Suffix));
+		};
+		auto AddPct = [&](float DVal, const TCHAR* Suffix)
+		{
+			const int32 N = FMath::RoundToInt(DVal * 100.f);
+			if (N > 0) Parts.Add(FString::Printf(TEXT("+%d%% %s"), N, Suffix));
+		};
+		AddInt(B.Atk - A.Atk, TEXT("ATK"));
+		AddPct(B.AttackSpeed - A.AttackSpeed, TEXT("AS"));
+		AddInt(B.Armor - A.Armor, TEXT("ARM"));
+		if (B.MoveSpeed - A.MoveSpeed > 0.5f)
+		{
+			Parts.Add(FString::Printf(TEXT("+%.2f SPD"), (B.MoveSpeed - A.MoveSpeed) / 50.f));
+		}
+		AddPct(B.Crit - A.Crit, TEXT("CRIT"));
+		if (B.CritMult - A.CritMult > 0.005f)
+		{
+			Parts.Add(FString::Printf(TEXT("+%.2fx CRIT"), B.CritMult - A.CritMult));
+		}
+		AddPct(B.Cdr - A.Cdr, TEXT("CDR"));
+		AddPct(B.SpellAmp - A.SpellAmp, TEXT("AMP"));
+		AddInt(B.Hp - A.Hp, TEXT("HP"));
+		if (B.HpRegen - A.HpRegen > 0.05f) Parts.Add(FString::Printf(TEXT("+%.1f HP/s"), B.HpRegen - A.HpRegen));
+		AddInt(B.Mp - A.Mp, TEXT("MP"));
+		if (B.MpRegen - A.MpRegen > 0.05f) Parts.Add(FString::Printf(TEXT("+%.1f MP/s"), B.MpRegen - A.MpRegen));
+		AddPct(B.MagicResist - A.MagicResist, TEXT("MR"));
+		AddInt(B.Str - A.Str, TEXT("STR"));
+		AddInt(B.Agi - A.Agi, TEXT("AGI"));
+		AddInt(B.Int - A.Int, TEXT("INT"));
+		const float SpdGain = Def.GetScoreSpeedBonusAtLevel(ToLevel) - Def.GetScoreSpeedBonusAtLevel(FromLevel);
+		AddPct(SpdGain, TEXT("SCORE SPD"));
+		const float CdDrop = Def.GetActiveCooldownAtLevel(FromLevel) - Def.GetActiveCooldownAtLevel(ToLevel);
+		if (CdDrop > 0.05f)
+		{
+			Parts.Add(FString::Printf(TEXT("-%.1fs CD"), CdDrop));
+		}
+		return Parts.Num() > 0 ? FString::Join(Parts, TEXT(" \u00B7 ")) : TEXT("Boosted Core stats");
 	}
 }
 
@@ -522,6 +592,19 @@ void AKWHUD::PaintHeroStatusTooltip(FKWDraw& D, const AKWHeroCharacter* Hero, co
 	if (Hero->IsInFountain())
 	{
 		StatusPills.Add({ TEXT("FOUNTAIN REGEN"), Emerald, White, false });
+	}
+	if (const AKWGameState* UniteGS = GetKWGameState(); UniteGS && UniteGS->IsUniteMode())
+	{
+		const int32 CurE = Hero->GetCarriedEnergy();
+		const int32 MaxE = FMath::Max(1, Hero->GetMaxEnergyCapacity());
+		if (Hero->IsScoring())
+		{
+			StatusPills.Add({ FString::Printf(TEXT("SCORING +%d (%d%%)"), UniteGS->IsFinalTwoMinutes() ? CurE * 2 : CurE, FMath::RoundToInt(Hero->GetScoreChannelProgress() * 100.f)), Gold, Ink, true });
+		}
+		else
+		{
+			StatusPills.Add({ FString::Printf(TEXT("ENERGY %d / %d"), CurE, MaxE), CurE >= MaxE ? Gold : Cyan, CurE >= MaxE ? Ink : White, CurE >= MaxE });
+		}
 	}
 	if (Hero->Streak >= 3)
 	{
@@ -898,8 +981,35 @@ void AKWHUD::PaintUnitStatusTooltip(FKWDraw& D, const AKWUnitBase* Unit, const F
 	}
 	else if (Neutral)
 	{
-		KindTag = FString::Printf(TEXT("NEUTRAL CREEP  \u00B7  TIER %d"), Neutral->GetTier());
-		Accent = Gold;
+		switch (Neutral->GetUniteObjKind())
+		{
+		case EKWUniteObjKind::CenterLegendary:
+			KindTag = TEXT("CENTER LEGENDARY BOSS  \u00B7  WEAKENS ALL ENEMY GOALS");
+			Accent = Gold;
+			break;
+		case EKWUniteObjKind::TopObjective:
+			KindTag = TEXT("TOP OBJECTIVE BOSS  \u00B7  WEAKENS TOP GOAL");
+			Accent = Hex(TEXT("38BDF8"));
+			break;
+		case EKWUniteObjKind::BotObjective:
+			KindTag = TEXT("BOT OBJECTIVE BOSS  \u00B7  TEAM SHIELD & EXP");
+			Accent = Hex(TEXT("FB923C"));
+			break;
+		case EKWUniteObjKind::BuffAttack:
+			KindTag = TEXT("WILD BUFF MONSTER  \u00B7  ATTACK BUFF");
+			Accent = Orange;
+			break;
+		case EKWUniteObjKind::BuffSpeed:
+			KindTag = TEXT("WILD BUFF MONSTER  \u00B7  SPEED BUFF");
+			Accent = Cyan;
+			break;
+		default:
+			KindTag = Neutral->IsBluMonster()
+				? FString::Printf(TEXT("TROPICAL WILD MONSTER  \u00B7  TIER %d"), Neutral->GetTier())
+				: FString::Printf(TEXT("NEUTRAL CREEP  \u00B7  TIER %d"), Neutral->GetTier());
+			Accent = Gold;
+			break;
+		}
 	}
 	else if (Unit->GetKind() == EKWUnitKind::Minion)
 	{
@@ -955,6 +1065,13 @@ void AKWHUD::PaintUnitStatusTooltip(FKWDraw& D, const AKWUnitBase* Unit, const F
 	else if (Unit->GetGoldBounty() > 0.f)
 	{
 		StatCells.Add({ TEXT("BOUNTY"), FString::Printf(TEXT("%s g / %s XP"), *FormatNum(Unit->GetGoldBounty()), *FormatNum(Unit->GetXpBounty())), Gold, Hex(TEXT("FFE27A")) });
+	}
+	if (Neutral && Neutral->GetEnergyDropCount() > 0)
+	{
+		if (const AKWGameState* UniteGS = GetKWGameState(); UniteGS && UniteGS->IsUniteMode())
+		{
+			StatCells.Add({ TEXT("ENERGY DROP"), FString::Printf(TEXT("+%d ORBS"), Neutral->GetEnergyDropCount()), Cyan, Gold });
+		}
 	}
 
 	TArray<FKWTooltipPill> Pills;
@@ -1302,9 +1419,20 @@ void AKWHUD::PaintItemTooltip(FKWDraw& D, const FKWItemDef* Def, const UKWItemCo
 	const int32 BgLayer = BaseL + 8;
 	const int32 ForeLayer = BaseL + 9;
 
+	const bool bIsCore = UKWItemData::IsCoreItem(*Def);
+	const int32 MaxLvl = FMath::Max(1, Def->MaxUpgradeLevel);
+	int32 ResolvedSlot = OwnedSlotIdx;
+	if (ResolvedSlot < 0 && bIsCore && Items)
+	{
+		ResolvedSlot = Items->FindSlot(Def->Id);
+	}
+	const bool bOwnsCore = bIsCore && ResolvedSlot >= 0 && Items != nullptr;
+	const int32 CurLvl = bOwnsCore ? FMath::Clamp(Items->GetSlotLevel(ResolvedSlot), 1, MaxLvl) : 1;
+	const bool bCoreMax = bOwnsCore && CurLvl >= MaxLvl;
+
 	FLinearColor TierCol = Cyan;
-	const FString TierLabel = ItemTierBadgeLabel(*Def, TierCol);
-	const FLinearColor Accent = (Def->Tier >= 2 || Def->Tier <= 0) ? TierCol : Def->Color;
+	const FString TierLabel = ItemTierBadgeLabel(*Def, bOwnsCore ? CurLvl : 0, MaxLvl, TierCol);
+	const FLinearColor Accent = (bIsCore || Def->Tier >= 2 || Def->Tier <= 0) ? TierCol : Def->Color;
 
 	const FSlateFontInfo TitleF = Font(TEXT("Black"), 10.f);
 	const FSlateFontInfo PriceF = Font(TEXT("Black"), 9.4f);
@@ -1315,20 +1443,37 @@ void AKWHUD::PaintItemTooltip(FKWDraw& D, const FKWItemDef* Def, const UKWItemCo
 	const FSlateFontInfo RecipeF = Font(TEXT("Bold"), 7.0f);
 	const FSlateFontInfo HintF = Font(TEXT("Black"), 7.2f);
 
-	const float TipW = 382.f;
+	const float TipW = 392.f;
 	const float Pad = 12.f;
 	const float ContentW = TipW - Pad * 2.f;
 	const float IconS = 46.f;
 
-	// Pricing (live discounted purchase cost when bShowBuyContext && Items)
-	const int32 LiveCost = (bShowBuyContext && Items) ? Items->GetPurchaseCost(Def->Id) : Def->Cost;
-	const bool bDiscounted = bShowBuyContext && Items && Def->IsFusion() && LiveCost < Def->Cost;
-	const bool bAfford = !bShowBuyContext || !Items || (Items->GetGold() + 0.01f >= (float)LiveCost);
-	const FString PriceStr = FormatNum((float)LiveCost) + TEXT(" g");
-	const FString OrigPriceStr = bDiscounted
-		? FString::Printf(TEXT("FULL %s g (-%s)"), *FormatNum((float)Def->Cost), *FormatNum((float)(Def->Cost - LiveCost)))
-		: FString();
-	const float PriceBlockW = FMath::Max(D.Measure(PriceStr, PriceF).X + 18.f,
+	// Pricing (live discounted purchase cost OR live Core upgrade cost when bShowBuyContext && Items)
+	const int32 LiveCost = (bShowBuyContext && Items)
+		? (bOwnsCore ? Items->GetUpgradeSlotCost(ResolvedSlot) : Items->GetPurchaseCost(Def->Id))
+		: (bOwnsCore ? Def->GetTotalInvestedCostAtLevel(CurLvl) : Def->Cost);
+	const bool bDiscounted = bShowBuyContext && Items && !bOwnsCore && Def->IsFusion() && LiveCost < Def->Cost;
+	const bool bShowMaxPrice = bShowBuyContext && bCoreMax;
+	const bool bAfford = bShowMaxPrice || !bShowBuyContext || !Items || (Items->GetGold() + 0.01f >= (float)LiveCost);
+	const FString PriceStr = bShowMaxPrice ? TEXT("\u2605 LV 5 MAX") : (FormatNum((float)LiveCost) + TEXT(" g"));
+	FString OrigPriceStr;
+	if (bShowMaxPrice)
+	{
+		OrigPriceStr = FString::Printf(TEXT("INVESTED %s g"), *FormatNum((float)Def->GetTotalInvestedCostAtLevel(CurLvl)));
+	}
+	else if (bShowBuyContext && bOwnsCore)
+	{
+		OrigPriceStr = FString::Printf(TEXT("UPGRADE LV %d \u2192 %d"), CurLvl, CurLvl + 1);
+	}
+	else if (bDiscounted)
+	{
+		OrigPriceStr = FString::Printf(TEXT("FULL %s g (-%s)"), *FormatNum((float)Def->Cost), *FormatNum((float)(Def->Cost - LiveCost)));
+	}
+	else if (!bShowBuyContext && bOwnsCore && CurLvl > 1)
+	{
+		OrigPriceStr = FString::Printf(TEXT("TOTAL VALUE (LV %d)"), CurLvl);
+	}
+	const float PriceBlockW = FMath::Max(D.Measure(PriceStr, PriceF).X + (bShowMaxPrice ? 6.f : 18.f),
 		OrigPriceStr.IsEmpty() ? 0.f : (D.Measure(OrigPriceStr, BadgeF).X + 4.f));
 
 	// Title wrapped cleanly beside icon and price
@@ -1355,12 +1500,40 @@ void AKWHUD::PaintItemTooltip(FKWDraw& D, const FKWItemDef* Def, const UKWItemCo
 	const float HeaderTextH = TitleLines.Num() * TitleLineH + 20.f;
 	const float HeaderH = FMath::Max(IconS, HeaderTextH);
 
-	// Word-wrapped Stat Breakdown
-	const FString StatsStr = KWItemStatLine(Def->Stats);
+	// Word-wrapped Live Upgraded Stat Breakdown (Core items scale by CurLvl!)
+	const FKWItemStats LiveStats = bIsCore ? Def->GetStatsAtLevel(CurLvl) : Def->Stats;
+	FString StatsStr = KWItemStatLine(LiveStats);
+	const float LiveScoreSpd = Def->GetScoreSpeedBonusAtLevel(CurLvl);
+	if (LiveScoreSpd > 0.001f)
+	{
+		const FString SpdPart = FString::Printf(TEXT("+%d%% Score Spd"), FMath::RoundToInt(LiveScoreSpd * 100.f));
+		StatsStr = StatsStr.IsEmpty() ? SpdPart : (StatsStr + TEXT("  \u00B7  ") + SpdPart);
+	}
 	const TArray<FString> StatLines = WrapTextLines(D, StatsStr, StatF, ContentW);
 	const float StatLineH = MeasureLineHeight(D, StatF, 2.5f);
 
-	// Active Effect Line
+	// Core Lv.1-Lv.5 Upgrade Preview (next-level cost & exact stat gain preview!)
+	FString CorePreviewStr;
+	if (bIsCore && MaxLvl > 1)
+	{
+		if (bCoreMax)
+		{
+			CorePreviewStr = FString::Printf(TEXT("\u2605 MAX CORE LEVEL REACHED (LV %d/%d)  \u00B7  ALL SCALING UNLOCKED"), CurLvl, MaxLvl);
+		}
+		else
+		{
+			const int32 NextLvl = CurLvl + 1;
+			const int32 NextCost = bOwnsCore ? Items->GetUpgradeSlotCost(ResolvedSlot) : Def->GetUpgradeCostFromLevel(CurLvl);
+			const FString GainStr = FormatCoreUpgradeDelta(*Def, CurLvl, NextLvl);
+			CorePreviewStr = bOwnsCore
+				? FString::Printf(TEXT("NEXT LV %d/%d (%s g):  %s"), NextLvl, MaxLvl, *FormatNum((float)NextCost), *GainStr)
+				: FString::Printf(TEXT("CORE UPGRADE LV 1\u2192%d  \u00B7  LV 2 (%s g):  %s"), MaxLvl, *FormatNum((float)NextCost), *GainStr);
+		}
+	}
+	const TArray<FString> CorePreviewLines = WrapTextLines(D, CorePreviewStr, RecipeF, ContentW - 10.f);
+	const float CorePreviewLineH = MeasureLineHeight(D, RecipeF, 2.5f);
+
+	// Active Effect Line (uses level-scaled cooldown for Core actives like Blink Charm)
 	FString ActiveStr;
 	if (!Def->ActiveId.IsNone())
 	{
@@ -1371,9 +1544,10 @@ void AKWHUD::PaintItemTooltip(FKWDraw& D, const FKWItemDef* Def, const UKWItemCo
 			KeyPart = FString::Printf(TEXT(" [%s]"), *FKWUserSettingsData::KeyShortLabel(GetSettingsData().ItemKeys[OwnedSlotIdx]));
 		}
 		FString CdPart;
-		if (Def->ActiveCooldown > 0.f)
+		const float LiveActiveCd = bIsCore ? Def->GetActiveCooldownAtLevel(CurLvl) : Def->ActiveCooldown;
+		if (LiveActiveCd > 0.f)
 		{
-			CdPart = FString::Printf(TEXT("  \u00B7  %.0fs CD"), Def->ActiveCooldown);
+			CdPart = FString::Printf(TEXT("  \u00B7  %.1fs CD"), LiveActiveCd);
 		}
 		if (OwnedSlotIdx >= 0 && Items)
 		{
@@ -1425,17 +1599,16 @@ void AKWHUD::PaintItemTooltip(FKWDraw& D, const FKWItemDef* Def, const UKWItemCo
 	const TArray<FString> RecipeLines = WrapTextLines(D, RecipeStr, RecipeF, ContentW);
 	const float RecipeLineH = MeasureLineHeight(D, RecipeF, 2.5f);
 
-	// Builds Into ("Upgrades to:") for T1/T2 items used in higher-tier fusions
+	// Builds Into ("Upgrades to:") across full T1 -> T6 upgrade trees
 	FString BuildsIntoStr;
-	if (Def->Tier >= 1 && Def->Tier <= 2)
+	if (Def->Tier >= 1 && Def->Tier <= 5)
 	{
 		TArray<FString> Targets;
 		for (const FKWItemDef& Cand : UKWItemData::GetItems())
 		{
 			if (Cand.Components.Contains(Def->Id))
 			{
-				const TCHAR* CandTag = Cand.Tier >= 3 ? TEXT(" (T3)") : TEXT(" (T2)");
-				Targets.Add(Cand.DisplayName.ToString() + CandTag);
+				Targets.Add(FString::Printf(TEXT("%s (%s)"), *Cand.DisplayName.ToString(), *UKWItemData::GetTierLabel(Cand)));
 			}
 		}
 		if (Targets.Num() > 0)
@@ -1450,38 +1623,62 @@ void AKWHUD::PaintItemTooltip(FKWDraw& D, const FKWItemDef* Def, const UKWItemCo
 	FLinearColor FooterCol = Emerald;
 	if (bShowBuyContext && Items)
 	{
-		const FText Blocker = Items->GetBuyBlocker(Def->Id);
-		if (Blocker.IsEmpty())
+		if (bCoreMax)
 		{
-			if (bDiscounted)
+			FooterStr = FString::Printf(TEXT("\u2605 CORE ITEM MAXED AT LV %d/%d"), CurLvl, MaxLvl);
+			FooterCol = Gold;
+		}
+		else if (bOwnsCore)
+		{
+			const FText UpBlocker = Items->GetUpgradeBlocker(ResolvedSlot);
+			if (UpBlocker.IsEmpty())
 			{
-				FooterStr = TEXT("CLICK TO UPGRADE (AUTO-FORGE DISCOUNT APPLIED)");
-				FooterCol = Cyan;
-			}
-			else if (Def->IsFusion())
-			{
-				FooterStr = TEXT("CLICK TO BUILD FUSION");
-				FooterCol = Cyan;
+				FooterStr = FString::Printf(TEXT("CLICK TO UPGRADE CORE TO LV %d (-%s g)"), CurLvl + 1, *FormatNum((float)LiveCost));
+				FooterCol = Gold;
 			}
 			else
 			{
-				FooterStr = TEXT("CLICK TO PURCHASE");
-				FooterCol = Emerald;
+				FooterStr = UpBlocker.ToString().ToUpper();
+				FooterCol = Hex(TEXT("FF8A8D"));
 			}
 		}
 		else
 		{
-			FooterStr = Blocker.ToString().ToUpper();
-			FooterCol = FooterStr.Contains(TEXT("SECRET")) ? Hex(TEXT("C084FC")) : Hex(TEXT("FF8A8D"));
+			const FText Blocker = Items->GetBuyBlocker(Def->Id);
+			if (Blocker.IsEmpty())
+			{
+				if (bDiscounted)
+				{
+					FooterStr = TEXT("CLICK TO UPGRADE (AUTO-FORGE DISCOUNT APPLIED)");
+					FooterCol = Cyan;
+				}
+				else if (Def->IsFusion())
+				{
+					FooterStr = TEXT("CLICK TO BUILD FUSION");
+					FooterCol = Cyan;
+				}
+				else
+				{
+					FooterStr = TEXT("CLICK TO PURCHASE");
+					FooterCol = Emerald;
+				}
+			}
+			else
+			{
+				FooterStr = Blocker.ToString().ToUpper();
+				FooterCol = FooterStr.Contains(TEXT("SECRET")) ? Hex(TEXT("C084FC")) : Hex(TEXT("FF8A8D"));
+			}
 		}
 	}
-	else if (OwnedSlotIdx >= 0 && !IsSpectating())
+	else if (OwnedSlotIdx >= 0 && OwnerName.IsEmpty() && !IsSpectating())
 	{
 		const int32 Refund = Items ? Items->GetSellValue(OwnedSlotIdx) : FMath::RoundToInt(Def->Cost * UKWItemData::SellRefund);
 		const bool bInRange = Items && Items->IsInShopRange();
 		if (bInRange)
 		{
-			FooterStr = FString::Printf(TEXT("RIGHT-CLICK TO SELL (+%s g \u00B7 70%%)"), *FormatNum((float)Refund));
+			FooterStr = (bOwnsCore && !bCoreMax)
+				? FString::Printf(TEXT("OPEN SHOP (N) TO UPGRADE LV %d\u2192%d  \u00B7  RMB SELL (+%s g)"), CurLvl, CurLvl + 1, *FormatNum((float)Refund))
+				: FString::Printf(TEXT("RIGHT-CLICK TO SELL (+%s g \u00B7 70%%)"), *FormatNum((float)Refund));
 			FooterCol = Gold;
 		}
 		else
@@ -1495,12 +1692,13 @@ void AKWHUD::PaintItemTooltip(FKWDraw& D, const FKWItemDef* Def, const UKWItemCo
 
 	// Compute total height dynamically
 	float BodyH = 0.f;
-	if (StatLines.Num() > 0)       BodyH += StatLines.Num() * StatLineH + 5.f;
-	if (ActiveLines.Num() > 0)     BodyH += ActiveLines.Num() * ActiveLineH + 5.f;
-	if (DescLines.Num() > 0)       BodyH += DescLines.Num() * DescLineH + 5.f;
-	if (RecipeLines.Num() > 0)     BodyH += RecipeLines.Num() * RecipeLineH + 4.f;
-	if (BuildsIntoLines.Num() > 0) BodyH += BuildsIntoLines.Num() * RecipeLineH + 4.f;
-	if (FooterLines.Num() > 0)     BodyH += 7.f + FooterLines.Num() * FooterLineH;
+	if (StatLines.Num() > 0)        BodyH += StatLines.Num() * StatLineH + 5.f;
+	if (CorePreviewLines.Num() > 0) BodyH += CorePreviewLines.Num() * CorePreviewLineH + 12.f;
+	if (ActiveLines.Num() > 0)      BodyH += ActiveLines.Num() * ActiveLineH + 5.f;
+	if (DescLines.Num() > 0)        BodyH += DescLines.Num() * DescLineH + 5.f;
+	if (RecipeLines.Num() > 0)      BodyH += RecipeLines.Num() * RecipeLineH + 4.f;
+	if (BuildsIntoLines.Num() > 0)  BodyH += BuildsIntoLines.Num() * RecipeLineH + 4.f;
+	if (FooterLines.Num() > 0)      BodyH += 7.f + FooterLines.Num() * FooterLineH;
 
 	const float TipH = Pad + HeaderH + 10.f + BodyH + Pad;
 	const FVector2f Pos = PlaceTooltip(D.Size, AnchorRect, MouseRef, TipW, TipH, true, bPreferRight);
@@ -1526,13 +1724,16 @@ void AKWHUD::PaintItemTooltip(FKWDraw& D, const FKWItemDef* Def, const UKWItemCo
 		D.TextV(Sym, X + Pad + IconS * 0.5f, CurY + IconS * 0.5f, Font(TEXT("Black"), 9.5f, 1.f), White, EAlign::Center);
 	}
 
-	// Right-aligned Gold Price (+ original price if discounted)
-	const FLinearColor PriceCol = bAfford ? (bDiscounted ? Cyan : Gold) : Hex(TEXT("FF6B78"));
+	// Right-aligned Gold Price (+ original / upgrade subtitle)
+	const FLinearColor PriceCol = bShowMaxPrice ? Gold : (bAfford ? (bDiscounted ? Cyan : Gold) : Hex(TEXT("FF6B78")));
 	const FVector2f PriceSz = D.Text(PriceStr, X + TipW - Pad, CurY + 1.f, PriceF, PriceCol, EAlign::Right);
-	DrawGoldCoin(D, FVector2f(X + TipW - Pad - PriceSz.X - 9.f, CurY + 8.5f), 5.f);
+	if (!bShowMaxPrice)
+	{
+		DrawGoldCoin(D, FVector2f(X + TipW - Pad - PriceSz.X - 9.f, CurY + 8.5f), 5.f);
+	}
 	if (!OrigPriceStr.IsEmpty())
 	{
-		D.Text(OrigPriceStr, X + TipW - Pad, CurY + 18.f, BadgeF, Emerald, EAlign::Right);
+		D.Text(OrigPriceStr, X + TipW - Pad, CurY + 18.f, BadgeF, bOwnsCore ? Gold : Emerald, EAlign::Right);
 	}
 
 	// Title lines
@@ -1582,6 +1783,22 @@ void AKWHUD::PaintItemTooltip(FKWDraw& D, const FKWItemDef* Def, const UKWItemCo
 			CurY += StatLineH;
 		}
 		CurY += 5.f;
+	}
+	if (CorePreviewLines.Num() > 0)
+	{
+		const float BoxH = CorePreviewLines.Num() * CorePreviewLineH + 6.f;
+		D.L = BgLayer;
+		D.Chamfer(X + Pad, CurY, ContentW, BoxH, 4.f, 2.f, 4.f, 2.f, bCoreMax ? Hex(TEXT("3B2A06"), 0.85f) : Hex(TEXT("261D06"), 0.82f));
+		D.Rect(X + Pad, CurY + 2.f, 2.5f, BoxH - 4.f, Gold);
+		D.L = ForeLayer;
+		D.ChamferStroke(X + Pad, CurY, ContentW, BoxH, 4.f, 2.f, 4.f, 2.f, WithA(Gold, 0.72f), 1.f);
+		float Py = CurY + 3.f;
+		for (const FString& Line : CorePreviewLines)
+		{
+			D.Text(Line, X + Pad + 6.f, Py, RecipeF, bCoreMax ? Hex(TEXT("FFE27A")) : Gold);
+			Py += CorePreviewLineH;
+		}
+		CurY += BoxH + 6.f;
 	}
 	if (ActiveLines.Num() > 0)
 	{

@@ -18,6 +18,7 @@ class AKWTeleportPad;
 class AKWWorldBoss;
 class AKWHeroCharacter;
 class AKWUnitBase;
+class AKWGoalZone;
 class UStaticMeshComponent;
 class UNiagaraComponent;
 class UPointLightComponent;
@@ -56,6 +57,13 @@ struct KACHIWARS_API FKWCampState
 	UPROPERTY() TArray<TObjectPtr<AKWNeutralUnit>> Pool;
 	double RespawnAt = 0.0;
 	FName CreepName;
+	/** Pokémon UNITE Blu's 3D Monster camp configuration (used on L_Arena_Tropical). */
+	UPROPERTY(BlueprintReadOnly) bool bBluMonster = false;
+	UPROPERTY(BlueprintReadOnly) FString BluMeshAssetPath;
+	UPROPERTY(BlueprintReadOnly) float BluMeshScale = 1.f;
+	UPROPERTY(BlueprintReadOnly) int32 EnergyDropCount = 4;
+	UPROPERTY(BlueprintReadOnly) EKWUniteObjKind UniteObjKind = EKWUniteObjKind::Wild;
+	UPROPERTY(BlueprintReadOnly) FName CampLane = NAME_None;
 };
 
 /** Pick-up power rune at a shrine (spec §6): spinning crystal + NS_RuneHaste_Loop / NS_RuneDoubleDamage_Loop. */
@@ -100,11 +108,32 @@ class KACHIWARS_API AKWArenaDirector : public AActor
 public:
 	AKWArenaDirector();
 
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
 	/** Resolve & spawn replicated 3D holographic teleport pads on all 3 maps (idempotent; safe during PreMatch). */
 	void InitTeleportPads(const FKWArenaMarkers& Markers, float InGroundZ);
+	/** Initialize Pokémon UNITE Tropical Arena Goal Zones (10), Base Jump Pads, and 3 landing targets per team (idempotent). */
+	void InitTropicalUnite(const FKWArenaMarkers& Markers, float InGroundZ);
+	/** Refresh Top/Bot Jump Pad landing coordinates whenever a team's outer Tier-1 goal breaks. */
+	void RefreshJumpPadTargets();
+	/** Spawn the Final 2-Minute Central Legendary Boss (Blue Screen Titan) in the PC Worth Center Pit (idempotent). */
+	void SpawnUniteLegendaryBoss();
 	/** Read the Contracts §4 markers and start every timer (called once by AKWGameMode::SetupMatch). */
 	void StartDirector(const FKWArenaMarkers& Markers, float InGroundZ);
 	void StopDirector();
+
+	// ---------------- Pokémon UNITE queries (HUD, GameMode, AI) ----------------
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unite") bool IsTropicalUniteMode() const { return bTropicalUniteMode; }
+	const TArray<TObjectPtr<AKWGoalZone>>& GetGoalZones() const { return GoalZones; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Unite") bool GetJumpPadTargetsForTeam(uint8 Team, TArray<FKWJumpPadTarget>& OutTargets) const;
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unite") FVector GetJumpPadLocationForTeam(uint8 Team) const;
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unite") AKWNeutralUnit* GetUniteTopObjective() const;
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unite") AKWNeutralUnit* GetUniteBotObjective() const;
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unite") AKWNeutralUnit* GetUniteCenterLegendary() const;
+	/** Front-most active enemy goal in Lane (Tier 1 -> Tier 2 -> Base) for Firewall Colossus weaken reward. */
+	AKWGoalZone* FindFrontmostEnemyGoalInLane(uint8 AttackingTeam, FName Lane) const;
+	/** Weaken ALL active enemy Goal Zones for DurationSec (Blue Screen Titan legendary reward). */
+	void WeakenAllEnemyGoals(uint8 AttackingTeam, float DurationSec);
 
 	// ---------------- queries (AI, UI) ----------------
 	UFUNCTION(BlueprintCallable, Category = "KW|Arena") const TArray<FKWCampState>& GetCamps() const { return Camps; }
@@ -141,6 +170,12 @@ protected:
 	void SpawnCampCreeps(int32 CampIndex, int32 Num);
 	void SpawnBoss(bool bAnnounce = true);
 	void SpawnBossSecondary(bool bAnnounce = true);
+	void SpawnTropicalWildCamps(const FKWArenaMarkers& Markers);
+	void SpawnUniteTopObjective();
+	void SpawnUniteBotObjective();
+	void ThinkTropicalObjectives(double Now, float Dt);
+	AKWNeutralUnit* SpawnBluObjectiveUnit(const FText& InName, const FString& MeshPath, float Scale, float HP, float ATK,
+		float Armor, float Gold, float Xp, int32 EnergyDrop, EKWUniteObjKind ObjKind, FName Lane, const FVector& HomeLoc);
 	FVector GroundAt(const FVector& P, float HalfHeight) const;
 
 	UPROPERTY() TArray<FKWCampState> Camps;
@@ -151,6 +186,28 @@ protected:
 	/** Replicated 3D holographic teleport pad actors indexed by [Team * 2 + (0=Base, 1=Mid)]. */
 	UPROPERTY() TArray<TObjectPtr<AKWTeleportPad>> PadActors;
 	bool bPadsInitialized = false;
+
+	// ---------------- Pokémon UNITE Tropical Arena replicated & objective state ----------------
+	UPROPERTY(Replicated) bool bTropicalUniteMode = false;
+	UPROPERTY(Replicated) TArray<TObjectPtr<AKWGoalZone>> GoalZones;
+	UPROPERTY(Replicated) FVector BaseJumpPads[2];
+	UPROPERTY(Replicated) TArray<FKWJumpPadTarget> RedJumpTargets;
+	UPROPERTY(Replicated) TArray<FKWJumpPadTarget> BlueJumpTargets;
+	TArray<FKWJumpPadTarget> JumpTargets[2];
+	FVector JumpTargetOuter[2][3];
+	bool bTropicalUniteInitialized = false;
+
+	FVector UniteTopObjHome = FVector(0.f, -2750.f, 605.f);
+	FVector UniteBotObjHome = FVector(0.f, 2750.f, 605.f);
+	FVector UniteCenterBossHome = FVector(0.f, 0.f, 360.f);
+	UPROPERTY(Replicated) TObjectPtr<AKWNeutralUnit> UniteTopObjective;
+	UPROPERTY(Replicated) TObjectPtr<AKWNeutralUnit> UniteBotObjective;
+	UPROPERTY(Replicated) TObjectPtr<AKWNeutralUnit> UniteCenterLegendary;
+	float UniteTopNextSpawnMatchTime = 180.f;
+	float UniteBotNextSpawnMatchTime = 180.f;
+	bool bUniteTopPendingRespawn = false;
+	bool bUniteBotPendingRespawn = false;
+	bool bUniteLegendarySpawned = false;
 
 	FVector BossSouthHome = FVector(-2820.f, 2820.f, 0.f);  // SW Boss Alcove -> Boss Jensen
 	FVector BossNorthHome = FVector(2820.f, -2820.f, 0.f); // NE Boss Alcove -> Boss Lisa

@@ -14,7 +14,7 @@ param(
   [string]$Version = '',
   [ValidateSet('Development','Shipping')][string]$Config = 'Shipping',
   [string]$EngineRoot = '',
-  [string]$Maps = '/Game/KachiWars/Maps/L_Arena+/Game/KachiWars/Maps/L_Arena_3Lane+/Game/KachiWars/Maps/L_Arena_Skybridge'
+  [string]$Maps = '/Game/KachiWars/Maps/L_Arena+/Game/KachiWars/Maps/L_Arena_3Lane+/Game/KachiWars/Maps/L_Arena_Skybridge+/Game/KachiWars/Maps/L_Arena_Tropical'
 )
 
 $ErrorActionPreference = 'Stop'

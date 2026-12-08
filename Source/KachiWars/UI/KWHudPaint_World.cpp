@@ -8,6 +8,7 @@
 #include "KWFogOfWar.h"
 #include "KWDefenseTower.h"
 #include "KWTeleportPad.h"
+#include "KWGoalZone.h"
 #include "EngineUtils.h"
 
 using namespace KWUI;
@@ -522,11 +523,14 @@ void AKWHUD::PaintSkillTargeting(FKWDraw& D)
 
 void AKWHUD::PaintWorld(FKWDraw& D)
 {
+	UniteScorePromptRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	UKWEventsSubsystem* Ev = UKWEventsSubsystem::Get(this);
 	if (!Ev || !bViewValid)
 	{
 		return;
 	}
+	const AKWGameState* GS = GetKWGameState();
+	const bool bUniteMode = GS && GS->IsUniteMode();
 	const AKWHeroCharacter* ViewHero = GetViewHero();
 	const AKWPlayerController* PC = GetKWController();
 	const AKWUnitBase* Selected = PC ? PC->GetSelectedUnit() : nullptr;
@@ -537,8 +541,9 @@ void AKWHUD::PaintWorld(FKWDraw& D)
 	const FSlateFontInfo ChipFont = Font(TEXT("BoldCondensed"), 7.5f);
 	const FSlateFontInfo CoreFont = Font(TEXT("BoldCondensed"), 9.f, 1.f);
 
-	// ---- 3D World Overhead Holographic Teleport Pad Labels (drawn beneath hero plates so combat plates stay uncluttered) ----
-	if (GetWorld())
+	// ---- 3D World Overhead Holographic Teleport Pad Labels (drawn beneath hero plates so combat plates stay uncluttered;
+	// skipped on Tropical Unite where Base Jump Pads render their own dedicated JUMP PAD indicator) ----
+	if (GetWorld() && !bUniteMode)
 	{
 		const AKWFogOfWarManager* FowPads = AKWFogOfWarManager::Get(GetWorld());
 		const bool bSpecPads = IsSpectating();
@@ -663,6 +668,111 @@ void AKWHUD::PaintWorld(FKWDraw& D)
 			{
 				D.TextV(StatusStr, BadgeX + BadgeW * 0.5f, ContentMidY, PadStatusFont, Ink, EAlign::Center);
 			}
+			--D.L;
+		}
+	}
+
+	// ---- Pokémon UNITE: 3D World Overhead Goal Zone Badges & Point-Limit Progress Bars ----
+	if (bUniteMode && GetWorld())
+	{
+		const float GoalPulse = 0.55f + 0.45f * FMath::Sin((float)Now() * 5.6f);
+		const FSlateFontInfo GoalTitleFont = Font(TEXT("Black"), 8.2f, 1.f);
+		const FSlateFontInfo GoalSubFont = Font(TEXT("BoldCondensed"), 7.4f);
+		for (TActorIterator<AKWGoalZone> It(GetWorld()); It; ++It)
+		{
+			const AKWGoalZone* Goal = *It;
+			if (!Goal || Goal->IsPendingKillPending())
+			{
+				continue;
+			}
+			FVector2f SGoal;
+			if (!Project(Goal->GetActorLocation() + FVector(0.f, 0.f, 265.f), SGoal)
+				|| SGoal.X < -120.f || SGoal.X > D.Size.X + 120.f
+				|| SGoal.Y < -100.f || SGoal.Y > D.Size.Y + 100.f)
+			{
+				continue;
+			}
+
+			const bool bBroken = Goal->IsBroken();
+			const bool bUnlimited = Goal->IsUnlimited();
+			const bool bWeakened = !bBroken && Goal->IsWeakenedNow();
+			const float ScoreFlash = Goal->GetScoreFlashAlpha();
+			const FLinearColor TeamCol = (Goal->GetTeam() == KWTeam::Blue) ? Hex(TEXT("38BDF8")) : Hex(TEXT("FF4D52"));
+			const FString LaneUpper = Goal->GetLaneId().ToString().ToUpper();
+			const FString ZoneTag = bUnlimited ? TEXT("BASE GOAL") : FString::Printf(TEXT("%s T%d"), *LaneUpper, Goal->GetGoalTier());
+
+			FString BadgeLabel;
+			FLinearColor AccentCol = TeamCol;
+			FLinearColor TextCol = White;
+			if (bBroken)
+			{
+				BadgeLabel = FString::Printf(TEXT("%s  \u00B7  BROKEN"), *ZoneTag);
+				AccentCol = Hex(TEXT("475569"));
+				TextCol = Hex(TEXT("94A3B8"));
+			}
+			else if (bWeakened)
+			{
+				BadgeLabel = FString::Printf(TEXT("%s  \u00B7  WEAKENED (%ds) \u00B7 FAST SCORE!"), *ZoneTag, FMath::Max(1, FMath::CeilToInt(Goal->GetWeakenedRemaining())));
+				AccentCol = Lerp(Gold, Hex(TEXT("FFF3B0")), GoalPulse);
+				TextCol = Hex(TEXT("FFE27A"));
+			}
+			else if (bUnlimited)
+			{
+				BadgeLabel = FString::Printf(TEXT("%s  \u00B7  \u221E"), *ZoneTag);
+				AccentCol = ScoreFlash > 0.05f ? Lerp(TeamCol, Gold, ScoreFlash) : TeamCol;
+			}
+			else
+			{
+				BadgeLabel = FString::Printf(TEXT("%s  \u00B7  %d PTS"), *ZoneTag, Goal->GetRemainingPoints());
+				AccentCol = ScoreFlash > 0.05f ? Lerp(TeamCol, Gold, ScoreFlash) : TeamCol;
+			}
+
+			const FVector2f LblSz = D.Measure(BadgeLabel, GoalTitleFont);
+			const float BoxW = FMath::Max(124.f, LblSz.X + 26.f);
+			const float BoxH = bBroken ? 22.f : 31.f;
+			const float BX = SGoal.X - BoxW * 0.5f;
+			const float BY = SGoal.Y - BoxH - 12.f;
+
+			// Vertical tether down to goal center sigil
+			D.Line(FVector2f(SGoal.X, BY + BoxH), FVector2f(SGoal.X, SGoal.Y), WithA(AccentCol, bBroken ? 0.30f : 0.62f), 1.4f);
+			D.Diamond(SGoal, 3.2f, WithA(AccentCol, bBroken ? 0.40f : 0.90f));
+
+			// Cyber-glass overhead pill
+			if (bWeakened)
+			{
+				D.Chamfer(BX - 2.f, BY - 2.f, BoxW + 4.f, BoxH + 4.f, 7.f, 3.f, 7.f, 3.f, WithA(Gold, 0.24f * GoalPulse));
+			}
+			D.Chamfer(BX, BY, BoxW, BoxH, 6.f, 2.f, 6.f, 2.f,
+				bBroken ? Hex(TEXT("0B131E"), 0.72f) : (bWeakened ? Hex(TEXT("332204"), 0.92f) : Hex(TEXT("061524"), 0.88f)));
+			D.ChamferStroke(BX, BY, BoxW, BoxH, 6.f, 2.f, 6.f, 2.f,
+				WithA(AccentCol, bBroken ? 0.50f : (bWeakened ? 0.98f : 0.88f)),
+				(bWeakened || ScoreFlash > 0.05f) ? 1.9f : 1.3f);
+			D.Rect(BX + 2.f, BY + 4.f, 3.2f, BoxH - 8.f, bBroken ? Hex(TEXT("475569")) : TeamCol);
+
+			// Live point-limit progress bar inside bottom of pill
+			if (!bBroken)
+			{
+				const float BarX = BX + 10.f;
+				const float BarW = BoxW - 18.f;
+				const float BarY = BY + BoxH - 8.5f;
+				const float BarH = 4.5f;
+				const float Ratio = bUnlimited ? 1.f : FMath::Clamp(Goal->GetRemainingRatio(), 0.f, 1.f);
+				const FLinearColor FillA = bWeakened ? Hex(TEXT("B45309")) : (Goal->GetTeam() == KWTeam::Blue ? Hex(TEXT("1D4ED8")) : Hex(TEXT("B91C1C")));
+				const FLinearColor FillB = bWeakened ? Hex(TEXT("FDE047")) : (Goal->GetTeam() == KWTeam::Blue ? Hex(TEXT("38BDF8")) : Hex(TEXT("FF6B70")));
+				D.Rect(BarX, BarY, BarW, BarH, Hex(TEXT("030A12"), 0.95f));
+				D.RectGradH(BarX, BarY, BarW * Ratio, BarH, FillA, FillB);
+				if (!bUnlimited && Goal->GetMaxPoints() >= 40)
+				{
+					const int32 Segs = FMath::Clamp(Goal->GetMaxPoints() / 20, 2, 6);
+					for (int32 S = 1; S < Segs; ++S)
+					{
+						D.Rect(BarX + BarW * ((float)S / (float)Segs), BarY, 1.f, BarH, FLinearColor(0.f, 0.f, 0.f, 0.55f));
+					}
+				}
+			}
+
+			++D.L;
+			D.TextV(BadgeLabel, BX + BoxW * 0.5f + 2.f, bBroken ? (BY + BoxH * 0.5f) : (BY + 11.f), GoalTitleFont, TextCol, EAlign::Center);
 			--D.L;
 		}
 	}
@@ -870,11 +980,36 @@ void AKWHUD::PaintWorld(FKWDraw& D)
 			++D.L;
 			D.TextV(FString::FromInt(H->GetHeroLevel()), X - 13.5f, Y + (Hh + Mh + 3.f) * 0.5f, LvlFont, White, EAlign::Center);
 			D.Text(H->GetDisplayName().ToString(), X - 24.f, Y - 19.f, NameFont, bMe ? (bSpec ? Cyan : Gold) : (bSpec ? (U->GetTeam() == KWTeam::Red ? Hex(TEXT("FFC9CB")) : Hex(TEXT("BAE6FD"))) : (bFriendly ? Light : Hex(TEXT("FFC9CB")))));
+			// Pokémon UNITE: compact glowing golden-cyan Energy orb badge right beside every hero plate
+			float RightAddonOffset = 0.f;
+			if (bUniteMode)
+			{
+				const int32 CurE = H->GetCarriedEnergy();
+				const int32 MaxE = FMath::Max(1, H->GetMaxEnergyCapacity());
+				const bool bFullE = CurE >= MaxE;
+				const FString ETxt = FString::Printf(TEXT("%d/%d"), CurE, MaxE);
+				const FVector2f ESize = D.Measure(ETxt, ChipFont);
+				const float BadgeH = Hh + Mh + 5.f;
+				const float BadgeW = 16.f + ESize.X + 7.f;
+				const float Ex = X + W + 6.f;
+				const float Ey = Y - 2.f;
+				const FLinearColor RimCol = bFullE ? Gold : Lerp(Cyan, Gold, 0.45f);
+				--D.L;
+				D.Chamfer(Ex, Ey, BadgeW, BadgeH, 4.f, 2.f, 4.f, 2.f, bFullE ? Hex(TEXT("4A3506"), 0.94f) : Hex(TEXT("072033"), 0.90f));
+				D.ChamferStroke(Ex, Ey, BadgeW, BadgeH, 4.f, 2.f, 4.f, 2.f, RimCol, bFullE ? 1.4f : 1.0f);
+				const FVector2f OrbC(Ex + 8.5f, Ey + BadgeH * 0.5f);
+				D.Diamond(OrbC, 4.3f, bFullE ? Hex(TEXT("FFE27A")) : Gold);
+				D.Diamond(OrbC, 2.0f, White);
+				++D.L;
+				D.TextV(ETxt, Ex + 15.f, Ey + BadgeH * 0.5f, ChipFont, bFullE ? Hex(TEXT("FFE27A")) : Hex(TEXT("E2F4FF")));
+				RightAddonOffset = BadgeW + 5.f;
+			}
 			// status chip
 			FString Chip;
 			FLinearColor ChipC = Gold;
 			const AKWFogOfWarManager* FowWorld = AKWFogOfWarManager::Get(GetWorld());
 			if (H->IsStunned() && H->GetStunRemaining() > 0.1f) { Chip = FString::Printf(TEXT("STUN %.1fs"), H->GetStunRemaining()); ChipC = Hex(TEXT("FACC15")); }
+			else if (bUniteMode && H->IsScoring()) { Chip = TEXT("SCORING!"); ChipC = Gold; }
 			else if (H->IsRecalling()) { Chip = TEXT("RECALL"); ChipC = Cyan; }
 			else if (FowWorld && bFriendly && !bSpec && FowWorld->IsUnitInStealthGrass(H))
 			{
@@ -889,8 +1024,8 @@ void AKWHUD::PaintWorld(FKWDraw& D)
 			{
 				const FVector2f Csz = D.Measure(Chip, ChipFont);
 				--D.L;
-				// status chip sits to the right of the plate so it never covers the name
-				const float ChX = X + W + 7.f, ChY = Y - 2.f;
+				// status chip sits cleanly to the right of the plate (and past the Unite Energy badge) so nothing overlaps
+				const float ChX = X + W + 7.f + RightAddonOffset, ChY = Y - 2.f;
 				D.Chamfer(ChX, ChY, Csz.X + 10.f, Hh + Mh + 5.f, 4.f, 0.f, 4.f, 0.f, WithA(ChipC, 0.92f));
 				++D.L;
 				D.TextV(Chip, ChX + 5.f, ChY + (Hh + Mh + 5.f) * 0.5f, ChipFont, Ink);
@@ -899,6 +1034,113 @@ void AKWHUD::PaintWorld(FKWDraw& D)
 		}
 	}
 	HeroPlates.Reset();
+
+	// ---- Pokémon UNITE: Local Player Scoring Channel Progress Bar & Clickable Floating [X] SCORE Prompt ----
+	if (bUniteMode && ViewHero && !ViewHero->IsDead() && !IsSpectating())
+	{
+		const int32 CurE = ViewHero->GetCarriedEnergy();
+		const bool bFinal2M = GS->IsFinalTwoMinutes();
+		const int32 DunkPts = bFinal2M ? (CurE * 2) : CurE;
+		const float SPulse = 0.62f + 0.38f * FMath::Sin((float)Now() * 8.f);
+		auto ProjFn = [this](const FVector& W, FVector2f& Out) { return Project(W, Out); };
+
+		if (ViewHero->IsScoring())
+		{
+			const float Prog = FMath::Clamp(ViewHero->GetScoreChannelProgress(), 0.f, 1.f);
+			const float TotalDur = FMath::Max(0.1f, ViewHero->GetScoreChannelDuration());
+			const float RemSec = FMath::Max(0.f, TotalDur * (1.f - Prog));
+
+			// World-space pulsing golden scoring ring around hero (+ dashed tether to target goal)
+			const float GroundZ = ViewHero->GetFeetLocation().Z + 8.f;
+			D.L = 0;
+			DrawGroundRing(D, ProjFn, ViewHero->GetActorLocation(), 145.f + 35.f * Prog, GroundZ,
+				WithA(Gold, 0.16f + 0.12f * SPulse),
+				Lerp(Gold, White, SPulse * 0.5f),
+				WithA(Gold, 0.35f * SPulse),
+				2.8f, true, 48);
+			if (const AKWGoalZone* TargetG = ViewHero->GetScoringGoal())
+			{
+				DrawGroundDashedLine(D, ProjFn, ViewHero->GetActorLocation(), TargetG->GetActorLocation(), GroundZ, WithA(Gold, 0.85f), 2.2f, 55.f);
+			}
+
+			// Bold animated Scoring Channel Progress Bar (centered at Y = Size.Y - 344, clear of Stealth Grass & Console!)
+			const float BW = 420.f, BH = 48.f;
+			const float BX = D.Size.X * 0.5f - BW * 0.5f;
+			const float BY = D.Size.Y - 344.f;
+			D.L = 4;
+			D.Chamfer(BX - 3.f, BY - 3.f, BW + 6.f, BH + 6.f, 10.f, 4.f, 10.f, 4.f, WithA(Gold, 0.24f * SPulse));
+			D.ChamferGradV(BX, BY, BW, BH, 8.f, 3.f, 8.f, 3.f, Hex(TEXT("332104"), 0.95f), Hex(TEXT("0A1624"), 0.96f));
+			D.ChamferStroke(BX, BY, BW, BH, 8.f, 3.f, 8.f, 3.f, Lerp(Gold, Hex(TEXT("FFF3B0")), SPulse), 1.8f);
+			D.Bar(BX + 12.f, BY + 21.f, BW - 24.f, 10.f, Prog, Hex(TEXT("D97706")), Hex(TEXT("FDE047")), Hex(TEXT("05101A"), 0.96f), 3.f);
+			D.L = 5;
+			const FString TitleTxt = bFinal2M
+				? FString::Printf(TEXT("SCORING +%d PTS (2\u00D7 FINAL!)..."), DunkPts)
+				: FString::Printf(TEXT("SCORING +%d PTS..."), DunkPts);
+			D.TextV(TitleTxt, BX + 14.f, BY + 11.f, Font(TEXT("Black"), 9.2f), Hex(TEXT("FFE27A")));
+			D.TextV(FString::Printf(TEXT("%.1fs"), RemSec), BX + BW - 14.f, BY + 11.f, Font(TEXT("Black"), 9.2f), White, EAlign::Right);
+			D.TextV(TEXT("VULNERABLE TO ATTACK  \u00B7  DAMAGE INTERRUPTS CHANNEL"),
+				BX + BW * 0.5f, BY + 39.5f, Font(TEXT("Bold"), 7.0f), Hex(TEXT("FCA5A5")), EAlign::Center);
+			D.L = 0;
+		}
+		else if (CurE > 0)
+		{
+			FText ScoreBlocker;
+			const AKWGoalZone* ScorableGoal = ViewHero->FindScorableEnemyGoal(&ScoreBlocker);
+			if (ScorableGoal)
+			{
+				const bool bGoalWeak = ScorableGoal->IsWeakenedNow();
+				const float GroundZ = ViewHero->GetFeetLocation().Z + 8.f;
+				D.L = 0;
+				DrawGroundRing(D, ProjFn, ViewHero->GetActorLocation(), 135.f, GroundZ,
+					WithA(Gold, 0.10f * SPulse), WithA(Gold, 0.85f), WithA(Gold, 0.22f * SPulse), 2.2f, false, 40);
+
+				const FString MainLbl = (bFinal2M && bGoalWeak)
+					? FString::Printf(TEXT("[X]  FAST SCORE +%d PTS (2\u00D7 FINAL!)"), DunkPts)
+					: (bFinal2M
+						? FString::Printf(TEXT("[X]  SCORE +%d PTS (2\u00D7 FINAL!)"), DunkPts)
+						: (bGoalWeak
+							? FString::Printf(TEXT("[X]  FAST SCORE +%d PTS!"), DunkPts)
+							: FString::Printf(TEXT("[X]  SCORE +%d PTS"), DunkPts)));
+				const FSlateFontInfo PromptF = Font(TEXT("Black"), 10.5f);
+				const FVector2f Sz = D.Measure(MainLbl, PromptF);
+				const float BW = FMath::Max(258.f, Sz.X + 56.f);
+				const float BH = 40.f;
+				const float BX = D.Size.X * 0.5f - BW * 0.5f;
+				const float BY = D.Size.Y - 336.f;
+				UniteScorePromptRect = FBox2f(FVector2f(BX, BY), FVector2f(BX + BW, BY + BH));
+				const bool bPromptHov = UniteScorePromptRect.IsInside(MouseRef);
+
+				D.L = 4;
+				D.Chamfer(BX - 3.f, BY - 3.f, BW + 6.f, BH + 6.f, 10.f, 4.f, 10.f, 4.f, WithA(Gold, (bPromptHov ? 0.42f : 0.24f) * SPulse));
+				D.ChamferGradV(BX, BY, BW, BH, 8.f, 3.f, 8.f, 3.f,
+					bPromptHov ? Hex(TEXT("FDE047"), 0.98f) : Hex(TEXT("F59E0B"), 0.96f),
+					bPromptHov ? Hex(TEXT("F59E0B"), 0.98f) : Hex(TEXT("B45309"), 0.96f));
+				D.ChamferStroke(BX, BY, BW, BH, 8.f, 3.f, 8.f, 3.f, bPromptHov ? White : Hex(TEXT("FFF3B0")), bPromptHov ? 2.2f : 1.6f);
+				D.Diamond(FVector2f(BX + 15.f, BY + BH * 0.5f), 5.f, White);
+				D.Diamond(FVector2f(BX + BW - 15.f, BY + BH * 0.5f), 5.f, White);
+				D.L = 5;
+				D.TextV(MainLbl, BX + BW * 0.5f, BY + 15.f, PromptF, Ink, EAlign::Center);
+				D.TextV(bGoalWeak ? TEXT("WEAKENED GOAL  \u00B7  CLICK OR PRESS X FOR INSTANT DUNK") : TEXT("CLICK BUTTON OR PRESS [X] TO DUNK ENERGY"),
+					BX + BW * 0.5f, BY + 31.f, Font(TEXT("Black"), 6.8f), Hex(TEXT("1C1202")), EAlign::Center);
+				D.L = 0;
+			}
+			else if (!ScoreBlocker.IsEmpty())
+			{
+				const FString LockLbl = FString::Printf(TEXT("GOAL LOCKED  \u00B7  %s"), *ScoreBlocker.ToString().ToUpper());
+				const FSlateFontInfo LockF = Font(TEXT("Black"), 8.0f);
+				const FVector2f Sz = D.Measure(LockLbl, LockF);
+				const float BW = Sz.X + 28.f, BH = 24.f;
+				const float BX = D.Size.X * 0.5f - BW * 0.5f;
+				const float BY = D.Size.Y - 322.f;
+				D.L = 4;
+				D.Chamfer(BX, BY, BW, BH, 6.f, 2.f, 6.f, 2.f, Hex(TEXT("2A1014"), 0.90f));
+				D.ChamferStroke(BX, BY, BW, BH, 6.f, 2.f, 6.f, 2.f, Hex(TEXT("F87171"), 0.85f), 1.2f);
+				D.L = 5;
+				D.TextV(LockLbl, BX + BW * 0.5f, BY + BH * 0.5f, LockF, Hex(TEXT("FCA5A5")), EAlign::Center);
+				D.L = 0;
+			}
+		}
+	}
 
 	// Sleek bottom-center stealth grass badge when the local hero is hiding inside grass (or revealed in battle!)
 	if (ViewHero && !ViewHero->IsDead() && !IsSpectating())

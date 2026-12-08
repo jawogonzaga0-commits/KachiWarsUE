@@ -58,6 +58,16 @@ void AKWGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(AKWGameState, ArenaDirector);
 	DOREPLIFETIME(AKWGameState, WorldBoss);
 	DOREPLIFETIME(AKWGameState, WorldBossSecondary);
+	DOREPLIFETIME(AKWGameState, bUniteMode);
+	DOREPLIFETIME(AKWGameState, UniteMatchDuration);
+	DOREPLIFETIME(AKWGameState, RedUniteScore);
+	DOREPLIFETIME(AKWGameState, BlueUniteScore);
+	DOREPLIFETIME(AKWGameState, RedScoreReachedTime);
+	DOREPLIFETIME(AKWGameState, BlueScoreReachedTime);
+	DOREPLIFETIME(AKWGameState, bFinalTwoMinutes);
+	DOREPLIFETIME(AKWGameState, LegendaryBossSpawnRemaining);
+	DOREPLIFETIME(AKWGameState, TopObjectiveSpawnRemaining);
+	DOREPLIFETIME(AKWGameState, BotObjectiveSpawnRemaining);
 }
 
 float AKWGameState::GetMatchTime() const
@@ -181,11 +191,11 @@ bool AKWGameState::IsInShopZone(uint8 Team, FVector Location) const
 {
 	const float X = Location.X;
 	const float Y = Location.Y;
-	if (FMath::Abs(Y) <= KW_M(20.f) && ((Team == KWTeam::Red && X <= -KW_M(24.f)) || (Team == KWTeam::Blue && X >= KW_M(24.f))))
+	if (!bUniteMode && FMath::Abs(Y) <= KW_M(20.f) && ((Team == KWTeam::Red && X <= -KW_M(24.f)) || (Team == KWTeam::Blue && X >= KW_M(24.f))))
 	{
 		return true;
 	}
-	// 3-Lane Cyber Rift & general base shop proximity check (base shops sit at corner citadels)
+	// 3-Lane Cyber Rift, Tropical Unite & general base shop proximity check (base shops sit at corner citadels / home decks)
 	const FVector BaseShop = Team == KWTeam::Red ? RedShopLoc : BlueShopLoc;
 	if (FVector::Dist2D(BaseShop, Location) <= KW_M(16.f))
 	{
@@ -310,5 +320,125 @@ void AKWGameState::MulticastWorldSfx_Implementation(FName CueId, FVector Locatio
 	if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this))
 	{
 		Audio->PlayWorldSfx(CueId, Location, PitchScale);
+	}
+}
+
+void AKWGameState::EnableUniteMode(float DurationSec)
+{
+	bUniteMode = true;
+	UniteMatchDuration = FMath::Max(30.f, DurationSec);
+	RedUniteScore = 0;
+	BlueUniteScore = 0;
+	RedScoreReachedTime = 0.f;
+	BlueScoreReachedTime = 0.f;
+	bFinalTwoMinutes = false;
+	LegendaryBossSpawnRemaining = 0.f;
+	TopObjectiveSpawnRemaining = 0.f;
+	BotObjectiveSpawnRemaining = 0.f;
+	ModeName = NSLOCTEXT("KW", "UniteModeName", "Tropical Unite Arena");
+	if (HasAuthority())
+	{
+		ForceNetUpdate();
+	}
+}
+
+float AKWGameState::GetUniteTimeRemaining() const
+{
+	return FMath::Max(0.f, UniteMatchDuration - GetMatchTime());
+}
+
+void AKWGameState::SetFinalTwoMinutes(bool bVal)
+{
+	if (bFinalTwoMinutes == bVal)
+	{
+		return;
+	}
+	bFinalTwoMinutes = bVal;
+	if (HasAuthority())
+	{
+		ForceNetUpdate();
+	}
+}
+
+int32 AKWGameState::GetUniteScore(uint8 Team) const
+{
+	return Team == KWTeam::Red ? RedUniteScore : (Team == KWTeam::Blue ? BlueUniteScore : 0);
+}
+
+void AKWGameState::AddUniteScore(uint8 Team, int32 Points)
+{
+	if (!HasAuthority() || Points <= 0)
+	{
+		return;
+	}
+	const float NowMatch = GetMatchTime();
+	if (Team == KWTeam::Red)
+	{
+		RedUniteScore += Points;
+		RedScoreReachedTime = NowMatch;
+	}
+	else if (Team == KWTeam::Blue)
+	{
+		BlueUniteScore += Points;
+		BlueScoreReachedTime = NowMatch;
+	}
+	else
+	{
+		return;
+	}
+	ForceNetUpdate();
+}
+
+uint8 AKWGameState::ComputeUniteWinner() const
+{
+	if (RedUniteScore > BlueUniteScore)
+	{
+		return KWTeam::Red;
+	}
+	if (BlueUniteScore > RedUniteScore)
+	{
+		return KWTeam::Blue;
+	}
+	// Tie-breaker: whoever reached the tied score FIRST (lower ScoreReachedTime) wins
+	if (BlueScoreReachedTime < RedScoreReachedTime)
+	{
+		return KWTeam::Blue;
+	}
+	return KWTeam::Red;
+}
+
+void AKWGameState::MulticastUniteScore_Implementation(uint8 Team, int32 Points, bool bDoubled, const FString& ScorerName, FVector GoalLoc)
+{
+	if (HasAuthority())
+	{
+		return;
+	}
+	if (UKWEventsSubsystem* Ev = UKWEventsSubsystem::Get(this))
+	{
+		Ev->OnUniteScore.Broadcast(Team, Points, bDoubled, ScorerName, GoalLoc);
+	}
+}
+
+void AKWGameState::MulticastGoalBroken_Implementation(uint8 GoalTeam, int32 Tier, FName Lane, FVector GoalLoc)
+{
+	if (HasAuthority())
+	{
+		return;
+	}
+	if (UKWEventsSubsystem* Ev = UKWEventsSubsystem::Get(this))
+	{
+		Ev->OnGoalBroken.Broadcast(GoalTeam, Tier, Lane, GoalLoc);
+	}
+}
+
+void AKWGameState::MulticastFinalStretch_Implementation()
+{
+	if (HasAuthority())
+	{
+		return;
+	}
+	if (UKWEventsSubsystem* Ev = UKWEventsSubsystem::Get(this))
+	{
+		Ev->OnFinalStretch.Broadcast();
 	}
 }

@@ -83,6 +83,28 @@ enum class EKWUnitKind : uint8
 	Neutral,
 };
 
+/** Pokémon UNITE objective / wild monster classification for Tropical Arena camps & bosses. */
+UENUM(BlueprintType)
+enum class EKWUniteObjKind : uint8
+{
+	Wild = 0			UMETA(DisplayName = "Wild Monster"),
+	BuffAttack			UMETA(DisplayName = "Attack Buff"),
+	BuffSpeed			UMETA(DisplayName = "Speed Buff"),
+	TopObjective		UMETA(DisplayName = "Top Objective"),
+	BotObjective		UMETA(DisplayName = "Bot Objective"),
+	CenterLegendary		UMETA(DisplayName = "Center Legendary"),
+};
+
+/** One landing target selectable from a Base Jump Pad (Top / Mid / Bot lane launch). */
+USTRUCT(BlueprintType)
+struct KACHIWARS_API FKWJumpPadTarget
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "KW|Unite") FName Label = NAME_None;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "KW|Unite") FVector Location = FVector::ZeroVector;
+};
+
 UENUM(BlueprintType)
 enum class EKWAiDifficulty : uint8
 {

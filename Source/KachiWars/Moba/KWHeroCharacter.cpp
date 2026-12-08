@@ -1,23 +1,29 @@
 #include "KWHeroCharacter.h"
 #include "KachiWars.h"
 #include "KWAbilities.h"
+#include "KWArenaDirector.h"
 #include "KWAttributeSet.h"
+#include "KWAudioSubsystem.h"
 #include "KWBossDropItem.h"
 #include "KWDefenseTower.h"
+#include "KWEnergyOrb.h"
 #include "KWEventsSubsystem.h"
 #include "KWFogOfWar.h"
 #include "KWGameplayTags.h"
 #include "KWGameMode.h"
 #include "KWGameState.h"
+#include "KWGoalZone.h"
 #include "KWHeroAIController.h"
 #include "KWHeroData.h"
 #include "KWItemComponent.h"
+#include "KWPlayerController.h"
 #include "Moba/Equipment/KWClassEquipmentComponent.h"
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "EngineUtils.h"
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "NiagaraComponent.h"
@@ -105,6 +111,15 @@ void AKWHeroCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 	DOREPLIFETIME(AKWHeroCharacter, DamageTaken);
 	DOREPLIFETIME(AKWHeroCharacter, RespawnAtTime);
 	DOREPLIFETIME(AKWHeroCharacter, TeleportReadyTime);
+	DOREPLIFETIME(AKWHeroCharacter, CarriedEnergy);
+	DOREPLIFETIME(AKWHeroCharacter, MaxEnergyCapacity);
+	DOREPLIFETIME(AKWHeroCharacter, bIsScoring);
+	DOREPLIFETIME(AKWHeroCharacter, ScoreChannelProgress);
+	DOREPLIFETIME(AKWHeroCharacter, ScoreChannelDuration);
+	DOREPLIFETIME(AKWHeroCharacter, ScoringGoal);
+	DOREPLIFETIME(AKWHeroCharacter, bOnJumpPad);
+	DOREPLIFETIME(AKWHeroCharacter, bIsJumpingFromPad);
+	DOREPLIFETIME(AKWHeroCharacter, JumpPadCooldownRemaining);
 }
 
 double AKWHeroCharacter::GetSyncedTime() const
@@ -314,6 +329,15 @@ void AKWHeroCharacter::InitHero(FName ClassId, uint8 InTeam, bool bInPlayerHero)
 	Xp = 0.f;
 	SkillPoints = 1;
 	for (int32& R : SkillRanks) R = 0;
+	CarriedEnergy = 0;
+	MaxEnergyCapacity = 30;
+	bIsScoring = false;
+	ScoreChannelProgress = 0.f;
+	ScoreChannelDuration = 0.f;
+	ScoringGoal = nullptr;
+	bOnJumpPad = false;
+	bIsJumpingFromPad = false;
+	JumpPadCooldownRemaining = 0.f;
 	RecomputeStats();
 	SetHealth(GetMaxHealth());
 	SetMana(GetMaxMana());
@@ -615,12 +639,12 @@ float AKWHeroCharacter::GetAttackRangeCm() const
 
 bool AKWHeroCharacter::IsBusy() const
 {
-	return AbilitySystem->HasMatchingGameplayTag(KWTags::State_Casting) || IsStunned() || IsInForcedMove();
+	return AbilitySystem->HasMatchingGameplayTag(KWTags::State_Casting) || IsStunned() || IsInForcedMove() || bIsJumpingFromPad;
 }
 
 bool AKWHeroCharacter::CastSlot(EKWSkillSlot Slot, FVector TargetLocation, AKWUnitBase* TargetUnit)
 {
-	if (bDead || AbilityHandles.Num() == 0)
+	if (bDead || bIsJumpingFromPad || AbilityHandles.Num() == 0)
 	{
 		return false;
 	}
@@ -634,6 +658,7 @@ bool AKWHeroCharacter::CastSlot(EKWSkillSlot Slot, FVector TargetLocation, AKWUn
 	const bool bOk = AbilitySystem->TryActivateAbility(AbilityHandles[(int32)Slot]);
 	if (bOk)
 	{
+		CancelScoreChannel(false);
 		if (Slot != EKWSkillSlot::Recall)
 		{
 			CancelRecall();
@@ -662,6 +687,7 @@ bool AKWHeroCharacter::TryBasicAttack(AKWUnitBase* Target)
 	const bool bOk = AbilitySystem->TryActivateAbility(AbilityHandles[(int32)EKWSkillSlot::Basic]);
 	if (bOk)
 	{
+		CancelScoreChannel(false);
 		CancelRecall();
 		NotifyBattleReveal(2.4f);
 	}
@@ -749,6 +775,8 @@ void AKWHeroCharacter::RecomputeStats()
 	A->SetNumericAttributeBase(UKWAttributeSet::GetTenacityAttribute(), StrTenacity);
 	A->SetNumericAttributeBase(UKWAttributeSet::GetMoveSpeedAttribute(), MoveCm);
 	GetCharacterMovement()->MaxWalkSpeed = MoveCm;
+	MaxEnergyCapacity = (Level >= 9) ? 50 : ((Level >= 5) ? 40 : 30);
+	CarriedEnergy = FMath::Clamp(CarriedEnergy, 0, MaxEnergyCapacity);
 	if (HasAuthority())
 	{
 		RepAtk = Atk;
@@ -904,10 +932,11 @@ void AKWHeroCharacter::SetInvulnerable(float Seconds)
 
 void AKWHeroCharacter::BeginRecall(float Seconds)
 {
-	if (bDead)
+	if (bDead || bIsJumpingFromPad)
 	{
 		return;
 	}
+	CancelScoreChannel(false);
 	if (RecallVfx) { RecallVfx->DeactivateImmediate(); RecallVfx->ReleaseToPool(); RecallVfx = nullptr; }
 	RecallRemaining = RecallTotal = Seconds;
 	AbilitySystem->SetLooseGameplayTagCount(KWTags::State_Channeling, 1);
@@ -932,7 +961,10 @@ void AKWHeroCharacter::CancelRecall()
 		return;
 	}
 	RecallRemaining = 0.f;
-	AbilitySystem->SetLooseGameplayTagCount(KWTags::State_Channeling, 0);
+	if (!bIsScoring)
+	{
+		AbilitySystem->SetLooseGameplayTagCount(KWTags::State_Channeling, 0);
+	}
 	if (RecallVfx) { RecallVfx->DeactivateImmediate(); RecallVfx->ReleaseToPool(); RecallVfx = nullptr; }
 	if (UAnimInstance* Anim = GetMesh()->GetAnimInstance())
 	{
@@ -993,6 +1025,12 @@ void AKWHeroCharacter::OnDamaged(const FKWDamageEvent& Event)
 	{
 		CancelRecall();
 	}
+	// Pokémon UNITE scoring vulnerability: taking ANY enemy damage interrupts an active scoring channel!
+	if (bIsScoring && Event.Type != EKWDamageType::Heal && Event.Instigator && Event.Instigator->GetTeam() != TeamId
+		&& (Event.Amount > 0.f || Event.ShieldAbsorbed > 0.f))
+	{
+		CancelScoreChannel(true);
+	}
 }
 
 float AKWHeroCharacter::GetTeleportCooldownRemaining() const
@@ -1038,10 +1076,11 @@ void AKWHeroCharacter::ApplyRune(FName RuneId)
 
 bool AKWHeroCharacter::BlinkTo(const FVector& Target, float MaxDistCm)
 {
-	if (bDead || IsStunned())
+	if (bDead || IsStunned() || bIsJumpingFromPad)
 	{
 		return false;
 	}
+	CancelScoreChannel(false);
 	const FVector From = GetActorLocation();
 	FVector Dir = (Target - From) * FVector(1, 1, 0);
 	float Dist = Dir.Size();
@@ -1121,6 +1160,10 @@ void AKWHeroCharacter::OnStunChanged(bool bStunned)
 	if (bStunned)
 	{
 		CancelRecall();
+		if (bIsScoring)
+		{
+			CancelScoreChannel(true);
+		}
 		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 		{
 			if (UAnimMontage* M = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Stun")))
@@ -1162,6 +1205,16 @@ void AKWHeroCharacter::Die(AKWUnitBase* Killer)
 		return;
 	}
 	CancelRecall();
+	CancelScoreChannel(false);
+	if (bIsJumpingFromPad)
+	{
+		bIsJumpingFromPad = false;
+		if (UCharacterMovementComponent* Move = GetCharacterMovement())
+		{
+			Move->SetMovementMode(MOVE_Walking);
+		}
+	}
+	bOnJumpPad = false;
 	SetInFountain(false);
 	Super::Die(Killer);
 	OverdriveRemaining = AwakeningRemaining = LimitBreakRemaining = 0.f;
@@ -1207,6 +1260,9 @@ void AKWHeroCharacter::Respawn(const FVector& Location, const FRotator& Rotation
 		Anim->StopAllMontages(0.f);
 	}
 	SetDeadState(false);
+	bOnJumpPad = false;
+	bIsJumpingFromPad = false;
+	JumpPadCooldownRemaining = 0.f;
 	if (ClassRing) ClassRing->SetVisibility(true);
 	TeleportTo(Location, Rotation, false, true);
 	RecomputeStats();
@@ -1353,4 +1409,661 @@ void AKWHeroCharacter::Tick(float DeltaSeconds)
 		return;
 	}
 	UpdateBuffs(DeltaSeconds);
+	UpdateUniteSystems(DeltaSeconds);
+}
+
+// =====================================================================================================================
+// Pokémon UNITE Scoring, Aeos Energy, Friendly Goal Zone Buffs & Base Jump Pad Parabolic Launch
+// =====================================================================================================================
+
+void AKWHeroCharacter::NotifyOwnerToast(const FText& Message) const
+{
+	if (Message.IsEmpty())
+	{
+		return;
+	}
+	UWorld* World = GetWorld();
+	if (World)
+	{
+		for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+		{
+			if (AKWPlayerController* PC = Cast<AKWPlayerController>(It->Get()))
+			{
+				if (PC->GetHero() == this)
+				{
+					PC->ClientToast(Message);
+					return;
+				}
+			}
+		}
+	}
+	if (bPlayerHero)
+	{
+		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		{
+			Events->Toast(Message);
+		}
+	}
+}
+
+void AKWHeroCharacter::SetOnJumpPad(bool bInOnPad)
+{
+	if (bOnJumpPad != bInOnPad)
+	{
+		bOnJumpPad = bInOnPad;
+		if (HasAuthority())
+		{
+			ForceNetUpdate();
+		}
+	}
+}
+
+AKWGoalZone* AKWHeroCharacter::FindScorableEnemyGoal(FText* OutBlocker) const
+{
+	if (OutBlocker)
+	{
+		*OutBlocker = FText::GetEmpty();
+	}
+	const UWorld* World = GetWorld();
+	const AKWGameState* GS = World ? World->GetGameState<AKWGameState>() : nullptr;
+	if (!GS || !GS->IsUniteMode())
+	{
+		return nullptr;
+	}
+	const AKWArenaDirector* Dir = GS->GetArenaDirector();
+	if (!Dir)
+	{
+		return nullptr;
+	}
+
+	const FVector Loc = GetActorLocation();
+	const TArray<TObjectPtr<AKWGoalZone>>& Goals = Dir->GetGoalZones();
+	AKWGoalZone* Candidate = nullptr;
+	for (AKWGoalZone* G : Goals)
+	{
+		if (G && IsValid(G) && !G->IsBroken() && G->GetTeam() != TeamId && G->IsPointInside(Loc))
+		{
+			Candidate = G;
+			break;
+		}
+	}
+	if (!Candidate)
+	{
+		return nullptr;
+	}
+
+	const uint8 GoalTeam = Candidate->GetTeam();
+	const int32 Tier = Candidate->GetGoalTier();
+	if (Tier <= 1)
+	{
+		return Candidate;
+	}
+
+	if (Tier == 2)
+	{
+		// Tier 2 Inner Goal unlocks once the same-lane Tier 1 Outer Goal is broken
+		for (AKWGoalZone* Other : Goals)
+		{
+			if (Other && IsValid(Other) && Other->GetTeam() == GoalTeam && Other->GetLaneId() == Candidate->GetLaneId()
+				&& Other->GetGoalTier() == 1 && !Other->IsBroken())
+			{
+				if (OutBlocker)
+				{
+					*OutBlocker = NSLOCTEXT("KW", "GoalLockedTier1", "Break the Outer (T1) Goal in this lane first!");
+				}
+				return nullptr;
+			}
+		}
+		return Candidate;
+	}
+
+	// Tier 3 Home Base Goal unlocks once at least one enemy Tier 2 Inner Goal is broken
+	int32 TotalT2 = 0;
+	int32 BrokenT2 = 0;
+	for (AKWGoalZone* Other : Goals)
+	{
+		if (Other && IsValid(Other) && Other->GetTeam() == GoalTeam && Other->GetGoalTier() == 2)
+		{
+			++TotalT2;
+			if (Other->IsBroken())
+			{
+				++BrokenT2;
+			}
+		}
+	}
+	if (TotalT2 > 0 && BrokenT2 == 0)
+	{
+		if (OutBlocker)
+		{
+			*OutBlocker = NSLOCTEXT("KW", "GoalLockedBase", "Break an Inner (T2) Goal before scoring in the Enemy Base!");
+		}
+		return nullptr;
+	}
+	return Candidate;
+}
+
+int32 AKWHeroCharacter::AddCarriedEnergy(int32 Amount)
+{
+	if (!HasAuthority() || bDead || Amount <= 0)
+	{
+		return 0;
+	}
+	const int32 Space = FMath::Max(0, MaxEnergyCapacity - CarriedEnergy);
+	const int32 Added = FMath::Min(Amount, Space);
+	if (Added > 0)
+	{
+		CarriedEnergy += Added;
+		ForceNetUpdate();
+	}
+	return Added;
+}
+
+int32 AKWHeroCharacter::DropHalfEnergyOnDeath()
+{
+	if (!HasAuthority())
+	{
+		return 0;
+	}
+	UWorld* World = GetWorld();
+	const AKWGameState* GS = World ? World->GetGameState<AKWGameState>() : nullptr;
+	if (!GS || !GS->IsUniteMode() || CarriedEnergy <= 0)
+	{
+		return 0;
+	}
+	const int32 RawDrop = FMath::Max(CarriedEnergy > 0 ? 2 : 0, CarriedEnergy / 2);
+	const int32 Dropped = FMath::Min(CarriedEnergy, RawDrop);
+	CarriedEnergy = FMath::Max(0, CarriedEnergy - Dropped);
+
+	const FVector DropOrigin = GetFeetLocation();
+	int32 Remaining = Dropped;
+	const int32 MaxChunk = (Dropped >= 12) ? FMath::Max(4, FMath::CeilToInt((float)Dropped / 3.f)) : 6;
+	while (Remaining > 0)
+	{
+		const int32 Chunk = FMath::Min(Remaining, MaxChunk);
+		AKWEnergyOrb::SpawnEnergyOrb(World, DropOrigin, Chunk);
+		Remaining -= Chunk;
+	}
+	ForceNetUpdate();
+	return Dropped;
+}
+
+bool AKWHeroCharacter::StartScoreChannel()
+{
+	if (!HasAuthority() || bDead || bIsScoring || bIsJumpingFromPad || IsStunned() || IsInForcedMove())
+	{
+		return false;
+	}
+	UWorld* World = GetWorld();
+	AKWGameState* GS = World ? World->GetGameState<AKWGameState>() : nullptr;
+	if (!GS || !GS->IsUniteMode() || GS->GetPhase() != EKWMatchPhase::Active)
+	{
+		return false;
+	}
+	if (CarriedEnergy <= 0)
+	{
+		NotifyOwnerToast(NSLOCTEXT("KW", "NoEnergyToScore", "Collect Aeos Energy from wild monsters before scoring!"));
+		return false;
+	}
+
+	FText Blocker;
+	AKWGoalZone* Goal = FindScorableEnemyGoal(&Blocker);
+	if (!Goal)
+	{
+		if (!Blocker.IsEmpty())
+		{
+			NotifyOwnerToast(Blocker);
+		}
+		return false;
+	}
+
+	// Base channel duration scaled by Aeos Energy carried
+	float BaseDur = 3.85f;
+	if (CarriedEnergy <= 5)       { BaseDur = 0.65f; }
+	else if (CarriedEnergy <= 15) { BaseDur = 1.25f; }
+	else if (CarriedEnergy <= 30) { BaseDur = 2.20f; }
+	else if (CarriedEnergy <= 40) { BaseDur = 3.00f; }
+
+	// Count nearby allied heroes standing inside the same enemy Goal Zone (+25% scoring speed per ally)
+	int32 NearbyAlliesInGoal = 0;
+	if (const UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+	{
+		for (AKWHeroCharacter* Ally : Events->GetHeroes())
+		{
+			if (Ally && Ally != this && Ally->GetTeam() == TeamId && !Ally->IsDead() && Goal->IsPointInside(Ally->GetActorLocation()))
+			{
+				++NearbyAlliesInGoal;
+			}
+		}
+	}
+
+	float Dur = BaseDur;
+	if (Goal->IsWeakenedNow())
+	{
+		Dur *= 0.35f;
+	}
+	const float ItemBonus = Items ? Items->GetTotalScoreSpeedBonus() : 0.f;
+	const float SpeedMult = FMath::Max(0.25f, 1.0f + ItemBonus + 0.25f * (float)NearbyAlliesInGoal);
+	Dur = FMath::Max(0.22f, Dur / SpeedMult);
+
+	CancelRecall();
+	if (AKWHeroAIController* HC = GetHeroController()) { HC->IssueStop(); }
+	else if (AController* C = GetController()) { C->StopMovement(); }
+	ClearDirectMove();
+	FaceLocation(Goal->GetActorLocation());
+
+	bIsScoring = true;
+	ScoreChannelProgress = 0.f;
+	ScoreChannelDuration = Dur;
+	ScoringGoal = Goal;
+	ScoreChannelStartLoc = GetActorLocation();
+	AbilitySystem->SetLooseGameplayTagCount(KWTags::State_Channeling, 1);
+
+	if (ScoreVfx) { ScoreVfx->DeactivateImmediate(); ScoreVfx->ReleaseToPool(); ScoreVfx = nullptr; }
+	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+	{
+		ScoreVfx = Events->SpawnVfxAttached(TEXT("NS_Recall_Loop"), GetRootComponent(), KWColors::Hex(TEXT("FACC15")), 1.05f, GetUnitRadius() * 2.1f);
+	}
+	ForceNetUpdate();
+	return true;
+}
+
+void AKWHeroCharacter::CancelScoreChannel(bool bInterruptedByDamage)
+{
+	if (!bIsScoring)
+	{
+		return;
+	}
+	bIsScoring = false;
+	ScoreChannelProgress = 0.f;
+	ScoreChannelDuration = 0.f;
+	ScoringGoal = nullptr;
+	if (RecallRemaining <= 0.f && AbilitySystem)
+	{
+		AbilitySystem->SetLooseGameplayTagCount(KWTags::State_Channeling, 0);
+	}
+	if (ScoreVfx)
+	{
+		ScoreVfx->DeactivateImmediate();
+		ScoreVfx->ReleaseToPool();
+		ScoreVfx = nullptr;
+	}
+	if (bInterruptedByDamage)
+	{
+		NotifyOwnerToast(NSLOCTEXT("KW", "ScoreInterrupted", "Scoring interrupted by enemy attack!"));
+	}
+	if (HasAuthority())
+	{
+		ForceNetUpdate();
+	}
+}
+
+void AKWHeroCharacter::CompleteScoreChannel()
+{
+	if (!HasAuthority() || !bIsScoring)
+	{
+		return;
+	}
+	AKWGoalZone* Goal = ScoringGoal.Get();
+	const int32 EnergyUsed = CarriedEnergy;
+
+	bIsScoring = false;
+	ScoreChannelProgress = 0.f;
+	ScoreChannelDuration = 0.f;
+	ScoringGoal = nullptr;
+	if (RecallRemaining <= 0.f && AbilitySystem)
+	{
+		AbilitySystem->SetLooseGameplayTagCount(KWTags::State_Channeling, 0);
+	}
+	if (ScoreVfx)
+	{
+		ScoreVfx->DeactivateImmediate();
+		ScoreVfx->ReleaseToPool();
+		ScoreVfx = nullptr;
+	}
+
+	UWorld* World = GetWorld();
+	AKWGameState* GS = World ? World->GetGameState<AKWGameState>() : nullptr;
+	if (!Goal || !IsValid(Goal) || Goal->IsBroken() || EnergyUsed <= 0 || !GS)
+	{
+		ForceNetUpdate();
+		return;
+	}
+
+	const bool bDoubled = GS->IsFinalTwoMinutes();
+	const int32 Points = EnergyUsed * (bDoubled ? 2 : 1);
+	CarriedEnergy = 0;
+
+	bool bBroke = false;
+	Goal->ApplyScoredPoints(Points, bBroke);
+	GS->AddUniteScore(TeamId, Points);
+
+	// Scorer rewards: 10% MaxHP heal, +150 * (Points/10) XP, +60 * Points Gold, brief dunk i-frames
+	Heal(GetMaxHealth() * 0.10f, this, true);
+	AddXp(150.f * ((float)Points / 10.f));
+	AddGold(60.f * (float)Points);
+	SetIFrames(0.35f);
+
+	const FString ScorerName = DisplayName.ToString();
+	const FVector GoalLoc = Goal->GetActorLocation();
+	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+	{
+		Events->OnUniteScore.Broadcast(TeamId, Points, bDoubled, ScorerName, GoalLoc);
+		if (bBroke)
+		{
+			Events->OnGoalBroken.Broadcast(Goal->GetTeam(), Goal->GetGoalTier(), Goal->GetLaneId(), GoalLoc);
+		}
+	}
+	GS->MulticastUniteScore(TeamId, Points, bDoubled, ScorerName, GoalLoc);
+	if (bBroke)
+	{
+		GS->MulticastGoalBroken(Goal->GetTeam(), Goal->GetGoalTier(), Goal->GetLaneId(), GoalLoc);
+		if (AKWArenaDirector* Dir = GS->GetArenaDirector())
+		{
+			Dir->RefreshJumpPadTargets();
+		}
+		if (AKWGameMode* GM = World->GetAuthGameMode<AKWGameMode>())
+		{
+			const FText BrokenTitle = FText::Format(NSLOCTEXT("KW", "GoalBrokenTitle", "{0} GOAL SHATTERED!"),
+				FText::FromString(KWTeam::Name(Goal->GetTeam()).ToUpper()));
+			const FText BrokenSub = FText::Format(NSLOCTEXT("KW", "GoalBrokenSub", "{0} dunked +{1} pts{2} and destroyed {3} T{4} Goal!"),
+				DisplayName, FText::AsNumber(Points),
+				bDoubled ? NSLOCTEXT("KW", "Final2xTag", " (2× FINAL!)") : FText::GetEmpty(),
+				FText::FromName(Goal->GetLaneId()), FText::AsNumber(Goal->GetGoalTier()));
+			GM->AnnounceObjective(TEXT("goal_broken"), BrokenTitle, BrokenSub, KWTeam::Color(TeamId), TeamId, 8);
+		}
+	}
+
+	// Play celebratory dunk SFX on host + replicate to LAN/Online clients
+	if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this))
+	{
+		Audio->PlayWorldSfx(TEXT("rune_pickup"), GoalLoc, bDoubled ? 1.16f : 1.04f, 1.0f, true);
+		Audio->PlayWorldSfx(TEXT("gold_coin"), GoalLoc, 1.0f, 0.85f);
+	}
+	if (World->GetNetMode() != NM_Standalone)
+	{
+		GS->MulticastWorldSfx(TEXT("rune_pickup"), GoalLoc, bDoubled ? 1.16f : 1.04f);
+	}
+
+	NotifyOwnerToast(FText::Format(NSLOCTEXT("KW", "UniteScoredToast", "GOAL! +{0} PTS{1} (+{2}g)"),
+		FText::AsNumber(Points),
+		bDoubled ? NSLOCTEXT("KW", "Final2xShort", " (2×!)") : FText::GetEmpty(),
+		FText::AsNumber(60 * Points)));
+
+	UE_LOG(LogKachiWars, Display, TEXT("KWUnite: %s (%s) scored +%d pts (energy=%d doubled=%d broke=%d) -> R:%d B:%d"),
+		*ScorerName, *KWTeam::Name(TeamId), Points, EnergyUsed, bDoubled ? 1 : 0, bBroke ? 1 : 0,
+		GS->GetUniteScore(KWTeam::Red), GS->GetUniteScore(KWTeam::Blue));
+
+	ForceNetUpdate();
+}
+
+bool AKWHeroCharacter::LaunchFromJumpPad(const FVector& TargetWorldLoc)
+{
+	if (!HasAuthority() || bDead || bIsJumpingFromPad || JumpPadCooldownRemaining > 0.f)
+	{
+		return false;
+	}
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	CancelRecall();
+	CancelScoreChannel(false);
+	if (AKWHeroAIController* HC = GetHeroController()) { HC->IssueStop(); }
+	else if (AController* C = GetController()) { C->StopMovement(); }
+	ClearDirectMove();
+
+	const float HalfH = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	FVector LandLoc = TargetWorldLoc + FVector(0.f, 0.f, HalfH + 5.f);
+	FHitResult Hit;
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(KWJumpPadGround), false, this);
+	if (World->LineTraceSingleByChannel(Hit, FVector(TargetWorldLoc.X, TargetWorldLoc.Y, TargetWorldLoc.Z + 1800.f),
+		FVector(TargetWorldLoc.X, TargetWorldLoc.Y, TargetWorldLoc.Z - 1800.f), ECC_WorldStatic, Q))
+	{
+		LandLoc = Hit.ImpactPoint + FVector(0.f, 0.f, HalfH + 5.f);
+	}
+
+	JumpPadStartLoc = GetActorLocation();
+	JumpPadEndLoc = LandLoc;
+	JumpPadElapsed = 0.f;
+	JumpPadDuration = 0.95f;
+	bIsJumpingFromPad = true;
+	bOnJumpPad = false;
+	JumpPadCooldownRemaining = 5.f;
+
+	// Untargetable / invulnerable / unstoppable during parabolic flight
+	SetInvulnerable(JumpPadDuration + 0.12f);
+	SetIFrames(JumpPadDuration + 0.12f);
+	UnstoppableRemaining = FMath::Max(UnstoppableRemaining, JumpPadDuration + 0.12f);
+	AbilitySystem->SetLooseGameplayTagCount(KWTags::Buff_Unstoppable, 1);
+	ClearStun();
+
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		Move->StopMovementImmediately();
+		Move->SetMovementMode(MOVE_Flying);
+	}
+	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	FaceLocation(JumpPadEndLoc);
+
+	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+	{
+		Events->SpawnVfx(TEXT("NS_FlashStep"), GetFeetLocation(), GetActorRotation(), KWTeam::Color(TeamId), 1.35f, GetUnitRadius() * 2.4f);
+	}
+	if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this))
+	{
+		Audio->PlayWorldSfx(TEXT("teleport_pad"), JumpPadStartLoc, 1.15f, 0.92f);
+	}
+	if (World->GetNetMode() != NM_Standalone)
+	{
+		if (AKWGameState* GS = World->GetGameState<AKWGameState>())
+		{
+			GS->MulticastWorldSfx(TEXT("teleport_pad"), JumpPadStartLoc, 1.15f);
+		}
+	}
+	ForceNetUpdate();
+	return true;
+}
+
+void AKWHeroCharacter::UpdateJumpPadArc(float Dt)
+{
+	if (!bIsJumpingFromPad)
+	{
+		return;
+	}
+	JumpPadElapsed += Dt;
+	const float T = FMath::Clamp(JumpPadElapsed / FMath::Max(0.1f, JumpPadDuration), 0.f, 1.f);
+	const float ApexZ = 4.f * T * (1.f - T) * 1400.f;
+	const FVector ArcPos = FMath::Lerp(JumpPadStartLoc, JumpPadEndLoc, T) + FVector(0.f, 0.f, ApexZ);
+	SetActorLocation(ArcPos, false, nullptr, ETeleportType::TeleportPhysics);
+
+	if (T >= 1.f)
+	{
+		bIsJumpingFromPad = false;
+		GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		if (UCharacterMovementComponent* Move = GetCharacterMovement())
+		{
+			Move->SetMovementMode(MOVE_Walking);
+			Move->StopMovementImmediately();
+		}
+		TeleportTo(JumpPadEndLoc, GetActorRotation(), false, true);
+
+		if (AKWFogOfWarManager* Fow = AKWFogOfWarManager::Get(this))
+		{
+			Fow->ForceRefresh();
+		}
+		const FVector FeetLoc = GetFeetLocation();
+		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		{
+			Events->SpawnVfx(TEXT("NS_GroundSmash"), FeetLoc, FRotator::ZeroRotator, KWTeam::Color(TeamId), 1.25f, 320.f);
+			Events->SpawnVfx(TEXT("NS_Respawn"), FeetLoc, FRotator::ZeroRotator, KWTeam::Color(TeamId), 0.85f, 220.f);
+
+			// Knock back & stun nearby enemy units on landing (R = 320 cm, 0.6 s stun)
+			TArray<AKWUnitBase*> NearbyEnemies;
+			Events->QueryEnemies(TeamId, JumpPadEndLoc, 320.f, NearbyEnemies, false);
+			for (AKWUnitBase* Enemy : NearbyEnemies)
+			{
+				if (!Enemy || !Enemy->IsTargetable())
+				{
+					continue;
+				}
+				Enemy->ApplyStun(0.6f);
+				FVector PushDir = (Enemy->GetActorLocation() - JumpPadEndLoc).GetSafeNormal2D();
+				if (PushDir.IsNearlyZero())
+				{
+					PushDir = GetActorForwardVector().GetSafeNormal2D();
+				}
+				const float PushDist = 220.f * Enemy->GetKnockbackScale();
+				if (PushDist > 10.f)
+				{
+					Enemy->StartForcedMove(PushDir * PushDist, 0.22f, false);
+				}
+			}
+		}
+		if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this))
+		{
+			Audio->PlayWorldSfx(TEXT("thud_impact"), FeetLoc, 0.96f, 0.95f);
+		}
+		if (UWorld* World = GetWorld(); World && World->GetNetMode() != NM_Standalone)
+		{
+			if (AKWGameState* GS = World->GetGameState<AKWGameState>())
+			{
+				GS->MulticastWorldSfx(TEXT("thud_impact"), FeetLoc, 0.96f);
+			}
+		}
+		ForceNetUpdate();
+	}
+}
+
+void AKWHeroCharacter::UpdateUniteSystems(float Dt)
+{
+	if (JumpPadCooldownRemaining > 0.f)
+	{
+		JumpPadCooldownRemaining = FMath::Max(0.f, JumpPadCooldownRemaining - Dt);
+	}
+	if (bIsJumpingFromPad)
+	{
+		UpdateJumpPadArc(Dt);
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	AKWGameState* GS = World ? World->GetGameState<AKWGameState>() : nullptr;
+	if (!GS || !GS->IsUniteMode() || GS->GetPhase() != EKWMatchPhase::Active)
+	{
+		if (bIsScoring)
+		{
+			CancelScoreChannel(false);
+		}
+		SetOnJumpPad(false);
+		return;
+	}
+
+	const FVector Loc = GetActorLocation();
+
+	// 1. Score channel progression & movement/validity guard (> 80 cm cancels)
+	if (bIsScoring)
+	{
+		AKWGoalZone* Goal = ScoringGoal.Get();
+		const bool bStillValid = Goal && IsValid(Goal) && !Goal->IsBroken()
+			&& CarriedEnergy > 0
+			&& Goal->IsPointInside(Loc)
+			&& FVector::DistSquared2D(Loc, ScoreChannelStartLoc) <= FMath::Square(80.f)
+			&& !IsStunned() && !IsInForcedMove();
+		if (!bStillValid)
+		{
+			CancelScoreChannel(false);
+		}
+		else
+		{
+			ScoreChannelProgress = FMath::Clamp(ScoreChannelProgress + Dt / FMath::Max(0.1f, ScoreChannelDuration), 0.f, 1.f);
+			if (ScoreChannelProgress >= 1.f)
+			{
+				CompleteScoreChannel();
+			}
+		}
+	}
+
+	// 2. Base Jump Pad standing detection & Friendly Goal Zone Heal + Shield buff
+	if (const AKWArenaDirector* Dir = GS->GetArenaDirector())
+	{
+		const FVector PadLoc = Dir->GetJumpPadLocationForTeam(TeamId);
+		const bool bNowOnPad = !PadLoc.IsZero() && FVector::DistSquared2D(Loc, PadLoc) <= FMath::Square(260.f);
+		SetOnJumpPad(bNowOnPad);
+
+		// Friendly Goal Zone Buff (+4.5% MaxHP/s heal + protective shield up to 12% MaxHP)
+		UniteGoalBuffAccum += Dt;
+		if (UniteGoalBuffAccum >= 0.25f)
+		{
+			const float StepDt = UniteGoalBuffAccum;
+			UniteGoalBuffAccum = 0.f;
+			bool bInFriendlyGoal = false;
+			for (AKWGoalZone* G : Dir->GetGoalZones())
+			{
+				if (G && IsValid(G) && !G->IsBroken() && G->GetTeam() == TeamId && G->IsPointInside(Loc))
+				{
+					bInFriendlyGoal = true;
+					break;
+				}
+			}
+			if (bInFriendlyGoal)
+			{
+				const float MaxHP = GetMaxHealth();
+				Heal(MaxHP * 0.045f * StepDt, nullptr, false);
+				const float ShieldCap = MaxHP * 0.12f;
+				const float CurShield = GetShield();
+				if (CurShield < ShieldCap)
+				{
+					const float AddAmt = FMath::Min(ShieldCap - CurShield, MaxHP * 0.08f * StepDt);
+					if (AddAmt > 0.5f)
+					{
+						AddShield(AddAmt, 2.5f);
+					}
+				}
+			}
+		}
+	}
+
+	// 3. Auto-collect nearby Aeos Energy Orbs within 230 cm when below MaxEnergyCapacity
+	UniteOrbCheckAccum += Dt;
+	if (UniteOrbCheckAccum >= 0.10f)
+	{
+		UniteOrbCheckAccum = 0.f;
+		if (CarriedEnergy < MaxEnergyCapacity)
+		{
+			int32 CollectedTotal = 0;
+			for (TActorIterator<AKWEnergyOrb> It(World); It; ++It)
+			{
+				AKWEnergyOrb* Orb = *It;
+				if (!Orb || !IsValid(Orb) || Orb->IsConsumed())
+				{
+					continue;
+				}
+				if (FVector::DistSquared2D(Loc, Orb->GetActorLocation()) <= FMath::Square(230.f))
+				{
+					const int32 Val = Orb->ConsumeOrb();
+					if (Val > 0)
+					{
+						CollectedTotal += AddCarriedEnergy(Val);
+						if (CarriedEnergy >= MaxEnergyCapacity)
+						{
+							break;
+						}
+					}
+				}
+			}
+			if (CollectedTotal > 0)
+			{
+				if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this))
+				{
+					Audio->PlayWorldSfx(TEXT("gold_coin"), Loc, 1.24f, 0.58f);
+				}
+				if (World->GetNetMode() != NM_Standalone)
+				{
+					GS->MulticastWorldSfx(TEXT("gold_coin"), Loc, 1.24f);
+				}
+			}
+		}
+	}
 }

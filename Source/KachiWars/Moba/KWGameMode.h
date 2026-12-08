@@ -72,6 +72,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") bool IsInHeroSelect() const;
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") bool IsInPreMatch() const;
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") bool IsSkybridgeMap() const { return bSkybridgeMap; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Match") bool IsTropicalUniteMap() const { return bTropicalUniteMode; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Match") static FString GetMapPathForIndex(int32 MapIndex);
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") FName GetSelectedPlayerClass() const { return SelectedPlayerClass; }
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") void SetMenuPreviewClass(FName ClassId);
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") void SetAiDifficulty(EKWAiDifficulty InDifficulty);
@@ -178,6 +180,8 @@ protected:
 	TArray<FVector> SecretShops;
 	bool bThreeLaneMap = false;
 	bool bSkybridgeMap = false;
+	bool bTropicalUniteMode = false;
+	float UniteMatchDurationSec = 600.f;
 	UPROPERTY() TArray<TObjectPtr<AKWHeroCharacter>> Heroes;
 
 	FKWArenaMarkers Markers;

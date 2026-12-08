@@ -46,3 +46,20 @@ Thanks for the sharp review! Addressed all items before committing & pushing `v1
 3. **`Tools/KachiArena/.dockerignore`:** Added so `node_modules` and `client/dist` aren't shipped in Docker build context.
 4. **50,000 Tower HP:** Confirmed flat 50,000 HP across Tiers 1–4 per user's explicit request (`"make the HP of the tower is 50k hitpoints"`), and built/validated both `v1.3.4-wasm` (`check_stage.py`: `all passed`, includes your `7879fee` Skybridge brush + minion timer!) and `v1.3.4` Win64 Shipping (`KachiWars_Win64_UE59.zip`, `AppVersion=1.3.4`, `ota-manifest.json` updated).
 5. **Published & Pushed:** Both GitHub (`main`) and Simso Gitea (`main` under `KachiWarsUE/`) updated, with `v1.3.4-wasm` (`--latest=false`) and `v1.3.4` (`--latest`) live on GitHub Releases.
+
+---
+## Update (23:44 +08:00) — `v1.3.7` & `v1.3.7-wasm` Shipped (Tropical Unite Island + Blu 3D Monsters + T1–T6 Shop & Core Lv.5)
+Preserved all `v1.3.6` work intact (double-quoted URLs in `Config/DefaultGame.ini`, match reconnect endpoints in `server.mjs` / `KWOnlineSubsystem`, `Tools/Tests/Reconnect`). Shipped on top of `3fd6e8e`:
+1. **4th Playable Map — `/Game/KachiWars/Maps/L_Arena_Tropical` ("Tropical Unite"):**
+   - Imported 5 WebGPU-safe non-Nanite arena meshes (`Content/KachiWars/ArenaTropical/Environment/SM_Tropical_{Shell,Lanes,Jungle,Coast,WalkCollision}`) with baked persistent PNG textures (official **PC Worth** logo in the center stone pit, left-grass to right-sand jungle biome, turquoise coastal ocean) and 10 converted PNG/F32 static-mesh **Blu 3D monsters** (`Content/KachiWars/ArenaTropical/Monsters/SM_Blu_*`), built via `Tools/Scripts/arenatropical/build_tropical_map.py`.
+   - Zero `[VSM] Non-Nanite Marking Job Queue overflow` warnings (shadow casting disabled on 480 m ocean/lane floors), soft sunlit coastal Fog of War clipped to the stadium oval (`KWFogOfWar.cpp` — classic/3-lane/Skybridge remain 100% Dota-dark!).
+2. **Pokémon UNITE Core Match & Scoring Mechanics:**
+   - 10-minute (`600 s`) countdown with point-based victory + first-to-reach tie-breaker (`KWGameState`, `KWGameMode`).
+   - `AKWEnergyOrb` drops from Blu wild monsters & defeated rival heroes; `AKWGoalZone` (10 goals: `T1 = 80 pts`, `T2 = 100 pts`, `Home Base = unlimited`), energy-scaled scoring channel (`0.65 s – 3.85 s`, interrupted by enemy damage/move/skill/death), **Final 2 Minutes** (`2×` scores + Center Pit Legendary **`Blue Screen Titan`**), 16 Tall Grass stealth zones (`KW.Bush.Trop01..16`), Recall (`B`) + Base Jump Pads (`J` / click selector -> Top/Mid/Bot parabolic leap), Top `Firewall Colossus` & Bot `Overclock Dragon`, and Unite-aware AI (`KWHeroAIController::ThinkUnite`).
+3. **Expanded T1–T6 PC Worth Shop (57 Items) + 10 Upgradeable Core Items (`Lv.1 -> Lv.5`):**
+   - `KWItems.{h,cpp}` & `KWItemComponent.{h,cpp}`: preserves all existing PC Worth items, adds 18 `T4/T5/T6` flagship items with recursive T1->T6 auto-forge, and enables 10 Core items (7 existing universal PC parts + `Aeos Score Shield`, `Energy Amplifier Core`, `Hyper Focus Band`) to upgrade in-slot up to `Lv.5` (`+35%/lv`, replicated `SlotLevels`, HUD `LV X` pips & shop `UPGRADE LV X->Y` rows).
+4. **Main Menu Polish:** Per user request, removed the duplicate top `KACHI ARENA` tab (`LOCAL SOLO | LAN LOBBY | ONLINE` 3-tab top rail) while keeping `KACHI ARENA` cleanly selectable under `ARENA MAP` alongside `TROPICAL [UNITE]`.
+5. **Verified Shipping Releases & Dual-Repo Sync:**
+   - `v1.3.7-wasm` (`--latest=false`): `KachiWars_Wasm_v1.3.7.zip` (`195.34 MB`, Epic `check_stage.py` -> **`all passed`**) + `KachiArena_Web_v1.3.7.zip` (`182.1 MB`), `Tools/OnlineServer/update_pcworth_kachiwar.sh` updated to default to `v1.3.7-wasm`.
+   - `v1.3.7` (`--latest`): `KachiWars_Win64_UE59.zip` (`583.2 MB`, `611,493,163` bytes, SHA-256 `2253e686ce2cac16df4d3be4906b58f2b0728ffcbf1355ab21dee441b4db2cb1`, `AppVersion=1.3.7`, `ota-manifest.json` updated).
+   - Pushed to both GitHub (`jawogonzaga0-commits/KachiWarsUE`, `main`) and Simso Gitea (`https://git.simsotech.com/rainierz97/kachiwars-web`, `main` under `KachiWarsUE/`).

@@ -5,11 +5,13 @@
 #include "KWEventsSubsystem.h"
 #include "KWGameMode.h"
 #include "KWGameState.h"
+#include "KWGoalZone.h"
 #include "KWHeroAIController.h"
 #include "KWHeroCharacter.h"
 #include "KWItemComponent.h"
 #include "KWNeutralUnit.h"
 #include "KWTeleportPad.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -175,19 +177,39 @@ AKWArenaDirector::AKWArenaDirector()
 	for (int32 T = 0; T < 2; ++T)
 	{
 		Pads[T][0] = Pads[T][1] = FVector::ZeroVector;
+		BaseJumpPads[T] = FVector::ZeroVector;
+		for (int32 L = 0; L < 3; ++L)
+		{
+			JumpTargetOuter[T][L] = FVector::ZeroVector;
+		}
 	}
+}
+
+void AKWArenaDirector::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AKWArenaDirector, bTropicalUniteMode);
+	DOREPLIFETIME(AKWArenaDirector, GoalZones);
+	DOREPLIFETIME(AKWArenaDirector, BaseJumpPads);
+	DOREPLIFETIME(AKWArenaDirector, RedJumpTargets);
+	DOREPLIFETIME(AKWArenaDirector, BlueJumpTargets);
+	DOREPLIFETIME(AKWArenaDirector, UniteTopObjective);
+	DOREPLIFETIME(AKWArenaDirector, UniteBotObjective);
+	DOREPLIFETIME(AKWArenaDirector, UniteCenterLegendary);
 }
 
 FVector AKWArenaDirector::GroundAt(const FVector& P, float HalfHeight) const
 {
 	FHitResult Hit;
 	FCollisionQueryParams Q(SCENE_QUERY_STAT(KWDirectorGround), false);
-	const FVector Top(P.X, P.Y, GroundZ + 3000.f);
-	if (GetWorld()->LineTraceSingleByChannel(Hit, Top, FVector(P.X, P.Y, GroundZ - 3000.f), ECC_WorldStatic, Q))
+	const float RefZ = bTropicalUniteMode ? P.Z : GroundZ;
+	const float Span = bTropicalUniteMode ? 1200.f : 3000.f;
+	const FVector Top(P.X, P.Y, RefZ + Span);
+	if (GetWorld()->LineTraceSingleByChannel(Hit, Top, FVector(P.X, P.Y, RefZ - Span), ECC_WorldStatic, Q))
 	{
 		return Hit.ImpactPoint + FVector(0, 0, HalfHeight + 5.f);
 	}
-	return FVector(P.X, P.Y, GroundZ + HalfHeight + 5.f);
+	return FVector(P.X, P.Y, RefZ + HalfHeight + 5.f);
 }
 
 void AKWArenaDirector::InitTeleportPads(const FKWArenaMarkers& Markers, float InGroundZ)
@@ -196,12 +218,21 @@ void AKWArenaDirector::InitTeleportPads(const FKWArenaMarkers& Markers, float In
 	{
 		return;
 	}
-	bPadsInitialized = true;
 	GroundZ = InGroundZ;
 
 	UWorld* World = GetWorld();
-	FVector ThreeLaneMarker, SkybridgeMarker;
+	FVector ThreeLaneMarker, SkybridgeMarker, TropicalMarker;
 	const FString LvlName = World ? UGameplayStatics::GetCurrentLevelName(World, true) : FString();
+	const bool bIsTropical = bTropicalUniteMode || Markers.Get(TEXT("KW.Map.Tropical"), TropicalMarker)
+		|| Markers.Points.Contains(TEXT("KW.Goal.Red.Top1")) || LvlName.Contains(TEXT("Tropical"), ESearchCase::IgnoreCase);
+	if (bIsTropical)
+	{
+		// Tropical Unite uses Base Jump Pads initialized via InitTropicalUnite instead of classic Base<->Mid warp pairs
+		bTropicalUniteMode = true;
+		bPadsInitialized = true;
+		return;
+	}
+	bPadsInitialized = true;
 	bThreeLaneMode = Markers.Get(TEXT("KW.Map.ThreeLane"), ThreeLaneMarker) || LvlName.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase);
 	bSkybridgeMode = !bThreeLaneMode && (Markers.Get(TEXT("KW.Map.Skybridge"), SkybridgeMarker) || LvlName.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase));
 
@@ -276,8 +307,43 @@ void AKWArenaDirector::StartDirector(const FKWArenaMarkers& Markers, float InGro
 	StartTime = GetWorld()->GetTimeSeconds();
 	LastThink = StartTime;
 
-	FVector ThreeLaneMarker, SkybridgeMarker;
+	FVector ThreeLaneMarker, SkybridgeMarker, TropicalMarker;
 	const FString LvlName = GetWorld() ? UGameplayStatics::GetCurrentLevelName(GetWorld(), true) : FString();
+	bTropicalUniteMode = bTropicalUniteMode || Markers.Get(TEXT("KW.Map.Tropical"), TropicalMarker)
+		|| Markers.Points.Contains(TEXT("KW.Goal.Red.Top1")) || LvlName.Contains(TEXT("Tropical"), ESearchCase::IgnoreCase);
+	if (bTropicalUniteMode)
+	{
+		bThreeLaneMode = false;
+		bSkybridgeMode = false;
+		bHasBoss = false;
+		RuneShrines.Reset();
+		NextRuneTime = BIG_NUMBER;
+
+		InitTropicalUnite(Markers, InGroundZ);
+		SpawnTropicalWildCamps(Markers);
+
+		UniteTopNextSpawnMatchTime = 180.f;
+		UniteBotNextSpawnMatchTime = 180.f;
+		bUniteTopPendingRespawn = true;
+		bUniteBotPendingRespawn = true;
+		bUniteLegendarySpawned = false;
+
+		if (AKWGameState* GS = GetWorld() ? GetWorld()->GetGameState<AKWGameState>() : nullptr)
+		{
+			GS->TopObjectiveSpawnRemaining = UniteTopNextSpawnMatchTime;
+			GS->BotObjectiveSpawnRemaining = UniteBotNextSpawnMatchTime;
+			GS->LegendaryBossSpawnRemaining = FMath::Max(0.f, GS->UniteMatchDuration - 120.f);
+		}
+
+		FTimerManager& TM = GetWorldTimerManager();
+		TM.SetTimer(ThinkTimer, this, &AKWArenaDirector::Think, 0.2f, true);
+		TM.SetTimer(StatusTimer, this, &AKWArenaDirector::LogStatus, 10.f, true, 5.f);
+		bRunning = true;
+		UE_LOG(LogKachiWars, Display, TEXT("KWUnite: Tropical Unite director started — %d goals, %d Blu monster camps (%d wilds), top/bot bosses at 180s, center titan at 480s"),
+			GoalZones.Num(), Camps.Num(), GetCreepCount());
+		return;
+	}
+
 	bThreeLaneMode = Markers.Get(TEXT("KW.Map.ThreeLane"), ThreeLaneMarker) || LvlName.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase);
 	bSkybridgeMode = !bThreeLaneMode && (Markers.Get(TEXT("KW.Map.Skybridge"), SkybridgeMarker) || LvlName.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase));
 
@@ -371,6 +437,13 @@ void AKWArenaDirector::StopDirector()
 			}
 		}
 	}
+	for (AKWNeutralUnit* Obj : { UniteTopObjective.Get(), UniteBotObjective.Get(), UniteCenterLegendary.Get() })
+	{
+		if (Obj)
+		{
+			if (AController* Ctl = Obj->GetController()) Ctl->StopMovement();
+		}
+	}
 }
 
 void AKWArenaDirector::SpawnCampCreeps(int32 CampIndex, int32 Num)
@@ -395,7 +468,8 @@ void AKWArenaDirector::SpawnCampCreeps(int32 CampIndex, int32 Num)
 		const float Ang = Slot * 2.f * PI / 5.f + 0.3f;
 		const float R = Slot == 0 ? 0.f : 260.f;
 		const float HalfHeight = C.CreepHeight * 0.5f;
-		const FVector P = GroundAt(C.Center + FVector(FMath::Cos(Ang) * R, FMath::Sin(Ang) * R, 0.f), HalfHeight);
+		const FVector RawPos = C.Center + FVector(FMath::Cos(Ang) * R, FMath::Sin(Ang) * R, 0.f);
+		const FVector P = GroundAt(RawPos, HalfHeight);
 		// Face inward toward the arena centre with natural spread so neutral monsters look alert, not at outer walls.
 		const float ToCenterYaw = (-P).GetSafeNormal2D().Rotation().Yaw + FMath::FRandRange(-25.f, 25.f);
 		const FRotator Rot(0.f, ToCenterYaw, 0.f);
@@ -407,7 +481,10 @@ void AKWArenaDirector::SpawnCampCreeps(int32 CampIndex, int32 Num)
 		}
 		if (N)
 		{
-			N->ReactivateAt(P, Rot);
+			const float PoolHH = N->GetCapsuleComponent() ? N->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : HalfHeight;
+			const FVector GroundedPoolPos = GroundAt(RawPos, PoolHH);
+			N->ReactivateAt(GroundedPoolPos, Rot);
+			N->HomeLocation = GroundedPoolPos;
 			++Reused;
 		}
 		else
@@ -417,10 +494,25 @@ void AKWArenaDirector::SpawnCampCreeps(int32 CampIndex, int32 Num)
 			{
 				continue;
 			}
-			N->InitNeutral(C.Id, C.Tier, C.HP, C.ATK, C.Armor, C.MoveSpeed, C.Range, C.Gold, C.Xp, C.RespawnSeconds);
-			N->SetDisplayName(FText::FromName(C.CreepName));
-			N->SetupNeutralVisual(C.CreepHeight, C.Tint, 45.f, HalfHeight);
-			N->HomeLocation = N->GetActorLocation();
+			if (C.bBluMonster)
+			{
+				N->CampId = C.Id;
+				N->CampLane = C.CampLane;
+				N->ConfigureBluMonster(C.DisplayName, C.BluMeshAssetPath, C.BluMeshScale, C.HP, C.ATK, C.Armor,
+					C.Gold, C.Xp, C.EnergyDropCount, C.UniteObjKind, false);
+				N->RespawnTime = C.RespawnSeconds;
+				const float ActualHH = N->GetCapsuleComponent() ? N->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : HalfHeight;
+				const FVector GroundedBlu = GroundAt(RawPos, ActualHH);
+				N->SetActorLocation(GroundedBlu);
+				N->HomeLocation = GroundedBlu;
+			}
+			else
+			{
+				N->InitNeutral(C.Id, C.Tier, C.HP, C.ATK, C.Armor, C.MoveSpeed, C.Range, C.Gold, C.Xp, C.RespawnSeconds);
+				N->SetDisplayName(FText::FromName(C.CreepName));
+				N->SetupNeutralVisual(C.CreepHeight, C.Tint, 45.f, HalfHeight);
+				N->HomeLocation = N->GetActorLocation();
+			}
 			N->Tags.Add(*FString::Printf(TEXT("KW.Creep.%s"), *C.Id.ToString()));
 		}
 		C.Units.Add(N);
@@ -806,6 +898,13 @@ void AKWArenaDirector::Think()
 		}
 	}
 
+	// ---- Tropical Unite major objectives (Top / Bot / Center Legendary) ----
+	if (bTropicalUniteMode)
+	{
+		ThinkTropicalObjectives(Now, Dt);
+		return;
+	}
+
 	// ---- twin final bosses (Boss Jensen & Boss Lisa) ----
 	if (bHasBoss)
 	{
@@ -998,5 +1097,565 @@ void AKWArenaDirector::LogStatus()
 			}
 		}
 		UE_LOG(LogKachiWars, Display, TEXT("KWHeroes: %s"), *HeroStr);
+	}
+}
+
+// =====================================================================================================================
+// Pokémon UNITE Tropical Arena — 10 Goal Zones, Base Jump Pads, 12+ Blu Monster Camps & Major Objectives
+// =====================================================================================================================
+
+void AKWArenaDirector::InitTropicalUnite(const FKWArenaMarkers& Markers, float InGroundZ)
+{
+	if (bTropicalUniteInitialized)
+	{
+		return;
+	}
+	bTropicalUniteInitialized = true;
+	bTropicalUniteMode = true;
+	bPadsInitialized = true;
+	GroundZ = InGroundZ;
+
+	UWorld* World = GetWorld();
+	if (!World || !HasAuthority())
+	{
+		return;
+	}
+
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	// 1. Spawn all 10 Goal Zones (exact UE Y-flipped coords matching arena_common.GOAL_PADS & build_tropical_map.py: -Y = Top, +Y = Bot)
+	struct FGoalSpawnSpec
+	{
+		const TCHAR* Tag;
+		uint8 Team;
+		int32 Tier;
+		const TCHAR* Lane;
+		int32 MaxPts;
+		float RadiusCm;
+		FVector FallbackLoc;
+	};
+	static const FGoalSpawnSpec GoalSpecs[] = {
+		{ TEXT("KW.Goal.Red.Top1"),  KWTeam::Red,  1, TEXT("Top"),   80, 420.f, FVector(-2282.1f, -2764.2f, 605.f) },
+		{ TEXT("KW.Goal.Red.Top2"),  KWTeam::Red,  2, TEXT("Top"),  100, 440.f, FVector(-4368.7f, -1792.7f, 605.f) },
+		{ TEXT("KW.Goal.Red.Bot1"),  KWTeam::Red,  1, TEXT("Bot"),   80, 420.f, FVector(-2282.1f,  2764.2f, 605.f) },
+		{ TEXT("KW.Goal.Red.Bot2"),  KWTeam::Red,  2, TEXT("Bot"),  100, 440.f, FVector(-4368.7f,  1792.7f, 605.f) },
+		{ TEXT("KW.Goal.Red.Base"),  KWTeam::Red,  3, TEXT("Base"),   0, 480.f, FVector(-4550.0f,     0.0f, 650.f) },
+		{ TEXT("KW.Goal.Blue.Top1"), KWTeam::Blue, 1, TEXT("Top"),   80, 420.f, FVector( 2282.1f, -2764.2f, 605.f) },
+		{ TEXT("KW.Goal.Blue.Top2"), KWTeam::Blue, 2, TEXT("Top"),  100, 440.f, FVector( 4368.7f, -1792.7f, 605.f) },
+		{ TEXT("KW.Goal.Blue.Bot1"), KWTeam::Blue, 1, TEXT("Bot"),   80, 420.f, FVector( 2282.1f,  2764.2f, 605.f) },
+		{ TEXT("KW.Goal.Blue.Bot2"), KWTeam::Blue, 2, TEXT("Bot"),  100, 440.f, FVector( 4368.7f,  1792.7f, 605.f) },
+		{ TEXT("KW.Goal.Blue.Base"), KWTeam::Blue, 3, TEXT("Base"),   0, 480.f, FVector( 4550.0f,     0.0f, 650.f) },
+	};
+
+	GoalZones.Reset();
+	for (const FGoalSpawnSpec& G : GoalSpecs)
+	{
+		const FVector Raw = Markers.GetOr(G.Tag, G.FallbackLoc);
+		const FVector Grounded = GroundAt(Raw, 0.f) - FVector(0.f, 0.f, 5.f);
+		if (AKWGoalZone* Zone = World->SpawnActor<AKWGoalZone>(AKWGoalZone::StaticClass(), Grounded, FRotator::ZeroRotator, SP))
+		{
+			Zone->InitGoal(G.Team, G.Tier, FName(G.Lane), G.MaxPts, G.RadiusCm);
+			Zone->Tags.AddUnique(FName(G.Tag));
+			GoalZones.Add(Zone);
+		}
+	}
+
+	// 2. Register Base Jump Pads (Red West / Blue East) + 3 Landing Targets per team (Top / Mid / Bot)
+	PadActors.SetNum(4);
+	for (uint8 T = 0; T < 2; ++T)
+	{
+		const FString TeamStr = KWTeam::Name(T);
+		const float SideSign = (T == KWTeam::Red) ? -1.f : 1.f;
+		const FVector RawPad = Markers.GetOr(FString::Printf(TEXT("KW.JumpPad.%s"), *TeamStr), FVector(SideSign * 5150.f, 0.f, 650.f));
+		BaseJumpPads[T] = GroundAt(RawPad, 0.f);
+
+		const FVector RawTop = Markers.GetOr(FString::Printf(TEXT("KW.JumpTarget.%s.Top"), *TeamStr), FVector(SideSign * 3471.f, -2336.f, 605.f));
+		const FVector RawMid = Markers.GetOr(FString::Printf(TEXT("KW.JumpTarget.%s.Mid"), *TeamStr), FVector(SideSign * 2600.f, 0.f, 425.f));
+		const FVector RawBot = Markers.GetOr(FString::Printf(TEXT("KW.JumpTarget.%s.Bot"), *TeamStr), FVector(SideSign * 3471.f, 2336.f, 605.f));
+		JumpTargetOuter[T][0] = GroundAt(RawTop, 0.f);
+		JumpTargetOuter[T][1] = GroundAt(RawMid, 0.f);
+		JumpTargetOuter[T][2] = GroundAt(RawBot, 0.f);
+
+		// Spawn sleek holographic visual emitter plinth flush on the Base Jump Pad
+		const FVector PadFloor(BaseJumpPads[T].X, BaseJumpPads[T].Y, BaseJumpPads[T].Z - 5.f);
+		if (AKWTeleportPad* PadVis = World->SpawnActor<AKWTeleportPad>(AKWTeleportPad::StaticClass(), PadFloor, FRotator::ZeroRotator, SP))
+		{
+			PadVis->InitPad(T, true, JumpTargetOuter[T][1], TEXT("JUMP PAD"));
+			PadActors[T * 2] = PadVis;
+		}
+	}
+
+	RefreshJumpPadTargets();
+
+	// 3. Cache Tropical Boss Objective spawn locations
+	UniteTopObjHome = Markers.GetOr(TEXT("KW.Boss.Top"), FVector(0.f, -2750.f, 605.f));
+	UniteBotObjHome = Markers.GetOr(TEXT("KW.Boss.Bot"), FVector(0.f, 2750.f, 605.f));
+	UniteCenterBossHome = Markers.GetOr(TEXT("KW.Boss.Center"), FVector(0.f, 0.f, 360.f));
+
+	ForceNetUpdate();
+	UE_LOG(LogKachiWars, Display, TEXT("KWUnite: initialized %d Goal Zones, 2 Base Jump Pads (Red=(%.0f,%.0f) Blue=(%.0f,%.0f)), 6 Jump Targets"),
+		GoalZones.Num(), BaseJumpPads[0].X, BaseJumpPads[0].Y, BaseJumpPads[1].X, BaseJumpPads[1].Y);
+}
+
+void AKWArenaDirector::RefreshJumpPadTargets()
+{
+	if (!bTropicalUniteMode)
+	{
+		return;
+	}
+	auto IsOwnT1Broken = [this](uint8 Team, FName Lane) -> bool
+	{
+		for (AKWGoalZone* G : GoalZones)
+		{
+			if (G && IsValid(G) && G->GetTeam() == Team && G->GetGoalTier() == 1 && G->GetLaneId() == Lane)
+			{
+				return G->IsBroken();
+			}
+		}
+		return false;
+	};
+	auto FindOwnT2Loc = [this](uint8 Team, FName Lane, const FVector& Fallback) -> FVector
+	{
+		for (AKWGoalZone* G : GoalZones)
+		{
+			if (G && IsValid(G) && G->GetTeam() == Team && G->GetGoalTier() == 2 && G->GetLaneId() == Lane)
+			{
+				return G->GetActorLocation();
+			}
+		}
+		return Fallback;
+	};
+
+	for (uint8 T = 0; T < 2; ++T)
+	{
+		const float SideSign = (T == KWTeam::Red) ? -1.f : 1.f;
+		TArray<FKWJumpPadTarget> Built;
+		Built.Reserve(3);
+
+		// Top Lane Target (adapts to inner T2 defensive zone if outer T1 goal broke)
+		FKWJumpPadTarget TopT;
+		TopT.Label = TEXT("TOP");
+		TopT.Location = IsOwnT1Broken(T, TEXT("Top"))
+			? FindOwnT2Loc(T, TEXT("Top"), GroundAt(FVector(SideSign * 4368.7f, -1792.7f, 605.f), 0.f))
+			: JumpTargetOuter[T][0];
+		Built.Add(TopT);
+
+		// Center Jungle Target
+		FKWJumpPadTarget MidT;
+		MidT.Label = TEXT("MID");
+		MidT.Location = JumpTargetOuter[T][1];
+		Built.Add(MidT);
+
+		// Bottom Lane Target (adapts to inner T2 defensive zone if outer T1 goal broke)
+		FKWJumpPadTarget BotT;
+		BotT.Label = TEXT("BOT");
+		BotT.Location = IsOwnT1Broken(T, TEXT("Bot"))
+			? FindOwnT2Loc(T, TEXT("Bot"), GroundAt(FVector(SideSign * 4368.7f, 1792.7f, 605.f), 0.f))
+			: JumpTargetOuter[T][2];
+		Built.Add(BotT);
+
+		JumpTargets[T] = Built;
+		if (T == KWTeam::Red) { RedJumpTargets = Built; }
+		else { BlueJumpTargets = Built; }
+	}
+	if (HasAuthority())
+	{
+		ForceNetUpdate();
+	}
+}
+
+bool AKWArenaDirector::GetJumpPadTargetsForTeam(uint8 Team, TArray<FKWJumpPadTarget>& OutTargets) const
+{
+	OutTargets.Reset();
+	if (!bTropicalUniteMode || Team > KWTeam::Blue)
+	{
+		return false;
+	}
+	const TArray<FKWJumpPadTarget>& Src = (Team == KWTeam::Red) ? RedJumpTargets : BlueJumpTargets;
+	OutTargets = Src;
+	return OutTargets.Num() > 0;
+}
+
+FVector AKWArenaDirector::GetJumpPadLocationForTeam(uint8 Team) const
+{
+	if (!bTropicalUniteMode || Team > KWTeam::Blue)
+	{
+		return FVector::ZeroVector;
+	}
+	return BaseJumpPads[Team];
+}
+
+AKWNeutralUnit* AKWArenaDirector::GetUniteTopObjective() const
+{
+	return (UniteTopObjective && IsValid(UniteTopObjective) && !UniteTopObjective->IsDead()) ? UniteTopObjective.Get() : nullptr;
+}
+
+AKWNeutralUnit* AKWArenaDirector::GetUniteBotObjective() const
+{
+	return (UniteBotObjective && IsValid(UniteBotObjective) && !UniteBotObjective->IsDead()) ? UniteBotObjective.Get() : nullptr;
+}
+
+AKWNeutralUnit* AKWArenaDirector::GetUniteCenterLegendary() const
+{
+	return (UniteCenterLegendary && IsValid(UniteCenterLegendary) && !UniteCenterLegendary->IsDead()) ? UniteCenterLegendary.Get() : nullptr;
+}
+
+AKWGoalZone* AKWArenaDirector::FindFrontmostEnemyGoalInLane(uint8 AttackingTeam, FName Lane) const
+{
+	AKWGoalZone* Best = nullptr;
+	int32 BestTier = 99;
+	for (AKWGoalZone* G : GoalZones)
+	{
+		if (!G || !IsValid(G) || G->IsBroken() || G->GetTeam() == AttackingTeam)
+		{
+			continue;
+		}
+		if (G->GetLaneId() == Lane && G->GetGoalTier() < BestTier)
+		{
+			BestTier = G->GetGoalTier();
+			Best = G;
+		}
+	}
+	if (!Best)
+	{
+		// Lane cleared -> fall back to Enemy Home Base Goal
+		for (AKWGoalZone* G : GoalZones)
+		{
+			if (G && IsValid(G) && !G->IsBroken() && G->GetTeam() != AttackingTeam && G->GetGoalTier() >= 3)
+			{
+				return G;
+			}
+		}
+	}
+	return Best;
+}
+
+void AKWArenaDirector::WeakenAllEnemyGoals(uint8 AttackingTeam, float DurationSec)
+{
+	if (!HasAuthority() || DurationSec <= 0.f)
+	{
+		return;
+	}
+	for (AKWGoalZone* G : GoalZones)
+	{
+		if (G && IsValid(G) && !G->IsBroken() && G->GetTeam() != AttackingTeam)
+		{
+			G->SetWeakenedFor(DurationSec);
+		}
+	}
+}
+
+void AKWArenaDirector::SpawnTropicalWildCamps(const FKWArenaMarkers& Markers)
+{
+	Camps.Reset();
+
+	auto AddBluCamp = [&](const TCHAR* Id, const TCHAR* MarkerTag, const TCHAR* DisplayStr, const TCHAR* MeshPath,
+		float Scale, int32 Count, float HP, float ATK, float Armor, float Gold, float Xp, float RespawnSec,
+		int32 EnergyDrop, EKWUniteObjKind ObjKind, const TCHAR* LaneStr, const FVector& FallbackLoc)
+	{
+		FKWCampState C;
+		C.Id = FName(Id);
+		C.DisplayName = FText::FromString(DisplayStr);
+		C.CreepName = FName(DisplayStr);
+		C.Tier = (ObjKind == EKWUniteObjKind::BuffAttack || ObjKind == EKWUniteObjKind::BuffSpeed) ? 2 : 1;
+		C.Center = Markers.GetOr(MarkerTag, FallbackLoc);
+		C.Count = Count;
+		C.MaxCount = Count;
+		C.HP = HP;
+		C.ATK = ATK;
+		C.Armor = Armor;
+		C.MoveSpeed = 3.7f;
+		C.Range = 2.4f;
+		C.Gold = Gold;
+		C.Xp = Xp;
+		C.RespawnSeconds = RespawnSec;
+		C.CreepHeight = 160.f * Scale;
+		C.bBluMonster = true;
+		C.BluMeshAssetPath = MeshPath;
+		C.BluMeshScale = Scale;
+		C.EnergyDropCount = EnergyDrop;
+		C.UniteObjKind = ObjKind;
+		C.CampLane = FName(LaneStr);
+		const int32 Idx = Camps.Add(C);
+		SpawnCampCreeps(Idx, C.Count);
+	};
+
+	const FString M_GlitchBug     = TEXT("/Game/KachiWars/ArenaTropical/Monsters/SM_Blu_GlitchBug.SM_Blu_GlitchBug");
+	const FString M_PopupSwarm    = TEXT("/Game/KachiWars/ArenaTropical/Monsters/SM_Blu_PopupSwarm.SM_Blu_PopupSwarm");
+	const FString M_MalwareMite   = TEXT("/Game/KachiWars/ArenaTropical/Monsters/SM_Blu_MalwareMite.SM_Blu_MalwareMite");
+	const FString M_TrojanKnight  = TEXT("/Game/KachiWars/ArenaTropical/Monsters/SM_Blu_TrojanKnight.SM_Blu_TrojanKnight");
+	const FString M_OverheatGolem = TEXT("/Game/KachiWars/ArenaTropical/Monsters/SM_Blu_OverheatGolem.SM_Blu_OverheatGolem");
+	const FString M_KernelElem    = TEXT("/Game/KachiWars/ArenaTropical/Monsters/SM_Blu_KernelPanicElemental.SM_Blu_KernelPanicElemental");
+	const FString M_Sentinel      = TEXT("/Game/KachiWars/ArenaTropical/Monsters/SM_Blu_FirewallSentinel.SM_Blu_FirewallSentinel");
+
+	// 12 Symmetric Wild Monster Camps (6 Red-side West + 6 Blue-side East) matching KW.Camp.{Red,Blue}.*
+	for (int32 SideIdx = 0; SideIdx < 2; ++SideIdx)
+	{
+		const TCHAR* TeamStr = (SideIdx == 0) ? TEXT("Red") : TEXT("Blue");
+		const float Sg = (SideIdx == 0) ? -1.f : 1.f;
+
+		// Lane Early Camps (Glitch Bug 3 Energy & Popup Swarm 4 Energy, 35s respawn)
+		AddBluCamp(*FString::Printf(TEXT("%s_LaneTop"), TeamStr),
+			*FString::Printf(TEXT("KW.Camp.%s.LaneTop"), TeamStr),
+			TEXT("Glitch Bug"), *M_GlitchBug, 0.95f, 2, 520.f, 28.f, 4.f, 220.f, 145.f, 35.f,
+			3, EKWUniteObjKind::Wild, TEXT("Top"), FVector(Sg * 1200.f, -3150.f, 605.f));
+
+		AddBluCamp(*FString::Printf(TEXT("%s_LaneBot"), TeamStr),
+			*FString::Printf(TEXT("KW.Camp.%s.LaneBot"), TeamStr),
+			TEXT("Popup Swarm"), *M_PopupSwarm, 0.95f, 2, 540.f, 30.f, 4.f, 230.f, 150.f, 35.f,
+			4, EKWUniteObjKind::Wild, TEXT("Bot"), FVector(Sg * 1200.f, 3150.f, 605.f));
+
+		// Jungle Camps (Malware Mite 5 Energy & Trojan Knight 6 Energy, 45s respawn)
+		AddBluCamp(*FString::Printf(TEXT("%s_JungTop"), TeamStr),
+			*FString::Printf(TEXT("KW.Camp.%s.JungTop"), TeamStr),
+			TEXT("Malware Mite"), *M_MalwareMite, 1.05f, 2, 720.f, 38.f, 6.f, 310.f, 195.f, 45.f,
+			5, EKWUniteObjKind::Wild, TEXT("Top"), FVector(Sg * 1300.f, -1650.f, 425.f));
+
+		AddBluCamp(*FString::Printf(TEXT("%s_JungBot"), TeamStr),
+			*FString::Printf(TEXT("KW.Camp.%s.JungBot"), TeamStr),
+			TEXT("Trojan Knight"), *M_TrojanKnight, 1.15f, 1, 980.f, 48.f, 10.f, 390.f, 240.f, 45.f,
+			6, EKWUniteObjKind::Wild, TEXT("Bot"), FVector(Sg * 1300.f, 1650.f, 425.f));
+
+		// Jungle Buff Camps (Overheat Golem -> BuffAttack + 8 Energy; Kernel Panic Elemental -> BuffSpeed + 7 Energy)
+		AddBluCamp(*FString::Printf(TEXT("%s_BuffTop"), TeamStr),
+			*FString::Printf(TEXT("KW.Camp.%s.BuffTop"), TeamStr),
+			TEXT("Overheat Golem"), *M_OverheatGolem, 1.15f, 1, 1450.f, 56.f, 12.f, 520.f, 300.f, 55.f,
+			8, EKWUniteObjKind::BuffAttack, TEXT("Top"), FVector(Sg * 1950.f, -420.f, 425.f));
+
+		AddBluCamp(*FString::Printf(TEXT("%s_BuffBot"), TeamStr),
+			*FString::Printf(TEXT("KW.Camp.%s.BuffBot"), TeamStr),
+			TEXT("Kernel Panic Elemental"), *M_KernelElem, 1.10f, 1, 1350.f, 52.f, 10.f, 500.f, 290.f, 55.f,
+			7, EKWUniteObjKind::BuffSpeed, TEXT("Bot"), FVector(Sg * 1950.f, 420.f, 425.f));
+
+		// High-Value Contested Mid-Jungle Sentinel (Firewall Sentinel -> 10 Energy)
+		AddBluCamp(*FString::Printf(TEXT("%s_Sentinel"), TeamStr),
+			*FString::Printf(TEXT("KW.Camp.%s.Sentinel"), TeamStr),
+			TEXT("Firewall Sentinel"), *M_Sentinel, 1.20f, 1, 1650.f, 60.f, 14.f, 580.f, 330.f, 50.f,
+			10, EKWUniteObjKind::Wild, TEXT("Mid"), FVector(Sg * 1450.f, 0.f, 425.f));
+	}
+}
+
+AKWNeutralUnit* AKWArenaDirector::SpawnBluObjectiveUnit(const FText& InName, const FString& MeshPath, float Scale, float HP, float ATK,
+	float Armor, float Gold, float Xp, int32 EnergyDrop, EKWUniteObjKind ObjKind, FName Lane, const FVector& HomeLoc)
+{
+	UWorld* World = GetWorld();
+	if (!World || !HasAuthority())
+	{
+		return nullptr;
+	}
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+	const FVector InitPos = GroundAt(HomeLoc, 160.f);
+	const FVector ToCenter = (-HomeLoc).GetSafeNormal2D();
+	const FRotator Rot(0.f, ToCenter.IsNearlyZero() ? 90.f : ToCenter.Rotation().Yaw, 0.f);
+	AKWNeutralUnit* Unit = World->SpawnActor<AKWNeutralUnit>(AKWNeutralUnit::StaticClass(), InitPos, Rot, SP);
+	if (!Unit)
+	{
+		return nullptr;
+	}
+	Unit->CampId = FName(*InName.ToString());
+	Unit->CampLane = Lane;
+	Unit->ConfigureBluMonster(InName, MeshPath, Scale, HP, ATK, Armor, Gold, Xp, EnergyDrop, ObjKind, true);
+	const float ActualHH = Unit->GetCapsuleComponent() ? Unit->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 160.f;
+	const FVector GroundedPos = GroundAt(HomeLoc, ActualHH);
+	Unit->SetActorLocation(GroundedPos);
+	Unit->HomeLocation = GroundedPos;
+	Unit->Tags.AddUnique(TEXT("KW.UniteObjective"));
+
+	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+	{
+		Events->SpawnVfx(TEXT("NS_Respawn"), Unit->GetFeetLocation(), FRotator::ZeroRotator, Unit->CreepTint, 2.0f, 420.f);
+		Events->SpawnVfx(TEXT("NS_LevelUp"), Unit->GetFeetLocation(), FRotator::ZeroRotator, KWColors::Hex(TEXT("FACC15")), 1.8f, 340.f);
+	}
+	if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this))
+	{
+		Audio->PlayWorldSfx(TEXT("boss_roar"), GroundedPos, 1.f, 0.95f, true);
+	}
+	if (World->GetNetMode() != NM_Standalone)
+	{
+		if (AKWGameState* GS = World->GetGameState<AKWGameState>())
+		{
+			GS->MulticastWorldSfx(TEXT("boss_roar"), GroundedPos, 1.f);
+		}
+	}
+	return Unit;
+}
+
+void AKWArenaDirector::SpawnUniteTopObjective()
+{
+	if (!HasAuthority() || (UniteTopObjective && IsValid(UniteTopObjective) && !UniteTopObjective->IsDead()))
+	{
+		return;
+	}
+	bUniteTopPendingRespawn = false;
+	UniteTopObjective = SpawnBluObjectiveUnit(
+		NSLOCTEXT("KW", "FirewallColossus", "Firewall Colossus"),
+		TEXT("/Game/KachiWars/ArenaTropical/Monsters/SM_Blu_FirewallColossus.SM_Blu_FirewallColossus"),
+		1.15f, 5200.f, 92.f, 16.f, 1200.f, 500.f, 15, EKWUniteObjKind::TopObjective, TEXT("Top"), UniteTopObjHome);
+	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
+	{
+		GM->AnnounceObjective(TEXT("boss_spawn"),
+			NSLOCTEXT("KW", "TopObjSpawnTitle", "FIREWALL COLOSSUS AWAKENED!"),
+			NSLOCTEXT("KW", "TopObjSpawnSub", "Top Lane Objective — defeat to weaken Enemy Top Goal (25s) & gain +10 Team Energy!"),
+			KWColors::Hex(TEXT("FF5A1F")), KWTeam::Neutral, 8);
+	}
+	UE_LOG(LogKachiWars, Display, TEXT("KWUnite: spawned Top Objective Firewall Colossus at (%.0f, %.0f, %.0f)"),
+		UniteTopObjHome.X, UniteTopObjHome.Y, UniteTopObjHome.Z);
+}
+
+void AKWArenaDirector::SpawnUniteBotObjective()
+{
+	if (!HasAuthority() || (UniteBotObjective && IsValid(UniteBotObjective) && !UniteBotObjective->IsDead()))
+	{
+		return;
+	}
+	bUniteBotPendingRespawn = false;
+	UniteBotObjective = SpawnBluObjectiveUnit(
+		NSLOCTEXT("KW", "OverclockDragon", "Overclock Dragon"),
+		TEXT("/Game/KachiWars/ArenaTropical/Monsters/SM_Blu_OverclockDragon.SM_Blu_OverclockDragon"),
+		1.15f, 5400.f, 96.f, 16.f, 1200.f, 500.f, 15, EKWUniteObjKind::BotObjective, TEXT("Bot"), UniteBotObjHome);
+	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
+	{
+		GM->AnnounceObjective(TEXT("boss_spawn"),
+			NSLOCTEXT("KW", "BotObjSpawnTitle", "OVERCLOCK DRAGON AWAKENED!"),
+			NSLOCTEXT("KW", "BotObjSpawnSub", "Bottom Lane Objective — defeat for Team Shield (25%), +400 XP & +8 Energy!"),
+			KWColors::Hex(TEXT("F59E0B")), KWTeam::Neutral, 8);
+	}
+	UE_LOG(LogKachiWars, Display, TEXT("KWUnite: spawned Bottom Objective Overclock Dragon at (%.0f, %.0f, %.0f)"),
+		UniteBotObjHome.X, UniteBotObjHome.Y, UniteBotObjHome.Z);
+}
+
+void AKWArenaDirector::SpawnUniteLegendaryBoss()
+{
+	if (!HasAuthority() || bUniteLegendarySpawned)
+	{
+		return;
+	}
+	bUniteLegendarySpawned = true;
+	UniteCenterLegendary = SpawnBluObjectiveUnit(
+		NSLOCTEXT("KW", "BlueScreenTitan", "Blue Screen Titan"),
+		TEXT("/Game/KachiWars/ArenaTropical/Monsters/SM_Blu_BlueScreenTitan.SM_Blu_BlueScreenTitan"),
+		1.25f, 9500.f, 135.f, 22.f, 2000.f, 800.f, 25, EKWUniteObjKind::CenterLegendary, TEXT("Mid"), UniteCenterBossHome);
+	if (AKWGameState* GS = GetWorld() ? GetWorld()->GetGameState<AKWGameState>() : nullptr)
+	{
+		GS->LegendaryBossSpawnRemaining = 0.f;
+	}
+	UE_LOG(LogKachiWars, Display, TEXT("KWUnite: spawned Final 2-Min Center Legendary Blue Screen Titan at (%.0f, %.0f, %.0f)"),
+		UniteCenterBossHome.X, UniteCenterBossHome.Y, UniteCenterBossHome.Z);
+}
+
+void AKWArenaDirector::ThinkTropicalObjectives(double Now, float Dt)
+{
+	UWorld* World = GetWorld();
+	AKWGameState* GS = World ? World->GetGameState<AKWGameState>() : nullptr;
+	if (!GS || GS->GetPhase() != EKWMatchPhase::Active)
+	{
+		return;
+	}
+
+	const float MatchTime = GS->GetMatchTime();
+	const bool bFinalTwo = GS->IsFinalTwoMinutes() || (GS->GetUniteTimeRemaining() <= 120.f);
+
+	// 1. Top Objective (Firewall Colossus: spawns at 180s, respawns every 120s until Final 2 Min)
+	if (UniteTopObjective && IsValid(UniteTopObjective) && !UniteTopObjective->IsDead())
+	{
+		UniteTopObjective->ThinkNeutral(Now, Dt);
+		GS->TopObjectiveSpawnRemaining = 0.f;
+	}
+	else
+	{
+		if (UniteTopObjective && IsValid(UniteTopObjective) && UniteTopObjective->IsDead())
+		{
+			if (!bUniteTopPendingRespawn)
+			{
+				bUniteTopPendingRespawn = true;
+				UniteTopNextSpawnMatchTime = MatchTime + 120.f;
+			}
+			if (Now - UniteTopObjective->DiedAt > 5.0)
+			{
+				UniteTopObjective->Destroy();
+				UniteTopObjective = nullptr;
+			}
+		}
+		if (bFinalTwo)
+		{
+			GS->TopObjectiveSpawnRemaining = 0.f;
+		}
+		else if (!UniteTopObjective && bUniteTopPendingRespawn)
+		{
+			const float Rem = FMath::Max(0.f, UniteTopNextSpawnMatchTime - MatchTime);
+			GS->TopObjectiveSpawnRemaining = Rem;
+			if (Rem <= 0.f)
+			{
+				SpawnUniteTopObjective();
+			}
+		}
+	}
+
+	// 2. Bottom Objective (Overclock Dragon: spawns at 180s, respawns every 120s until Final 2 Min)
+	if (UniteBotObjective && IsValid(UniteBotObjective) && !UniteBotObjective->IsDead())
+	{
+		UniteBotObjective->ThinkNeutral(Now, Dt);
+		GS->BotObjectiveSpawnRemaining = 0.f;
+	}
+	else
+	{
+		if (UniteBotObjective && IsValid(UniteBotObjective) && UniteBotObjective->IsDead())
+		{
+			if (!bUniteBotPendingRespawn)
+			{
+				bUniteBotPendingRespawn = true;
+				UniteBotNextSpawnMatchTime = MatchTime + 120.f;
+			}
+			if (Now - UniteBotObjective->DiedAt > 5.0)
+			{
+				UniteBotObjective->Destroy();
+				UniteBotObjective = nullptr;
+			}
+		}
+		if (bFinalTwo)
+		{
+			GS->BotObjectiveSpawnRemaining = 0.f;
+		}
+		else if (!UniteBotObjective && bUniteBotPendingRespawn)
+		{
+			const float Rem = FMath::Max(0.f, UniteBotNextSpawnMatchTime - MatchTime);
+			GS->BotObjectiveSpawnRemaining = Rem;
+			if (Rem <= 0.f)
+			{
+				SpawnUniteBotObjective();
+			}
+		}
+	}
+
+	// 3. Final 2-Minute Central Legendary Boss (Blue Screen Titan at 480s / 2:00 remaining)
+	if (UniteCenterLegendary && IsValid(UniteCenterLegendary) && !UniteCenterLegendary->IsDead())
+	{
+		UniteCenterLegendary->ThinkNeutral(Now, Dt);
+		GS->LegendaryBossSpawnRemaining = 0.f;
+	}
+	else if (UniteCenterLegendary && IsValid(UniteCenterLegendary) && UniteCenterLegendary->IsDead())
+	{
+		GS->LegendaryBossSpawnRemaining = 0.f;
+		if (Now - UniteCenterLegendary->DiedAt > 6.0)
+		{
+			UniteCenterLegendary->Destroy();
+			UniteCenterLegendary = nullptr;
+		}
+	}
+	else if (!bUniteLegendarySpawned)
+	{
+		const float LegendaryAt = FMath::Max(0.f, GS->UniteMatchDuration - 120.f);
+		const float Rem = FMath::Max(0.f, LegendaryAt - MatchTime);
+		GS->LegendaryBossSpawnRemaining = Rem;
+		if (Rem <= 0.f)
+		{
+			SpawnUniteLegendaryBoss();
+		}
+	}
+	else
+	{
+		GS->LegendaryBossSpawnRemaining = 0.f;
 	}
 }

@@ -15,6 +15,7 @@ UKWItemComponent::UKWItemComponent()
 	PrimaryComponentTick.bCanEverTick = false;
 	SetIsReplicatedByDefault(true);
 	Slots.Init(NAME_None, NumSlots);
+	SlotLevels.Init(0, NumSlots);
 	Charges.Init(0, NumSlots);
 	CooldownEnd.Init(0.0, NumSlots);
 	CooldownTotal.Init(0.f, NumSlots);
@@ -25,6 +26,7 @@ void UKWItemComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(UKWItemComponent, Gold);
 	DOREPLIFETIME(UKWItemComponent, Slots);
+	DOREPLIFETIME(UKWItemComponent, SlotLevels);
 	DOREPLIFETIME(UKWItemComponent, Charges);
 	DOREPLIFETIME(UKWItemComponent, CooldownEnd);
 	DOREPLIFETIME(UKWItemComponent, CooldownTotal);
@@ -35,17 +37,32 @@ void UKWItemComponent::OnRep_Gold()
 	OnGoldChanged.Broadcast(Gold);
 }
 
-void UKWItemComponent::OnRep_Slots()
+void UKWItemComponent::RecomputeCachedStatsFromSlots()
 {
 	FKWItemStats Sum;
-	for (const FName& Id : Slots)
+	for (int32 i = 0; i < Slots.Num(); ++i)
 	{
-		if (const FKWItemDef* D = UKWItemData::Find(Id))
+		if (const FKWItemDef* D = UKWItemData::Find(Slots[i]))
 		{
-			Sum.Accumulate(D->Stats);
+			Sum.Accumulate(D->GetStatsAtLevel(GetSlotLevel(i)));
 		}
 	}
 	CachedStats = Sum;
+}
+
+void UKWItemComponent::OnRep_Slots()
+{
+	RecomputeCachedStatsFromSlots();
+	if (AKWHeroCharacter* H = GetHero())
+	{
+		H->OnClientItemsReplicated();
+	}
+	OnInventoryChanged.Broadcast();
+}
+
+void UKWItemComponent::OnRep_SlotLevels()
+{
+	RecomputeCachedStatsFromSlots();
 	if (AKWHeroCharacter* H = GetHero())
 	{
 		H->OnClientItemsReplicated();
@@ -86,6 +103,37 @@ bool UKWItemComponent::SpendGold(float Amount)
 FName UKWItemComponent::GetItemInSlot(int32 SlotIndex) const
 {
 	return Slots.IsValidIndex(SlotIndex) ? Slots[SlotIndex] : NAME_None;
+}
+
+int32 UKWItemComponent::GetSlotLevel(int32 SlotIndex) const
+{
+	if (!Slots.IsValidIndex(SlotIndex) || Slots[SlotIndex].IsNone())
+	{
+		return 0;
+	}
+	const int32 RawLvl = (SlotLevels.IsValidIndex(SlotIndex) && SlotLevels[SlotIndex] > 0) ? SlotLevels[SlotIndex] : 1;
+	const FKWItemDef* D = UKWItemData::Find(Slots[SlotIndex]);
+	const int32 MaxLvl = D ? FMath::Max(1, D->MaxUpgradeLevel) : 1;
+	return FMath::Clamp(RawLvl, 1, MaxLvl);
+}
+
+int32 UKWItemComponent::GetSlotMaxLevel(int32 SlotIndex) const
+{
+	const FKWItemDef* D = UKWItemData::Find(GetItemInSlot(SlotIndex));
+	return D ? FMath::Max(1, D->MaxUpgradeLevel) : 0;
+}
+
+float UKWItemComponent::GetTotalScoreSpeedBonus() const
+{
+	float Total = 0.f;
+	for (int32 i = 0; i < Slots.Num(); ++i)
+	{
+		if (const FKWItemDef* D = UKWItemData::Find(Slots[i]))
+		{
+			Total += D->GetScoreSpeedBonusAtLevel(GetSlotLevel(i));
+		}
+	}
+	return Total;
 }
 
 int32 UKWItemComponent::GetSlotCharges(int32 SlotIndex) const
@@ -132,6 +180,23 @@ int32 UKWItemComponent::FindSlot(FName ItemId) const
 	return INDEX_NONE;
 }
 
+int32 UKWItemComponent::FindUpgradeableCoreSlot(FName ItemId) const
+{
+	const FKWItemDef* D = UKWItemData::Find(ItemId);
+	if (!D || !D->bIsCoreUpgradeable || D->MaxUpgradeLevel <= 1)
+	{
+		return INDEX_NONE;
+	}
+	for (int32 i = 0; i < Slots.Num(); ++i)
+	{
+		if (Slots[i] == ItemId && GetSlotLevel(i) < D->MaxUpgradeLevel)
+		{
+			return i;
+		}
+	}
+	return INDEX_NONE;
+}
+
 int32 UKWItemComponent::FindActiveSlot(FName ActiveId) const
 {
 	for (int32 i = 0; i < Slots.Num(); ++i)
@@ -151,8 +216,13 @@ void UKWItemComponent::SetSlot(int32 SlotIndex, FName ItemId)
 	{
 		return;
 	}
+	if (SlotLevels.Num() < NumSlots)
+	{
+		SlotLevels.SetNumZeroed(NumSlots);
+	}
 	Slots[SlotIndex] = ItemId;
 	const FKWItemDef* D = UKWItemData::Find(ItemId);
+	SlotLevels[SlotIndex] = D ? 1 : 0;
 	Charges[SlotIndex] = D ? D->Charges : 0;
 	CooldownEnd[SlotIndex] = 0.0;
 	CooldownTotal[SlotIndex] = 0.f;
@@ -160,15 +230,7 @@ void UKWItemComponent::SetSlot(int32 SlotIndex, FName ItemId)
 
 void UKWItemComponent::InventoryChanged()
 {
-	FKWItemStats Sum;
-	for (const FName& Id : Slots)
-	{
-		if (const FKWItemDef* D = UKWItemData::Find(Id))
-		{
-			Sum.Accumulate(D->Stats);
-		}
-	}
-	CachedStats = Sum;
+	RecomputeCachedStatsFromSlots();
 	if (AKWHeroCharacter* Hero = GetHero())
 	{
 		const bool bWasDead = Hero->IsDead();
@@ -196,11 +258,11 @@ bool UKWItemComponent::AddItem(FName ItemId)
 int32 UKWItemComponent::GetItemValue() const
 {
 	int32 V = 0;
-	for (const FName& Id : Slots)
+	for (int32 i = 0; i < Slots.Num(); ++i)
 	{
-		if (const FKWItemDef* D = UKWItemData::Find(Id))
+		if (const FKWItemDef* D = UKWItemData::Find(Slots[i]))
 		{
-			V += D->Cost;
+			V += D->GetTotalInvestedCostAtLevel(GetSlotLevel(i));
 		}
 	}
 	return V;
@@ -254,7 +316,7 @@ namespace
 {
 	bool RecipeContainsItem(FName CandidateId, FName TargetId, int32 Depth)
 	{
-		if (Depth > 4 || CandidateId.IsNone() || TargetId.IsNone())
+		if (Depth > 8 || CandidateId.IsNone() || TargetId.IsNone())
 		{
 			return false;
 		}
@@ -273,9 +335,9 @@ namespace
 		return false;
 	}
 
-	void CollectRecipeRecursive(const TArray<FName>& Slots, FName ItemId, TArray<int32>& UsedSlots, int32& OutDiscount, int32 Depth)
+	void CollectRecipeRecursive(const TArray<FName>& Slots, const TArray<int32>& SlotLevels, FName ItemId, TArray<int32>& UsedSlots, int32& OutDiscount, int32 Depth)
 	{
-		if (Depth > 4)
+		if (Depth > 8)
 		{
 			return;
 		}
@@ -294,18 +356,48 @@ namespace
 					UsedSlots.Add(i);
 					if (const FKWItemDef* CD = UKWItemData::Find(CompId))
 					{
-						OutDiscount += CD->Cost;
+						const int32 CompLvl = (SlotLevels.IsValidIndex(i) && SlotLevels[i] > 0) ? SlotLevels[i] : 1;
+						OutDiscount += CD->GetTotalInvestedCostAtLevel(CompLvl);
 					}
 					bFoundDirect = true;
 					break;
 				}
 			}
-			// Multi-tier upgrade support: if player owns the Tier-1 parts of a Tier-2 component, discount & consume them too!
+			// Multi-tier upgrade support (T1 -> T6): if player owns lower-tier parts of a component, discount & consume them too!
 			if (!bFoundDirect)
 			{
-				CollectRecipeRecursive(Slots, CompId, UsedSlots, OutDiscount, Depth + 1);
+				CollectRecipeRecursive(Slots, SlotLevels, CompId, UsedSlots, OutDiscount, Depth + 1);
 			}
 		}
+	}
+
+	bool HasRecipeComponentOwnedRecursive(const TArray<FName>& Slots, FName ComponentId, TArray<int32>& UsedSlots, int32 Depth)
+	{
+		if (Depth > 8 || ComponentId.IsNone())
+		{
+			return false;
+		}
+		for (int32 i = 0; i < Slots.Num(); ++i)
+		{
+			if (Slots[i] == ComponentId && !UsedSlots.Contains(i))
+			{
+				UsedSlots.Add(i);
+				return true;
+			}
+		}
+		const FKWItemDef* CD = UKWItemData::Find(ComponentId);
+		if (!CD || !CD->IsFusion())
+		{
+			return false;
+		}
+		for (const FName& Sub : CD->Components)
+		{
+			if (!HasRecipeComponentOwnedRecursive(Slots, Sub, UsedSlots, Depth + 1))
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 }
 
@@ -333,28 +425,13 @@ void UKWItemComponent::CollectOwnedRecipeSlots(FName ItemId, TArray<int32>& OutS
 {
 	OutSlots.Reset();
 	OutDiscount = 0;
-	CollectRecipeRecursive(Slots, ItemId, OutSlots, OutDiscount, 0);
+	CollectRecipeRecursive(Slots, SlotLevels, ItemId, OutSlots, OutDiscount, 0);
 }
 
 bool UKWItemComponent::HasRecipeComponentOwned(FName ComponentId) const
 {
-	if (FindSlot(ComponentId) != INDEX_NONE)
-	{
-		return true;
-	}
-	const FKWItemDef* CD = UKWItemData::Find(ComponentId);
-	if (!CD || !CD->IsFusion())
-	{
-		return false;
-	}
-	for (const FName& Sub : CD->Components)
-	{
-		if (FindSlot(Sub) == INDEX_NONE)
-		{
-			return false;
-		}
-	}
-	return true;
+	TArray<int32> Used;
+	return HasRecipeComponentOwnedRecursive(Slots, ComponentId, Used, 0);
 }
 
 int32 UKWItemComponent::GetPurchaseCost(FName ItemId) const
@@ -363,6 +440,18 @@ int32 UKWItemComponent::GetPurchaseCost(FName ItemId) const
 	if (!D)
 	{
 		return 0;
+	}
+	if (D->bIsCoreUpgradeable)
+	{
+		const int32 UpgradeSlotIdx = FindUpgradeableCoreSlot(ItemId);
+		if (UpgradeSlotIdx != INDEX_NONE)
+		{
+			return GetUpgradeSlotCost(UpgradeSlotIdx);
+		}
+		if (FindSlot(ItemId) != INDEX_NONE)
+		{
+			return 0;
+		}
 	}
 	int32 Discount = 0;
 	if (D->IsFusion())
@@ -379,6 +468,18 @@ FText UKWItemComponent::GetBuyBlocker(FName ItemId) const
 	if (!D)
 	{
 		return NSLOCTEXT("KW", "ShopUnknown", "Unknown item");
+	}
+	if (D->bIsCoreUpgradeable)
+	{
+		const int32 UpgradeSlotIdx = FindUpgradeableCoreSlot(ItemId);
+		if (UpgradeSlotIdx != INDEX_NONE)
+		{
+			return GetUpgradeBlocker(UpgradeSlotIdx);
+		}
+		if (FindSlot(ItemId) != INDEX_NONE)
+		{
+			return NSLOCTEXT("KW", "UpgradeMaxed", "Already max level (Lv.5)");
+		}
 	}
 	const AKWHeroCharacter* Hero = GetHero();
 	if (Hero && Hero->IsDead() && !Hero->IsPlayerHero())
@@ -420,8 +521,102 @@ FText UKWItemComponent::GetBuyBlocker(FName ItemId) const
 	return FText::GetEmpty();
 }
 
+int32 UKWItemComponent::GetUpgradeSlotCost(int32 SlotIndex) const
+{
+	const FKWItemDef* D = UKWItemData::Find(GetItemInSlot(SlotIndex));
+	if (!D || !D->bIsCoreUpgradeable || D->MaxUpgradeLevel <= 1)
+	{
+		return 0;
+	}
+	return D->GetUpgradeCostFromLevel(GetSlotLevel(SlotIndex));
+}
+
+FText UKWItemComponent::GetUpgradeBlocker(int32 SlotIndex) const
+{
+	const FKWItemDef* D = UKWItemData::Find(GetItemInSlot(SlotIndex));
+	if (!D)
+	{
+		return NSLOCTEXT("KW", "UpgradeEmpty", "Empty slot");
+	}
+	if (!D->bIsCoreUpgradeable || D->MaxUpgradeLevel <= 1)
+	{
+		return NSLOCTEXT("KW", "UpgradeNotCore", "Item cannot be upgraded");
+	}
+	const int32 CurLvl = GetSlotLevel(SlotIndex);
+	if (CurLvl >= D->MaxUpgradeLevel)
+	{
+		return NSLOCTEXT("KW", "UpgradeMaxed", "Already max level (Lv.5)");
+	}
+	const AKWHeroCharacter* Hero = GetHero();
+	if (Hero && Hero->IsDead() && !Hero->IsPlayerHero())
+	{
+		return NSLOCTEXT("KW", "ShopDead", "Dead");
+	}
+	if (!IsInShopRange())
+	{
+		return NSLOCTEXT("KW", "ShopRange", "Not in shop range (return to base)");
+	}
+	const int32 Cost = GetUpgradeSlotCost(SlotIndex);
+	if (Gold + 0.01f < Cost)
+	{
+		return NSLOCTEXT("KW", "ShopGold", "Not enough gold");
+	}
+	return FText::GetEmpty();
+}
+
+bool UKWItemComponent::UpgradeSlot(int32 SlotIndex)
+{
+	const FText Blocker = GetUpgradeBlocker(SlotIndex);
+	const AKWHeroCharacter* Hero = GetHero();
+	const FString Who = Hero ? Hero->GetDisplayName().ToString() : GetNameSafe(GetOwner());
+	if (!Blocker.IsEmpty())
+	{
+		Toast(Blocker);
+		UE_LOG(LogKachiWars, Verbose, TEXT("KWShop: %s cannot upgrade slot %d: %s"), *Who, SlotIndex + 1, *Blocker.ToString());
+		return false;
+	}
+	const FKWItemDef* D = UKWItemData::Find(GetItemInSlot(SlotIndex));
+	const int32 OldLvl = GetSlotLevel(SlotIndex);
+	const int32 NewLvl = OldLvl + 1;
+	const int32 Cost = GetUpgradeSlotCost(SlotIndex);
+	if (!SpendGold((float)Cost))
+	{
+		return false;
+	}
+	if (SlotLevels.Num() < NumSlots)
+	{
+		SlotLevels.SetNumZeroed(NumSlots);
+	}
+	SlotLevels[SlotIndex] = NewLvl;
+	InventoryChanged();
+	OnItemPurchased.Broadcast(D->Id, Cost);
+	UE_LOG(LogKachiWars, Display, TEXT("KWShop: Upgrade %s %s Lv %d -> Lv %d for %d g, gold left %.0f"),
+		*Who, *D->DisplayName.ToString(), OldLvl, NewLvl, Cost, Gold);
+	if (Hero && Hero->IsPlayerHero())
+	{
+		Toast(FText::Format(NSLOCTEXT("KW", "CoreUpgraded", "Upgraded {0} to Lv.{1}!"), D->DisplayName, FText::AsNumber(NewLvl)));
+		if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this))
+		{
+			Audio->PlayUiSfx(TEXT("shop_forge"));
+		}
+	}
+	if (AActor* Owner = GetOwner(); Owner && Owner->HasAuthority())
+	{
+		Owner->ForceNetUpdate();
+	}
+	return true;
+}
+
 bool UKWItemComponent::BuyItem(FName ItemId)
 {
+	if (const FKWItemDef* CoreDef = UKWItemData::Find(ItemId); CoreDef && CoreDef->bIsCoreUpgradeable)
+	{
+		const int32 ExistingCoreSlot = FindUpgradeableCoreSlot(ItemId);
+		if (ExistingCoreSlot != INDEX_NONE)
+		{
+			return UpgradeSlot(ExistingCoreSlot);
+		}
+	}
 	const FText Blocker = GetBuyBlocker(ItemId);
 	const AKWHeroCharacter* Hero = GetHero();
 	const FString Who = Hero ? Hero->GetDisplayName().ToString() : GetNameSafe(GetOwner());
@@ -481,11 +676,13 @@ bool UKWItemComponent::BuyItem(FName ItemId)
 		*FString::JoinBy(Slots, TEXT(","), [](const FName& N) { return N.IsNone() ? FString(TEXT("-")) : N.ToString(); }));
 	if (Hero && Hero->IsPlayerHero())
 	{
-		const FText Msg = D->Tier >= 3
-			? FText::Format(NSLOCTEXT("KW", "ShopUpgraded", "Upgraded Build: {0}!"), D->DisplayName)
-			: (D->IsFusion()
-				? FText::Format(NSLOCTEXT("KW", "ShopBuilt", "Built {0}!"), D->DisplayName)
-				: FText::Format(NSLOCTEXT("KW", "ShopBought", "Purchased {0}"), D->DisplayName));
+		const FText Msg = (D->Tier >= 6 && D->IsFusion())
+			? FText::Format(NSLOCTEXT("KW", "ShopSingularity", "Forged Singularity T6: {0}!"), D->DisplayName)
+			: ((D->Tier >= 3 && D->IsFusion())
+				? FText::Format(NSLOCTEXT("KW", "ShopUpgraded", "Upgraded T{0} Build: {1}!"), FText::AsNumber(D->Tier), D->DisplayName)
+				: (D->IsFusion()
+					? FText::Format(NSLOCTEXT("KW", "ShopBuilt", "Built {0}!"), D->DisplayName)
+					: FText::Format(NSLOCTEXT("KW", "ShopBought", "Purchased {0}"), D->DisplayName)));
 		Toast(Msg);
 		if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this))
 		{
@@ -506,7 +703,8 @@ int32 UKWItemComponent::GetSellValue(int32 SlotIndex) const
 	{
 		return 0;
 	}
-	int32 Refund = FMath::RoundToInt(D->Cost * UKWItemData::SellRefund);
+	const int32 Invested = D->GetTotalInvestedCostAtLevel(GetSlotLevel(SlotIndex));
+	int32 Refund = FMath::RoundToInt((float)Invested * UKWItemData::SellRefund);
 	if (D->Charges > 0 && Charges.IsValidIndex(SlotIndex))
 	{
 		Refund = FMath::RoundToInt(Refund * (float)Charges[SlotIndex] / (float)FMath::Max(1, D->Charges));
@@ -680,8 +878,9 @@ bool UKWItemComponent::UseItemSlotAt(int32 SlotIndex, FVector TargetLocation)
 	const UWorld* World = GetWorld();
 	const AKWGameState* GS = World ? World->GetGameState<AKWGameState>() : nullptr;
 	const double Now = GS ? GS->GetServerWorldTimeSeconds() : (World ? World->GetTimeSeconds() : 0.0);
-	CooldownEnd[SlotIndex] = Now + D->ActiveCooldown;
-	CooldownTotal[SlotIndex] = D->ActiveCooldown;
+	const float EffectiveCooldown = D->GetActiveCooldownAtLevel(GetSlotLevel(SlotIndex));
+	CooldownEnd[SlotIndex] = Now + EffectiveCooldown;
+	CooldownTotal[SlotIndex] = EffectiveCooldown;
 	const FName UsedId = D->Id;
 	const FName UseCue = (D->ActiveId == TEXT("blink")) ? FName(TEXT("flash_step"))
 		: (D->ActiveId == TEXT("heal_potion") || D->ActiveId == TEXT("mana_drink") || D->ActiveId == TEXT("place_ward")) ? FName(TEXT("rune_pickup"))

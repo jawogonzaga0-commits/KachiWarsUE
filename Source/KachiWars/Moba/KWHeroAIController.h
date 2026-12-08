@@ -25,6 +25,9 @@
 class AKWHeroCharacter;
 class AKWUnitBase;
 class AKWArenaDirector;
+class AKWGameState;
+class AKWGoalZone;
+class UKWEventsSubsystem;
 
 UENUM(BlueprintType)
 enum class EKWOrder : uint8
@@ -48,6 +51,8 @@ enum class EKWBotGoal : uint8
 	Teleport,
 	Advance,
 	Recall,
+	Score,
+	EnergyOrb,
 };
 
 /** AI difficulty profile (spec §4, "normal" defaults). */
@@ -111,6 +116,9 @@ public:
 protected:
 	void UpdateOrder();
 	void Think();
+	void ThinkUnite(AKWHeroCharacter* Hero, AKWGameState* GS, AKWArenaDirector* Director, UKWEventsSubsystem* Events, double Now);
+	bool IsGoalUnlockedForAttack(const AKWGoalZone* TargetGoal, const AKWArenaDirector* Director) const;
+	AKWGoalZone* FindBestScorableEnemyGoal(const AKWHeroCharacter* Hero, const AKWArenaDirector* Director, bool& bOutWeakened) const;
 	bool TryUseSkills(AKWUnitBase* Target, bool bHeroTarget);
 	bool TrySupportSkills();
 	void MoveTowards(const FVector& Dest, float Acceptance);

@@ -40,35 +40,50 @@ public:
 	/** Item id in slot 0..5 (NAME_None = empty). */
 	UFUNCTION(BlueprintCallable, Category = "KW|Items") FName GetItemInSlot(int32 SlotIndex) const;
 	UFUNCTION(BlueprintCallable, Category = "KW|Items") const TArray<FName>& GetSlots() const { return Slots; }
+	/** Upgrade level of the item in slot 0..5 (0 = empty, 1..MaxUpgradeLevel when occupied). */
+	UFUNCTION(BlueprintCallable, Category = "KW|Items") int32 GetSlotLevel(int32 SlotIndex) const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Items") const TArray<int32>& GetSlotLevels() const { return SlotLevels; }
+	/** Max upgrade level of the item in slot 0..5 (0 = empty, 1 = standard, 5 = upgradeable Core item). */
+	UFUNCTION(BlueprintCallable, Category = "KW|Items") int32 GetSlotMaxLevel(int32 SlotIndex) const;
 	/** Remaining charges of a consumable in the slot (0 for non-consumables). */
 	UFUNCTION(BlueprintCallable, Category = "KW|Items") int32 GetSlotCharges(int32 SlotIndex) const;
 	/** Active-item cooldown (seconds left / total), for the 1-6 slot overlay. */
 	UFUNCTION(BlueprintCallable, Category = "KW|Items") float GetSlotCooldownRemaining(int32 SlotIndex) const;
 	UFUNCTION(BlueprintCallable, Category = "KW|Items") float GetSlotCooldownDuration(int32 SlotIndex) const;
 	UFUNCTION(BlueprintCallable, Category = "KW|Items") int32 GetFreeSlotCount() const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Items") int32 FindSlot(FName ItemId) const;
 	UFUNCTION(BlueprintCallable, Category = "KW|Items") bool HasItem(FName ItemId) const { return FindSlot(ItemId) != INDEX_NONE; }
 	/** True if the hero directly owns ItemId OR owns a higher-tier upgrade/fusion built from ItemId. */
 	UFUNCTION(BlueprintCallable, Category = "KW|Items") bool HasItemOrUpgrade(FName ItemId) const;
 	/** Put an item id in the first free slot (no gold involved). */
 	UFUNCTION(BlueprintCallable, Category = "KW|Items") bool AddItem(FName ItemId);
-	/** Sum of all item stats (passives). */
+	/** Sum of all level-scaled item stats (passives). */
 	UFUNCTION(BlueprintCallable, Category = "KW|Items") FKWItemStats GetItemStats() const { return CachedStats; }
+	/** Sum of level-scaled Unite scoring speed bonuses across all equipped items (e.g. 0.20 = +20% faster dunking). */
+	UFUNCTION(BlueprintCallable, Category = "KW|Items") float GetTotalScoreSpeedBonus() const;
 
 	// ---------------- shop ----------------
 	/** Inside the own base shop zone or a secret shop (spec §8). */
 	UFUNCTION(BlueprintCallable, Category = "KW|Shop") bool IsInShopRange() const;
-	/** Gold this purchase would cost now (auto-forge: owned components & sub-parts are subtracted). */
+	/** Gold this purchase would cost now (auto-forge: owned components & sub-parts are subtracted; owned Core items return next upgrade cost). */
 	UFUNCTION(BlueprintCallable, Category = "KW|Shop") int32 GetPurchaseCost(FName ItemId) const;
-	/** Collect inventory slots that would be consumed to craft/upgrade ItemId (recursive across Tier-2 -> Tier-3 builds). */
+	/** Collect inventory slots that would be consumed to craft/upgrade ItemId (recursive across T1 -> T6 builds). */
 	void CollectOwnedRecipeSlots(FName ItemId, TArray<int32>& OutSlots, int32& OutDiscount) const;
 	/** True if this hero owns the component directly or owns all of its sub-parts. */
 	bool HasRecipeComponentOwned(FName ComponentId) const;
-	/** Empty text = can buy; otherwise the reason (not in shop range / not enough gold / inventory full / unknown item). */
+	/** Empty text = can buy; otherwise the reason (not in shop range / not enough gold / inventory full / max level / unknown item). */
 	UFUNCTION(BlueprintCallable, Category = "KW|Shop") FText GetBuyBlocker(FName ItemId) const;
 	UFUNCTION(BlueprintCallable, Category = "KW|Shop") bool CanBuyItem(FName ItemId) const { return GetBuyBlocker(ItemId).IsEmpty(); }
-	/** Buy (with auto-forge for fusions). Returns false with a toast when blocked. */
+	/** Buy (with auto-forge for fusions, or upgrades in-place if buying an already-owned Core item below max level). Returns false with a toast when blocked. */
 	UFUNCTION(BlueprintCallable, Category = "KW|Shop") bool BuyItem(FName ItemId);
-	/** Gold refunded if selling the item in SlotIndex (70% of cost, scaled by remaining charges for consumables). */
+	/** Gold cost to upgrade the Core item in SlotIndex to the next level (0 if not upgradeable or already Lv.5). */
+	UFUNCTION(BlueprintCallable, Category = "KW|Shop") int32 GetUpgradeSlotCost(int32 SlotIndex) const;
+	/** Empty text = can upgrade SlotIndex; otherwise the reason (empty / not core / max level / shop range / not enough gold). */
+	UFUNCTION(BlueprintCallable, Category = "KW|Shop") FText GetUpgradeBlocker(int32 SlotIndex) const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Shop") bool CanUpgradeSlot(int32 SlotIndex) const { return GetUpgradeBlocker(SlotIndex).IsEmpty(); }
+	/** Upgrade the Core item in SlotIndex by +1 level (Lv.1 -> Lv.5). Returns false with a toast when blocked. */
+	UFUNCTION(BlueprintCallable, Category = "KW|Shop") bool UpgradeSlot(int32 SlotIndex);
+	/** Gold refunded if selling the item in SlotIndex (70% of total invested base + upgrade cost, scaled by remaining charges for consumables). */
 	UFUNCTION(BlueprintCallable, Category = "KW|Shop") int32 GetSellValue(int32 SlotIndex) const;
 	/** Sell the item in a slot for 70 % of its cost (shop range only). */
 	UFUNCTION(BlueprintCallable, Category = "KW|Shop") bool SellItem(int32 SlotIndex);
@@ -93,18 +108,21 @@ public:
 
 protected:
 	AKWHeroCharacter* GetHero() const;
-	int32 FindSlot(FName ItemId) const;
+	int32 FindUpgradeableCoreSlot(FName ItemId) const;
 	void SetSlot(int32 SlotIndex, FName ItemId);
+	void RecomputeCachedStatsFromSlots();
 	void InventoryChanged();
 	void Toast(const FText& Message) const;
 
 	UPROPERTY(ReplicatedUsing = OnRep_Gold, VisibleAnywhere, BlueprintReadOnly, Category = "KW|Items") float Gold = 4500.f;
 	UPROPERTY(ReplicatedUsing = OnRep_Slots, VisibleAnywhere, BlueprintReadOnly, Category = "KW|Items") TArray<FName> Slots;
+	UPROPERTY(ReplicatedUsing = OnRep_SlotLevels, VisibleAnywhere, BlueprintReadOnly, Category = "KW|Items") TArray<int32> SlotLevels;
 	UPROPERTY(ReplicatedUsing = OnRep_Charges, VisibleAnywhere, BlueprintReadOnly, Category = "KW|Items") TArray<int32> Charges;
 	UPROPERTY(Replicated) TArray<double> CooldownEnd;
 	UPROPERTY(Replicated) TArray<float> CooldownTotal;
 	UFUNCTION() void OnRep_Gold();
 	UFUNCTION() void OnRep_Slots();
+	UFUNCTION() void OnRep_SlotLevels();
 	UFUNCTION() void OnRep_Charges();
 	FKWItemStats CachedStats;
 };

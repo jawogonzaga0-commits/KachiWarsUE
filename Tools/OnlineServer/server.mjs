@@ -179,12 +179,14 @@ const MAP_SHORT_TO_UE_PATH = new Map([
   ['L_Arena', '/Game/KachiWars/Maps/L_Arena'],
   ['L_Arena_3Lane', '/Game/KachiWars/Maps/L_Arena_3Lane'],
   ['L_Arena_Skybridge', '/Game/KachiWars/Maps/L_Arena_Skybridge'],
+  ['L_Arena_Tropical', '/Game/KachiWars/Maps/L_Arena_Tropical'],
 ]);
 
 const MAP_SHORT_TO_LABEL = new Map([
   ['L_Arena', 'Classic Coliseum'],
   ['L_Arena_3Lane', '3-Lane Cyber Rift'],
   ['L_Arena_Skybridge', 'Skybridge ARAM'],
+  ['L_Arena_Tropical', 'Tropical Unite'],
 ]);
 
 // Canonical KachiWarsUE C++ Hero ClassIds (UKWHeroData::GetClasses()) + friendly aliases
@@ -979,6 +981,7 @@ function extractShortMapName(mapName) {
   const dot = leaf.indexOf('.');
   const raw = dot > 0 ? leaf.slice(0, dot) : leaf;
   const low = raw.toLowerCase();
+  if (low.includes('tropical') || low.includes('unite')) return 'L_Arena_Tropical';
   if (low.includes('skybridge')) return 'L_Arena_Skybridge';
   if (low.includes('3lane')) return 'L_Arena_3Lane';
   return MAP_SHORT_TO_UE_PATH.has(raw) ? raw : 'L_Arena';

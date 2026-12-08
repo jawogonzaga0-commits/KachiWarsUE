@@ -537,6 +537,13 @@ void AKWPlayerController::RequestSellItem(int32 SlotIndex)
 	else { ServerSellItem(SlotIndex); }
 }
 
+void AKWPlayerController::RequestUpgradeItemSlot(int32 SlotIndex)
+{
+	if (bIsSpectator) return;
+	if (HasAuthority()) { ServerUpgradeItemSlot_Implementation(SlotIndex); }
+	else { ServerUpgradeItemSlot(SlotIndex); }
+}
+
 void AKWPlayerController::RequestUseItemSlotAt(int32 SlotIndex, bool bHasTarget, const FVector& TargetLocation)
 {
 	if (bIsSpectator) return;
@@ -551,10 +558,28 @@ void AKWPlayerController::RequestSetAutoAttack(bool bEnabled)
 	else { ServerSetAutoAttack(bEnabled); }
 }
 
+void AKWPlayerController::RequestStartScoreChannel()
+{
+	if (bIsSpectator) return;
+	if (HasAuthority()) { ServerStartScoreChannel_Implementation(); }
+	else { ServerStartScoreChannel(); }
+}
+
+void AKWPlayerController::RequestLaunchJumpPad(int32 LaneIndex)
+{
+	if (bIsSpectator) return;
+	if (HasAuthority()) { ServerLaunchJumpPad_Implementation(LaneIndex); }
+	else { ServerLaunchJumpPad(LaneIndex); }
+}
+
 void AKWPlayerController::ServerMoveTo_Implementation(FVector Destination)
 {
 	if (bIsSpectator) return;
 	AKWHeroCharacter* H = GetHero();
+	if (H && H->IsScoring())
+	{
+		H->CancelScoreChannel(false);
+	}
 	if (AKWHeroAIController* C = H ? H->GetHeroController() : nullptr)
 	{
 		C->IssueMove(Destination);
@@ -570,6 +595,10 @@ void AKWPlayerController::ServerAttackTarget_Implementation(AKWUnitBase* Target)
 {
 	if (bIsSpectator) return;
 	AKWHeroCharacter* H = GetHero();
+	if (H && H->IsScoring())
+	{
+		H->CancelScoreChannel(false);
+	}
 	if (AKWHeroAIController* C = H ? H->GetHeroController() : nullptr)
 	{
 		if (Target && Target->IsTargetable() && Target->GetTeam() != H->GetTeam())
@@ -596,6 +625,10 @@ void AKWPlayerController::ServerCastSlot_Implementation(EKWSkillSlot Slot, FVect
 	if (bIsSpectator) return;
 	if (AKWHeroCharacter* H = GetHero())
 	{
+		if (H->IsScoring())
+		{
+			H->CancelScoreChannel(false);
+		}
 		H->CastSlot(Slot, TargetLocation, TargetUnit);
 	}
 }
@@ -669,6 +702,68 @@ void AKWPlayerController::ServerSetAutoAttack_Implementation(bool bEnabled)
 	{
 		H->bAutoAttackEnabled = bEnabled;
 	}
+}
+
+void AKWPlayerController::ServerUpgradeItemSlot_Implementation(int32 SlotIndex)
+{
+	if (bIsSpectator) return;
+	if (AKWHeroCharacter* H = GetHero())
+	{
+		if (UKWItemComponent* Items = H->GetItems())
+		{
+			const FName ItemId = Items->GetItemInSlot(SlotIndex);
+			const FKWItemDef* Def = UKWItemData::Find(ItemId);
+			const bool bOk = Items->UpgradeSlot(SlotIndex);
+			if (!IsLocalController())
+			{
+				if (bOk)
+				{
+					ClientPlayUiSfx(TEXT("shop_forge"));
+				}
+				const FText Msg = (bOk && Def)
+					? FText::Format(NSLOCTEXT("KW", "LanUpgradedCore", "Upgraded {0} to Lv.{1}"), Def->DisplayName, FText::AsNumber(Items->GetSlotLevel(SlotIndex)))
+					: Items->GetUpgradeBlocker(SlotIndex);
+				if (!Msg.IsEmpty())
+				{
+					ClientToast(Msg);
+				}
+			}
+		}
+	}
+}
+
+void AKWPlayerController::ServerStartScoreChannel_Implementation()
+{
+	if (bIsSpectator) return;
+	if (AKWHeroCharacter* H = GetHero())
+	{
+		if (!H->IsDead())
+		{
+			H->StartScoreChannel();
+		}
+	}
+}
+
+void AKWPlayerController::ServerLaunchJumpPad_Implementation(int32 LaneIndex)
+{
+	if (bIsSpectator) return;
+	AKWHeroCharacter* H = GetHero();
+	if (!H || H->IsDead() || !H->IsOnJumpPad() || H->IsJumpingFromPad())
+	{
+		return;
+	}
+	const AKWGameState* GS = GetWorld() ? GetWorld()->GetGameState<AKWGameState>() : nullptr;
+	const AKWArenaDirector* Dir = GS ? GS->GetArenaDirector() : nullptr;
+	if (!Dir)
+	{
+		return;
+	}
+	TArray<FKWJumpPadTarget> Targets;
+	if (!Dir->GetJumpPadTargetsForTeam(H->GetTeam(), Targets) || !Targets.IsValidIndex(LaneIndex))
+	{
+		return;
+	}
+	H->LaunchFromJumpPad(Targets[LaneIndex].Location);
 }
 
 void AKWPlayerController::ServerUseItemSlotAt_Implementation(int32 SlotIndex, bool bHasTarget, FVector TargetLocation)
@@ -1070,6 +1165,9 @@ void AKWPlayerController::SetupInputComponent()
 	IA_Recall = MakeAction(TEXT("IA_Recall"), Bool);
 	EIC->BindAction(IA_Recall, ETriggerEvent::Started, this, &AKWPlayerController::OnRecall);
 
+	IA_ScoreGoal = MakeAction(TEXT("IA_ScoreGoal"), Bool);
+	EIC->BindAction(IA_ScoreGoal, ETriggerEvent::Started, this, &AKWPlayerController::OnScoreGoal);
+
 	IA_CameraLock = MakeAction(TEXT("IA_CameraLock"), Bool);
 	EIC->BindAction(IA_CameraLock, ETriggerEvent::Started, this, &AKWPlayerController::OnToggleLock);
 
@@ -1127,6 +1225,7 @@ void AKWPlayerController::RebuildInputMappings()
 	SafeMap(IA_FlashStep, S.FlashKey);
 	SafeMap(IA_Guard, S.GuardKey);
 	SafeMap(IA_Recall, S.RecallKey);
+	SafeMap(IA_ScoreGoal, EKeys::X);
 	SafeMap(IA_AttackMove, S.AttackMoveKey);
 	SafeMap(IA_CameraLock, S.CameraLockKey);
 	SafeMap(IA_CenterHero, S.CenterHeroKey);
@@ -1725,6 +1824,16 @@ void AKWPlayerController::OnItem(int32 Index)
 	}
 }
 
+void AKWPlayerController::OnScoreGoal()
+{
+	if (IsGameplayInputBlocked() || bIsSpectator || bAutoPlayView)
+	{
+		return;
+	}
+	CancelTargeting();
+	RequestStartScoreChannel();
+}
+
 void AKWPlayerController::OnToggleLock()
 {
 	if (IsGameplayInputBlocked())
@@ -1895,6 +2004,34 @@ void AKWPlayerController::PlayerTick(float DeltaTime)
 	}
 
 	// Holding Space (> SpaceHoldThreshold) selects & follows the hero continuously without triggering Flicker/Blink.
+	if (!bIsSpectator && !bAutoPlayView && H && !H->IsDead() && H->IsOnJumpPad() && !H->IsJumpingFromPad())
+	{
+		if (WasInputKeyJustPressed(EKeys::J))
+		{
+			int32 LaneIdx = 1; // Default to Center Jungle
+			const AKWGameState* GS = GetWorld() ? GetWorld()->GetGameState<AKWGameState>() : nullptr;
+			const AKWArenaDirector* Dir = GS ? GS->GetArenaDirector() : nullptr;
+			FVector CursorPos;
+			if (Dir && GetCursorGround(CursorPos))
+			{
+				TArray<FKWJumpPadTarget> Targets;
+				if (Dir->GetJumpPadTargetsForTeam(H->GetTeam(), Targets) && Targets.Num() > 0)
+				{
+					float BestDistSq = BIG_NUMBER;
+					for (int32 i = 0; i < Targets.Num(); ++i)
+					{
+						const float DistSq = FVector::DistSquared2D(CursorPos, Targets[i].Location);
+						if (DistSq < BestDistSq)
+						{
+							BestDistSq = DistSq;
+							LaneIdx = i;
+						}
+					}
+				}
+			}
+			RequestLaunchJumpPad(LaneIdx);
+		}
+	}
 	if (!bIsSpectator && bSpaceDown && !bSpaceHoldFollow && GetWorld())
 	{
 		if (GetWorld()->GetRealTimeSeconds() - SpacePressTime >= SpaceHoldThreshold)

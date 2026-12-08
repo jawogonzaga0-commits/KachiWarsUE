@@ -1,5 +1,6 @@
-// Kachi Wars — item catalog for the vertical-slice shop (spec §8): 13 basic / consumable items + 2 tier-2 fusions.
-// Numbers are the web build's (itemsCatalog.js). Stats are aggregated per hero by UKWItemComponent and folded into
+// Kachi Wars — item catalog for the PC Worth shop (T1..T6 builds, Lv.1-Lv.5 upgradeable Core items, Supplies & Secret Tier).
+// Numbers are calibrated from the web build (itemsCatalog.js) and extended through T4-T6 Singularity tiers + Unite Core gear.
+// Stats are aggregated per hero by UKWItemComponent (using level-scaled GetStatsAtLevel) and folded into
 // AKWHeroCharacter::RecomputeStats (same formulas as computeHeroStats: STR/AGI/INT feed HP/armour/AS/ATK).
 #pragma once
 
@@ -51,7 +52,7 @@ struct KACHIWARS_API FKWItemDef : public FTableRowBase
 	/** 3-letter symbol the HUD can show without icons (e.g. "BTS"). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FString Symbol;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FText Description;
-	/** basic | consumables | tier2 | tier3 | secret */
+	/** basic | core | consumables | tier2 | tier3 | tier4 | tier5 | tier6 | secret */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName Shop;
 	/** Hero classification affinity (Strength / Agility / Intelligence / None for universal). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) EKWHeroAttr AttrFocus = EKWHeroAttr::None;
@@ -68,11 +69,27 @@ struct KACHIWARS_API FKWItemDef : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName ActiveId;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float ActiveCooldown = 0.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FLinearColor Color = FLinearColor::White;
+	/** True for Core items upgradeable in-slot from Lv.1 up to MaxUpgradeLevel (Lv.5). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bIsCoreUpgradeable = false;
+	/** Maximum upgrade level (1 = non-upgradeable, 5 = Lv.1..Lv.5 Core item). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 MaxUpgradeLevel = 1;
+	/** Bonus Unite scoring speed fraction at Lv.1 (e.g. 0.20 = +20% faster dunking; scales with upgrade level). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float ScoreSpeedBonus = 0.f;
 
 	bool IsFusion() const { return Components.Num() > 0; }
+	/** Stats scaled cleanly by 1.0 + 0.35 * (Level - 1) with safe caps on CDR/MR/Crit and gentle CritMult scaling. */
+	FKWItemStats GetStatsAtLevel(int32 Level) const;
+	/** Gold cost to upgrade from CurrentLevel -> CurrentLevel + 1 (0 if non-upgradeable or >= MaxUpgradeLevel). */
+	int32 GetUpgradeCostFromLevel(int32 CurrentLevel) const;
+	/** Total base + upgrade gold invested to reach Level. */
+	int32 GetTotalInvestedCostAtLevel(int32 Level) const;
+	/** Level-scaled Unite scoring speed bonus fraction. */
+	float GetScoreSpeedBonusAtLevel(int32 Level) const;
+	/** Level-scaled active cooldown (e.g. Blink Charm reduces CD by 1.5s per upgrade level: 14s -> 8s at Lv.5). */
+	float GetActiveCooldownAtLevel(int32 Level) const;
 };
 
-/** One stage in the start-of-match Recommended PC Build guide (Starter -> Mid-Range T2 -> Flagship T3). */
+/** One stage in the start-of-match Recommended PC Build guide (Starter -> T2 -> T3 -> T4 -> T5 -> T6). */
 struct KACHIWARS_API FKWBuildGuideStage
 {
 	FString StageTitle;
@@ -93,11 +110,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|Items") static TArray<FKWItemDef> GetShopCatalog() { return GetItems(); }
 	UFUNCTION(BlueprintCallable, Category = "KW|Items") static FKWItemDef GetItemDef(FName ItemId);
 	UFUNCTION(BlueprintCallable, Category = "KW|Items") static bool IsValidItem(FName ItemId) { return Find(ItemId) != nullptr; }
+	/** True for all upgradeable Lv.1-Lv.5 Core items (7 universal PC parts + 3 Unite Core gears). */
+	static bool IsCoreItem(const FKWItemDef& D) { return D.bIsCoreUpgradeable; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Items") static bool IsCoreItemById(FName ItemId);
+	/** True for Jungle Secret-Shop items (distinguishes Secret Tier=4 from T4 PC Worth builds). */
+	static bool IsSecretItem(const FKWItemDef& D) { return D.Shop == TEXT("secret"); }
+	/** All upgradeable Core item definitions in catalog order. */
+	static TArray<const FKWItemDef*> GetCoreItems();
+	/** Compact tier tag ("T1".."T6", "CORE", "USE", "SECRET"). */
+	static FString GetTierLabel(const FKWItemDef& D);
 
-	/** Bot build order for a class role (spec §4 "auto-shop from class recommended build"). */
+	/** Bot build order for a class role (spec §4 "auto-shop from class recommended build", T1 -> T6). */
 	static const TArray<FName>& GetBotBuild(FName ClassId);
 
-	/** Curated 3-stage Recommended PC Build guide tailored to each hero class (STR / AGI Striker / AGI Marksman / INT). */
+	/** Curated multi-stage Recommended PC Build guide tailored to each hero class (T1 -> T6 progression). */
 	static const TArray<FKWBuildGuideStage>& GetRecommendedBuildStages(FName ClassId);
 
 	static constexpr float SellRefund = 0.70f;

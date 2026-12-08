@@ -19,10 +19,14 @@
 #include "Navigation/PathFollowingComponent.h"
 #include "NiagaraComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "Misc/PackageName.h"
 #include "TimerManager.h"
 #include "Engine/World.h"
 #include "Net/UnrealNetwork.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
@@ -51,6 +55,36 @@ AKWNeutralUnit::AKWNeutralUnit()
 	Move->bUseRVOAvoidance = true;
 	Move->AvoidanceConsiderationRadius = 200.f;
 	Move->RotationRate = FRotator(0.f, 540.f, 0.f);
+
+	// Blu's 3D Monster static mesh & procedural fallback primitives (hidden until ConfigureBluMonster / CustomMeshAssetPath is set)
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereFinder(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	UStaticMesh* SphereObj = SphereFinder.Succeeded() ? SphereFinder.Object.Get() : nullptr;
+
+	BluMonsterMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BluMonsterMesh"));
+	BluMonsterMesh->SetupAttachment(GetCapsuleComponent());
+	BluMonsterMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	BluMonsterMesh->SetCanEverAffectNavigation(false);
+	BluMonsterMesh->SetGenerateOverlapEvents(false);
+	BluMonsterMesh->SetCastShadow(true);
+	BluMonsterMesh->SetVisibility(false, false);
+
+	FallbackBodySphere = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FallbackBodySphere"));
+	FallbackBodySphere->SetupAttachment(GetCapsuleComponent());
+	if (SphereObj) FallbackBodySphere->SetStaticMesh(SphereObj);
+	FallbackBodySphere->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	FallbackBodySphere->SetCanEverAffectNavigation(false);
+	FallbackBodySphere->SetGenerateOverlapEvents(false);
+	FallbackBodySphere->SetCastShadow(false);
+	FallbackBodySphere->SetVisibility(false, false);
+
+	FallbackHeadSphere = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FallbackHeadSphere"));
+	FallbackHeadSphere->SetupAttachment(GetCapsuleComponent());
+	if (SphereObj) FallbackHeadSphere->SetStaticMesh(SphereObj);
+	FallbackHeadSphere->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	FallbackHeadSphere->SetCanEverAffectNavigation(false);
+	FallbackHeadSphere->SetGenerateOverlapEvents(false);
+	FallbackHeadSphere->SetCastShadow(false);
+	FallbackHeadSphere->SetVisibility(false, false);
 }
 
 void AKWNeutralUnit::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -59,6 +93,12 @@ void AKWNeutralUnit::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	DOREPLIFETIME(AKWNeutralUnit, CampId);
 	DOREPLIFETIME(AKWNeutralUnit, Tier);
 	DOREPLIFETIME(AKWNeutralUnit, CreepTint);
+	DOREPLIFETIME(AKWNeutralUnit, CustomMeshAssetPath);
+	DOREPLIFETIME(AKWNeutralUnit, CustomMeshScale);
+	DOREPLIFETIME(AKWNeutralUnit, EnergyDropCount);
+	DOREPLIFETIME(AKWNeutralUnit, UniteObjKind);
+	DOREPLIFETIME(AKWNeutralUnit, CampLane);
+	DOREPLIFETIME(AKWNeutralUnit, bBluMonsterMode);
 	DOREPLIFETIME(AKWNeutralUnit, RepVisualHeight);
 	DOREPLIFETIME(AKWNeutralUnit, RepCapsuleRadius);
 	DOREPLIFETIME(AKWNeutralUnit, RepCapsuleHalfHeight);
@@ -70,12 +110,39 @@ void AKWNeutralUnit::OnRep_NeutralVisual()
 	ApplyReplicatedVisual();
 }
 
-void AKWNeutralUnit::ApplyReplicatedVisual()
+void AKWNeutralUnit::OnRep_CustomMesh()
 {
-	if (!HasAuthority() && !bClientNeutralVisualApplied && RepVisualHeight > 10.f)
+	if (IsBluMonster())
 	{
 		bClientNeutralVisualApplied = true;
-		SetupNeutralVisual(RepVisualHeight, CreepTint, RepCapsuleRadius, RepCapsuleHalfHeight);
+		ApplyCustomMeshVisual();
+	}
+}
+
+void AKWNeutralUnit::OnRep_Dead()
+{
+	Super::OnRep_Dead();
+	if (IsBluMonster())
+	{
+		ApplyBluDeathPose(bDead);
+	}
+}
+
+void AKWNeutralUnit::ApplyReplicatedVisual()
+{
+	if (!HasAuthority())
+	{
+		if (IsBluMonster())
+		{
+			bClientNeutralVisualApplied = true;
+			ApplyCustomMeshVisual();
+			return;
+		}
+		if (!bClientNeutralVisualApplied && RepVisualHeight > 10.f)
+		{
+			bClientNeutralVisualApplied = true;
+			SetupNeutralVisual(RepVisualHeight, CreepTint, RepCapsuleRadius, RepCapsuleHalfHeight);
+		}
 	}
 }
 
@@ -96,10 +163,28 @@ void AKWNeutralUnit::BeginPlay()
 	{
 		HomeLocation = GetActorLocation();
 	}
+	const FVector Loc = GetActorLocation();
+	BluAnimPhase = FMath::Fmod(FMath::Abs(Loc.X * 0.007f + Loc.Y * 0.011f), 6.283f);
 	NextLaserTime = GetWorld()->GetTimeSeconds() + FMath::FRandRange(0.8f, 2.2f);
 	if (!HasAuthority())
 	{
-		OnRep_NeutralVisual();
+		if (IsBluMonster())
+		{
+			ApplyCustomMeshVisual();
+		}
+		else
+		{
+			OnRep_NeutralVisual();
+		}
+	}
+}
+
+void AKWNeutralUnit::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (GetNetMode() != NM_DedicatedServer && IsBluMonster() && !bDead && !bPooled)
+	{
+		UpdateBluVisualPose(DeltaSeconds);
 	}
 }
 
@@ -142,8 +227,384 @@ void AKWNeutralUnit::SetupNeutralVisual(float HeightCm, const FLinearColor& Tint
 	ApplyTint(Tint);
 }
 
+float AKWNeutralUnit::ComputeBluTargetHeightCm() const
+{
+	if (RepVisualHeight > 10.f)
+	{
+		return RepVisualHeight;
+	}
+	float BaseH = 160.f;
+	switch (UniteObjKind)
+	{
+	case EKWUniteObjKind::CenterLegendary: BaseH = 380.f; break;
+	case EKWUniteObjKind::TopObjective:
+	case EKWUniteObjKind::BotObjective:    BaseH = 310.f; break;
+	case EKWUniteObjKind::BuffAttack:
+	case EKWUniteObjKind::BuffSpeed:       BaseH = 205.f; break;
+	default:                               BaseH = bBoss ? 310.f : 160.f; break;
+	}
+	return FMath::Clamp(BaseH * FMath::Clamp(CustomMeshScale, 0.35f, 3.5f), 85.f, 620.f);
+}
+
+void AKWNeutralUnit::ConfigureBluMonster(const FText& InName, const FString& MeshAssetPath, float InScale, float InHp, float InAtk, float InArmor,
+	float InGold, float InXp, int32 InEnergyDrop, EKWUniteObjKind InObjKind, bool bInIsBoss)
+{
+	DisplayName = InName;
+	CustomMeshAssetPath = MeshAssetPath;
+	CustomMeshScale = FMath::Clamp(InScale, 0.25f, 4.0f);
+	EnergyDropCount = FMath::Max(0, InEnergyDrop);
+	UniteObjKind = InObjKind;
+	bBoss = bInIsBoss;
+	bBluMonsterMode = true;
+
+	FLinearColor ArchetypeTint = KWColors::Hex(TEXT("22C55E"));
+	int32 ComputedTier = 1;
+	float BaseH = 160.f;
+	switch (InObjKind)
+	{
+	case EKWUniteObjKind::CenterLegendary:
+		ArchetypeTint = KWColors::Hex(TEXT("00E5FF"));
+		ComputedTier = 5;
+		BaseH = 380.f;
+		break;
+	case EKWUniteObjKind::TopObjective:
+		ArchetypeTint = KWColors::Hex(TEXT("FF5A1F"));
+		ComputedTier = 4;
+		BaseH = 310.f;
+		break;
+	case EKWUniteObjKind::BotObjective:
+		ArchetypeTint = KWColors::Hex(TEXT("F59E0B"));
+		ComputedTier = 4;
+		BaseH = 310.f;
+		break;
+	case EKWUniteObjKind::BuffAttack:
+		ArchetypeTint = KWColors::Hex(TEXT("EF4444"));
+		ComputedTier = 2;
+		BaseH = 205.f;
+		break;
+	case EKWUniteObjKind::BuffSpeed:
+		ArchetypeTint = KWColors::Hex(TEXT("06B6D4"));
+		ComputedTier = 2;
+		BaseH = 205.f;
+		break;
+	default:
+		ArchetypeTint = bInIsBoss ? KWColors::Hex(TEXT("F97316")) : KWColors::Hex(TEXT("22C55E"));
+		ComputedTier = bInIsBoss ? 4 : 1;
+		BaseH = bInIsBoss ? 300.f : 160.f;
+		break;
+	}
+
+	CreepTint = ArchetypeTint;
+	const float TargetHeightCm = FMath::Clamp(BaseH * CustomMeshScale, 85.f, 620.f);
+	const float CapHH = FMath::Clamp(TargetHeightCm * 0.5f, 45.f, 260.f);
+	const float CapR = FMath::Clamp(TargetHeightCm * (bInIsBoss ? 0.34f : 0.28f), 36.f, 165.f);
+
+	RepVisualHeight = TargetHeightCm;
+	RepCapsuleRadius = CapR;
+	RepCapsuleHalfHeight = CapHH;
+
+	const FName ResolvedCampId = CampId.IsNone() ? FName(*InName.ToString()) : CampId;
+	const float MoveSpeedMps = bInIsBoss ? 3.5f : 3.7f;
+	const float RangeM = bInIsBoss ? 3.4f : 2.4f;
+	const float RespawnSec = bInIsBoss ? 120.f : 45.f;
+
+	if (bInIsBoss)
+	{
+		KnockbackScale = 0.25f;
+		LeashRegenPct = 0.05f;
+		AttackCooldown = 1.45f;
+		AggroRadius = KW_M(8.5f);
+		LeashRadius = KW_M(12.5f);
+		ChaseRadius = KW_M(14.5f);
+	}
+	else
+	{
+		KnockbackScale = 1.f;
+		LeashRegenPct = 0.08f;
+		AttackCooldown = 1.25f;
+		AggroRadius = KW_M(6.0f);
+		LeashRadius = KW_M(10.5f);
+		ChaseRadius = KW_M(11.0f);
+	}
+
+	InitNeutral(ResolvedCampId, ComputedTier, InHp, InAtk, InArmor, MoveSpeedMps, RangeM, InGold, InXp, RespawnSec);
+	ApplyCustomMeshVisual();
+
+	if (HasAuthority())
+	{
+		ForceNetUpdate();
+	}
+}
+
+void AKWNeutralUnit::ApplyCustomMeshVisual()
+{
+	if (!IsBluMonster())
+	{
+		return;
+	}
+
+	const float TargetHeightCm = ComputeBluTargetHeightCm();
+	const float CapR = (RepCapsuleRadius > 10.f) ? RepCapsuleRadius : FMath::Clamp(TargetHeightCm * (bBoss ? 0.34f : 0.28f), 36.f, 165.f);
+	const float CapHH = (RepCapsuleHalfHeight > 10.f) ? RepCapsuleHalfHeight : FMath::Clamp(TargetHeightCm * 0.5f, 45.f, 260.f);
+
+	GetCapsuleComponent()->SetCapsuleSize(CapR, CapHH);
+	RingRadiusCm = CapR * 1.45f;
+
+	// Hide default skeletal GPU monster / mannequin mesh cleanly so only Blu's 3D mesh (or tinted fallback shapes) displays
+	if (USkeletalMeshComponent* SkMesh = GetMesh())
+	{
+		SkMesh->SetVisibility(false, true);
+		SkMesh->SetComponentTickEnabled(false);
+	}
+
+	if (TeamRing)
+	{
+		TeamRing->SetRelativeLocation(FVector(0.f, 0.f, -CapHH + 3.f));
+		TeamRing->SetRelativeScale3D(FVector(RingRadiusCm / 50.f, RingRadiusCm / 50.f, 0.015f));
+	}
+
+	// Dynamically load Blu 3D StaticMesh on both Server & Clients
+	UStaticMesh* LoadedMesh = nullptr;
+	if (!CustomMeshAssetPath.IsEmpty())
+	{
+		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		{
+			LoadedMesh = Cast<UStaticMesh>(Events->LoadSoft(CustomMeshAssetPath, UStaticMesh::StaticClass()));
+		}
+		else
+		{
+			const FString Pkg = FPackageName::ObjectPathToPackageName(CustomMeshAssetPath);
+			if (FPackageName::DoesPackageExist(Pkg))
+			{
+				LoadedMesh = LoadObject<UStaticMesh>(nullptr, *CustomMeshAssetPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+			}
+		}
+	}
+
+	if (LoadedMesh && BluMonsterMesh)
+	{
+		bHasLoadedBluMesh = true;
+		BluMonsterMesh->SetStaticMesh(LoadedMesh);
+
+		// Normalize scale against mesh bounds and ground neatly flush on capsule bottom
+		const FBoxSphereBounds B = LoadedMesh->GetBounds();
+		const float HeightSpan = FMath::Max(10.f, B.BoxExtent.Z * 2.f);
+		const float WidthSpan = FMath::Max(B.BoxExtent.X, B.BoxExtent.Y) * 1.25f;
+		const float RefExtent = FMath::Max(HeightSpan, WidthSpan);
+		const float Scale = TargetHeightCm / FMath::Max(10.f, RefExtent);
+		const float MinZ = B.Origin.Z - B.BoxExtent.Z;
+
+		BluMeshBaseRelScale = FVector(Scale);
+		BluMeshBaseRelLoc = FVector(-B.Origin.X * Scale, -B.Origin.Y * Scale, -CapHH - MinZ * Scale);
+		BluMeshBaseRelRot = FRotator::ZeroRotator;
+
+		BluMonsterMesh->SetRelativeLocationAndRotation(BluMeshBaseRelLoc, BluMeshBaseRelRot);
+		BluMonsterMesh->SetRelativeScale3D(BluMeshBaseRelScale);
+		BluMonsterMesh->SetVisibility(true, false);
+
+		// Hide procedural fallback body spheres cleanly when the real Blu 3D mesh loads
+		if (FallbackBodySphere) FallbackBodySphere->SetVisibility(false, false);
+		if (FallbackHeadSphere) FallbackHeadSphere->SetVisibility(false, false);
+
+		UE_LOG(LogKachiWars, Log, TEXT("KWBluMonster: %s loaded 3D mesh %s (target=%.0fcm scale=%.3f)"),
+			*DisplayName.ToString(), *LoadedMesh->GetName(), TargetHeightCm, Scale);
+	}
+	else
+	{
+		// Graceful fallback to tinted procedural spheres if Blu's mesh isn't cooked yet
+		bHasLoadedBluMesh = false;
+		if (BluMonsterMesh)
+		{
+			BluMonsterMesh->SetVisibility(false, false);
+		}
+
+		const float BodyRadius = FMath::Clamp(TargetHeightCm * 0.30f, 24.f, 130.f);
+		const float HeadRadius = BodyRadius * 0.58f;
+		FallbackBodyBaseLoc = FVector(0.f, 0.f, -CapHH + BodyRadius);
+		FallbackHeadBaseLoc = FVector(BodyRadius * 0.45f, 0.f, -CapHH + BodyRadius * 1.72f);
+
+		if (FallbackBodySphere)
+		{
+			FallbackBodySphere->SetRelativeLocationAndRotation(FallbackBodyBaseLoc, FRotator::ZeroRotator);
+			FallbackBodySphere->SetRelativeScale3D(FVector(BodyRadius / 50.f, BodyRadius / 50.f, (BodyRadius * 0.92f) / 50.f));
+			FallbackBodySphere->SetVisibility(true, false);
+		}
+		if (FallbackHeadSphere)
+		{
+			FallbackHeadSphere->SetRelativeLocationAndRotation(FallbackHeadBaseLoc, FRotator::ZeroRotator);
+			FallbackHeadSphere->SetRelativeScale3D(FVector(HeadRadius / 50.f));
+			FallbackHeadSphere->SetVisibility(true, false);
+		}
+
+		if (GetNetMode() != NM_DedicatedServer)
+		{
+			UMaterialInterface* BaseMat = nullptr;
+			const FString GlowPath(TEXT("/Game/KachiWars/Environment/Materials/M_KW_Glow.M_KW_Glow"));
+			if (FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(GlowPath)))
+			{
+				BaseMat = LoadObject<UMaterialInterface>(nullptr, *GlowPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+			}
+			if (!BaseMat)
+			{
+				BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+			}
+			if (BaseMat)
+			{
+				if (FallbackBodySphere && !FallbackBodyMid)
+				{
+					FallbackBodyMid = FallbackBodySphere->CreateDynamicMaterialInstance(0, BaseMat);
+				}
+				if (FallbackHeadSphere && !FallbackHeadMid)
+				{
+					FallbackHeadMid = FallbackHeadSphere->CreateDynamicMaterialInstance(0, BaseMat);
+				}
+			}
+			if (FallbackBodyMid)
+			{
+				FallbackBodyMid->SetVectorParameterValue(TEXT("Color"), CreepTint);
+				FallbackBodyMid->SetVectorParameterValue(TEXT("BaseColor"), CreepTint);
+				FallbackBodyMid->SetScalarParameterValue(TEXT("Intensity"), 2.4f);
+			}
+			if (FallbackHeadMid)
+			{
+				const FLinearColor Accent = FMath::Lerp(CreepTint, FLinearColor::White, 0.35f);
+				FallbackHeadMid->SetVectorParameterValue(TEXT("Color"), Accent);
+				FallbackHeadMid->SetVectorParameterValue(TEXT("BaseColor"), Accent);
+				FallbackHeadMid->SetScalarParameterValue(TEXT("Intensity"), 3.6f);
+			}
+		}
+	}
+
+	ApplyTint(CreepTint);
+	ApplyBluDeathPose(bDead);
+}
+
+void AKWNeutralUnit::MulticastBluAttackLunge_Implementation(bool bHeavyLunge)
+{
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	bBluLungeActive = true;
+	bBluLungeHeavy = bHeavyLunge;
+	BluLungeElapsed = 0.f;
+	BluLungeDuration = bHeavyLunge ? 0.46f : 0.36f;
+}
+
+void AKWNeutralUnit::UpdateBluVisualPose(float DeltaSeconds)
+{
+	BluAnimPhase += DeltaSeconds;
+
+	// Subtle hover/bob + gentle sway
+	const float BobAmp = bBoss ? 9.5f : 6.0f;
+	const float BobSpeed = bBoss ? 2.3f : 3.2f;
+	const float BobZ = BobAmp * (0.5f + 0.5f * FMath::Sin(BluAnimPhase * BobSpeed));
+	const float SwayRoll = 2.4f * FMath::Sin(BluAnimPhase * 1.75f);
+
+	// Crisp attack lunge curve (pull back -> strike forward -> smooth settle)
+	float LungeX = 0.f;
+	float LungePitch = 0.f;
+	float ScalePunch = 1.f;
+	if (bBluLungeActive)
+	{
+		BluLungeElapsed += DeltaSeconds;
+		const float T = (BluLungeDuration > KINDA_SMALL_NUMBER) ? (BluLungeElapsed / BluLungeDuration) : 1.f;
+		if (T >= 1.f)
+		{
+			bBluLungeActive = false;
+		}
+		else
+		{
+			const float Reach = (bBoss ? 72.f : 44.f) * (bBluLungeHeavy ? 1.25f : 1.0f);
+			if (T < 0.24f)
+			{
+				const float U = T / 0.24f;
+				LungeX = -Reach * 0.30f * FMath::Sin(U * HALF_PI);
+				LungePitch = 7.f * U;
+			}
+			else if (T < 0.56f)
+			{
+				const float U = (T - 0.24f) / 0.32f;
+				LungeX = FMath::Lerp(-Reach * 0.30f, Reach, FMath::Sin(U * HALF_PI));
+				LungePitch = FMath::Lerp(7.f, -15.f, U);
+				ScalePunch = 1.f + 0.08f * FMath::Sin(U * PI);
+			}
+			else
+			{
+				const float U = (T - 0.56f) / 0.44f;
+				const float Ease = FMath::InterpEaseOut(0.f, 1.f, U, 2.0f);
+				LungeX = FMath::Lerp(Reach, 0.f, Ease);
+				LungePitch = FMath::Lerp(-15.f, 0.f, Ease);
+			}
+		}
+	}
+
+	const FVector AnimOffset(LungeX, 0.f, BobZ);
+	const FRotator AnimRot(LungePitch, 0.f, SwayRoll);
+
+	if (bHasLoadedBluMesh && BluMonsterMesh)
+	{
+		BluMonsterMesh->SetRelativeLocationAndRotation(BluMeshBaseRelLoc + AnimOffset, BluMeshBaseRelRot + AnimRot);
+		BluMonsterMesh->SetRelativeScale3D(BluMeshBaseRelScale * ScalePunch);
+	}
+	else
+	{
+		if (FallbackBodySphere)
+		{
+			FallbackBodySphere->SetRelativeLocationAndRotation(FallbackBodyBaseLoc + AnimOffset, AnimRot);
+		}
+		if (FallbackHeadSphere)
+		{
+			FallbackHeadSphere->SetRelativeLocationAndRotation(FallbackHeadBaseLoc + AnimOffset * 1.15f, AnimRot);
+		}
+	}
+}
+
+void AKWNeutralUnit::ApplyBluDeathPose(bool bDeadPose)
+{
+	if (!IsBluMonster())
+	{
+		return;
+	}
+	bBluLungeActive = false;
+	if (bHasLoadedBluMesh && BluMonsterMesh)
+	{
+		if (bDeadPose)
+		{
+			BluMonsterMesh->SetRelativeLocationAndRotation(BluMeshBaseRelLoc + FVector(0.f, 0.f, -12.f), BluMeshBaseRelRot + FRotator(0.f, 0.f, 82.f));
+			BluMonsterMesh->SetRelativeScale3D(BluMeshBaseRelScale * 0.92f);
+		}
+		else
+		{
+			BluMonsterMesh->SetRelativeLocationAndRotation(BluMeshBaseRelLoc, BluMeshBaseRelRot);
+			BluMonsterMesh->SetRelativeScale3D(BluMeshBaseRelScale);
+		}
+	}
+	else
+	{
+		if (FallbackBodySphere)
+		{
+			FallbackBodySphere->SetRelativeLocationAndRotation(
+				FallbackBodyBaseLoc + (bDeadPose ? FVector(0.f, 0.f, -14.f) : FVector::ZeroVector),
+				bDeadPose ? FRotator(0.f, 0.f, 82.f) : FRotator::ZeroRotator);
+		}
+		if (FallbackHeadSphere)
+		{
+			FallbackHeadSphere->SetRelativeLocationAndRotation(
+				FallbackHeadBaseLoc + (bDeadPose ? FVector(0.f, 0.f, -24.f) : FVector::ZeroVector),
+				bDeadPose ? FRotator(0.f, 0.f, 82.f) : FRotator::ZeroRotator);
+		}
+	}
+}
+
 FVector AKWNeutralUnit::GetMouthLocation() const
 {
+	if (IsBluMonster())
+	{
+		const float Fwd = FMath::Max(70.f, GetUnitRadius() * 1.25f);
+		const float Up = bBoss ? 40.f : 18.f;
+		return GetActorLocation() + GetActorForwardVector() * Fwd + FVector(0.f, 0.f, Up);
+	}
 	static const FName MouthBone(TEXT("fx_mouth"));
 	const USkeletalMeshComponent* SkMesh = GetMesh();
 	if (SkMesh && !bUsingFallbackMesh && SkMesh->DoesSocketExist(MouthBone))
@@ -242,13 +703,20 @@ void AKWNeutralUnit::StartAttack(AKWUnitBase* Target, double Now)
 	{
 		return;
 	}
-	UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
-	const FString AttackName = FString::Printf(TEXT("AM_%s_Attack"), GetAnimPrefix());
-	UAnimMontage* M = Events ? Events->GetMontage(GetAnimFolder(), *AttackName) : nullptr;
-	const float Rate = bBoss ? 0.9f : 1.1f;
-	if (!(M && PlayUnitMontage(M, Rate)))
+	if (IsBluMonster())
 	{
-		PlayFallbackAnim(TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_01.MM_Attack_01"), 1.2f);
+		MulticastBluAttackLunge(false);
+	}
+	else
+	{
+		UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
+		const FString AttackName = FString::Printf(TEXT("AM_%s_Attack"), GetAnimPrefix());
+		UAnimMontage* M = Events ? Events->GetMontage(GetAnimFolder(), *AttackName) : nullptr;
+		const float Rate = bBoss ? 0.9f : 1.1f;
+		if (!(M && PlayUnitMontage(M, Rate)))
+		{
+			PlayFallbackAnim(TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_01.MM_Attack_01"), 1.2f);
+		}
 	}
 	PendingHitTarget = Target;
 	GetWorldTimerManager().SetTimer(HitTimer, this, &AKWNeutralUnit::PerformHit, bBoss ? 0.45f : 0.32f, false);
@@ -276,22 +744,29 @@ void AKWNeutralUnit::StartLaserAttack(AKWUnitBase* Target, double Now)
 	float FireDelay = ChargeSec;
 	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 	{
-		const FString LaserName = FString::Printf(TEXT("AM_%s_Laser"), GetAnimPrefix());
-		const FString AttackName = FString::Printf(TEXT("AM_%s_Attack"), GetAnimPrefix());
-		UAnimMontage* M = Events->GetMontage(GetAnimFolder(), *LaserName);
-		if (!M)
+		if (IsBluMonster())
 		{
-			M = Events->GetMontage(GetAnimFolder(), *AttackName);
+			MulticastBluAttackLunge(true);
 		}
-		if (M && PlayUnitMontage(M, 1.f))
+		else
 		{
-			UAnimInstance* Anim = GetMesh()->GetAnimInstance();
-			if (Anim && NotifyBoundAnim.Get() != Anim)
+			const FString LaserName = FString::Printf(TEXT("AM_%s_Laser"), GetAnimPrefix());
+			const FString AttackName = FString::Printf(TEXT("AM_%s_Attack"), GetAnimPrefix());
+			UAnimMontage* M = Events->GetMontage(GetAnimFolder(), *LaserName);
+			if (!M)
 			{
-				Anim->OnPlayMontageNotifyBegin.AddUniqueDynamic(this, &AKWNeutralUnit::HandleNeutralMontageNotify);
-				NotifyBoundAnim = Anim;
+				M = Events->GetMontage(GetAnimFolder(), *AttackName);
 			}
-			FireDelay = M->GetFName() == FName(*LaserName) ? 0.52f : ChargeSec;
+			if (M && PlayUnitMontage(M, 1.f))
+			{
+				UAnimInstance* Anim = GetMesh()->GetAnimInstance();
+				if (Anim && NotifyBoundAnim.Get() != Anim)
+				{
+					Anim->OnPlayMontageNotifyBegin.AddUniqueDynamic(this, &AKWNeutralUnit::HandleNeutralMontageNotify);
+					NotifyBoundAnim = Anim;
+				}
+				FireDelay = M->GetFName() == FName(*LaserName) ? 0.52f : ChargeSec;
+			}
 		}
 		const FVector Muzzle = GetMouthLocation();
 		const FVector Aim = Target->GetActorLocation() + FVector(0.f, 0.f, 20.f);
@@ -474,11 +949,18 @@ void AKWNeutralUnit::Die(AKWUnitBase* Killer)
 	DiedAt = GetWorld()->GetTimeSeconds();
 	Super::Die(Killer);
 	UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
-	const FString DeathName = FString::Printf(TEXT("AM_%s_Death"), GetAnimPrefix());
-	UAnimMontage* DeathMontage = Events ? Events->GetMontage(GetAnimFolder(), *DeathName) : nullptr;
-	if (!DeathMontage || !PlayUnitMontage(DeathMontage))
+	if (IsBluMonster())
 	{
-		EnableRagdoll();
+		ApplyBluDeathPose(true);
+	}
+	else
+	{
+		const FString DeathName = FString::Printf(TEXT("AM_%s_Death"), GetAnimPrefix());
+		UAnimMontage* DeathMontage = Events ? Events->GetMontage(GetAnimFolder(), *DeathName) : nullptr;
+		if (!DeathMontage || !PlayUnitMontage(DeathMontage))
+		{
+			EnableRagdoll();
+		}
 	}
 	if (Events)
 	{
@@ -533,7 +1015,19 @@ void AKWNeutralUnit::ReactivateAt(const FVector& Location, const FRotator& Rotat
 	SetActorHiddenInGame(false);
 	SetActorEnableCollision(true);
 	SetActorTickEnabled(true);
-	GetMesh()->SetComponentTickEnabled(true);
+	if (IsBluMonster())
+	{
+		if (USkeletalMeshComponent* SkMesh = GetMesh())
+		{
+			SkMesh->SetVisibility(false, true);
+			SkMesh->SetComponentTickEnabled(false);
+		}
+		ApplyBluDeathPose(false);
+	}
+	else
+	{
+		GetMesh()->SetComponentTickEnabled(true);
+	}
 	TeleportTo(Location, Rotation, false, true);
 	GetCharacterMovement()->SetComponentTickEnabled(true);
 	GetCharacterMovement()->SetMovementMode(MOVE_Walking);

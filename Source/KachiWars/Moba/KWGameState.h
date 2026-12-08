@@ -58,6 +58,16 @@ public:
 	const FKWLobbyPlayer* FindSlotOccupant(uint8 Team, int32 SlotIndex) const;
 	bool IsClassLockedOnTeam(uint8 Team, FName ClassId, int32 ExcludePlayerId = 0) const;
 
+	// ---- Pokémon UNITE Point-Based Match Mode (10-min timer, tie-breaker, Final Stretch) ----
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unite") bool IsUniteMode() const { return bUniteMode; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Unite") void EnableUniteMode(float DurationSec = 600.f);
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unite") float GetUniteTimeRemaining() const;
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unite") bool IsFinalTwoMinutes() const { return bFinalTwoMinutes; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Unite") void SetFinalTwoMinutes(bool bVal);
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unite") int32 GetUniteScore(uint8 Team) const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Unite") void AddUniteScore(uint8 Team, int32 Points);
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unite") uint8 ComputeUniteWinner() const;
+
 	// ---- Multicast event bridges (server -> LAN clients; no-op on server to avoid double-firing) ----
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastSpawnVfx(FName Name, FVector Location, FRotator Rotation, FLinearColor Color, float Scale, float RadiusCm, bool bHasTarget, FVector Target, float Duration);
@@ -85,6 +95,15 @@ public:
 
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastWorldSfx(FName CueId, FVector Location, float PitchScale = 1.f);
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastUniteScore(uint8 Team, int32 Points, bool bDoubled, const FString& ScorerName, FVector GoalLoc);
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastGoalBroken(uint8 GoalTeam, int32 Tier, FName Lane, FVector GoalLoc);
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastFinalStretch();
 
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Match") int32 RedScore = 0;
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Match") int32 BlueScore = 0;
@@ -131,6 +150,19 @@ public:
 	UPROPERTY(Replicated) TObjectPtr<AKWArenaDirector> ArenaDirector;
 	UPROPERTY(Replicated) TObjectPtr<AKWWorldBoss> WorldBoss;
 	UPROPERTY(Replicated) TObjectPtr<AKWWorldBoss> WorldBossSecondary;
+
+	// ---- Pokémon UNITE replicated state ----
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Unite") bool bUniteMode = false;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Unite") float UniteMatchDuration = 600.f;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Unite") int32 RedUniteScore = 0;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Unite") int32 BlueUniteScore = 0;
+	/** Exact match clock (seconds) when each team reached its current score (tie-breaker: lower wins). */
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Unite") float RedScoreReachedTime = 0.f;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Unite") float BlueScoreReachedTime = 0.f;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Unite") bool bFinalTwoMinutes = false;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Unite") float LegendaryBossSpawnRemaining = 0.f;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Unite") float TopObjectiveSpawnRemaining = 0.f;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Unite") float BotObjectiveSpawnRemaining = 0.f;
 
 	int32 Unanswered[2] = { 0, 0 };
 	TWeakObjectPtr<AKWHeroCharacter> PlayerHero;

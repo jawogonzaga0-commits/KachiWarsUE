@@ -1695,6 +1695,10 @@ void AKWFogOfWarManager::UploadFogTexture()
 	uint8* Pixels = new uint8[Total * 4];
 	const float* Disp = DisplayVis.GetData();
 
+	const AKWGameState* GS = GetWorld() ? GetWorld()->GetGameState<AKWGameState>() : nullptr;
+	const bool bTropicalSoftFog = GS && GS->IsUniteMode();
+	const FVector2D BoundsSpan = ArenaMax - ArenaMin;
+
 	constexpr float ShroudNorm = (float)VisExplored / 255.f; // ~0.4706
 	constexpr float InvShroudNorm = 1.f / ShroudNorm;
 	constexpr float InvVisSpan = 1.f / (1.f - ShroudNorm);
@@ -1704,6 +1708,7 @@ void AKWFogOfWarManager::UploadFogTexture()
 		const int32 Ym = FMath::Max(0, GY - 1) * N;
 		const int32 Y0 = GY * N;
 		const int32 Yp = FMath::Min(N - 1, GY + 1) * N;
+		const float WorldY = (float)(ArenaMin.Y + (((double)GY + 0.5) / (double)N) * BoundsSpan.Y);
 
 		for (int32 GX = 0; GX < N; ++GX)
 		{
@@ -1719,23 +1724,44 @@ void AKWFogOfWarManager::UploadFogTexture()
 
 			const float VisNorm = FMath::Clamp(SmoothVis / 255.f, 0.f, 1.f);
 			float FogOpacity = 0.f;
-			if (VisNorm <= ShroudNorm)
+			if (bTropicalSoftFog)
 			{
-				// Dota 2 / LoL heavy dark Fog of War: Unexplored (248 = 97% pitch-dark) -> Explored Shroud (204 = 80% deep shadow)
-				FogOpacity = FMath::Lerp(248.f, 204.f, VisNorm * InvShroudNorm);
+				// Tropical Unite Arena: soft sunny Pokémon UNITE coastal mist inside the stadium oval,
+				// keeping the turquoise ocean, waterfalls, beach cove, sailboats, and PC Worth pit logo vibrant
+				// while enemies & wild camps remain strictly concealed by FoW and Tall Grass.
+				const float WorldX = (float)(ArenaMin.X + (((double)GX + 0.5) / (double)N) * BoundsSpan.X);
+				const float OvalR2 = FMath::Square(WorldX / 6650.f) + FMath::Square(WorldY / 4250.f);
+				const float OvalMask = 1.f - FMath::SmoothStep(0.86f, 1.06f, OvalR2);
+				if (VisNorm <= ShroudNorm)
+				{
+					FogOpacity = FMath::Lerp(96.f, 58.f, VisNorm * InvShroudNorm) * OvalMask;
+				}
+				else
+				{
+					const float EdgeT = FMath::Pow(FMath::Clamp((VisNorm - ShroudNorm) * InvVisSpan, 0.f, 1.f), 0.85f);
+					FogOpacity = FMath::Lerp(58.f, 0.f, EdgeT) * OvalMask;
+				}
 			}
 			else
 			{
-				// Explored Shroud (204) -> Currently Visible (0) with crisp vision-circle edge
-				const float EdgeT = FMath::Pow(FMath::Clamp((VisNorm - ShroudNorm) * InvVisSpan, 0.f, 1.f), 0.85f);
-				FogOpacity = FMath::Lerp(204.f, 0.f, EdgeT);
+				if (VisNorm <= ShroudNorm)
+				{
+					// Dota 2 / LoL heavy dark Fog of War: Unexplored (248 = 97% pitch-dark) -> Explored Shroud (204 = 80% deep shadow)
+					FogOpacity = FMath::Lerp(248.f, 204.f, VisNorm * InvShroudNorm);
+				}
+				else
+				{
+					// Explored Shroud (204) -> Currently Visible (0) with crisp vision-circle edge
+					const float EdgeT = FMath::Pow(FMath::Clamp((VisNorm - ShroudNorm) * InvVisSpan, 0.f, 1.f), 0.85f);
+					FogOpacity = FMath::Lerp(204.f, 0.f, EdgeT);
+				}
 			}
 
 			const int32 PIdx = (Y0 + GX) * 4;
-			// PF_B8G8R8A8: deep Dota 2 / LoL midnight ink-navy RGB (2, 5, 12) + heavy fog opacity in A
-			Pixels[PIdx + 0] = 12; // B
-			Pixels[PIdx + 1] = 5;  // G
-			Pixels[PIdx + 2] = 2;  // R
+			// PF_B8G8R8A8: tropical coastal slate-navy on Unite vs deep Dota midnight ink-navy on classic maps
+			Pixels[PIdx + 0] = bTropicalSoftFog ? 48 : 12; // B
+			Pixels[PIdx + 1] = bTropicalSoftFog ? 24 : 5;  // G
+			Pixels[PIdx + 2] = bTropicalSoftFog ? 8  : 2;  // R
 			Pixels[PIdx + 3] = (uint8)FMath::Clamp(FMath::RoundToInt(FogOpacity), 0, 255); // A
 		}
 	}

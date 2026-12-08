@@ -5,6 +5,7 @@
 #include "KWPublicApi.h"
 #include "Moba/KWOnlineSubsystem.h"
 #include "Moba/KWArenaLauncher.h"
+#include "KWGoalZone.h"
 #include "KWSecretShopVolume.h"
 #include "Moba/Equipment/KWClassEquipmentTypes.h"
 
@@ -37,6 +38,61 @@ using namespace KWUI;
 static const TCHAR* GPortraitNames[] = { TEXT("Normal"), TEXT("Angry"), TEXT("Happy"), TEXT("Laughing"), TEXT("PlayfulWink"),
 	TEXT("Smiling"), TEXT("SmugGrin"), TEXT("StinkEye"), TEXT("Surprise") };
 
+namespace
+{
+	int32 KWMapIndexFromLevelName(const FString& CurLvl)
+	{
+		if (CurLvl.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase)) { return 1; }
+		if (CurLvl.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase)) { return 2; }
+		if (CurLvl.Contains(TEXT("Tropical"), ESearchCase::IgnoreCase)) { return 3; }
+		return 0;
+	}
+
+	FName KWMapPathForIndex(int32 MapIndex)
+	{
+		switch (MapIndex)
+		{
+		case 1:  return FName(TEXT("/Game/KachiWars/Maps/L_Arena_3Lane"));
+		case 2:  return FName(TEXT("/Game/KachiWars/Maps/L_Arena_Skybridge"));
+		case 3:  return FName(TEXT("/Game/KachiWars/Maps/L_Arena_Tropical"));
+		default: return FName(TEXT("/Game/KachiWars/Maps/L_Arena"));
+		}
+	}
+
+	const TCHAR* KWMapTagForIndex(int32 MapIndex)
+	{
+		switch (MapIndex)
+		{
+		case 1:  return TEXT("3Lane");
+		case 2:  return TEXT("Skybridge");
+		case 3:  return TEXT("Tropical");
+		default: return TEXT("Classic");
+		}
+	}
+
+	const TCHAR* KWMapFriendlyForIndex(int32 MapIndex)
+	{
+		switch (MapIndex)
+		{
+		case 1:  return TEXT("3-Lane");
+		case 2:  return TEXT("Skybridge");
+		case 3:  return TEXT("Tropical Unite");
+		default: return TEXT("Classic");
+		}
+	}
+
+	const TCHAR* KWOnlineMapShortForIndex(int32 MapIndex)
+	{
+		switch (MapIndex)
+		{
+		case 1:  return TEXT("L_Arena_3Lane");
+		case 2:  return TEXT("L_Arena_Skybridge");
+		case 3:  return TEXT("L_Arena_Tropical");
+		default: return TEXT("L_Arena");
+		}
+	}
+}
+
 AKWHUD::AKWHUD()
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -53,7 +109,8 @@ void AKWHUD::BeginPlay()
 	BannerQueue.Reserve(8);
 	ShopRowRects.Reserve(32);
 	ShopRowIds.Reserve(32);
-	ShopTabRects.Reserve(7);
+	ShopTabRects.Reserve(9);
+	for (int32 I = 0; I < 3; ++I) { JumpPadBtnRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector); }
 	BuildGuideRowRects.Reserve(12);
 	BuildGuideRowIds.Reserve(12);
 
@@ -72,6 +129,13 @@ void AKWHUD::BeginPlay()
 			bMenuForced = true;
 			MenuModeTab = 2;
 		}
+		else if (Show.Contains(TEXT("map_tropical")))
+		{
+			bMenuForced = true;
+			MenuModeTab = 0;
+			bForceMenuMapTropical = true;
+			MenuMapIndex = MenuMapTropical;
+		}
 		else if (Show.Contains(TEXT("map_arena")))
 		{
 			// Solo tab with the KACHI ARENA map selected (screenshot QA)
@@ -83,20 +147,24 @@ void AKWHUD::BeginPlay()
 		else if (Show.Contains(TEXT("menu_arena")))
 		{
 			bMenuForced = true;
-			MenuModeTab = 3;
+			MenuModeTab = 0;
+			bForceMenuMapArena = true;
+			MenuMapIndex = MenuMapKachiArena;
 		}
 		bRoomLobbyForced = Show.Contains(TEXT("room_lobby"));
 		bHeroSelectForced = Show.Contains(TEXT("hero_select"));
 		bPauseForced = Show.Contains(TEXT("pause"));
 		bScoreboardForced = Show.Contains(TEXT("scoreboard"));
 		bShopOpen = Show.Contains(TEXT("shop"));
-		if (Show.Contains(TEXT("shop_str"))) { bShopOpen = true; ShopTab = 0; bShopTabAutoPicked = true; }
-		else if (Show.Contains(TEXT("shop_agi"))) { bShopOpen = true; ShopTab = 1; bShopTabAutoPicked = true; }
-		else if (Show.Contains(TEXT("shop_int"))) { bShopOpen = true; ShopTab = 2; bShopTabAutoPicked = true; }
-		else if (Show.Contains(TEXT("shop_core"))) { bShopOpen = true; ShopTab = 3; bShopTabAutoPicked = true; }
-		else if (Show.Contains(TEXT("shop_fusions")) || Show.Contains(TEXT("shop_upgrades")) || Show.Contains(TEXT("shop_builds"))) { bShopOpen = true; ShopTab = 4; bShopTabAutoPicked = true; }
-		else if (Show.Contains(TEXT("shop_cons"))) { bShopOpen = true; ShopTab = 5; bShopTabAutoPicked = true; }
-		else if (Show.Contains(TEXT("shop_secret"))) { bShopOpen = true; ShopTab = 6; bShopTabAutoPicked = true; }
+		if (Show.Contains(TEXT("shop_all")) || Show.Contains(TEXT("shop_secret"))) { bShopOpen = true; ShopTab = 0; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_core"))) { bShopOpen = true; ShopTab = 1; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_t1")) || Show.Contains(TEXT("shop_str"))) { bShopOpen = true; ShopTab = 2; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_t2")) || Show.Contains(TEXT("shop_agi"))) { bShopOpen = true; ShopTab = 3; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_t3")) || Show.Contains(TEXT("shop_int"))) { bShopOpen = true; ShopTab = 4; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_t4")) || Show.Contains(TEXT("shop_fusions")) || Show.Contains(TEXT("shop_upgrades")) || Show.Contains(TEXT("shop_builds"))) { bShopOpen = true; ShopTab = 5; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_t5"))) { bShopOpen = true; ShopTab = 6; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_t6"))) { bShopOpen = true; ShopTab = 7; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_use")) || Show.Contains(TEXT("shop_cons"))) { bShopOpen = true; ShopTab = 8; bShopTabAutoPicked = true; }
 		if (Show.Contains(TEXT("nobuildguide"))) { bBuildGuideOpen = false; }
 		else if (Show.Contains(TEXT("buildguide"))) { bBuildGuideOpen = true; }
 		bEndForced = Show.Contains(TEXT("end"));
@@ -186,6 +254,8 @@ void AKWHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		Ev->OnHeroLevelUp.RemoveAll(this);
 		Ev->OnHeroDied.RemoveAll(this);
 		Ev->OnMatchChat.RemoveAll(this);
+		Ev->OnUniteScore.RemoveAll(this);
+		Ev->OnGoalBroken.RemoveAll(this);
 	}
 	Super::EndPlay(EndPlayReason);
 }
@@ -325,6 +395,8 @@ void AKWHUD::BindEvents()
 	Ev->OnHeroLevelUp.AddUniqueDynamic(this, &AKWHUD::HandleLevelUp);
 	Ev->OnHeroDied.AddUniqueDynamic(this, &AKWHUD::HandleHeroDied);
 	Ev->OnMatchChat.AddUniqueDynamic(this, &AKWHUD::HandleMatchChat);
+	Ev->OnUniteScore.AddUniqueDynamic(this, &AKWHUD::HandleUniteScore);
+	Ev->OnGoalBroken.AddUniqueDynamic(this, &AKWHUD::HandleGoalBroken);
 }
 
 double AKWHUD::Now() const
@@ -345,12 +417,14 @@ void AKWHUD::Tick(float DeltaSeconds)
 			MenuAiDifficulty = GM->GetAiDifficulty();
 			MenuFillBots = GM->GetFillWithBots();
 			const FString CurLvl = UGameplayStatics::GetCurrentLevelName(this, true);
-			MenuMapIndex = CurLvl.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase)
-				? 1
-				: (CurLvl.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase) ? 2 : 0);
+			MenuMapIndex = KWMapIndexFromLevelName(CurLvl);
 			if (bForceMenuMapArena)
 			{
 				MenuMapIndex = MenuMapKachiArena;
+			}
+			else if (bForceMenuMapTropical)
+			{
+				MenuMapIndex = MenuMapTropical;
 			}
 			bMenuSynced = true;
 		}
@@ -675,25 +749,17 @@ void AKWHUD::ToggleShop()
 	if (bShopOpen)
 	{
 		bScoreboardOpen = false;
+		ShopScrollRow = 0;
 		const AKWHeroCharacter* H = GetViewHero();
 		if (H && AKWSecretShopVolume::IsHeroInAnySecretShop(H))
 		{
-			ShopTab = 6;
+			ShopTab = 0; // ALL surfaces Secret Shop items at the top when standing inside a Secret Shop
 			bShopTabAutoPicked = true;
 		}
 		else if (!bShopTabAutoPicked)
 		{
 			bShopTabAutoPicked = true;
-			if (H)
-			{
-				switch (H->GetClassDef().Classification)
-				{
-				case EKWHeroAttr::Strength: ShopTab = 0; break;
-				case EKWHeroAttr::Agility: ShopTab = 1; break;
-				case EKWHeroAttr::Intelligence: ShopTab = 2; break;
-				default: ShopTab = 3; break;
-				}
-			}
+			ShopTab = 0; // ALL (full T1..T6 + CORE + USE catalog)
 		}
 	}
 }
@@ -896,6 +962,24 @@ void AKWHUD::HandleLevelUp(AKWHeroCharacter* Hero, int32 NewLevel)
 
 void AKWHUD::HandleHeroDied(AKWHeroCharacter* Hero, float RespawnSeconds)
 {
+}
+
+void AKWHUD::HandleUniteScore(uint8 Team, int32 Points, bool bDoubled, const FString& ScorerName, FVector GoalLoc)
+{
+	if (Points <= 0)
+	{
+		return;
+	}
+	const FString Txt = bDoubled
+		? FString::Printf(TEXT("+%d PTS (2X!)"), Points)
+		: FString::Printf(TEXT("+%d PTS!"), Points);
+	const FLinearColor Col = bDoubled ? Gold : (Team == KWTeam::Red ? Hex(TEXT("FF6B70")) : Cyan);
+	AddPopup(GoalLoc + FVector(0.f, 0.f, 180.f), Txt, Col, bDoubled ? 1.55f : 1.35f, 1.8f);
+}
+
+void AKWHUD::HandleGoalBroken(uint8 GoalTeam, int32 Tier, FName Lane, FVector GoalLoc)
+{
+	AddPopup(GoalLoc + FVector(0.f, 0.f, 240.f), TEXT("GOAL BROKEN!"), Gold, 1.6f, 2.0f);
 }
 
 void AKWHUD::HandleMatchChat(const FKWMatchChatMessage& Message)
@@ -1401,7 +1485,7 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 			}
 #endif
 
-			for (int32 I = 0; I < 4; ++I)
+			for (int32 I = 0; I < 3; ++I)
 			{
 				if (MenuModeTabRects[I].IsInside(P))
 				{
@@ -1446,15 +1530,11 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 				if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("hero_lock_in")); }
 				if (GM) { GM->SetAiDifficulty(MenuAiDifficulty); }
 				const FString CurLvl = UGameplayStatics::GetCurrentLevelName(this, true);
-				const int32 CurMapIdx = CurLvl.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase)
-					? 1
-					: (CurLvl.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase) ? 2 : 0);
+				const int32 CurMapIdx = KWMapIndexFromLevelName(CurLvl);
 				if (MenuMapIndex != CurMapIdx)
 				{
-					const FName TargetMap = MenuMapIndex == 1
-						? FName(TEXT("/Game/KachiWars/Maps/L_Arena_3Lane"))
-						: (MenuMapIndex == 2 ? FName(TEXT("/Game/KachiWars/Maps/L_Arena_Skybridge")) : FName(TEXT("/Game/KachiWars/Maps/L_Arena")));
-					const TCHAR* MapTag = MenuMapIndex == 1 ? TEXT("3Lane") : (MenuMapIndex == 2 ? TEXT("Skybridge") : TEXT("Classic"));
+					const FName TargetMap = KWMapPathForIndex(MenuMapIndex);
+					const TCHAR* MapTag = KWMapTagForIndex(MenuMapIndex);
 					const FString Opts = FString::Printf(TEXT("KWNoMenu=1?KWMap=%s?KWPlayerClass=%s?KWKillLimit=%d?KWTeamSize=%d?KWAiDiff=%d?KWFillBots=%d"),
 						MapTag, *MenuSelectedClass.ToString(), MenuKillLimit, MenuTeamSize, (int32)MenuAiDifficulty, MenuFillBots ? 1 : 0);
 					UGameplayStatics::OpenLevel(this, TargetMap, true, Opts);
@@ -1475,15 +1555,11 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 				if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("lobby_join")); }
 				if (GM) { GM->SetAiDifficulty(MenuAiDifficulty); }
 				const FString CurLvl = UGameplayStatics::GetCurrentLevelName(this, true);
-				const int32 CurMapIdx = CurLvl.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase)
-					? 1
-					: (CurLvl.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase) ? 2 : 0);
+				const int32 CurMapIdx = KWMapIndexFromLevelName(CurLvl);
 				if (MenuMapIndex != CurMapIdx)
 				{
-					const FName TargetMap = MenuMapIndex == 1
-						? FName(TEXT("/Game/KachiWars/Maps/L_Arena_3Lane"))
-						: (MenuMapIndex == 2 ? FName(TEXT("/Game/KachiWars/Maps/L_Arena_Skybridge")) : FName(TEXT("/Game/KachiWars/Maps/L_Arena")));
-					const TCHAR* MapTag = MenuMapIndex == 1 ? TEXT("3Lane") : (MenuMapIndex == 2 ? TEXT("Skybridge") : TEXT("Classic"));
+					const FName TargetMap = KWMapPathForIndex(MenuMapIndex);
+					const TCHAR* MapTag = KWMapTagForIndex(MenuMapIndex);
 					const FString Opts = FString::Printf(TEXT("KWNoMenu=1?KWSpectator=1?KWMap=%s?KWKillLimit=%d?KWTeamSize=%d?KWAiDiff=%d"),
 						MapTag, MenuKillLimit, MenuTeamSize, (int32)MenuAiDifficulty);
 					UGameplayStatics::OpenLevel(this, TargetMap, true, Opts);
@@ -1504,9 +1580,7 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 					}
 					bMenuForced = false;
 					const FString CurLvl = UGameplayStatics::GetCurrentLevelName(this, true);
-					const int32 CurMapIdx = CurLvl.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase)
-						? 1
-						: (CurLvl.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase) ? 2 : 0);
+					const int32 CurMapIdx = KWMapIndexFromLevelName(CurLvl);
 					const int32 PrefTeam = MenuLanPreferredTeam == 2 ? -1 : MenuLanPreferredTeam;
 					if (MenuMapIndex != CurMapIdx)
 					{
@@ -1519,11 +1593,9 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 						FString SafeName = Lan->GetLocalPlayerName();
 						SafeName.ReplaceInline(TEXT("?"), TEXT(""));
 						SafeName.ReplaceInline(TEXT(" "), TEXT("_"));
-						const FName TargetMap = MenuMapIndex == 1
-							? FName(TEXT("/Game/KachiWars/Maps/L_Arena_3Lane"))
-							: (MenuMapIndex == 2 ? FName(TEXT("/Game/KachiWars/Maps/L_Arena_Skybridge")) : FName(TEXT("/Game/KachiWars/Maps/L_Arena")));
-						const TCHAR* MapTag = MenuMapIndex == 1 ? TEXT("3Lane") : (MenuMapIndex == 2 ? TEXT("Skybridge") : TEXT("Classic"));
-						const TCHAR* MapFriendly = MenuMapIndex == 1 ? TEXT("3-Lane") : (MenuMapIndex == 2 ? TEXT("Skybridge") : TEXT("Classic"));
+						const FName TargetMap = KWMapPathForIndex(MenuMapIndex);
+						const TCHAR* MapTag = KWMapTagForIndex(MenuMapIndex);
+						const TCHAR* MapFriendly = KWMapFriendlyForIndex(MenuMapIndex);
 						const FString Opts = FString::Printf(TEXT("listen?KWNoMenu=1?KWLan=1?KWLobby=1?KWMap=%s?KWPlayerClass=%s?KWKillLimit=%d?KWTeamSize=%d?KWAiDiff=%d?KWFillBots=%d?KWTeam=%s?KWName=%s"),
 							MapTag, *MenuSelectedClass.ToString(), FMath::Max(1, MenuKillLimit), FMath::Clamp(MenuTeamSize, 1, 5), (int32)MenuAiDifficulty, MenuFillBots ? 1 : 0, *TeamStr, *SafeName);
 						Lan->SetStatus(FString::Printf(TEXT("Creating %s LAN Lobby on %s:%d..."), MapFriendly, *Lan->GetLocalIPv4(), UKWLanSubsystem::GamePort));
@@ -1640,9 +1712,7 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 							OnlineServerInput = Online->GetServerApiUrl();
 						}
 						Online->PendingPreferredTeam = (MenuLanPreferredTeam == 2) ? -1 : MenuLanPreferredTeam;
-						const FString FindMapShort = (MenuMapIndex == 1)
-							? TEXT("L_Arena_3Lane")
-							: (MenuMapIndex == 2 ? TEXT("L_Arena_Skybridge") : TEXT("L_Arena"));
+						const FString FindMapShort = KWOnlineMapShortForIndex(MenuMapIndex);
 						Online->JoinMatchmakingQueue(GetWorld(), MenuSelectedClass, MenuTeamSize, MenuKillLimit, MenuFillBots, FindMapShort);
 					}
 					return true;
@@ -1662,9 +1732,7 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 					}
 					bMenuForced = false;
 					const int32 PrefTeam = MenuLanPreferredTeam == 2 ? -1 : MenuLanPreferredTeam;
-					const FString MapShort = (MenuMapIndex == 1)
-						? TEXT("L_Arena_3Lane")
-						: (MenuMapIndex == 2 ? TEXT("L_Arena_Skybridge") : TEXT("L_Arena"));
+					const FString MapShort = KWOnlineMapShortForIndex(MenuMapIndex);
 					Online->HostOnlineMatch(this, MenuSelectedClass, MenuKillLimit, MenuTeamSize, PrefTeam, MenuFillBots, MapShort);
 					return true;
 				}
@@ -1803,7 +1871,7 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 					return true;
 				}
 			}
-			for (int32 I = 0; I < 4; ++I)
+			for (int32 I = 0; I < 5; ++I)
 			{
 				if (MenuMapRects[I].GetSize().X > 1.f && MenuMapRects[I].IsInside(P))
 				{
@@ -2115,11 +2183,22 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 				bShopOpen = false;
 				return true;
 			}
+			if (ShopScrollUpRect.GetSize().X > 1.f && ShopScrollUpRect.IsInside(P))
+			{
+				ShopScrollRow = FMath::Max(0, ShopScrollRow - 2);
+				return true;
+			}
+			if (ShopScrollDownRect.GetSize().X > 1.f && ShopScrollDownRect.IsInside(P))
+			{
+				ShopScrollRow = FMath::Min(ShopMaxScrollRow, ShopScrollRow + 2);
+				return true;
+			}
 			for (int32 I = 0; I < ShopTabRects.Num(); ++I)
 			{
 				if (ShopTabRects[I].IsInside(P))
 				{
 					ShopTab = I;
+					ShopScrollRow = 0;
 					return true;
 				}
 			}
@@ -2132,6 +2211,38 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 					const FKWItemDef* Def = UKWItemData::Find(ShopRowIds[I]);
 					if (Items && Def)
 					{
+						const int32 OwnedCoreSlot = Def->bIsCoreUpgradeable ? Items->FindSlot(Def->Id) : INDEX_NONE;
+						if (OwnedCoreSlot != INDEX_NONE)
+						{
+							const int32 CurLvl = Items->GetSlotLevel(OwnedCoreSlot);
+							if (CurLvl >= Def->MaxUpgradeLevel)
+							{
+								ShopMessage = FString::Printf(TEXT("%s is already MAX LV %d!"), *Def->DisplayName.ToString(), Def->MaxUpgradeLevel);
+							}
+							else
+							{
+								const FText UpgBlocker = Items->GetUpgradeBlocker(OwnedCoreSlot);
+								if (UpgBlocker.IsEmpty())
+								{
+									const int32 NextLvl = CurLvl + 1;
+									if (AKWPlayerController* KWPC = GetKWController())
+									{
+										KWPC->RequestUpgradeItemSlot(OwnedCoreSlot);
+									}
+									else
+									{
+										Items->UpgradeSlot(OwnedCoreSlot);
+									}
+									ShopMessage = FString::Printf(TEXT("Upgraded %s to LV %d!"), *Def->DisplayName.ToString(), NextLvl);
+								}
+								else
+								{
+									ShopMessage = UpgBlocker.ToString();
+								}
+							}
+							ShopMessageTime = Now();
+							return true;
+						}
 						const FText Blocker = Items->GetBuyBlocker(Def->Id);
 						if (Blocker.IsEmpty())
 						{
@@ -2180,6 +2291,34 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 						const FKWItemDef* Def = UKWItemData::Find(ItemId);
 						if (Items && Def)
 						{
+							const int32 OwnedCoreSlot = Def->bIsCoreUpgradeable ? Items->FindSlot(ItemId) : INDEX_NONE;
+							if (OwnedCoreSlot != INDEX_NONE && Items->GetSlotLevel(OwnedCoreSlot) < Def->MaxUpgradeLevel)
+							{
+								const FText UpgBlocker = Items->GetUpgradeBlocker(OwnedCoreSlot);
+								if (UpgBlocker.IsEmpty())
+								{
+									const int32 NextLvl = Items->GetSlotLevel(OwnedCoreSlot) + 1;
+									if (AKWPlayerController* KWPC = GetKWController())
+									{
+										KWPC->RequestUpgradeItemSlot(OwnedCoreSlot);
+									}
+									else
+									{
+										Items->UpgradeSlot(OwnedCoreSlot);
+									}
+									ShopMessage = FString::Printf(TEXT("Upgraded %s to LV %d!"), *Def->DisplayName.ToString(), NextLvl);
+								}
+								else
+								{
+									if (UKWEventsSubsystem* Ev = UKWEventsSubsystem::Get(this))
+									{
+										Ev->Toast(UpgBlocker);
+									}
+									ShopMessage = UpgBlocker.ToString();
+								}
+								ShopMessageTime = Now();
+								return true;
+							}
 							if (Items->HasItemOrUpgrade(ItemId))
 							{
 								if (UKWEventsSubsystem* Ev = UKWEventsSubsystem::Get(this))
@@ -2292,6 +2431,38 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 			}
 			if (Button == EKeys::RightMouseButton || bShopOpen)
 			{
+				return true;
+			}
+		}
+	}
+	// Pokémon UNITE interactive buttons: floating [X] SCORE prompt, Base Jump Pad 3-lane launch bar, and Console Energy Gauge
+	if (!bSpec && !bShopOpen && Button == EKeys::LeftMouseButton)
+	{
+		if (AKWPlayerController* KWPC = GetKWController())
+		{
+			if (UniteScorePromptRect.GetSize().X > 1.f && UniteScorePromptRect.IsInside(P))
+			{
+				KWPC->RequestStartScoreChannel();
+				if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+				return true;
+			}
+			for (int32 I = 0; I < 3; ++I)
+			{
+				if (JumpPadBtnRects[I].GetSize().X > 1.f && JumpPadBtnRects[I].IsInside(P))
+				{
+					KWPC->RequestLaunchJumpPad(I);
+					if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+					return true;
+				}
+			}
+			if (UniteEnergyGaugeRect.GetSize().X > 1.f && UniteEnergyGaugeRect.IsInside(P))
+			{
+				const AKWHeroCharacter* H = GetViewHero();
+				if (H && !H->IsDead() && !H->IsScoring() && H->GetCarriedEnergy() > 0 && H->FindScorableEnemyGoal(nullptr) != nullptr)
+				{
+					KWPC->RequestStartScoreChannel();
+					if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+				}
 				return true;
 			}
 		}
@@ -2410,6 +2581,15 @@ bool AKWHUD::HandleMouseWheel(FVector2f P, float Delta)
 	{
 		const int32 Step = Delta > 0.f ? 2 : (Delta < 0.f ? -2 : 0);
 		MatchChatScrollOffset = FMath::Clamp(MatchChatScrollOffset + Step, 0, FMath::Max(0, MatchChatLines.Num() * 2));
+		return true;
+	}
+	if (bShopOpen && ShopPanelRect.IsInside(P))
+	{
+		if (ShopMaxScrollRow > 0)
+		{
+			const int32 Step = Delta > 0.f ? -1 : (Delta < 0.f ? 1 : 0);
+			ShopScrollRow = FMath::Clamp(ShopScrollRow + Step, 0, ShopMaxScrollRow);
+		}
 		return true;
 	}
 	return IsInMainMenu() || IsInRoomLobby() || IsInHeroSelect() || IsPauseMenuOpen() || IsOptionsOpen() || bControlsOpen

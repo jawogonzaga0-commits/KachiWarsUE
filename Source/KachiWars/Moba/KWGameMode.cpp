@@ -6,9 +6,11 @@
 #include "KWCameraPawn.h"
 #include "KWCombat.h"
 #include "KWDefenseTower.h"
+#include "KWEnergyOrb.h"
 #include "KWEventsSubsystem.h"
 #include "KWFogOfWar.h"
 #include "KWGameState.h"
+#include "KWGoalZone.h"
 #include "KWHeroAIController.h"
 #include "KWHeroCharacter.h"
 #include "KWHeroData.h"
@@ -17,6 +19,7 @@
 #include "KWOnlineSubsystem.h"
 #include "KWMinion.h"
 #include "KWNeutralCampSpawner.h"
+#include "KWNeutralUnit.h"
 #include "KWPlayerController.h"
 #include "KWSecretShopVolume.h"
 #include "KWStructures.h"
@@ -181,6 +184,17 @@ bool AKWGameMode::IsAuthoritativeDedicatedMode() const
 	return IsRunningDedicatedServer() || FParse::Param(FCommandLine::Get(), TEXT("KWDedicatedServer")) || bDedicatedLobbyOption;
 }
 
+FString AKWGameMode::GetMapPathForIndex(int32 MapIndex)
+{
+	switch (MapIndex)
+	{
+	case 1: return TEXT("/Game/KachiWars/Maps/L_Arena_3Lane");
+	case 2: return TEXT("/Game/KachiWars/Maps/L_Arena_Skybridge");
+	case 3: return TEXT("/Game/KachiWars/Maps/L_Arena_Tropical");
+	default: return TEXT("/Game/KachiWars/Maps/L_Arena");
+	}
+}
+
 AKWGameMode::AKWGameMode()
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -215,6 +229,10 @@ void AKWGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 	if (ReadOption(Options, TEXT("KWTimeScale"), V) && !V.IsEmpty())
 	{
 		TimeScale = FMath::Clamp(FCString::Atof(*V), 0.1f, 8.f);
+	}
+	if (ReadOption(Options, TEXT("KWUniteDuration"), V) && !V.IsEmpty())
+	{
+		UniteMatchDurationSec = FMath::Clamp(FCString::Atof(*V), 60.f, 3600.f);
 	}
 	bAutoPlay = ReadOption(Options, TEXT("KWAutoPlay"), V) && V != TEXT("0");
 	bForceMatch = ReadOption(Options, TEXT("KWForceMatch"), V) && V != TEXT("0");
@@ -907,10 +925,18 @@ void AKWGameMode::EnsureMarkers()
 	{
 		Markers.Gather(GetWorld());
 		bMarkersGathered = true;
+		const FString CurrentLvl = UGameplayStatics::GetCurrentLevelName(this, true);
+		bTropicalUniteMode = Markers.Points.Contains(TEXT("KW.Map.Tropical"))
+			|| Markers.Points.Contains(TEXT("KW.Goal.Red.Top1"))
+			|| CurrentLvl.Contains(TEXT("Tropical"), ESearchCase::IgnoreCase);
 		FVector Min, Max;
 		if (Markers.Get(TEXT("KW.CameraBounds.Min"), Min) && Markers.Get(TEXT("KW.CameraBounds.Max"), Max))
 		{
 			CameraBounds = FBox2D(FVector2D(FMath::Min(Min.X, Max.X), FMath::Min(Min.Y, Max.Y)), FVector2D(FMath::Max(Min.X, Max.X), FMath::Max(Min.Y, Max.Y)));
+		}
+		else if (bTropicalUniteMode)
+		{
+			CameraBounds = FBox2D(FVector2D(-6800.f, -4400.f), FVector2D(6800.f, 4400.f));
 		}
 		UKWCombat::ArenaBounds = CameraBounds;
 	}
@@ -918,8 +944,20 @@ void AKWGameMode::EnsureMarkers()
 
 FVector AKWGameMode::GetFountainLocation(uint8 Team) const
 {
-	const FVector Def(Team == KWTeam::Red ? -3820.f : 3820.f, 0.f, 0.f);
-	return Markers.GetOr(Team == KWTeam::Red ? TEXT("KW.Fountain.Red") : TEXT("KW.Fountain.Blue"), Def);
+	FVector Found;
+	if (Markers.Get(Team == KWTeam::Red ? TEXT("KW.Fountain.Red") : TEXT("KW.Fountain.Blue"), Found))
+	{
+		return Found;
+	}
+	if (Markers.Get(Team == KWTeam::Red ? TEXT("KW.Spawn.Red") : TEXT("KW.Spawn.Blue"), Found))
+	{
+		return Found;
+	}
+	if (bTropicalUniteMode)
+	{
+		return FVector(Team == KWTeam::Red ? -5650.f : 5650.f, 0.f, 650.f);
+	}
+	return FVector(Team == KWTeam::Red ? -3820.f : 3820.f, 0.f, 0.f);
 }
 
 void AKWGameMode::RestartPlayer(AController* NewPlayer)
@@ -947,7 +985,7 @@ bool AKWGameMode::IsInShopZone(uint8 Team, FVector Location) const
 {
 	const float X = Location.X;
 	const float Y = Location.Y;
-	if (!bThreeLaneMap && !bSkybridgeMap && FMath::Abs(Y) <= KW_M(20.f) && ((Team == KWTeam::Red && X <= -KW_M(24.f)) || (Team == KWTeam::Blue && X >= KW_M(24.f))))
+	if (!bThreeLaneMap && !bSkybridgeMap && !bTropicalUniteMode && FMath::Abs(Y) <= KW_M(20.f) && ((Team == KWTeam::Red && X <= -KW_M(24.f)) || (Team == KWTeam::Blue && X >= KW_M(24.f))))
 	{
 		return true;
 	}
@@ -1012,7 +1050,12 @@ void AKWGameMode::StartPlay()
 	{
 		UGameplayStatics::SetGlobalTimeDilation(this, TimeScale);
 	}
-	const bool bHasMatchMarkers = Markers.Points.Contains(TEXT("KW.Core.Red")) || Markers.Points.Contains(TEXT("KW.HeroSpawn.Red.1")) || Markers.Points.Contains(TEXT("KW.Fountain.Red"));
+	const bool bHasMatchMarkers = Markers.Points.Contains(TEXT("KW.Core.Red"))
+		|| Markers.Points.Contains(TEXT("KW.HeroSpawn.Red.1"))
+		|| Markers.Points.Contains(TEXT("KW.Fountain.Red"))
+		|| Markers.Points.Contains(TEXT("KW.Spawn.Red"))
+		|| Markers.Points.Contains(TEXT("KW.Goal.Red.Top1"))
+		|| bTropicalUniteMode;
 	if (!bHasMatchMarkers && !bForceMatch)
 	{
 		bPassive = true;
@@ -1448,8 +1491,8 @@ FString AKWGameMode::BuildMatchResultSummaryJson(uint8 WinningTeam, const FStrin
 	RootObj->SetNumberField(TEXT("winningTeam"), static_cast<int32>(WinningTeam));
 	RootObj->SetStringField(TEXT("reason"), Reason);
 	RootObj->SetNumberField(TEXT("durationSec"), GS ? FMath::RoundToInt(GS->GetMatchTime()) : 0);
-	RootObj->SetNumberField(TEXT("redScore"), GS ? GS->RedScore : 0);
-	RootObj->SetNumberField(TEXT("blueScore"), GS ? GS->BlueScore : 0);
+	RootObj->SetNumberField(TEXT("redScore"), GS ? (GS->IsUniteMode() ? GS->GetUniteScore(KWTeam::Red) : GS->RedScore) : 0);
+	RootObj->SetNumberField(TEXT("blueScore"), GS ? (GS->IsUniteMode() ? GS->GetUniteScore(KWTeam::Blue) : GS->BlueScore) : 0);
 
 	TArray<TSharedPtr<FJsonValue>> PlayersArr;
 	PlayersArr.Reserve(Heroes.Num());
@@ -2853,76 +2896,108 @@ void AKWGameMode::SetupMatch()
 	NextMatchChatSeq = 0;
 	CancelDedicatedReset();
 	PassiveGoldAccum = 0.f;
-	FVector ThreeLaneMarker, SkybridgeMarker;
+	FVector ThreeLaneMarker, SkybridgeMarker, TropicalMarker;
 	const FString CurrentLevelName = UGameplayStatics::GetCurrentLevelName(this, true);
-	bThreeLaneMap = Markers.Get(TEXT("KW.Map.ThreeLane"), ThreeLaneMarker) || CurrentLevelName.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase);
-	bSkybridgeMap = !bThreeLaneMap && (Markers.Get(TEXT("KW.Map.Skybridge"), SkybridgeMarker) || CurrentLevelName.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase));
-	const TCHAR* ModeLogName = bThreeLaneMap ? TEXT("3-Lane Cyber Rift") : (bSkybridgeMap ? TEXT("Skybridge ARAM") : TEXT("Classic Kill Race"));
+	bTropicalUniteMode = Markers.Get(TEXT("KW.Map.Tropical"), TropicalMarker)
+		|| Markers.Points.Contains(TEXT("KW.Goal.Red.Top1"))
+		|| CurrentLevelName.Contains(TEXT("Tropical"), ESearchCase::IgnoreCase);
+	bThreeLaneMap = !bTropicalUniteMode && (Markers.Get(TEXT("KW.Map.ThreeLane"), ThreeLaneMarker) || CurrentLevelName.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase));
+	bSkybridgeMap = !bTropicalUniteMode && !bThreeLaneMap && (Markers.Get(TEXT("KW.Map.Skybridge"), SkybridgeMarker) || CurrentLevelName.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase));
+	const TCHAR* ModeLogName = bTropicalUniteMode ? TEXT("Tropical Unite Arena")
+		: (bThreeLaneMap ? TEXT("3-Lane Cyber Rift") : (bSkybridgeMap ? TEXT("Skybridge ARAM") : TEXT("Classic Kill Race")));
 	UE_LOG(LogKachiWars, Display, TEXT("KWMatch: setting up %s from %d markers"), ModeLogName, Markers.Num());
+
+	if (bTropicalUniteMode && GS)
+	{
+		GS->EnableUniteMode(UniteMatchDurationSec);
+	}
 
 	SpawnStructures();
 	SpawnHeroes();
 
-	// Minion waves
+	// Minion waves (skipped in Tropical Unite — pure Pokémon UNITE wild monsters + Energy + Goal Zone scoring!)
 	FActorSpawnParameters SP;
 	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	WaveManager = World->SpawnActor<AKWWaveManager>(AKWWaveManager::StaticClass(), FTransform::Identity, SP);
-	auto AvgX = [this](const TCHAR* Prefix, float Default)
-	{
-		TArray<FVector> Pts;
-		Markers.GetPrefixed(Prefix, Pts);
-		if (Pts.Num() == 0) return Default;
-		float Sum = 0.f;
-		for (const FVector& P : Pts) Sum += P.X;
-		return Sum / Pts.Num();
-	};
 	const float GroundZ = GetFountainLocation(KWTeam::Red).Z;
-	if (bThreeLaneMap)
-	{
-		TArray<FVector> TopPts, MidPts, BotPts;
-		Markers.GetPrefixed(TEXT("KW.Lane.Top."), TopPts);
-		Markers.GetPrefixed(TEXT("KW.Lane.Mid."), MidPts);
-		Markers.GetPrefixed(TEXT("KW.Lane.Bot."), BotPts);
-		WaveManager->ConfigureThreeLanes(TopPts, MidPts, BotPts, GroundZ);
-	}
-	else if (bSkybridgeMap)
-	{
-		WaveManager->ConfigureSkybridge(AvgX(TEXT("KW.MinionSpawn.Red."), -4850.f), AvgX(TEXT("KW.MinionSpawn.Blue."), 4850.f),
-			Markers.GetOr(TEXT("KW.MinionGoal.Red"), FVector(5150.f, 0, 0)).X, Markers.GetOr(TEXT("KW.MinionGoal.Blue"), FVector(-5150.f, 0, 0)).X, GroundZ);
-	}
-	else
-	{
-		WaveManager->Configure(AvgX(TEXT("KW.MinionSpawn.Red."), -3250.f), AvgX(TEXT("KW.MinionSpawn.Blue."), 3250.f),
-			Markers.GetOr(TEXT("KW.MinionGoal.Red"), FVector(3750.f, 0, 0)).X, Markers.GetOr(TEXT("KW.MinionGoal.Blue"), FVector(-3750.f, 0, 0)).X, GroundZ);
-	}
 	const bool bUsePreMatch = !bAutoPlay && !bForceMatch
 		&& !FString(FCommandLine::Get()).Contains(TEXT("KWAutoShot"), ESearchCase::IgnoreCase);
 	PreMatchGroundZ = GroundZ;
 
-	if (!bUsePreMatch)
+	if (bTropicalUniteMode)
 	{
-		WaveManager->StartWaves();
+		WaveManager = nullptr;
+	}
+	else
+	{
+		WaveManager = World->SpawnActor<AKWWaveManager>(AKWWaveManager::StaticClass(), FTransform::Identity, SP);
+		auto AvgX = [this](const TCHAR* Prefix, float Default)
+		{
+			TArray<FVector> Pts;
+			Markers.GetPrefixed(Prefix, Pts);
+			if (Pts.Num() == 0) return Default;
+			float Sum = 0.f;
+			for (const FVector& P : Pts) Sum += P.X;
+			return Sum / Pts.Num();
+		};
+		if (bThreeLaneMap)
+		{
+			TArray<FVector> TopPts, MidPts, BotPts;
+			Markers.GetPrefixed(TEXT("KW.Lane.Top."), TopPts);
+			Markers.GetPrefixed(TEXT("KW.Lane.Mid."), MidPts);
+			Markers.GetPrefixed(TEXT("KW.Lane.Bot."), BotPts);
+			WaveManager->ConfigureThreeLanes(TopPts, MidPts, BotPts, GroundZ);
+		}
+		else if (bSkybridgeMap)
+		{
+			WaveManager->ConfigureSkybridge(AvgX(TEXT("KW.MinionSpawn.Red."), -4850.f), AvgX(TEXT("KW.MinionSpawn.Blue."), 4850.f),
+				Markers.GetOr(TEXT("KW.MinionGoal.Red"), FVector(5150.f, 0, 0)).X, Markers.GetOr(TEXT("KW.MinionGoal.Blue"), FVector(-5150.f, 0, 0)).X, GroundZ);
+		}
+		else
+		{
+			WaveManager->Configure(AvgX(TEXT("KW.MinionSpawn.Red."), -3250.f), AvgX(TEXT("KW.MinionSpawn.Blue."), 3250.f),
+				Markers.GetOr(TEXT("KW.MinionGoal.Red"), FVector(3750.f, 0, 0)).X, Markers.GetOr(TEXT("KW.MinionGoal.Blue"), FVector(-3750.f, 0, 0)).X, GroundZ);
+		}
+		if (!bUsePreMatch)
+		{
+			WaveManager->StartWaves();
+		}
 	}
 
-	// Neutral camps, world bosses, power runes, teleport pads (spec §6).
+	// Neutral camps, world bosses, power runes, teleport pads / Tropical Unite Goal Zones & Jump Pads.
 	SecretShops.Reset();
 	Markers.GetPrefixed(TEXT("KW.SecretShop."), SecretShops);
 	ArenaDirector = World->SpawnActor<AKWArenaDirector>(AKWArenaDirector::StaticClass(), FTransform::Identity, SP);
 	if (ArenaDirector)
 	{
-		ArenaDirector->InitTeleportPads(Markers, GroundZ);
+		if (bTropicalUniteMode)
+		{
+			ArenaDirector->InitTropicalUnite(Markers, GroundZ);
+		}
+		else
+		{
+			ArenaDirector->InitTeleportPads(Markers, GroundZ);
+		}
 		if (!bUsePreMatch)
 		{
 			ArenaDirector->StartDirector(Markers, GroundZ);
 		}
 	}
 
-	// Dynamic Dota-style Fog of War & Stealth Grass: active on ALL 3 maps (Classic Coliseum, 3-Lane Cyber Rift, Skybridge ARAM)!
+	// Dynamic Dota-style Fog of War & Stealth Grass: active on ALL 4 maps (Classic, 3-Lane, Skybridge, Tropical Unite)!
 	{
 		FogOfWarManager = World->SpawnActor<AKWFogOfWarManager>(AKWFogOfWarManager::StaticClass(), FTransform::Identity, SP);
 		if (FogOfWarManager)
 		{
-			if (bSkybridgeMap)
+			if (bTropicalUniteMode)
+			{
+				FogOfWarManager->HeroVisionRadiusCm = 1450.f;
+				FogOfWarManager->MinionVisionRadiusCm = 850.f;
+				FogOfWarManager->TowerVisionRadiusCm = 1400.f;
+				FogOfWarManager->CoreVisionRadiusCm = 1500.f;
+				FogOfWarManager->InitBounds(FVector2D(-7200.f, -4600.f), FVector2D(7200.f, 4600.f));
+				FogOfWarManager->AddContainmentPit(Markers.GetOr(TEXT("KW.Boss.Center"), FVector(0.f, 0.f, 360.f)), 860.f);
+			}
+			else if (bSkybridgeMap)
 			{
 				// Tactical Skybridge ARAM vision radii so extended Top/Bottom wings stay shrouded until patrolled/warded
 				FogOfWarManager->HeroVisionRadiusCm = 1350.f;
@@ -2951,6 +3026,24 @@ void AKWGameMode::SetupMatch()
 			FogOfWarManager->RegisterGrassActorsFromLevel();
 			TArray<FVector> BushPts;
 			Markers.GetPrefixed(TEXT("KW.Bush."), BushPts);
+			if (bTropicalUniteMode && BushPts.Num() == 0)
+			{
+				// Exact 16 symmetrical Tropical Tall Grass centroids (matching build_tropical_map.py KW.Bush.Trop01..16)
+				static const FVector2D TropBushQ1[4] = {
+					FVector2D(970.f, 738.f),
+					FVector2D(1222.f, 2100.f),
+					FVector2D(3648.f, 1275.f),
+					FVector2D(3250.f, 608.f),
+				};
+				static const float Signs[4][2] = { { -1.f, -1.f }, { 1.f, -1.f }, { -1.f, 1.f }, { 1.f, 1.f } };
+				for (const FVector2D& Q : TropBushQ1)
+				{
+					for (int32 q = 0; q < 4; ++q)
+					{
+						BushPts.Add(FVector(Q.X * Signs[q][0], Q.Y * Signs[q][1], 425.f));
+					}
+				}
+			}
 			for (const FVector& BP : BushPts)
 			{
 				FogOfWarManager->AddStealthGrassZone(BP, 360.f);
@@ -3006,9 +3099,11 @@ void AKWGameMode::SetupMatch()
 
 	if (GS)
 	{
-		GS->ModeName = bThreeLaneMap
-			? NSLOCTEXT("KW", "CyberRift3L", "3-Lane Cyber Rift")
-			: (bSkybridgeMap ? NSLOCTEXT("KW", "SkybridgeAram", "Skybridge ARAM") : NSLOCTEXT("KW", "KillRace", "Classic Kill Race"));
+		GS->ModeName = bTropicalUniteMode
+			? NSLOCTEXT("KW", "UniteModeName", "Tropical Unite Arena")
+			: (bThreeLaneMap
+				? NSLOCTEXT("KW", "CyberRift3L", "3-Lane Cyber Rift")
+				: (bSkybridgeMap ? NSLOCTEXT("KW", "SkybridgeAram", "Skybridge ARAM") : NSLOCTEXT("KW", "KillRace", "Classic Kill Race")));
 		GS->KillLimit = KillLimit;
 		GS->TeamSize = TeamSize;
 		GS->AiDifficulty = AiDifficulty;
@@ -3140,9 +3235,11 @@ void AKWGameMode::SetupMatch()
 	World->GetTimerManager().SetTimer(EconomyTimer, this, &AKWGameMode::EconomyTick, 0.25f, true);
 	World->GetTimerManager().SetTimer(PerfTimer, this, &AKWGameMode::PerfLog, 10.f, true);
 	Announce(TEXT("match_start"), FText::Format(NSLOCTEXT("KW", "MatchStart", "{0} — FIGHT!"), GS ? GS->ModeName : FText::GetEmpty()),
-		bSkybridgeMap
-			? FText::Format(NSLOCTEXT("KW", "MatchStartSkySub", "Destroy the enemy Nexus or reach {0} kills"), FText::AsNumber(KillLimit))
-			: FText::Format(NSLOCTEXT("KW", "MatchStartSub", "First team to {0} kills wins"), FText::AsNumber(KillLimit)),
+		bTropicalUniteMode
+			? NSLOCTEXT("KW", "MatchStartUniteSub", "Collect Aeos Energy from wild monsters & dunk into Enemy Goal Zones — highest score in 10:00 wins!")
+			: (bSkybridgeMap
+				? FText::Format(NSLOCTEXT("KW", "MatchStartSkySub", "Destroy the enemy Nexus or reach {0} kills"), FText::AsNumber(KillLimit))
+				: FText::Format(NSLOCTEXT("KW", "MatchStartSub", "First team to {0} kills wins"), FText::AsNumber(KillLimit))),
 		KWColors::Hex(TEXT("00E5FF")), KWTeam::Red, 8);
 	UE_LOG(LogKachiWars, Display, TEXT("KWMatch: started — %d heroes, kill limit %d, autoPlay=%d, spectate=%d, lan=%d"), Heroes.Num(), KillLimit, bAutoPlay ? 1 : 0, bSpectateOption ? 1 : 0, (GS && GS->bIsLanMatch) ? 1 : 0);
 }
@@ -3314,9 +3411,11 @@ void AKWGameMode::FinishPreMatchAndStartActive()
 	World->GetTimerManager().SetTimer(PreMatchFightClearTimer, this, &AKWGameMode::ClearFightOverlayStage, 0.90f, false);
 
 	Announce(TEXT("match_start"), FText::Format(NSLOCTEXT("KW", "MatchStart", "{0} — FIGHT!"), GS->ModeName),
-		bSkybridgeMap
-			? FText::Format(NSLOCTEXT("KW", "MatchStartSkySub", "Destroy the enemy Nexus or reach {0} kills"), FText::AsNumber(KillLimit))
-			: FText::Format(NSLOCTEXT("KW", "MatchStartSub", "First team to {0} kills wins"), FText::AsNumber(KillLimit)),
+		bTropicalUniteMode
+			? NSLOCTEXT("KW", "MatchStartUniteSub", "Collect Aeos Energy from wild monsters & dunk into Enemy Goal Zones — highest score in 10:00 wins!")
+			: (bSkybridgeMap
+				? FText::Format(NSLOCTEXT("KW", "MatchStartSkySub", "Destroy the enemy Nexus or reach {0} kills"), FText::AsNumber(KillLimit))
+				: FText::Format(NSLOCTEXT("KW", "MatchStartSub", "First team to {0} kills wins"), FText::AsNumber(KillLimit))),
 		KWColors::Hex(TEXT("00E5FF")), KWTeam::Red, 8);
 	UE_LOG(LogKachiWars, Display, TEXT("KWMatch: ACTIVE after PreMatch — %d heroes, kill limit %d, fillBots=%d"),
 		Heroes.Num(), KillLimit, bFillWithBots ? 1 : 0);
@@ -3335,6 +3434,11 @@ void AKWGameMode::ClearFightOverlayStage()
 
 void AKWGameMode::SpawnStructures()
 {
+	if (bTropicalUniteMode)
+	{
+		// Pure Pokémon UNITE loop on Tropical Arena: 10 AKWGoalZones owned by ArenaDirector, zero lane towers/cores/pillars!
+		return;
+	}
 	UWorld* World = GetWorld();
 	FActorSpawnParameters SP;
 	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -3495,7 +3599,8 @@ AKWHeroCharacter* AKWGameMode::SpawnHero(FName ClassId, uint8 Team, int32 Index,
 	{
 		static const float Lanes[] = { 0.f, -700.f, 700.f, -1400.f, 1400.f };
 		static const float SkyLanes[] = { 0.f, -350.f, 350.f, -680.f, 680.f };
-		C->LaneY = bSkybridgeMap ? SkyLanes[Index % 5] : Lanes[Index % 5];
+		static const float UniteLanes[] = { 0.f, -2700.f, 2700.f, -2700.f, 2700.f };
+		C->LaneY = bTropicalUniteMode ? UniteLanes[Index % 5] : (bSkybridgeMap ? SkyLanes[Index % 5] : Lanes[Index % 5]);
 		if (bThreeLaneMap)
 		{
 			static const TCHAR* LanePrefixes[3] = { TEXT("KW.Lane.Mid."), TEXT("KW.Lane.Top."), TEXT("KW.Lane.Bot.") };
@@ -3790,6 +3895,99 @@ void AKWGameMode::HandleUnitKilled(AKWUnitBase* Victim, AKWUnitBase* Killer)
 			Ally->AddGold(BaseGold * (bNear ? 0.25f : 0.12f));
 		}
 	}
+	// Pokémon UNITE Wild Monster & Objective death drops + team rewards
+	if (AKWGameState* UniteGS = GetGameState<AKWGameState>(); UniteGS && UniteGS->IsUniteMode())
+	{
+		if (AKWNeutralUnit* Neutral = Cast<AKWNeutralUnit>(Victim))
+		{
+			const int32 TotalEnergy = Neutral->GetEnergyDropCount();
+			if (TotalEnergy > 0)
+			{
+				const FVector DropPos = Neutral->GetFeetLocation();
+				const int32 OrbCount = (TotalEnergy <= 6) ? 1 : ((TotalEnergy <= 12) ? 2 : 3);
+				int32 Rem = TotalEnergy;
+				for (int32 i = 0; i < OrbCount && Rem > 0; ++i)
+				{
+					const int32 Chunk = (i == OrbCount - 1) ? Rem : FMath::Max(1, Rem / (OrbCount - i));
+					AKWEnergyOrb::SpawnEnergyOrb(GetWorld(), DropPos, Chunk);
+					Rem -= Chunk;
+				}
+			}
+			if (KillerHero && KillerHero->GetTeam() <= KWTeam::Blue)
+			{
+				const uint8 WinTeam = KillerHero->GetTeam();
+				const FString TeamStr = KWTeam::Name(WinTeam);
+				switch (Neutral->GetUniteObjKind())
+				{
+				case EKWUniteObjKind::BuffAttack:
+					KillerHero->ApplyRune(TEXT("double_damage"));
+					break;
+				case EKWUniteObjKind::BuffSpeed:
+					KillerHero->ApplyRune(TEXT("haste"));
+					break;
+				case EKWUniteObjKind::TopObjective:
+				{
+					if (AKWGoalZone* WeakGoal = ArenaDirector ? ArenaDirector->FindFrontmostEnemyGoalInLane(WinTeam, TEXT("Top")) : nullptr)
+					{
+						WeakGoal->SetWeakenedFor(25.f);
+					}
+					for (AKWHeroCharacter* Ally : Heroes)
+					{
+						if (Ally && Ally->GetTeam() == WinTeam && !Ally->IsDead())
+						{
+							Ally->AddCarriedEnergy(10);
+						}
+					}
+					Announce(TEXT("boss_slain"), NSLOCTEXT("KW", "TopObjSlainTitle", "FIREWALL COLOSSUS DEFEATED!"),
+						FText::Format(NSLOCTEXT("KW", "TopObjSlainSub", "{0} Team weakened the Enemy Top Goal (25s) & gained +10 Energy!"), FText::FromString(TeamStr)),
+						KWTeam::Color(WinTeam), WinTeam, 9, KillerHero, Neutral);
+					break;
+				}
+				case EKWUniteObjKind::BotObjective:
+				{
+					for (AKWHeroCharacter* Ally : Heroes)
+					{
+						if (Ally && Ally->GetTeam() == WinTeam)
+						{
+							Ally->AddXp(400.f);
+							if (!Ally->IsDead())
+							{
+								Ally->AddShield(Ally->GetMaxHealth() * 0.25f, 18.f);
+								Ally->AddCarriedEnergy(8);
+							}
+						}
+					}
+					Announce(TEXT("boss_slain"), NSLOCTEXT("KW", "BotObjSlainTitle", "OVERCLOCK DRAGON DEFEATED!"),
+						FText::Format(NSLOCTEXT("KW", "BotObjSlainSub", "{0} Team gained 25% MaxHP Shield, +400 XP & +8 Energy!"), FText::FromString(TeamStr)),
+						KWTeam::Color(WinTeam), WinTeam, 9, KillerHero, Neutral);
+					break;
+				}
+				case EKWUniteObjKind::CenterLegendary:
+				{
+					for (AKWHeroCharacter* Ally : Heroes)
+					{
+						if (Ally && Ally->GetTeam() == WinTeam && !Ally->IsDead())
+						{
+							Ally->AddCarriedEnergy(25);
+							Ally->AddShield(Ally->GetMaxHealth() * 0.30f, 25.f);
+							Ally->ApplyRune(TEXT("haste"));
+						}
+					}
+					if (ArenaDirector)
+					{
+						ArenaDirector->WeakenAllEnemyGoals(WinTeam, 30.f);
+					}
+					Announce(TEXT("boss_slain"), NSLOCTEXT("KW", "CenterBossSlainTitle", "BLUE SCREEN TITAN CONQUERED!"),
+						FText::Format(NSLOCTEXT("KW", "CenterBossSlainSub", "{0} Team gained +25 Energy, 30% Shield, Haste & WEAKENED ALL ENEMY GOALS (30s)!"), FText::FromString(TeamStr)),
+						KWColors::Hex(TEXT("FACC15")), WinTeam, 10, KillerHero, Neutral);
+					break;
+				}
+				default:
+					break;
+				}
+			}
+		}
+	}
 	if (Events)
 	{
 		Events->OnUnitKilled.Broadcast(Ev);
@@ -3960,6 +4158,11 @@ void AKWGameMode::HandleHeroKilled(AKWHeroCharacter* Victim, AKWUnitBase* Killer
 		}
 	}
 
+	if (GS && GS->IsUniteMode())
+	{
+		// Unite mode: defeated hero drops half their carried Aeos Energy as collectible Energy Orbs
+		Victim->DropHalfEnergyOnDeath();
+	}
 	const float RespawnSeconds = UKWHeroData::RespawnTime(VictimLevel);
 	Victim->RespawnAtTime = Now + RespawnSeconds;
 	Ev.VictimRespawnTime = RespawnSeconds;
@@ -3978,7 +4181,7 @@ void AKWGameMode::HandleHeroKilled(AKWHeroCharacter* Victim, AKWUnitBase* Killer
 		Ev.Killer ? *Ev.Killer->GetDisplayName().ToString() : TEXT("?"), Ev.Killer ? *KWTeam::Name(Ev.Killer->GetTeam()) : TEXT("-"),
 		*Victim->GetDisplayName().ToString(), *KWTeam::Name(Victim->GetTeam()), Ev.KillerGold, Ev.KillerXp, GS ? GS->RedScore : 0, GS ? GS->BlueScore : 0);
 
-	if (GS && GS->Phase == EKWMatchPhase::Active)
+	if (GS && GS->Phase == EKWMatchPhase::Active && !GS->IsUniteMode())
 	{
 		if (GS->RedScore >= KillLimit) EndMatch(KWTeam::Red, TEXT("Kill limit reached"));
 		else if (GS->BlueScore >= KillLimit) EndMatch(KWTeam::Blue, TEXT("Kill limit reached"));
@@ -4096,6 +4299,36 @@ void AKWGameMode::EconomyTick()
 		return;
 	}
 	const double Now = GS->GetServerWorldTimeSeconds();
+	// Pokémon UNITE 10-Minute Match Countdown, Final 2 Minutes (2x Scores + Center Legendary Boss) & Point-Based Victory
+	if (GS->IsUniteMode())
+	{
+		const float TimeRem = GS->GetUniteTimeRemaining();
+		if (TimeRem <= 120.f && !GS->IsFinalTwoMinutes())
+		{
+			GS->SetFinalTwoMinutes(true);
+			if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+			{
+				Events->OnFinalStretch.Broadcast();
+			}
+			GS->MulticastFinalStretch();
+			if (ArenaDirector)
+			{
+				ArenaDirector->SpawnUniteLegendaryBoss();
+			}
+			Announce(TEXT("boss_spawn"), NSLOCTEXT("KW", "FinalStretchTitle", "FINAL STRETCH — 2× SCORES!"),
+				NSLOCTEXT("KW", "FinalStretchSub", "All Goals award DOUBLE points · Blue Screen Titan has awakened in the Center Pit!"),
+				KWColors::Hex(TEXT("FACC15")), KWTeam::Neutral, 10);
+			UE_LOG(LogKachiWars, Display, TEXT("KWUnite: FINAL STRETCH started (2x scores + Blue Screen Titan spawned)"));
+		}
+		if (TimeRem <= 0.f)
+		{
+			const uint8 Winner = GS->ComputeUniteWinner();
+			const FString Reason = FString::Printf(TEXT("Time Up — Red %d vs Blue %d"),
+				GS->GetUniteScore(KWTeam::Red), GS->GetUniteScore(KWTeam::Blue));
+			EndMatch(Winner, Reason);
+			return;
+		}
+	}
 	// Replicate objective countdowns & boss pointer for LAN clients.
 	GS->NextWaveIn = WaveManager ? WaveManager->GetNextWaveIn() : 0.f;
 	if (ArenaDirector)
@@ -4179,11 +4412,19 @@ void AKWGameMode::EconomyTick()
 			}
 			H->AddXp(C->Profile.PassiveXpPerSec * CatchUpXp[HT] * Dt);
 		}
-		// Fountain: inside own base deck (|x| > 34 m on own side, |y| < 13 m) => 15 % HP & MP per second.
+		// Fountain: inside own base deck (|x| > 34 m on own side, |y| < 13 m) or circular Tropical Base Dome => 15 % HP & MP per second.
 		const FVector L = H->GetActorLocation();
 		const FVector F = GetFountainLocation(H->GetTeam());
-		const bool bOwnSide = (H->GetTeam() == KWTeam::Red) ? (L.X < F.X + 500.f) : (L.X > F.X - 500.f);
-		const bool bIn = bOwnSide && FMath::Abs(L.Y - F.Y) < 1300.f;
+		bool bIn = false;
+		if (bTropicalUniteMode)
+		{
+			bIn = FVector::DistSquared2D(L, F) <= FMath::Square(1050.f);
+		}
+		else
+		{
+			const bool bOwnSide = (H->GetTeam() == KWTeam::Red) ? (L.X < F.X + 500.f) : (L.X > F.X - 500.f);
+			bIn = bOwnSide && FMath::Abs(L.Y - F.Y) < 1300.f;
+		}
 		H->SetInFountain(bIn);
 		if (bIn)
 		{

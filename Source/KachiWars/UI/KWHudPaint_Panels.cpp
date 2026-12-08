@@ -5,6 +5,7 @@
 #include "KWPublicApi.h"
 #include "KWBossDropItem.h"
 #include "KWDefenseTower.h"
+#include "KWGoalZone.h"
 #include "KWItems.h"
 #include "KWSecretShopVolume.h"
 #include "EngineUtils.h"
@@ -118,20 +119,34 @@ void AKWHUD::PaintScoreboard(FKWDraw& D)
 		bCloseHov ? White : WithA(Cyan, 0.5f), 1.2f);
 
 	// Header title + Game Status summary
+	const bool bUnite = GS->IsUniteMode();
 	D.L = BaseL + 2;
-	D.Text(TEXT("GAME STATUS  &  PLAYER ITEM BUILDS"), X + 22.f, Y + 13.f, Font(TEXT("Black"), 15.f), White);
+	D.Text(bUnite ? TEXT("TROPICAL UNITE  &  PLAYER ITEM BUILDS") : TEXT("GAME STATUS  &  PLAYER ITEM BUILDS"), X + 22.f, Y + 13.f, Font(TEXT("Black"), 15.f), White);
 	const FLinearColor DiffCol = GS->AiDifficulty == EKWAiDifficulty::Easy ? Emerald
 		: (GS->AiDifficulty == EKWAiDifficulty::Hard ? Hex(TEXT("F59E0B"))
 			: (GS->AiDifficulty == EKWAiDifficulty::Extreme ? Hex(TEXT("EF4444")) : Cyan));
-	D.Text(FString::Printf(TEXT("%s   \u00B7   CLOCK %s   \u00B7   FIRST TO %d KILLS   \u00B7   %s   \u00B7   AI: %s"),
-		*GS->ModeName.ToString().ToUpper(), *FormatClock(GS->GetMatchTime()), GS->GetKillLimit(),
-		bNight ? TEXT("NIGHT") : TEXT("DAY"), KWAiDifficultyName(GS->AiDifficulty)),
-		X + 22.f, Y + 39.f, Font(TEXT("Bold"), 8.2f), Hex(TEXT("8FB3CC")));
+	if (bUnite)
+	{
+		D.Text(FString::Printf(TEXT("TROPICAL UNITE   \u00B7   TIME LEFT %s   \u00B7   %s   \u00B7   AI: %s"),
+			*FormatClock(GS->GetUniteTimeRemaining()),
+			GS->IsFinalTwoMinutes() ? TEXT("FINAL STRETCH 2\u00D7 SCORES") : TEXT("10:00 POINT SCORING"),
+			KWAiDifficultyName(GS->AiDifficulty)),
+			X + 22.f, Y + 39.f, Font(TEXT("Bold"), 8.2f), GS->IsFinalTwoMinutes() ? Gold : Hex(TEXT("8FB3CC")));
+	}
+	else
+	{
+		D.Text(FString::Printf(TEXT("%s   \u00B7   CLOCK %s   \u00B7   FIRST TO %d KILLS   \u00B7   %s   \u00B7   AI: %s"),
+			*GS->ModeName.ToString().ToUpper(), *FormatClock(GS->GetMatchTime()), GS->GetKillLimit(),
+			bNight ? TEXT("NIGHT") : TEXT("DAY"), KWAiDifficultyName(GS->AiDifficulty)),
+			X + 22.f, Y + 39.f, Font(TEXT("Bold"), 8.2f), Hex(TEXT("8FB3CC")));
+	}
 
-	// Team Kill Score + Net Worth comparison in top-right
-	D.TextV(FString::Printf(TEXT("RED  %d"), GS->GetTeamScore(KWTeam::Red)), X + W - 360.f, Y + 26.f, Font(TEXT("Black"), 20.f), Hex(TEXT("FF5A5F")), EAlign::Right);
+	// Team Score + Net Worth comparison in top-right
+	const int32 BoardRedScore = bUnite ? GS->GetUniteScore(KWTeam::Red) : GS->GetTeamScore(KWTeam::Red);
+	const int32 BoardBlueScore = bUnite ? GS->GetUniteScore(KWTeam::Blue) : GS->GetTeamScore(KWTeam::Blue);
+	D.TextV(FString::Printf(TEXT("RED  %d"), BoardRedScore), X + W - 360.f, Y + 26.f, Font(TEXT("Black"), 20.f), Hex(TEXT("FF5A5F")), EAlign::Right);
 	D.TextV(TEXT(":"), X + W - 342.f, Y + 26.f, Font(TEXT("Black"), 18.f), Silver, EAlign::Center);
-	D.TextV(FString::Printf(TEXT("%d  BLUE"), GS->GetTeamScore(KWTeam::Blue)), X + W - 324.f, Y + 26.f, Font(TEXT("Black"), 20.f), Hex(TEXT("5AB8FF")));
+	D.TextV(FString::Printf(TEXT("%d  BLUE"), BoardBlueScore), X + W - 324.f, Y + 26.f, Font(TEXT("Black"), 20.f), Hex(TEXT("5AB8FF")));
 	D.TextV(FString::Printf(TEXT("NET WORTH:  %s g   vs   %s g"), *FormatNum(TeamNetWorth[0]), *FormatNum(TeamNetWorth[1])),
 		X + W - 342.f, Y + 48.f, Font(TEXT("Bold"), 7.5f), Gold, EAlign::Center);
 
@@ -142,44 +157,101 @@ void AKWHUD::PaintScoreboard(FKWDraw& D)
 	const float StripY = Y + 64.f, StripH = 34.f;
 	struct FStatusTile { FString Label; FString Value; FLinearColor Accent; };
 	FStatusTile Tiles[5];
-	if (TotalTowers > 0)
+	if (bUnite)
 	{
-		Tiles[0] = { TEXT("DEFENSE TOWERS"), FString::Printf(TEXT("RED %d  ·  BLUE %d"), TowersAlive[0], TowersAlive[1]), Cyan };
+		int32 GoalsAlive[2] = { 0, 0 };
+		if (GetWorld())
+		{
+			for (TActorIterator<AKWGoalZone> It(GetWorld()); It; ++It)
+			{
+				const AKWGoalZone* Gz = *It;
+				if (Gz && !Gz->IsPendingKillPending() && !Gz->IsBroken() && Gz->GetTeam() <= KWTeam::Blue)
+				{
+					++GoalsAlive[Gz->GetTeam()];
+				}
+			}
+		}
+		const AKWNeutralUnit* TopObj = Dir ? Dir->GetUniteTopObjective() : nullptr;
+		const AKWNeutralUnit* BotObj = Dir ? Dir->GetUniteBotObjective() : nullptr;
+		const AKWNeutralUnit* CenterObj = Dir ? Dir->GetUniteCenterLegendary() : nullptr;
+		if (const UKWEventsSubsystem* EvU = UKWEventsSubsystem::Get(this))
+		{
+			for (const TObjectPtr<AKWUnitBase>& UP : EvU->GetUnits())
+			{
+				const AKWNeutralUnit* NU = Cast<AKWNeutralUnit>(UP.Get());
+				if (!NU || NU->IsDead() || !NU->IsTargetable()) continue;
+				switch (NU->GetUniteObjKind())
+				{
+				case EKWUniteObjKind::TopObjective:    if (!TopObj) TopObj = NU; break;
+				case EKWUniteObjKind::BotObjective:    if (!BotObj) BotObj = NU; break;
+				case EKWUniteObjKind::CenterLegendary: if (!CenterObj) CenterObj = NU; break;
+				default: break;
+				}
+			}
+		}
+		const bool bFinal2M = GS->IsFinalTwoMinutes();
+		const FString TopVal = (TopObj && !TopObj->IsDead())
+			? FString::Printf(TEXT("ALIVE \u00B7 %d%% HP"), FMath::RoundToInt(TopObj->GetHealthPct() * 100.f))
+			: (GS->TopObjectiveSpawnRemaining > 0.5f
+				? FString::Printf(TEXT("SPAWN  %s"), *FormatClock(GS->TopObjectiveSpawnRemaining))
+				: (bFinal2M ? TEXT("ENDED") : TEXT("SLAIN")));
+		const FString BotVal = (BotObj && !BotObj->IsDead())
+			? FString::Printf(TEXT("ALIVE \u00B7 %d%% HP"), FMath::RoundToInt(BotObj->GetHealthPct() * 100.f))
+			: (GS->BotObjectiveSpawnRemaining > 0.5f
+				? FString::Printf(TEXT("SPAWN  %s"), *FormatClock(GS->BotObjectiveSpawnRemaining))
+				: (bFinal2M ? TEXT("ENDED") : TEXT("SLAIN")));
+		const FString CenterVal = (CenterObj && !CenterObj->IsDead())
+			? FString::Printf(TEXT("ALIVE \u00B7 %d%% HP"), FMath::RoundToInt(CenterObj->GetHealthPct() * 100.f))
+			: (GS->LegendaryBossSpawnRemaining > 0.5f
+				? FString::Printf(TEXT("SPAWN  %s"), *FormatClock(GS->LegendaryBossSpawnRemaining))
+				: (bFinal2M ? TEXT("SLAIN") : TEXT("DORMANT")));
+		Tiles[0] = { TEXT("ACTIVE GOAL ZONES"), FString::Printf(TEXT("RED %d  \u00B7  BLUE %d"), GoalsAlive[0], GoalsAlive[1]), Hex(TEXT("14B8A6")) };
+		Tiles[1] = { TEXT("TOP: FIREWALL COLOSSUS"), TopVal, (TopObj && !TopObj->IsDead()) ? Hex(TEXT("38BDF8")) : (GS->TopObjectiveSpawnRemaining > 0.5f ? Hex(TEXT("7DD3FC")) : Hex(TEXT("94A3B8"))) };
+		Tiles[2] = { TEXT("BOT: OVERCLOCK DRAGON"), BotVal, (BotObj && !BotObj->IsDead()) ? Hex(TEXT("FB923C")) : (GS->BotObjectiveSpawnRemaining > 0.5f ? Hex(TEXT("FDBA74")) : Hex(TEXT("94A3B8"))) };
+		Tiles[3] = { TEXT("CENTER: BLUE SCREEN TITAN"), CenterVal, (CenterObj && !CenterObj->IsDead()) ? Gold : (GS->LegendaryBossSpawnRemaining > 0.5f ? Hex(TEXT("FDE047")) : Hex(TEXT("94A3B8"))) };
+		Tiles[4] = { TEXT("UNITE MATCH RULE"), bFinal2M ? TEXT("FINAL STRETCH \u00B7 2\u00D7 SCORES!") : TEXT("10:00 POINT RACE \u00B7 [X] DUNK"), bFinal2M ? Gold : Cyan };
 	}
 	else
 	{
-		Tiles[0] = { TEXT("ARENA MODE"), GS->IsLanMatch() ? FString::Printf(TEXT("LAN (%dP)"), GS->GetActivePlayerCount()) : TEXT("LOCAL ARENA"), Cyan };
+		if (TotalTowers > 0)
+		{
+			Tiles[0] = { TEXT("DEFENSE TOWERS"), FString::Printf(TEXT("RED %d  \u00B7  BLUE %d"), TowersAlive[0], TowersAlive[1]), Cyan };
+		}
+		else
+		{
+			Tiles[0] = { TEXT("ARENA MODE"), GS->IsLanMatch() ? FString::Printf(TEXT("LAN (%dP)"), GS->GetActivePlayerCount()) : TEXT("LOCAL ARENA"), Cyan };
+		}
+		if (BossNorth)
+		{
+			const FString Mk = AKWWorldBoss::GetTierRoman(BossNorth->GetUpgradeTier());
+			Tiles[1] = { TEXT("NORTH BOSS LISA"), FString::Printf(TEXT("ALIVE %s \u00B7 %d%% HP"), *Mk, FMath::RoundToInt(BossNorth->GetHealthPct() * 100.f)), Hex(TEXT("FF5A5F")) };
+		}
+		else
+		{
+			Tiles[1] = { TEXT("NORTH BOSS LISA"), NorthRespawnIn > 0.f ? FString::Printf(TEXT("RESPAWN  %s"), *FormatClock(NorthRespawnIn)) : TEXT("DORMANT"), Hex(TEXT("F87171")) };
+		}
+		if (BossSouth)
+		{
+			const FString Mk = AKWWorldBoss::GetTierRoman(BossSouth->GetUpgradeTier());
+			Tiles[2] = { TEXT("SOUTH BOSS JENSEN"), FString::Printf(TEXT("ALIVE %s \u00B7 %d%% HP"), *Mk, FMath::RoundToInt(BossSouth->GetHealthPct() * 100.f)), Hex(TEXT("22C55E")) };
+		}
+		else
+		{
+			Tiles[2] = { TEXT("SOUTH BOSS JENSEN"), SouthRespawnIn > 0.f ? FString::Printf(TEXT("RESPAWN  %s"), *FormatClock(SouthRespawnIn)) : TEXT("DORMANT"), Hex(TEXT("4ADE80")) };
+		}
+		Tiles[3] = {
+			TEXT("WAVE & RUNES"),
+			RunesUp > 0
+				? FString::Printf(TEXT("WAVE %ds \u00B7 %d RUNES UP"), FMath::CeilToInt(GS->GetNextWaveIn()), RunesUp)
+				: FString::Printf(TEXT("WAVE %ds \u00B7 RUNE %s"), FMath::CeilToInt(GS->GetNextWaveIn()), *FormatClock(NextRuneIn)),
+			Gold
+		};
+		Tiles[4] = {
+			TEXT("AI & TEAM ECONOMY"),
+			FString::Printf(TEXT("AI %s \u00B7 SHARED XP/GOLD"), KWAiDifficultyName(GS->AiDifficulty)),
+			DiffCol
+		};
 	}
-	if (BossNorth)
-	{
-		const FString Mk = AKWWorldBoss::GetTierRoman(BossNorth->GetUpgradeTier());
-		Tiles[1] = { TEXT("NORTH BOSS LISA"), FString::Printf(TEXT("ALIVE %s · %d%% HP"), *Mk, FMath::RoundToInt(BossNorth->GetHealthPct() * 100.f)), Hex(TEXT("FF5A5F")) };
-	}
-	else
-	{
-		Tiles[1] = { TEXT("NORTH BOSS LISA"), NorthRespawnIn > 0.f ? FString::Printf(TEXT("RESPAWN  %s"), *FormatClock(NorthRespawnIn)) : TEXT("DORMANT"), Hex(TEXT("F87171")) };
-	}
-	if (BossSouth)
-	{
-		const FString Mk = AKWWorldBoss::GetTierRoman(BossSouth->GetUpgradeTier());
-		Tiles[2] = { TEXT("SOUTH BOSS JENSEN"), FString::Printf(TEXT("ALIVE %s · %d%% HP"), *Mk, FMath::RoundToInt(BossSouth->GetHealthPct() * 100.f)), Hex(TEXT("22C55E")) };
-	}
-	else
-	{
-		Tiles[2] = { TEXT("SOUTH BOSS JENSEN"), SouthRespawnIn > 0.f ? FString::Printf(TEXT("RESPAWN  %s"), *FormatClock(SouthRespawnIn)) : TEXT("DORMANT"), Hex(TEXT("4ADE80")) };
-	}
-	Tiles[3] = {
-		TEXT("WAVE & RUNES"),
-		RunesUp > 0
-			? FString::Printf(TEXT("WAVE %ds · %d RUNES UP"), FMath::CeilToInt(GS->GetNextWaveIn()), RunesUp)
-			: FString::Printf(TEXT("WAVE %ds · RUNE %s"), FMath::CeilToInt(GS->GetNextWaveIn()), *FormatClock(NextRuneIn)),
-		Gold
-	};
-	Tiles[4] = {
-		TEXT("AI & TEAM ECONOMY"),
-		FString::Printf(TEXT("AI %s · SHARED XP/GOLD"), KWAiDifficultyName(GS->AiDifficulty)),
-		DiffCol
-	};
 
 	const float TileGap = 8.f;
 	const float TileW = (W - 32.f - TileGap * 4.f) / 5.f;
@@ -212,6 +284,8 @@ void AKWHUD::PaintScoreboard(FKWDraw& D)
 
 	// Track hovered item build icon & hovered hero row so we render a rich floating tooltip above the scoreboard!
 	const FKWItemDef* HoveredDef = nullptr;
+	const UKWItemComponent* HoveredItems = nullptr;
+	int32 HoveredSlotIdx = INDEX_NONE;
 	FString HoveredOwner;
 	int32 HoveredCharges = 0;
 	FBox2f HoveredRect(FVector2f::ZeroVector, FVector2f::ZeroVector);
@@ -324,10 +398,16 @@ void AKWHUD::PaintScoreboard(FKWDraw& D)
 				}
 				const bool bHov = IR.IsInside(MouseRef);
 				const int32 Charges = Items ? Items->GetSlotCharges(S) : 0;
+				const int32 SlotLvl = Items ? Items->GetSlotLevel(S) : 0;
+				const int32 SlotMaxLvl = Items ? Items->GetSlotMaxLevel(S) : 1;
+				const bool bSecret = UKWItemData::IsSecretItem(*Def);
 				const FLinearColor BorderCol = bHov ? Gold
-					: (Def->Tier >= 4 ? Hex(TEXT("C084FC"))
-						: (Def->Tier >= 3 ? Hex(TEXT("F0ABFC"))
-							: (Def->Tier == 2 ? Gold : WithA(Def->Color, 0.90f))));
+					: (bSecret ? Hex(TEXT("C084FC"))
+						: (Def->Tier >= 6 ? Hex(TEXT("FF2D55"))
+							: (Def->Tier == 5 ? Hex(TEXT("00E5FF"))
+								: (Def->Tier == 4 ? Hex(TEXT("FB923C"))
+									: (Def->Tier == 3 ? Hex(TEXT("F0ABFC"))
+										: (Def->Tier == 2 ? Gold : WithA(Def->Color, 0.90f)))))));
 				D.L = BaseL + 1;
 				D.ChamferGradV(Sx, SlotY, SlotS, SlotS, 5.f, 2.f, 5.f, 2.f, Lerp(Def->Color, Navy, 0.35f), Hex(TEXT("061420")));
 				if (const FSlateBrush* IconB = GetItemIcon(Def->Id))
@@ -341,15 +421,26 @@ void AKWHUD::PaintScoreboard(FKWDraw& D)
 					D.TextV(Def->Symbol, Sx + SlotS * 0.5f, SlotY + SlotS * 0.5f, Font(TEXT("Black"), 8.f), White, EAlign::Center);
 				}
 				D.L = BaseL + 3;
-				D.ChamferStroke(Sx, SlotY, SlotS, SlotS, 5.f, 2.f, 5.f, 2.f, BorderCol, bHov ? 2.2f : (Def->Tier >= 2 ? 1.6f : 1.1f));
-				// Tier micro-pill on T2 / T3 / Secret upgraded rigs
-				if (Def->Tier >= 2)
+				D.ChamferStroke(Sx, SlotY, SlotS, SlotS, 5.f, 2.f, 5.f, 2.f, BorderCol, bHov ? 2.2f : (Def->Tier >= 2 || SlotMaxLvl > 1 ? 1.6f : 1.1f));
+				// Tier micro-pill on T2..T6 / Secret rigs, or Core Lv badge
+				if (SlotLvl > 0 && SlotMaxLvl > 1)
 				{
-					const FString TTag = Def->Tier >= 4 ? TEXT("S") : (Def->Tier >= 3 ? TEXT("T3") : TEXT("T2"));
-					const FLinearColor TCol = Def->Tier >= 4 ? Hex(TEXT("A855F7")) : (Def->Tier >= 3 ? Hex(TEXT("E879F9")) : Gold);
+					D.Chamfer(Sx, SlotY, 18.f, 11.f, 3.f, 0.f, 3.f, 0.f, Gold);
+					D.L = BaseL + 4;
+					D.TextV(FString::Printf(TEXT("L%d"), SlotLvl), Sx + 9.f, SlotY + 5.5f, Font(TEXT("Black"), 5.5f), Ink, EAlign::Center);
+					D.L = BaseL + 3;
+				}
+				else if (bSecret || Def->Tier >= 2)
+				{
+					const FString TTag = bSecret ? TEXT("S") : UKWItemData::GetTierLabel(*Def);
+					const FLinearColor TCol = bSecret ? Hex(TEXT("A855F7"))
+						: (Def->Tier >= 6 ? Hex(TEXT("FF2D55"))
+							: (Def->Tier == 5 ? Hex(TEXT("00E5FF"))
+								: (Def->Tier == 4 ? Hex(TEXT("FB923C"))
+									: (Def->Tier == 3 ? Hex(TEXT("E879F9")) : Gold))));
 					D.Chamfer(Sx, SlotY, 16.f, 11.f, 3.f, 0.f, 3.f, 0.f, TCol);
 					D.L = BaseL + 4;
-					D.TextV(TTag, Sx + 8.f, SlotY + 5.5f, Font(TEXT("Black"), 5.5f), Ink, EAlign::Center);
+					D.TextV(TTag, Sx + 8.f, SlotY + 5.5f, Font(TEXT("Black"), 5.5f), Def->Tier >= 6 ? White : Ink, EAlign::Center);
 					D.L = BaseL + 3;
 				}
 				// Charges badge on consumables
@@ -363,6 +454,8 @@ void AKWHUD::PaintScoreboard(FKWDraw& D)
 				if (bHov)
 				{
 					HoveredDef = Def;
+					HoveredItems = Items;
+					HoveredSlotIdx = S;
 					HoveredOwner = H->GetDisplayName().ToString();
 					HoveredCharges = Charges;
 					HoveredRect = IR;
@@ -403,7 +496,7 @@ void AKWHUD::PaintScoreboard(FKWDraw& D)
 		if (HoveredDef)
 		{
 			D.L = BaseL + 6;
-			PaintItemTooltip(D, HoveredDef, nullptr, INDEX_NONE, HoveredOwner, HoveredCharges, false, HoveredRect, true);
+			PaintItemTooltip(D, HoveredDef, HoveredItems, HoveredSlotIdx, HoveredOwner, HoveredCharges, false, HoveredRect, true);
 		}
 		else if (HoveredHero)
 		{
@@ -426,21 +519,23 @@ void AKWHUD::PaintShop(FKWDraw& D)
 	const bool bInSecretShop = H && AKWSecretShopVolume::IsHeroInAnySecretShop(H);
 	const float SecretPulse = 0.55f + 0.45f * FMath::Sin((float)Now() * 5.2f);
 	const FLinearColor SecretNeon = Lerp(Hex(TEXT("A855F7")), Cyan, 0.38f * SecretPulse);
-	static const TCHAR* TabNames[7] = {
-		TEXT("STR BUILDS"), TEXT("AGI BUILDS"), TEXT("INT BUILDS"),
-		TEXT("CORE PARTS"), TEXT("UPGRADED BUILDS"), TEXT("SUPPLIES"),
-		TEXT("SECRET TIER")
+
+	// 9 compact tabs: 0:ALL, 1:CORE ★, 2:T1, 3:T2, 4:T3, 5:T4, 6:T5, 7:T6, 8:USE (Secret Shop items auto-surfaced in ALL!)
+	static const TCHAR* TabNames[9] = {
+		TEXT("ALL"), TEXT("CORE \u2605"), TEXT("T1"), TEXT("T2"), TEXT("T3"), TEXT("T4"), TEXT("T5"), TEXT("T6"), TEXT("USE")
 	};
-	const FLinearColor TabCols[7] = {
-		UKWHeroData::GetAttrColor(EKWHeroAttr::Strength),
-		UKWHeroData::GetAttrColor(EKWHeroAttr::Agility),
-		UKWHeroData::GetAttrColor(EKWHeroAttr::Intelligence),
+	const FLinearColor TabCols[9] = {
+		Cyan,
 		Gold,
+		Hex(TEXT("38BDF8")),
+		Hex(TEXT("FBBF24")),
 		Hex(TEXT("E879F9")),
-		Emerald,
-		bInSecretShop ? SecretNeon : Hex(TEXT("7E22CE"))
+		Hex(TEXT("FB923C")),
+		Hex(TEXT("00E5FF")),
+		Hex(TEXT("FF2D55")),
+		Emerald
 	};
-	ShopTab = FMath::Clamp(ShopTab, 0, 6);
+	ShopTab = FMath::Clamp(ShopTab, 0, 8);
 
 	TArray<const FKWItemDef*> TabDefs;
 	for (const FKWItemDef& Def : UKWItemData::GetItems())
@@ -448,13 +543,15 @@ void AKWHUD::PaintShop(FKWDraw& D)
 		bool bInclude = false;
 		switch (ShopTab)
 		{
-		case 0: bInclude = Def.Shop != TEXT("secret") && Def.AttrFocus == EKWHeroAttr::Strength; break;
-		case 1: bInclude = Def.Shop != TEXT("secret") && Def.AttrFocus == EKWHeroAttr::Agility; break;
-		case 2: bInclude = Def.Shop != TEXT("secret") && Def.AttrFocus == EKWHeroAttr::Intelligence; break;
-		case 3: bInclude = Def.AttrFocus == EKWHeroAttr::None && Def.Shop == TEXT("basic"); break;
-		case 4: bInclude = Def.IsFusion(); break;
-		case 5: bInclude = Def.Shop == TEXT("consumables"); break;
-		case 6: bInclude = Def.Shop == TEXT("secret"); break;
+		case 0: bInclude = true; break; // ALL (includes T1..T6, Core, Use, and Secret Shop items)
+		case 1: bInclude = UKWItemData::IsCoreItem(Def); break; // CORE ★ (10 upgradeable Lv.1-5 Core items)
+		case 2: bInclude = !UKWItemData::IsSecretItem(Def) && Def.Tier == 1; break; // T1
+		case 3: bInclude = !UKWItemData::IsSecretItem(Def) && Def.Tier == 2; break; // T2
+		case 4: bInclude = !UKWItemData::IsSecretItem(Def) && Def.Tier == 3; break; // T3
+		case 5: bInclude = !UKWItemData::IsSecretItem(Def) && Def.Tier == 4; break; // T4
+		case 6: bInclude = !UKWItemData::IsSecretItem(Def) && Def.Tier == 5; break; // T5
+		case 7: bInclude = !UKWItemData::IsSecretItem(Def) && Def.Tier == 6; break; // T6
+		case 8: bInclude = Def.Shop == TEXT("consumables"); break; // USE
 		default: break;
 		}
 		if (bInclude)
@@ -462,99 +559,120 @@ void AKWHUD::PaintShop(FKWDraw& D)
 			TabDefs.Add(&Def);
 		}
 	}
-	// Sort by Tier progression (T1 Parts -> T2 Builds -> T3 Flagship Upgrades) and on Upgraded Builds group STR/AGI/INT cleanly.
-	TabDefs.StableSort([this](const FKWItemDef& A, const FKWItemDef& B)
+
+	auto ItemSortBucket = [this, Items, bInSecretShop](const FKWItemDef& D) -> int32
 	{
-		if (A.Tier != B.Tier)
+		if (ShopTab == 0)
 		{
-			return A.Tier < B.Tier;
+			if (UKWItemData::IsSecretItem(D)) { return bInSecretShop ? 0 : 90; }
+			if (D.Shop == TEXT("consumables")) { return 80; }
+			if (UKWItemData::IsCoreItem(D))
+			{
+				const int32 Slot = Items ? Items->FindSlot(D.Id) : INDEX_NONE;
+				if (Slot != INDEX_NONE && Items->GetSlotLevel(Slot) < D.MaxUpgradeLevel) { return 5; }
+				return D.Shop == TEXT("core") ? 10 : 12;
+			}
+			return 15 + FMath::Clamp(D.Tier, 1, 6) * 10;
 		}
-		if (ShopTab == 4 && A.AttrFocus != B.AttrFocus)
+		if (ShopTab == 1)
 		{
-			return (uint8)A.AttrFocus < (uint8)B.AttrFocus;
+			const int32 Slot = Items ? Items->FindSlot(D.Id) : INDEX_NONE;
+			if (Slot != INDEX_NONE && Items->GetSlotLevel(Slot) < D.MaxUpgradeLevel) { return 0; }
+			if (Slot != INDEX_NONE) { return 2; }
+			return D.Shop == TEXT("core") ? 1 : 3;
 		}
+		return FMath::Clamp(D.Tier, 0, 6);
+	};
+	TabDefs.StableSort([&](const FKWItemDef& A, const FKWItemDef& B)
+	{
+		const int32 BA = ItemSortBucket(A);
+		const int32 BB = ItemSortBucket(B);
+		if (BA != BB) { return BA < BB; }
+		const bool bMatchA = (A.AttrFocus == HeroAttr);
+		const bool bMatchB = (B.AttrFocus == HeroAttr);
+		if (bMatchA != bMatchB) { return bMatchA; }
+		if (A.AttrFocus != B.AttrFocus) { return (uint8)A.AttrFocus < (uint8)B.AttrFocus; }
 		return A.Cost < B.Cost;
 	});
 
 	const bool bTwoCol = TabDefs.Num() > 4;
-	const int32 MaxGridRows = 6;
-	const int32 GridRows = bTwoCol ? ((TabDefs.Num() + 1) / 2) : FMath::Max(2, TabDefs.Num());
-	const float RowH = GridRows >= 6 ? 58.f : 62.f;
-	const float CatalogH = FMath::Min(GridRows, MaxGridRows) * RowH;
+	const int32 MaxVisibleRows = 6;
+	const int32 TotalGridRows = bTwoCol ? ((TabDefs.Num() + 1) / 2) : FMath::Max(2, TabDefs.Num());
+	ShopMaxScrollRow = FMath::Max(0, TotalGridRows - MaxVisibleRows);
+	ShopScrollRow = FMath::Clamp(ShopScrollRow, 0, ShopMaxScrollRow);
+	const bool bShowScroll = ShopMaxScrollRow > 0;
+	const int32 VisibleRows = FMath::Min(TotalGridRows, MaxVisibleRows);
+	const float RowH = 59.f;
+	const float CatalogH = VisibleRows * RowH;
 	const float SellStripH = 110.f;
-	const float W = 980.f;
-	const float Hh = FMath::Clamp(118.f + CatalogH + 14.f + SellStripH + 34.f, 440.f, 686.f);
+	const float W = 1040.f;
+	const float Hh = FMath::Clamp(118.f + CatalogH + 14.f + SellStripH + 34.f, 440.f, 650.f);
 	const float X = FMath::RoundToFloat(D.Size.X * 0.5f - W * 0.5f);
-	const float Y = FMath::Max(96.f, FMath::RoundToFloat(D.Size.Y * 0.44f - Hh * 0.5f));
+	const float Y = FMath::Clamp(FMath::RoundToFloat(D.Size.Y * 0.44f - Hh * 0.5f), 96.f, FMath::Max(96.f, D.Size.Y - Hh - 196.f));
 	ShopPanelRect = FBox2f(FVector2f(X, Y), FVector2f(X + W, Y + Hh));
+	ShopScrollUpRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	ShopScrollDownRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	DrawPanel(D, X, Y, W, Hh, 18.f, TabCols[ShopTab]);
 
-	// Tabs (STR BUILDS | AGI BUILDS | INT BUILDS | CORE PARTS | UPGRADED BUILDS | SUPPLIES | SECRET TIER)
+	// 9 Compact Tabs (ALL | CORE ★ | T1 | T2 | T3 | T4 | T5 | T6 | USE)
 	ShopTabRects.Reset();
 	float Tx = X + 20.f;
-	const FSlateFontInfo TabF = Font(TEXT("Black"), 7.4f);
-	for (int32 I = 0; I < 7; ++I)
+	const FSlateFontInfo TabF = Font(TEXT("Black"), 7.8f);
+	for (int32 I = 0; I < 9; ++I)
 	{
-		const bool bSecretTab = (I == 6);
-		const bool bMyClassTab = (I == 0 && HeroAttr == EKWHeroAttr::Strength)
-			|| (I == 1 && HeroAttr == EKWHeroAttr::Agility)
-			|| (I == 2 && HeroAttr == EKWHeroAttr::Intelligence);
-		const FString TabLabel = bSecretTab
-			? (bInSecretShop ? FString(TEXT("\u25C6 SECRET TIER")) : FString(TEXT("SECRET [LOCKED]")))
-			: (bMyClassTab ? FString::Printf(TEXT("\u2605 %s"), TabNames[I]) : FString(TabNames[I]));
+		const FString TabLabel = TabNames[I];
 		const FVector2f Sz = D.Measure(TabLabel, TabF);
-		const FBox2f R(FVector2f(Tx, Y + 58.f), FVector2f(Tx + Sz.X + 18.f, Y + 84.f));
+		const float TabW = FMath::Max(54.f, Sz.X + 22.f);
+		const FBox2f R(FVector2f(Tx, Y + 56.f), FVector2f(Tx + TabW, Y + 83.f));
 		ShopTabRects.Add(R);
 		const bool bSel = I == ShopTab;
+		const bool bCoreTab = (I == 1);
 		D.L = BaseL;
-		if (bSecretTab)
+		D.Chamfer(R.Min.X, R.Min.Y, R.GetSize().X, R.GetSize().Y, 7.f, 0.f, 0.f, 0.f,
+			bSel ? TabCols[I] : (R.IsInside(MouseRef) ? Hex(TEXT("22618A")) : (bCoreTab ? Hex(TEXT("2A1F08")) : Hex(TEXT("0A2438")))));
+		if (bCoreTab && !bSel)
 		{
-			const FLinearColor SecretFill = bSel
-				? (bInSecretShop ? SecretNeon : Hex(TEXT("581C87")))
-				: (bInSecretShop
-					? Lerp(Hex(TEXT("3B0764"), 0.94f), Hex(TEXT("0E4A66"), 0.94f), SecretPulse * 0.45f)
-					: (R.IsInside(MouseRef) ? Hex(TEXT("2E1065"), 0.90f) : Hex(TEXT("180B26"), 0.90f)));
-			D.Chamfer(R.Min.X, R.Min.Y, R.GetSize().X, R.GetSize().Y, 7.f, 0.f, 0.f, 0.f, SecretFill);
-			D.ChamferStroke(R.Min.X, R.Min.Y, R.GetSize().X, R.GetSize().Y, 7.f, 0.f, 0.f, 0.f,
-				bInSecretShop ? WithA(SecretNeon, 0.70f + 0.30f * SecretPulse) : Hex(TEXT("7E22CE"), 0.72f),
-				bInSecretShop ? 1.8f : 1.1f);
-			D.L = BaseL + 2;
-			D.TextV(TabLabel, R.Min.X + 9.f, R.GetCenter().Y, TabF,
-				bSel ? (bInSecretShop ? Ink : White) : (bInSecretShop ? Hex(TEXT("F0ABFC")) : Hex(TEXT("A78BFA"))));
+			D.ChamferStroke(R.Min.X, R.Min.Y, R.GetSize().X, R.GetSize().Y, 7.f, 0.f, 0.f, 0.f, WithA(Gold, 0.85f), 1.2f);
 		}
-		else
-		{
-			D.Chamfer(R.Min.X, R.Min.Y, R.GetSize().X, R.GetSize().Y, 7.f, 0.f, 0.f, 0.f,
-				bSel ? TabCols[I] : (R.IsInside(MouseRef) ? Hex(TEXT("22618A")) : Hex(TEXT("0A2438"))));
-			if (bMyClassTab && !bSel)
-			{
-				D.ChamferStroke(R.Min.X, R.Min.Y, R.GetSize().X, R.GetSize().Y, 7.f, 0.f, 0.f, 0.f, WithA(TabCols[I], 0.85f), 1.2f);
-			}
-			D.L = BaseL + 2;
-			D.TextV(TabLabel, R.Min.X + 9.f, R.GetCenter().Y, TabF, bSel ? Ink : (bMyClassTab ? TabCols[I] : Silver));
-		}
-		Tx = R.Max.X + 5.f;
+		D.L = BaseL + 2;
+		const FLinearColor TabTxtCol = bSel ? (I == 7 ? White : Ink) : (bCoreTab ? Gold : Silver);
+		D.TextV(TabLabel, R.GetCenter().X, R.GetCenter().Y, TabF, TabTxtCol, EAlign::Center);
+		Tx = R.Max.X + 6.f;
 	}
+	// Secret Shop active badge on right side of tab bar when near Secret Shop
+	if (bInSecretShop)
+	{
+		const FString SecBadge = TEXT("\u25C6 SECRET SHOP ACTIVE");
+		const FSlateFontInfo SecF = Font(TEXT("Black"), 7.0f);
+		const float SecW = D.Measure(SecBadge, SecF).X + 18.f;
+		const float SecX = X + W - 20.f - SecW;
+		D.L = BaseL + 1;
+		D.Chamfer(SecX, Y + 58.f, SecW, 22.f, 5.f, 2.f, 5.f, 2.f, Hex(TEXT("2E1065"), 0.94f));
+		D.ChamferStroke(SecX, Y + 58.f, SecW, 22.f, 5.f, 2.f, 5.f, 2.f, SecretNeon, 1.4f);
+		D.L = BaseL + 2;
+		D.TextV(SecBadge, SecX + SecW * 0.5f, Y + 69.f, SecF, Hex(TEXT("F0ABFC")), EAlign::Center);
+	}
+
 	ShopCloseRect = FBox2f(FVector2f(X + W - 46.f, Y + 14.f), FVector2f(X + W - 18.f, Y + 42.f));
 	D.L = BaseL;
 	D.Chamfer(ShopCloseRect.Min.X, ShopCloseRect.Min.Y, 28.f, 28.f, 6.f, 6.f, 6.f, 6.f, ShopCloseRect.IsInside(MouseRef) ? KWUI::Red : Hex(TEXT("0A2438")));
 	D.Line(ShopCloseRect.GetCenter() + FVector2f(-6, -6), ShopCloseRect.GetCenter() + FVector2f(6, 6), White, 2.f);
 	D.Line(ShopCloseRect.GetCenter() + FVector2f(6, -6), ShopCloseRect.GetCenter() + FVector2f(-6, 6), White, 2.f);
-	D.Rect(X + 18.f, Y + 84.f, W - 36.f, 2.f, WithA(TabCols[ShopTab], 0.85f));
+	D.Rect(X + 18.f, Y + 83.f, W - 36.f, 2.f, WithA(TabCols[ShopTab], 0.85f));
 
 	D.L = BaseL + 2;
 	D.Text(TEXT("PC WORTH STORE"), X + 24.f, Y + 16.f, Font(TEXT("Black"), 16.f), White);
 	const bool bRange = Items && Items->IsInShopRange();
 	const bool bDeadShop = H && H->IsDead();
 	const TCHAR* RangeText = bInSecretShop
-		? TEXT("SECRET SHOP CONNECTED  \u00B7  BLACK-MARKET TIER-4 CYBER PROTOTYPES UNLOCKED!")
+		? TEXT("SECRET SHOP CONNECTED  \u00B7  BLACK-MARKET PROTOTYPES UNLOCKED IN [ALL] TAB!")
 		: (bDeadShop
-			? TEXT("DEAD SHOPPING ACTIVE  \u00B7  BUY & SELL BASE ITEMS WHILE RESPAWNING")
+			? TEXT("DEAD SHOPPING ACTIVE  \u00B7  BUY, UPGRADE CORE LV.1-5 & SELL WHILE RESPAWNING")
 			: (bRange
-				? TEXT("PC PARTS & CUSTOM RIG COUNTER  \u00B7  PARTS AUTO-FORGE INTO T2 & T3 BUILDS")
+				? TEXT("T1\u2013T6 CUSTOM RIGS & LV.1\u20135 UPGRADEABLE CORE GEAR  \u00B7  OWNED PARTS AUTO-DISCOUNT")
 				: TEXT("OUT OF STORE RANGE  \u00B7  return to base PC Worth counter or jungle Secret Shop")));
 	const FLinearColor RangeCol = bInSecretShop ? SecretNeon : (bDeadShop ? Cyan : (bRange ? Emerald : Hex(TEXT("FF8A8D"))));
-	D.Text(RangeText, X + 224.f, Y + 24.f, Font(TEXT("Bold"), 7.8f), RangeCol);
+	D.Text(RangeText, X + 224.f, Y + 24.f, Font(TEXT("Bold"), 7.6f), RangeCol);
 	if (Items)
 	{
 		D.L = BaseL;
@@ -563,26 +681,27 @@ void AKWHUD::PaintShop(FKWDraw& D)
 		D.TextV(FormatNum(Items->GetGold()), X + W - 164.f, Y + 28.f, Font(TEXT("Black"), 13.f), Gold);
 	}
 
-	// Active classification & upgrade progression helper bar right beneath tabs
+	// Active tab helper bar right beneath tabs
 	{
-		const EKWHeroAttr BarAttr = ShopTab == 0 ? EKWHeroAttr::Strength
-			: (ShopTab == 1 ? EKWHeroAttr::Agility : (ShopTab == 2 ? EKWHeroAttr::Intelligence : HeroAttr));
-		const FLinearColor BarCol = ShopTab == 6 ? (bInSecretShop ? SecretNeon : Hex(TEXT("C084FC")))
-			: (ShopTab == 4 ? Hex(TEXT("E879F9")) : UKWHeroData::GetAttrColor(BarAttr));
 		D.L = BaseL + 2;
-		const FString Tip = ShopTab == 6
-			? (bInSecretShop
-				? TEXT("BLACK-MARKET SECRET TIER (T4)  \u00B7  Contraband cyber prototypes unlocked — purchase directly inside this Jungle Secret Shop!")
-				: TEXT("SECRET TIER LOCKED  \u00B7  Find a Hidden Jungle Secret Shop (West / East Alcove) to unlock Black-Market T4 prototypes!"))
-			: (ShopTab <= 2
-				? FString::Printf(TEXT("%s PROGRESSION:  T1 PARTS -> T2 BUILDS -> T3 FLAGSHIP RIGS  \u00B7  %s"), *UKWHeroData::GetAttrFullName(BarAttr), *UKWHeroData::GetAttrBonusSummary(BarAttr))
-				: (ShopTab == 4
-					? TEXT("UPGRADED BUILD PROGRESSION:  Combine T1 Parts into T2 Builds, then upgrade T2 Builds + Parts into T3 Flagship Rigs (owned parts auto-discount!)")
-					: FString::Printf(TEXT("YOUR HERO (%s)  \u00B7  %s"), *UKWHeroData::GetAttrFullName(HeroAttr), *UKWHeroData::GetAttrBonusSummary(HeroAttr))));
-		D.Text(Tip, X + 22.f, Y + 92.f, Font(TEXT("Bold"), 7.1f), WithA(BarCol, 0.95f));
+		FString Tip;
+		switch (ShopTab)
+		{
+		case 0: Tip = FString::Printf(TEXT("FULL PC WORTH CATALOG (%d ITEMS)  \u00B7  T1\u2013T6 Auto-Forge Builds, Core Lv.1-5 Gear, Supplies & Secret Prototypes  (Scroll wheel to browse)"), TabDefs.Num()); break;
+		case 1: Tip = TEXT("CORE GEAR (UPGRADEABLE LV.1 \u2192 LV.5)  \u00B7  Click any owned Core item below to upgrade in-slot (+35% stats per level, up to MAX LV 5!)"); break;
+		case 2: Tip = FString::Printf(TEXT("TIER 1 STARTER PARTS (%d)  \u00B7  Build foundations & upgradeable Core gear  \u00B7  Your Hero: %s"), TabDefs.Num(), *UKWHeroData::GetAttrFullName(HeroAttr)); break;
+		case 3: Tip = TEXT("TIER 2 MID-RANGE PC BUILDS  \u00B7  Auto-forged from Tier 1 parts (owned parts auto-discount!)"); break;
+		case 4: Tip = TEXT("TIER 3 FLAGSHIP RIGS  \u00B7  Upgraded from Tier 2 builds + Tier 1 components"); break;
+		case 5: Tip = TEXT("TIER 4 EXASCALE BUILDS  \u00B7  Late-game powerhouses forged from Tier 3 Flagships"); break;
+		case 6: Tip = TEXT("TIER 5 OMEGA ARCHITECTURE  \u00B7  Apex hyper-scaled builds forged from Tier 4 Exascale rigs"); break;
+		case 7: Tip = TEXT("TIER 6 SINGULARITY ULTIMATES  \u00B7  Pinnacle endgame PC Worth builds forged from Tier 5 Omega rigs"); break;
+		case 8: Tip = TEXT("PC WORTH SUPPLIES & CONSUMABLES  \u00B7  Healing Paste, Energy Drinks, Overclock Chips, Recall & Vision Wards"); break;
+		default: break;
+		}
+		D.Text(Tip, X + 22.f, Y + 91.f, Font(TEXT("Bold"), 7.0f), WithA(TabCols[ShopTab], 0.96f));
 	}
 
-	// Catalog grid (decluttered rows; full description, stats, recipe & upgrade tree shown in hover tooltip)
+	// Catalog grid (scrollable when > 6 rows; full description, stats, recipe & Core upgrade preview in hover tooltip)
 	ShopRowRects.Reset();
 	ShopRowIds.Reset();
 	ShopHover = INDEX_NONE;
@@ -601,58 +720,88 @@ void AKWHUD::PaintShop(FKWDraw& D)
 		}
 		return Out + TEXT("...");
 	};
-	const float GridTop = Y + 112.f;
+	const float GridTop = Y + 110.f;
 	const float ColGap = 10.f;
-	const float InnerW = W - 36.f;
+	const float ScrollTrackW = bShowScroll ? 22.f : 0.f;
+	const float InnerW = W - 36.f - ScrollTrackW;
 	const float CellW = bTwoCol ? (InnerW - ColGap) * 0.5f : InnerW;
-	for (int32 Idx = 0; Idx < TabDefs.Num(); ++Idx)
+	const int32 StartIdx = bTwoCol ? (ShopScrollRow * 2) : ShopScrollRow;
+	const int32 EndIdx = FMath::Min(TabDefs.Num(), StartIdx + (bTwoCol ? (MaxVisibleRows * 2) : MaxVisibleRows));
+	for (int32 Idx = StartIdx; Idx < EndIdx; ++Idx)
 	{
 		const FKWItemDef& Def = *TabDefs[Idx];
-		const int32 Col = bTwoCol ? (Idx % 2) : 0;
-		const int32 Row = bTwoCol ? (Idx / 2) : Idx;
+		const int32 LocalIdx = Idx - StartIdx;
+		const int32 Col = bTwoCol ? (LocalIdx % 2) : 0;
+		const int32 Row = bTwoCol ? (LocalIdx / 2) : LocalIdx;
 		const float Rx = X + 18.f + Col * (CellW + ColGap);
 		const float Ry = GridTop + Row * RowH;
-		if (Row >= MaxGridRows)
-		{
-			break;
-		}
 		const FBox2f R(FVector2f(Rx, Ry), FVector2f(Rx + CellW, Ry + RowH - 4.f));
 		ShopRowRects.Add(R);
 		ShopRowIds.Add(Def.Id);
 		const bool bHover = R.IsInside(MouseRef);
 		if (bHover)
 		{
-			ShopHover = Idx;
+			ShopHover = ShopRowRects.Num() - 1;
 			HoveredShopDef = &Def;
 			HoveredShopRect = R;
 		}
-		const int32 Cost = Items ? Items->GetPurchaseCost(Def.Id) : Def.Cost;
-		const bool bHasDiscount = Def.IsFusion() && Cost < Def.Cost;
-		const FText Block = Items ? Items->GetBuyBlocker(Def.Id) : FText::GetEmpty();
-		const bool bCan = Items && Block.IsEmpty();
-		const bool bAfford = Items && Items->GetGold() >= Cost;
+
+		const bool bSecret = UKWItemData::IsSecretItem(Def);
+		const bool bCore = UKWItemData::IsCoreItem(Def);
+		const int32 OwnedCoreSlot = (Items && bCore) ? Items->FindSlot(Def.Id) : INDEX_NONE;
+		const int32 CoreLvl = (OwnedCoreSlot != INDEX_NONE) ? Items->GetSlotLevel(OwnedCoreSlot) : 0;
+		const int32 CoreMaxLvl = FMath::Max(1, Def.MaxUpgradeLevel);
+		const bool bOwnedCoreUpgrade = (OwnedCoreSlot != INDEX_NONE) && (CoreLvl < CoreMaxLvl);
+		const bool bOwnedCoreMaxed = (OwnedCoreSlot != INDEX_NONE) && (CoreLvl >= CoreMaxLvl);
+
+		const int32 Cost = bOwnedCoreUpgrade ? Items->GetUpgradeSlotCost(OwnedCoreSlot) : (Items ? Items->GetPurchaseCost(Def.Id) : Def.Cost);
+		const bool bHasDiscount = !bOwnedCoreUpgrade && !bOwnedCoreMaxed && Def.IsFusion() && Cost < Def.Cost;
+		const FText Block = bOwnedCoreUpgrade ? Items->GetUpgradeBlocker(OwnedCoreSlot)
+			: (bOwnedCoreMaxed ? FText::GetEmpty() : (Items ? Items->GetBuyBlocker(Def.Id) : FText::GetEmpty()));
+		const bool bCan = !bOwnedCoreMaxed && Items && Block.IsEmpty();
+		const bool bAfford = bOwnedCoreMaxed || (Items && Items->GetGold() >= Cost);
+
+		const FLinearColor TierAccentCol = bSecret ? SecretNeon
+			: (bCore ? Gold
+				: (Def.Tier >= 6 ? Hex(TEXT("FF2D55"))
+					: (Def.Tier == 5 ? Hex(TEXT("00E5FF"))
+						: (Def.Tier == 4 ? Hex(TEXT("FB923C"))
+							: (Def.Tier == 3 ? Hex(TEXT("E879F9"))
+								: (Def.Tier == 2 ? Gold
+									: (Def.Tier == 1 ? Hex(TEXT("38BDF8")) : Emerald)))))));
 
 		D.L = BaseL;
 		const FLinearColor CardBg = bHover
-			? (Def.Tier >= 4 ? Hex(TEXT("3B1663"), 0.80f) : Hex(TEXT("22618A"), 0.58f))
-			: (Def.Tier >= 4
-				? Hex(TEXT("220F3A"), 0.78f)
-				: (Def.Tier >= 3
-					? Hex(TEXT("1C1438"), 0.65f)
-					: ((Row % 2) ? Hex(TEXT("0A2438"), 0.58f) : Hex(TEXT("0F3A58"), 0.36f))));
+			? (bSecret ? Hex(TEXT("3B1663"), 0.84f) : ((bOwnedCoreUpgrade || bOwnedCoreMaxed) ? Hex(TEXT("3D2B07"), 0.84f) : Hex(TEXT("22618A"), 0.58f)))
+			: (bSecret ? Hex(TEXT("220F3A"), 0.78f)
+				: (bOwnedCoreUpgrade ? Hex(TEXT("2B1E06"), 0.78f)
+					: (bOwnedCoreMaxed ? Hex(TEXT("142C1F"), 0.76f)
+						: (Def.Tier >= 6 ? Hex(TEXT("2E0D1B"), 0.74f)
+							: (Def.Tier == 5 ? Hex(TEXT("092A3D"), 0.72f)
+								: (Def.Tier == 4 ? Hex(TEXT("2E1A0B"), 0.70f)
+									: (Def.Tier == 3 ? Hex(TEXT("1C1438"), 0.65f)
+										: ((Row % 2) ? Hex(TEXT("0A2438"), 0.58f) : Hex(TEXT("0F3A58"), 0.36f)))))))));
 		D.Rect(R.Min.X, R.Min.Y, R.GetSize().X, R.GetSize().Y, CardBg);
-		if (Def.Tier >= 4)
+		if (bOwnedCoreUpgrade)
 		{
-			D.Rect(R.Min.X, R.Min.Y, 3.5f, R.GetSize().Y, bHover ? Cyan : SecretNeon);
+			const float GoldPulse = 0.62f + 0.38f * FMath::Sin((float)Now() * 5.5f);
+			D.Rect(R.Min.X, R.Min.Y, 3.5f, R.GetSize().Y, Gold);
 			D.ChamferStroke(R.Min.X, R.Min.Y, R.GetSize().X, R.GetSize().Y, 2.f, 2.f, 2.f, 2.f,
-				bHover ? Cyan : (bInSecretShop ? WithA(SecretNeon, 0.55f) : Hex(TEXT("6B21A8"), 0.45f)), bHover ? 1.4f : 1.f);
+				bHover ? White : WithA(Gold, bCan ? (0.65f + 0.35f * GoldPulse) : 0.45f), bHover ? 1.6f : 1.2f);
 		}
-		else if (Def.Tier >= 3)
+		else if (bOwnedCoreMaxed)
 		{
-			D.Rect(R.Min.X, R.Min.Y, 3.f, R.GetSize().Y, bHover ? Gold : Hex(TEXT("E879F9")));
-			if (bHover)
+			D.Rect(R.Min.X, R.Min.Y, 3.5f, R.GetSize().Y, Emerald);
+			D.ChamferStroke(R.Min.X, R.Min.Y, R.GetSize().X, R.GetSize().Y, 2.f, 2.f, 2.f, 2.f,
+				WithA(Gold, bHover ? 0.95f : 0.65f), 1.1f);
+		}
+		else if (bSecret || Def.Tier >= 3)
+		{
+			D.Rect(R.Min.X, R.Min.Y, 3.5f, R.GetSize().Y, bHover ? White : TierAccentCol);
+			if (bHover || bSecret || Def.Tier >= 5)
 			{
-				D.ChamferStroke(R.Min.X, R.Min.Y, R.GetSize().X, R.GetSize().Y, 2.f, 2.f, 2.f, 2.f, WithA(Gold, 0.85f), 1.2f);
+				D.ChamferStroke(R.Min.X, R.Min.Y, R.GetSize().X, R.GetSize().Y, 2.f, 2.f, 2.f, 2.f,
+					bHover ? Gold : WithA(TierAccentCol, 0.48f), bHover ? 1.4f : 1.f);
 			}
 		}
 		else if (bHover)
@@ -661,7 +810,7 @@ void AKWHUD::PaintShop(FKWDraw& D)
 			D.ChamferStroke(R.Min.X, R.Min.Y, R.GetSize().X, R.GetSize().Y, 2.f, 2.f, 2.f, 2.f, WithA(Gold, 0.78f), 1.1f);
 		}
 
-		// Item Icon + Classification micro-badge
+		// Item Icon + Classification / Core Lv micro-badge
 		const float IconS = RowH - 12.f;
 		const float Ix = R.Min.X + 7.f, Iy = R.Min.Y + 4.f;
 		D.ChamferGradV(Ix, Iy, IconS, IconS, 6.f, 2.f, 6.f, 2.f, Lerp(Def.Color, Navy, 0.3f), Hex(TEXT("061420")));
@@ -671,8 +820,15 @@ void AKWHUD::PaintShop(FKWDraw& D)
 			D.TexChamfer(*IconB, Ix + 1.f, Iy + 1.f, IconS - 2.f, IconS - 2.f, 5.f, FBox2f(FVector2f(0.f, 0.f), FVector2f(1.f, 1.f)), FLinearColor::White);
 		}
 		D.L = BaseL + 2;
-		D.ChamferStroke(Ix, Iy, IconS, IconS, 6.f, 2.f, 6.f, 2.f, bHover ? Gold : WithA(Def.Color, 0.92f), Def.Tier >= 3 ? 1.8f : 1.3f);
-		if (Def.AttrFocus != EKWHeroAttr::None)
+		D.ChamferStroke(Ix, Iy, IconS, IconS, 6.f, 2.f, 6.f, 2.f, bHover ? Gold : (bCore ? Gold : WithA(Def.Color, 0.92f)), (bCore || Def.Tier >= 3) ? 1.7f : 1.3f);
+		if (OwnedCoreSlot != INDEX_NONE)
+		{
+			D.Chamfer(Ix, Iy, 26.f, 12.f, 3.f, 0.f, 3.f, 0.f, Gold);
+			D.L = BaseL + 3;
+			D.TextV(FString::Printf(TEXT("LV %d"), CoreLvl), Ix + 13.f, Iy + 6.f, Font(TEXT("Black"), 5.6f), Ink, EAlign::Center);
+			D.L = BaseL + 2;
+		}
+		else if (Def.AttrFocus != EKWHeroAttr::None)
 		{
 			const FLinearColor AC = UKWHeroData::GetAttrColor(Def.AttrFocus);
 			D.Chamfer(Ix, Iy, 24.f, 12.f, 3.f, 0.f, 3.f, 0.f, AC);
@@ -681,24 +837,72 @@ void AKWHUD::PaintShop(FKWDraw& D)
 			D.L = BaseL + 2;
 		}
 
-		// Right-side Cost & BUY / UPGRADE pill
+		// Right-side Cost & BUY / BUILD / UPGRADE LV X->Y / ★ LV 5 MAX pill
 		const float CardH = R.GetSize().Y;
-		const FString CostStr = FormatNum((float)Cost);
-		const FSlateFontInfo CostF = Font(TEXT("Black"), 9.0f);
+		const FSlateFontInfo CostF = Font(TEXT("Black"), 8.8f);
+		const FString CostStr = bOwnedCoreMaxed ? TEXT("MAXED") : FormatNum((float)Cost);
 		const float CostW = D.Measure(CostStr, CostF).X;
-		DrawGoldCoin(D, FVector2f(R.Max.X - 10.f - CostW - 9.f, R.Min.Y + 13.f), 5.2f);
+		if (!bOwnedCoreMaxed)
+		{
+			DrawGoldCoin(D, FVector2f(R.Max.X - 10.f - CostW - 9.f, R.Min.Y + 12.f), 5.0f);
+		}
 
-		const float PillW = 78.f, PillH = 18.f;
+		FString PillText;
+		FLinearColor PillCol = Emerald;
+		float PillW = 78.f;
+		const float PillH = 19.f;
+		const bool bSecretBlk = !bCan && Block.ToString().Contains(TEXT("Secret"));
+		if (bOwnedCoreMaxed)
+		{
+			PillText = FString::Printf(TEXT("\u2605 LV %d MAX"), CoreMaxLvl);
+			PillCol = Gold;
+			PillW = 86.f;
+		}
+		else if (bOwnedCoreUpgrade)
+		{
+			PillText = FString::Printf(TEXT("UPGRADE LV %d\u2192%d \u00B7 %sg"), CoreLvl, CoreLvl + 1, *FormatNum((float)Cost));
+			PillCol = bCan ? Gold : Hex(TEXT("B45309"));
+			PillW = FMath::Max(136.f, D.Measure(PillText, Font(TEXT("Black"), 6.1f)).X + 14.f);
+		}
+		else if (bCan)
+		{
+			PillText = bHasDiscount ? TEXT("UPGRADE") : (Def.IsFusion() ? TEXT("BUILD") : TEXT("BUY"));
+			PillCol = bHasDiscount ? Cyan : (Def.IsFusion() ? TierAccentCol : Emerald);
+		}
+		else if (!Block.IsEmpty())
+		{
+			PillText = bSecretBlk ? TEXT("SECRET SHOP")
+				: Block.ToString().Contains(TEXT("range")) ? TEXT("BASE ONLY")
+				: Block.ToString().Contains(TEXT("gold")) ? TEXT("NEED GOLD")
+				: Block.ToString().Contains(TEXT("full")) ? TEXT("BAG FULL") : TEXT("LOCKED");
+			PillCol = bSecretBlk ? Hex(TEXT("A855F7")) : Hex(TEXT("2C4A63"));
+		}
+
 		const float PillX = R.Max.X - PillW - 8.f;
 		const float PillY = R.Min.Y + CardH - PillH - 5.f;
-		const bool bSecretBlk = !bCan && Block.ToString().Contains(TEXT("Secret"));
-		const FLinearColor ActionCol = bHasDiscount ? Cyan : (Def.IsFusion() ? Hex(TEXT("E879F9")) : Emerald);
-		if (bCan)
+		if (bOwnedCoreMaxed)
 		{
 			D.L = BaseL + 1;
-			D.Chamfer(PillX, PillY, PillW, PillH, 4.f, 2.f, 4.f, 2.f, bHover ? ActionCol : WithA(ActionCol, 0.24f));
+			D.Chamfer(PillX, PillY, PillW, PillH, 4.f, 2.f, 4.f, 2.f, WithA(Gold, 0.28f));
 			D.L = BaseL + 2;
-			D.ChamferStroke(PillX, PillY, PillW, PillH, 4.f, 2.f, 4.f, 2.f, ActionCol, bHover ? 1.4f : 1.1f);
+			D.ChamferStroke(PillX, PillY, PillW, PillH, 4.f, 2.f, 4.f, 2.f, Gold, 1.3f);
+		}
+		else if (bOwnedCoreUpgrade)
+		{
+			const float UpgPulse = 0.65f + 0.35f * FMath::Sin((float)Now() * 6.f);
+			D.L = BaseL + 1;
+			D.Chamfer(PillX, PillY, PillW, PillH, 4.f, 2.f, 4.f, 2.f,
+				bCan ? (bHover ? Gold : WithA(Gold, 0.34f + 0.14f * UpgPulse)) : Hex(TEXT("1C1405"), 0.88f));
+			D.L = BaseL + 2;
+			D.ChamferStroke(PillX, PillY, PillW, PillH, 4.f, 2.f, 4.f, 2.f,
+				bCan ? Lerp(Gold, White, bHover ? 0.6f : 0.25f * UpgPulse) : Hex(TEXT("92400E"), 0.8f), bCan ? 1.5f : 1.f);
+		}
+		else if (bCan)
+		{
+			D.L = BaseL + 1;
+			D.Chamfer(PillX, PillY, PillW, PillH, 4.f, 2.f, 4.f, 2.f, bHover ? PillCol : WithA(PillCol, 0.24f));
+			D.L = BaseL + 2;
+			D.ChamferStroke(PillX, PillY, PillW, PillH, 4.f, 2.f, 4.f, 2.f, PillCol, bHover ? 1.4f : 1.1f);
 		}
 		else if (!Block.IsEmpty())
 		{
@@ -708,92 +912,93 @@ void AKWHUD::PaintShop(FKWDraw& D)
 			D.ChamferStroke(PillX, PillY, PillW, PillH, 4.f, 2.f, 4.f, 2.f, bSecretBlk ? Hex(TEXT("A855F7"), 0.72f) : Hex(TEXT("2C4A63"), 0.65f), 0.9f);
 		}
 
-		// Middle text area (Item Name + Tier badge, compact stats/active line, compact recipe/upgrade tag)
+		// Middle text area (Item Name + Tier/Core badge, live stats line, recipe / Core upgrade meta line)
 		const float TextX = R.Min.X + IconS + 14.f;
-		const float TextMaxW = FMath::Max(120.f, (PillX - 10.f) - TextX);
-		const FSlateFontInfo NameF = Font(TEXT("Black"), bTwoCol ? 8.6f : 9.8f);
-		const FSlateFontInfo BadgeF = Font(TEXT("Black"), 5.8f);
-		const FString TierBadgeTxt = Def.Tier >= 4 ? TEXT("T4 SECRET")
-			: (Def.Tier >= 3 ? TEXT("T3")
-				: (Def.Tier == 2 ? TEXT("T2")
-					: (Def.Tier == 1 ? TEXT("T1") : TEXT("USE"))));
-		const FLinearColor TierBadgeCol = Def.Tier >= 4 ? Hex(TEXT("A855F7"))
-			: (Def.Tier >= 3 ? Hex(TEXT("E879F9"))
-				: (Def.Tier == 2 ? Gold
-					: (Def.Tier == 1 ? Hex(TEXT("38BDF8")) : Emerald)));
+		const float TopRightReserve = CostW + 28.f;
+		const float TitleAreaW = FMath::Max(110.f, (R.Max.X - TopRightReserve - 8.f) - TextX);
+		const float LowerAreaW = FMath::Max(110.f, (PillX - 8.f) - TextX);
+		const FSlateFontInfo NameF = Font(TEXT("Black"), bTwoCol ? 8.5f : 9.8f);
+		const FSlateFontInfo BadgeF = Font(TEXT("Black"), 5.7f);
+		const FString TierBadgeTxt = bSecret ? TEXT("SECRET")
+			: (bCore ? (OwnedCoreSlot != INDEX_NONE ? FString::Printf(TEXT("CORE %d/%d"), CoreLvl, CoreMaxLvl) : TEXT("CORE 1-5"))
+				: UKWItemData::GetTierLabel(Def));
 		const float BadgeW = D.Measure(TierBadgeTxt, BadgeF).X + 10.f;
-		const FString DisplayNameStr = FitShopLine(Def.DisplayName.ToString(), NameF, FMath::Max(60.f, TextMaxW - BadgeW - 8.f));
+		const FString DisplayNameStr = FitShopLine(Def.DisplayName.ToString(), NameF, FMath::Max(55.f, TitleAreaW - BadgeW - 8.f));
 		const float NameW = D.Measure(DisplayNameStr, NameF).X;
 		const float BadgeX = TextX + NameW + 6.f;
 		const float BadgeY = R.Min.Y + 4.f;
 		D.L = BaseL + 1;
-		D.Chamfer(BadgeX, BadgeY, BadgeW, 13.f, 3.f, 1.f, 3.f, 1.f, WithA(TierBadgeCol, 0.24f));
+		D.Chamfer(BadgeX, BadgeY, BadgeW, 13.f, 3.f, 1.f, 3.f, 1.f, WithA(TierAccentCol, 0.24f));
 		D.L = BaseL + 2;
-		D.ChamferStroke(BadgeX, BadgeY, BadgeW, 13.f, 3.f, 1.f, 3.f, 1.f, WithA(TierBadgeCol, 0.85f), 0.9f);
+		D.ChamferStroke(BadgeX, BadgeY, BadgeW, 13.f, 3.f, 1.f, 3.f, 1.f, WithA(TierAccentCol, 0.85f), 0.9f);
 
 		D.L = BaseL + 3;
 		if (!GetItemIcon(Def.Id))
 		{
 			D.TextV(Def.Symbol, Ix + IconS * 0.5f, Iy + IconS * 0.5f, Font(TEXT("Black"), 8.5f, 1.f), White, EAlign::Center);
 		}
-		const FLinearColor TitleCol = Def.Tier >= 4 ? Hex(TEXT("F0ABFC")) : (Def.Tier >= 3 ? Hex(TEXT("F0ABFC")) : (Def.Tier == 2 ? Hex(TEXT("FFE27A")) : White));
+		const FLinearColor TitleCol = bSecret ? Hex(TEXT("F0ABFC"))
+			: (bCore ? Hex(TEXT("FFE27A"))
+				: (Def.Tier >= 6 ? Hex(TEXT("FF9EB5"))
+					: (Def.Tier == 5 ? Hex(TEXT("7EF4FF"))
+						: (Def.Tier == 4 ? Hex(TEXT("FDBA74"))
+							: (Def.Tier == 3 ? Hex(TEXT("F0ABFC"))
+								: (Def.Tier == 2 ? Hex(TEXT("FFE27A")) : White))))));
 		D.Text(DisplayNameStr, TextX, R.Min.Y + 3.f, NameF, TitleCol);
-		D.TextV(TierBadgeTxt, BadgeX + BadgeW * 0.5f, BadgeY + 6.5f, BadgeF, TierBadgeCol, EAlign::Center);
+		D.TextV(TierBadgeTxt, BadgeX + BadgeW * 0.5f, BadgeY + 6.5f, BadgeF, TierAccentCol, EAlign::Center);
 
-		// Compact line 2: primary stats or compact active ability tag (full description lives in hover tooltip)
-		const FString Stats = KWItemStatLine(Def.Stats);
+		// Compact line 2: live level-scaled stats or active ability tag
+		const int32 StatPreviewLvl = FMath::Max(1, CoreLvl);
+		const FString Stats = KWItemStatLine(Def.GetStatsAtLevel(StatPreviewLvl));
+		const float ScoreSpd = Def.GetScoreSpeedBonusAtLevel(StatPreviewLvl);
 		FString SubLine;
 		if (!Stats.IsEmpty())
 		{
 			SubLine = Stats;
+			if (ScoreSpd > 0.001f)
+			{
+				SubLine += FString::Printf(TEXT("  +%d%% SCORE"), FMath::RoundToInt(ScoreSpd * 100.f));
+			}
 			if (!Def.ActiveId.IsNone())
 			{
-				SubLine += FString::Printf(TEXT("  \u00B7  Active (%.0fs)"), Def.ActiveCooldown);
+				SubLine += FString::Printf(TEXT("  \u00B7  Active (%.0fs)"), Def.GetActiveCooldownAtLevel(StatPreviewLvl));
 			}
 		}
 		else if (Def.ActiveId == TEXT("blink"))
 		{
-			SubLine = FString::Printf(TEXT("ACTIVE  \u00B7  Blink Teleport (%.0fs CD)"), Def.ActiveCooldown);
+			SubLine = FString::Printf(TEXT("ACTIVE  \u00B7  Blink Teleport (%.1fs CD)"), Def.GetActiveCooldownAtLevel(StatPreviewLvl));
 		}
-		else if (Def.ActiveId == TEXT("heal_potion"))
-		{
-			SubLine = TEXT("ACTIVE  \u00B7  Health Restoration");
-		}
-		else if (Def.ActiveId == TEXT("mana_drink"))
-		{
-			SubLine = TEXT("ACTIVE  \u00B7  Mana Restoration");
-		}
-		else if (Def.ActiveId == TEXT("overclock"))
-		{
-			SubLine = FString::Printf(TEXT("ACTIVE  \u00B7  Overclock Boost (%.0fs CD)"), Def.ActiveCooldown);
-		}
-		else if (Def.ActiveId == TEXT("town_portal"))
-		{
-			SubLine = FString::Printf(TEXT("ACTIVE  \u00B7  Base Teleport (%.0fs CD)"), Def.ActiveCooldown);
-		}
-		else if (Def.ActiveId == TEXT("place_ward"))
-		{
-			SubLine = TEXT("ACTIVE  \u00B7  Deploy Vision Ward");
-		}
-		else if (Def.Charges > 0)
-		{
-			SubLine = FString::Printf(TEXT("SUPPLY  \u00B7  %d %s"), Def.Charges, Def.Charges == 1 ? TEXT("Charge") : TEXT("Charges"));
-		}
-		else
-		{
-			SubLine = TEXT("Hover for full item specs");
-		}
-		const FSlateFontInfo SubF = Font(TEXT("Medium"), bTwoCol ? 6.6f : 7.4f);
-		D.Text(FitShopLine(SubLine, SubF, TextMaxW), TextX, R.Min.Y + 20.f, SubF, Hex(TEXT("9AD7FF")));
+		else if (Def.ActiveId == TEXT("heal_potion")) { SubLine = TEXT("ACTIVE  \u00B7  Health Restoration"); }
+		else if (Def.ActiveId == TEXT("mana_drink")) { SubLine = TEXT("ACTIVE  \u00B7  Mana Restoration"); }
+		else if (Def.ActiveId == TEXT("overclock")) { SubLine = FString::Printf(TEXT("ACTIVE  \u00B7  Overclock Boost (%.0fs CD)"), Def.ActiveCooldown); }
+		else if (Def.ActiveId == TEXT("town_portal")) { SubLine = FString::Printf(TEXT("ACTIVE  \u00B7  Base Teleport (%.0fs CD)"), Def.ActiveCooldown); }
+		else if (Def.ActiveId == TEXT("place_ward")) { SubLine = TEXT("ACTIVE  \u00B7  Deploy Vision Ward"); }
+		else if (Def.Charges > 0) { SubLine = FString::Printf(TEXT("SUPPLY  \u00B7  %d %s"), Def.Charges, Def.Charges == 1 ? TEXT("Charge") : TEXT("Charges")); }
+		else { SubLine = TEXT("Hover for full item specs"); }
+		const FSlateFontInfo SubF = Font(TEXT("Medium"), bTwoCol ? 6.5f : 7.4f);
+		D.Text(FitShopLine(SubLine, SubF, LowerAreaW), TextX, R.Min.Y + 20.f, SubF, Hex(TEXT("9AD7FF")));
 
-		// Compact line 3: concise recipe progress / upgrade count / secret shop tag
-		const FSlateFontInfo MetaF = Font(TEXT("Bold"), 6.2f);
-		if (Def.Tier >= 4)
+		// Compact line 3: Core Lv progression / recipe progress / secret shop tag
+		const FSlateFontInfo MetaF = Font(TEXT("Bold"), 6.1f);
+		if (bOwnedCoreMaxed)
+		{
+			D.Text(FitShopLine(TEXT("CORE MAXED (LV 5/5)  \u00B7  Full upgrade power active"), MetaF, LowerAreaW), TextX, R.Min.Y + 36.f, MetaF, Emerald);
+		}
+		else if (bOwnedCoreUpgrade)
+		{
+			const FString CoreLine = FString::Printf(TEXT("OWNED LV %d/%d  \u00B7  Click to upgrade (+35%% stats)"), CoreLvl, CoreMaxLvl);
+			D.Text(FitShopLine(CoreLine, MetaF, LowerAreaW), TextX, R.Min.Y + 36.f, MetaF, Gold);
+		}
+		else if (bCore)
+		{
+			D.Text(FitShopLine(TEXT("UPGRADEABLE CORE  \u00B7  Lv.1 \u2192 Lv.5 in-slot upgrades!"), MetaF, LowerAreaW), TextX, R.Min.Y + 36.f, MetaF, Hex(TEXT("FDE68A")));
+		}
+		else if (bSecret)
 		{
 			const FString SecretLine = bInSecretShop
-				? TEXT("BLACK-MARKET T4  \u00B7  Hover for full specs")
+				? TEXT("BLACK-MARKET SECRET  \u00B7  Unlocked right now!")
 				: TEXT("SECRET SHOP ONLY  \u00B7  Jungle Alcove");
-			D.Text(FitShopLine(SecretLine, MetaF, TextMaxW), TextX, R.Min.Y + 36.f, MetaF, bInSecretShop ? SecretNeon : Hex(TEXT("C084FC")));
+			D.Text(FitShopLine(SecretLine, MetaF, LowerAreaW), TextX, R.Min.Y + 36.f, MetaF, bInSecretShop ? SecretNeon : Hex(TEXT("C084FC")));
 		}
 		else if (Def.IsFusion())
 		{
@@ -805,11 +1010,11 @@ void AKWHUD::PaintShop(FKWDraw& D)
 					++OwnedParts;
 				}
 			}
-			const TCHAR* RecipePrefix = Def.Tier >= 3 ? TEXT("T3 UPGRADE") : TEXT("T2 RECIPE");
+			const FString RecipePrefix = FString::Printf(TEXT("%s RECIPE"), *UKWItemData::GetTierLabel(Def));
 			const FString RecipeTag = (OwnedParts > 0 && bHasDiscount)
-				? FString::Printf(TEXT("%s  \u00B7  %d/%d parts owned (-%s g)"), RecipePrefix, OwnedParts, Def.Components.Num(), *FormatNum((float)(Def.Cost - Cost)))
-				: FString::Printf(TEXT("%s  \u00B7  %d parts + %s g fee"), RecipePrefix, Def.Components.Num(), *FormatNum((float)Def.RecipeFee));
-			D.Text(FitShopLine(RecipeTag, MetaF, TextMaxW), TextX, R.Min.Y + 36.f, MetaF, bHasDiscount ? Emerald : Hex(TEXT("8FB3CC")));
+				? FString::Printf(TEXT("%s  \u00B7  %d/%d owned (-%sg)"), *RecipePrefix, OwnedParts, Def.Components.Num(), *FormatNum((float)(Def.Cost - Cost)))
+				: FString::Printf(TEXT("%s  \u00B7  %d parts + %sg"), *RecipePrefix, Def.Components.Num(), *FormatNum((float)Def.RecipeFee));
+			D.Text(FitShopLine(RecipeTag, MetaF, LowerAreaW), TextX, R.Min.Y + 36.f, MetaF, bHasDiscount ? Emerald : Hex(TEXT("8FB3CC")));
 		}
 		else if (Def.Tier == 1)
 		{
@@ -824,33 +1029,52 @@ void AKWHUD::PaintShop(FKWDraw& D)
 			if (UsedIn.Num() > 0)
 			{
 				const FString Hint = UsedIn.Num() == 1
-					? FString::Printf(TEXT("Upgrades -> %s"), *UsedIn[0])
-					: FString::Printf(TEXT("Upgrades -> %s (+%d)"), *UsedIn[0], UsedIn.Num() - 1);
-				D.Text(FitShopLine(Hint, MetaF, TextMaxW), TextX, R.Min.Y + 36.f, MetaF, Hex(TEXT("7CA3BD")));
+					? FString::Printf(TEXT("Upgrades \u2192 %s"), *UsedIn[0])
+					: FString::Printf(TEXT("Upgrades \u2192 %s (+%d)"), *UsedIn[0], UsedIn.Num() - 1);
+				D.Text(FitShopLine(Hint, MetaF, LowerAreaW), TextX, R.Min.Y + 36.f, MetaF, Hex(TEXT("7CA3BD")));
 			}
 		}
 		else if (Def.Charges > 0)
 		{
 			const FString ChargeTag = FString::Printf(TEXT("CONSUMABLE  \u00B7  %d %s"), Def.Charges, Def.Charges == 1 ? TEXT("charge") : TEXT("charges"));
-			D.Text(FitShopLine(ChargeTag, MetaF, TextMaxW), TextX, R.Min.Y + 36.f, MetaF, Hex(TEXT("7CF0C5")));
+			D.Text(FitShopLine(ChargeTag, MetaF, LowerAreaW), TextX, R.Min.Y + 36.f, MetaF, Hex(TEXT("7CF0C5")));
 		}
 
 		// Right-side cost & pill text
-		D.TextV(CostStr, R.Max.X - 10.f, R.Min.Y + 13.f, CostF, bAfford ? (bHasDiscount ? Cyan : Gold) : Hex(TEXT("FF6B78")), EAlign::Right);
-		if (!bCan && !Block.IsEmpty())
+		D.TextV(CostStr, R.Max.X - 10.f, R.Min.Y + 12.f, CostF, bOwnedCoreMaxed ? Gold : (bAfford ? (bHasDiscount ? Cyan : Gold) : Hex(TEXT("FF6B78"))), EAlign::Right);
+		if (!PillText.IsEmpty())
 		{
-			const FString ShortBlock = bSecretBlk ? TEXT("SECRET SHOP")
-				: Block.ToString().Contains(TEXT("range")) ? TEXT("BASE ONLY")
-				: Block.ToString().Contains(TEXT("gold")) ? TEXT("NEED GOLD")
-				: Block.ToString().Contains(TEXT("full")) ? TEXT("BAG FULL") : TEXT("LOCKED");
-			D.TextV(ShortBlock, PillX + PillW * 0.5f, PillY + PillH * 0.5f, Font(TEXT("Black"), 6.2f),
-				bSecretBlk ? Hex(TEXT("D8B4FE")) : Hex(TEXT("FF8A8D")), EAlign::Center);
+			const FSlateFontInfo PillF = Font(TEXT("Black"), bOwnedCoreUpgrade ? 6.1f : (bCan ? 6.8f : 6.2f));
+			const FLinearColor PillTxtC = bOwnedCoreMaxed ? Gold
+				: (bOwnedCoreUpgrade ? (bCan ? (bHover ? Ink : Hex(TEXT("FFF3B0"))) : Hex(TEXT("F59E0B")))
+					: (bCan ? (bHover ? Ink : White) : (bSecretBlk ? Hex(TEXT("D8B4FE")) : Hex(TEXT("FF8A8D")))));
+			D.TextV(PillText, PillX + PillW * 0.5f, PillY + PillH * 0.5f, PillF, PillTxtC, EAlign::Center);
 		}
-		else if (bCan)
-		{
-			const TCHAR* Cta = bHasDiscount ? TEXT("UPGRADE") : (Def.IsFusion() ? TEXT("BUILD") : TEXT("BUY"));
-			D.TextV(Cta, PillX + PillW * 0.5f, PillY + PillH * 0.5f, Font(TEXT("Black"), 6.8f), bHover ? Ink : White, EAlign::Center);
-		}
+	}
+
+	// Scrollbar & clickable Up/Down buttons when current tab has > 6 rows (e.g. ALL, T1)
+	if (bShowScroll)
+	{
+		const float Sx = X + W - 18.f - 16.f;
+		const float Sy = GridTop;
+		const float Sh = CatalogH - 4.f;
+		const float BtnH = 18.f;
+		ShopScrollUpRect = FBox2f(FVector2f(Sx, Sy), FVector2f(Sx + 16.f, Sy + BtnH));
+		ShopScrollDownRect = FBox2f(FVector2f(Sx, Sy + Sh - BtnH), FVector2f(Sx + 16.f, Sy + Sh));
+		const bool bUpHov = ShopScrollUpRect.IsInside(MouseRef);
+		const bool bDnHov = ShopScrollDownRect.IsInside(MouseRef);
+		D.L = BaseL + 1;
+		D.Rect(Sx + 4.f, Sy + BtnH + 2.f, 8.f, FMath::Max(12.f, Sh - BtnH * 2.f - 4.f), Hex(TEXT("061420"), 0.85f));
+		const float TrackH = FMath::Max(16.f, Sh - BtnH * 2.f - 6.f);
+		const float ThumbH = FMath::Max(22.f, TrackH * ((float)MaxVisibleRows / (float)FMath::Max(1, TotalGridRows)));
+		const float ThumbFrac = ShopMaxScrollRow > 0 ? ((float)ShopScrollRow / (float)ShopMaxScrollRow) : 0.f;
+		const float ThumbY = Sy + BtnH + 3.f + ThumbFrac * (TrackH - ThumbH);
+		D.Chamfer(Sx + 3.f, ThumbY, 10.f, ThumbH, 3.f, 3.f, 3.f, 3.f, WithA(TabCols[ShopTab], 0.82f));
+		D.Chamfer(ShopScrollUpRect.Min.X, ShopScrollUpRect.Min.Y, 16.f, BtnH, 3.f, 3.f, 3.f, 3.f, bUpHov ? TabCols[ShopTab] : Hex(TEXT("0E2A40")));
+		D.Chamfer(ShopScrollDownRect.Min.X, ShopScrollDownRect.Min.Y, 16.f, BtnH, 3.f, 3.f, 3.f, 3.f, bDnHov ? TabCols[ShopTab] : Hex(TEXT("0E2A40")));
+		D.L = BaseL + 2;
+		D.TextV(TEXT("\u25B2"), ShopScrollUpRect.GetCenter().X, ShopScrollUpRect.GetCenter().Y, Font(TEXT("Black"), 6.5f), bUpHov ? Ink : Light, EAlign::Center);
+		D.TextV(TEXT("\u25BC"), ShopScrollDownRect.GetCenter().X, ShopScrollDownRect.GetCenter().Y, Font(TEXT("Black"), 6.5f), bDnHov ? Ink : Light, EAlign::Center);
 	}
 
 	// ---- YOUR INVENTORY: SELL OWNED ITEMS (70% REFUND) ----
@@ -865,7 +1089,8 @@ void AKWHUD::PaintShop(FKWDraw& D)
 		X + 154.f, SellY + 10.f, Font(TEXT("Bold"), 7.5f), bDeadShop ? Cyan : (bRange ? Hex(TEXT("7CF0C5")) : Hex(TEXT("FF8A8D"))));
 
 	const float SlotGap = 8.f;
-	const float SlotW = (InnerW - SlotGap * 5.f) / 6.f;
+	const float RigStripW = W - 36.f;
+	const float SlotW = (RigStripW - SlotGap * 5.f) / 6.f;
 	const float SlotH = 68.f;
 	const float SlotY = SellY + 30.f;
 	const FKWItemDef* HoveredRigDef = nullptr;
@@ -907,7 +1132,19 @@ void AKWHUD::PaintShop(FKWDraw& D)
 				D.Chamfer(Ix, Iy, Is, Is, 5.f, 2.f, 5.f, 2.f, Lerp(Def->Color, Navy, 0.45f));
 			}
 			D.L = BaseL + 1;
-			D.ChamferStroke(Ix, Iy, Is, Is, 5.f, 2.f, 5.f, 2.f, WithA(Def->Color, 0.9f), 1.1f);
+			const int32 RigSlotLvl = Items ? Items->GetSlotLevel(I) : 0;
+			const int32 RigSlotMax = Items ? Items->GetSlotMaxLevel(I) : 1;
+			D.ChamferStroke(Ix, Iy, Is, Is, 5.f, 2.f, 5.f, 2.f, RigSlotMax > 1 ? Gold : WithA(Def->Color, 0.9f), RigSlotMax > 1 ? 1.4f : 1.1f);
+			if (RigSlotLvl > 0 && RigSlotMax > 1)
+			{
+				D.Chamfer(Ix + Is - 20.f, Iy, 20.f, 10.f, 2.f, 0.f, 2.f, 0.f, Gold);
+				const float PipG = 1.5f;
+				const float PipW = (Is - 4.f - PipG * (RigSlotMax - 1)) / (float)RigSlotMax;
+				for (int32 P = 0; P < RigSlotMax; ++P)
+				{
+					D.Rect(Ix + 2.f + P * (PipW + PipG), Iy + Is + 2.5f, PipW, 3.f, P < RigSlotLvl ? Gold : Hex(TEXT("1E293B")));
+				}
+			}
 			// Sell pill button inside right half of card
 			const float PillX = Ix + Is + 6.f, PillW = SlotW - (Is + 19.f);
 			D.Chamfer(PillX, SlotY + 38.f, PillW, 21.f, 4.f, 2.f, 4.f, 2.f,
@@ -916,6 +1153,10 @@ void AKWHUD::PaintShop(FKWDraw& D)
 			if (!GetItemIcon(Def->Id))
 			{
 				D.TextV(Def->Symbol, Ix + Is * 0.5f, Iy + Is * 0.5f, Font(TEXT("Black"), 8.f), White, EAlign::Center);
+			}
+			if (RigSlotLvl > 0 && RigSlotMax > 1)
+			{
+				D.TextV(FString::Printf(TEXT("L%d"), RigSlotLvl), Ix + Is - 10.f, Iy + 5.f, Font(TEXT("Black"), 5.5f), Ink, EAlign::Center);
 			}
 			const int32 Ch = Items ? Items->GetSlotCharges(I) : 0;
 			if (Ch > 0)
@@ -994,8 +1235,10 @@ void AKWHUD::PaintEndScreen(FKWDraw& D)
 	const FString Reason = !EndReason.IsEmpty() ? EndReason : (GS ? GS->GetEndReason() : FString());
 	if (GS)
 	{
-		D.Text(FString::Printf(TEXT("%s   \u00B7   RED %d  :  %d BLUE   \u00B7   %s"), *Reason.ToUpper(), GS->GetTeamScore(KWTeam::Red), GS->GetTeamScore(KWTeam::Blue), *FormatClock(GS->GetMatchTime())),
-			Cx, 240.f, Font(TEXT("Bold"), 11.f), WithA(Light, A), EAlign::Center);
+		const FString ScoreLine = GS->IsUniteMode()
+			? FString::Printf(TEXT("%s   \u00B7   RED %d PTS  :  %d PTS BLUE   \u00B7   %s"), *Reason.ToUpper(), GS->GetUniteScore(KWTeam::Red), GS->GetUniteScore(KWTeam::Blue), *FormatClock(GS->GetMatchTime()))
+			: FString::Printf(TEXT("%s   \u00B7   RED %d  :  %d BLUE   \u00B7   %s"), *Reason.ToUpper(), GS->GetTeamScore(KWTeam::Red), GS->GetTeamScore(KWTeam::Blue), *FormatClock(GS->GetMatchTime()));
+		D.Text(ScoreLine, Cx, 240.f, Font(TEXT("Bold"), 11.f), WithA(Light, A), EAlign::Center);
 	}
 	if (!GS)
 	{

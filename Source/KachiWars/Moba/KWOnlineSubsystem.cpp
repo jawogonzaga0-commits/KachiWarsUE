@@ -858,6 +858,10 @@ namespace
 		{
 			return TEXT("/Game/KachiWars/Maps/L_Arena_Skybridge");
 		}
+		if (Clean.Contains(TEXT("Tropical"), ESearchCase::IgnoreCase) || Clean.Contains(TEXT("Unite"), ESearchCase::IgnoreCase))
+		{
+			return TEXT("/Game/KachiWars/Maps/L_Arena_Tropical");
+		}
 		return FString::Printf(TEXT("/Game/KachiWars/Maps/%s"), *Clean);
 	}
 

@@ -5,6 +5,8 @@
 #include "KWPublicApi.h"
 #include "KWFogOfWar.h"
 #include "KWTeleportPad.h"
+#include "KWGoalZone.h"
+#include "KWEnergyOrb.h"
 
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
@@ -22,10 +24,18 @@ void AKWHUD::GatherArena()
 	FKWArenaMarkers M;
 	M.Gather(GetWorld());
 	const FString LvlName = UGameplayStatics::GetCurrentLevelName(this, true);
+	const AKWGameState* GSGather = GetKWGameState();
 	bIsThreeLaneMap = M.Points.Contains(TEXT("KW.Map.ThreeLane")) || LvlName.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase);
-	bIsSkybridgeMap = !bIsThreeLaneMap && (M.Points.Contains(TEXT("KW.Map.Skybridge")) || LvlName.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase));
+	bIsTropicalMap = !bIsThreeLaneMap && (M.Points.Contains(TEXT("KW.Map.Tropical")) || M.Points.Contains(TEXT("KW.Goal.Red.Top1"))
+		|| LvlName.Contains(TEXT("Tropical"), ESearchCase::IgnoreCase) || (GSGather && GSGather->IsUniteMode()));
+	bIsSkybridgeMap = !bIsThreeLaneMap && !bIsTropicalMap && (M.Points.Contains(TEXT("KW.Map.Skybridge")) || LvlName.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase));
 	FVector Min = FVector::ZeroVector, Max = FVector::ZeroVector;
-	if (bIsSkybridgeMap)
+	if (bIsTropicalMap)
+	{
+		// Exact ±76 m × ±55.27 m keeps 1:1 isotropic aspect inside the 308×224 minimap so the 140 m × 84 m Tropical Coastal Island Oval sits cleanly framed by turquoise ocean!
+		ArenaBounds = FBox2D(FVector2D(-7600.0, -5527.0), FVector2D(7600.0, 5527.0));
+	}
+	else if (bIsSkybridgeMap)
 	{
 		// Exact ±70 m × ±50.9 m keeps 1:1 isotropic aspect inside the 308×224 minimap so the 132 m × 24 m floating skybridge runs sleekly across the sky-cloud backdrop!
 		ArenaBounds = FBox2D(FVector2D(-7000.0, -5090.0), FVector2D(7000.0, 5090.0));
@@ -118,16 +128,202 @@ FVector AKWHUD::MinimapToWorld(FVector2f P) const
 
 void AKWHUD::PaintMinimap(FKWDraw& D)
 {
+	const AKWGameState* GS = GetKWGameState();
+	const bool bTropicalNow = bIsTropicalMap || (GS && GS->IsUniteMode());
+	if (bTropicalNow && !bIsTropicalMap)
+	{
+		bIsTropicalMap = true;
+		ArenaBounds = FBox2D(FVector2D(-7600.0, -5527.0), FVector2D(7600.0, 5527.0));
+	}
 	const int32 BaseL = D.L;
 	const float MW = 308.f, MH = 224.f;
 	const float PW = MW + 20.f, PH = MH + 40.f;
 	const float PX = 12.f, PY = D.Size.Y - PH - 10.f;
-	DrawPanel(D, PX, PY, PW, PH, 12.f, Cyan, false);
+	DrawPanel(D, PX, PY, PW, PH, 12.f, bTropicalNow ? Gold : Cyan, false);
 	MinimapRect = FBox2f(FVector2f(PX + 10.f, PY + 30.f), FVector2f(PX + 10.f + MW, PY + 30.f + MH));
 	auto M = [&](float Xm, float Ym) { return WorldToMinimap(FVector(Xm * 100.f, Ym * 100.f, 0.f)); };
 
-	// ---- deck outline (3-Lane Cyber Rift, Skybridge ARAM, OR Classic Coliseum) ----
-	if (bIsThreeLaneMap)
+	// ---- deck outline (Tropical Unite Island Oval, 3-Lane Cyber Rift, Skybridge ARAM, OR Classic Coliseum) ----
+	if (bTropicalNow)
+	{
+		const float MinX = MinimapRect.Min.X, MinY = MinimapRect.Min.Y;
+		auto MakeOval = [&](float Cx, float Cy, float Rx, float Ry, int32 N, TArray<FVector2f, TInlineAllocator<48>>& Out)
+		{
+			Out.Reset();
+			for (int32 I = 0; I < N; ++I)
+			{
+				const float Ang = (2.f * PI * I) / (float)N;
+				Out.Add(M(Cx + FMath::Cos(Ang) * Rx, Cy + FMath::Sin(Ang) * Ry));
+			}
+		};
+		auto MakeHalfOval = [&](float Rx, float Ry, bool bRightHalf, int32 Steps, TArray<FVector2f, TInlineAllocator<32>>& Out)
+		{
+			Out.Reset();
+			const float A0 = bRightHalf ? (-PI * 0.5f) : (PI * 0.5f);
+			const float A1 = bRightHalf ? (PI * 0.5f) : (PI * 1.5f);
+			for (int32 I = 0; I <= Steps; ++I)
+			{
+				const float Ang = FMath::Lerp(A0, A1, (float)I / (float)Steps);
+				Out.Add(M(FMath::Cos(Ang) * Rx, FMath::Sin(Ang) * Ry));
+			}
+		};
+
+		// 1) Turquoise tropical ocean border + shallow reef lagoon + warm South Beach cove
+		D.RectGradV(MinX, MinY, MW, MH * 0.55f, Hex(TEXT("074E6B")), Hex(TEXT("0D7D99")));
+		D.RectGradV(MinX, MinY + MH * 0.55f, MW, MH * 0.45f, Hex(TEXT("0D7D99")), Hex(TEXT("085874")));
+		// Gentle coastal wave shimmer accents
+		for (int32 WIdx = 0; WIdx < 4; ++WIdx)
+		{
+			const float Wy = (WIdx < 2) ? (-46.5f - WIdx * 4.0f) : (46.0f + (WIdx - 2) * 3.8f);
+			D.Line(M(-66.f, Wy), M(-24.f, Wy), Hex(TEXT("67E8F9"), 0.16f), 1.0f);
+			D.Line(M(24.f, Wy), M(66.f, Wy), Hex(TEXT("67E8F9"), 0.16f), 1.0f);
+		}
+		// South beach cove golden sandbar along bottom (+Y)
+		{
+			TArray<FVector2f, TInlineAllocator<48>> BeachPts;
+			for (int32 I = 0; I <= 14; ++I)
+			{
+				const float Frac = (float)I / 14.f;
+				const float Ang = FMath::Lerp(PI * 0.15f, PI * 0.85f, Frac);
+				BeachPts.Add(M(FMath::Cos(Ang) * 44.f, 22.f + FMath::Sin(Ang) * 28.f));
+			}
+			D.Poly(BeachPts.GetData(), BeachPts.Num(), Hex(TEXT("E6C78A"), 0.52f), true);
+		}
+		// Shallow turquoise lagoon halo around island
+		TArray<FVector2f, TInlineAllocator<48>> OvalPts;
+		MakeOval(0.f, 0.f, 73.2f, 45.2f, 40, OvalPts);
+		D.Poly(OvalPts.GetData(), OvalPts.Num(), Hex(TEXT("22D3EE"), 0.28f), true);
+
+		// 2) Crisp silver-white stadium outer rim (Rx=70 m, Ry=42 m)
+		MakeOval(0.f, 0.f, 70.0f, 42.0f, 40, OvalPts);
+		D.Poly(OvalPts.GetData(), OvalPts.Num(), Hex(TEXT("CBD5E1"), 0.96f), true);
+		D.Stroke(OvalPts.GetData(), OvalPts.Num(), true, Hex(TEXT("F8FAFC"), 0.90f), 1.6f);
+
+		// 3) Split Curved Lanes — Cool Blue-Purple Left (X<=0) vs Warm Orange-Tan Right (X>=0)
+		TArray<FVector2f, TInlineAllocator<32>> HalfPts;
+		MakeHalfOval(64.5f, 38.2f, false, 20, HalfPts);
+		D.Poly(HalfPts.GetData(), HalfPts.Num(), Hex(TEXT("3B67B5"), 0.96f), false);
+		MakeHalfOval(64.5f, 38.2f, true, 20, HalfPts);
+		D.Poly(HalfPts.GetData(), HalfPts.Num(), Hex(TEXT("D47635"), 0.96f), false);
+
+		// Subtle inner lane road highlight band (centerline ~54 x 30.5 m)
+		MakeHalfOval(58.5f, 33.8f, false, 20, HalfPts);
+		D.Stroke(HalfPts.GetData(), HalfPts.Num(), false, Hex(TEXT("93C5FD"), 0.42f), 2.2f);
+		MakeHalfOval(58.5f, 33.8f, true, 20, HalfPts);
+		D.Stroke(HalfPts.GetData(), HalfPts.Num(), false, Hex(TEXT("FDBA74"), 0.42f), 2.2f);
+
+		// 4) Recessed Tropical Central Jungle Basin (Rx=47.0 m, Ry=24.2 m) — Emerald Left / Golden-Olive Right
+		MakeHalfOval(47.2f, 24.4f, false, 18, HalfPts);
+		D.Poly(HalfPts.GetData(), HalfPts.Num(), Hex(TEXT("135E4E"), 0.96f), false);
+		MakeHalfOval(47.2f, 24.4f, true, 18, HalfPts);
+		D.Poly(HalfPts.GetData(), HalfPts.Num(), Hex(TEXT("446B34"), 0.96f), false);
+		MakeOval(0.f, 0.f, 47.2f, 24.4f, 36, OvalPts);
+		D.Stroke(OvalPts.GetData(), OvalPts.Num(), true, Hex(TEXT("0B2433"), 0.72f), 1.3f);
+
+		// Central dividing meridian & mid jungle cross-trails
+		D.Line(M(0.f, -38.2f), M(0.f, 38.2f), Hex(TEXT("E2E8F0"), 0.34f), 1.0f);
+		D.Line(M(-46.f, 0.f), M(46.f, 0.f), Hex(TEXT("A7F3D0"), 0.16f), 1.8f);
+
+		// 5) 4 Raised Turquoise Water Platforms at (±20.0, ±11.2) m
+		static const FVector2f WaterPlats[4] = {
+			{ -20.0f, -11.2f }, { 20.0f, -11.2f }, { -20.0f, 11.2f }, { 20.0f, 11.2f }
+		};
+		for (const FVector2f& WP : WaterPlats)
+		{
+			const FVector2f PA = M(WP.X - 4.4f, WP.Y - 2.6f), PB = M(WP.X + 4.4f, WP.Y + 2.6f);
+			D.Chamfer(PA.X, PA.Y, PB.X - PA.X, PB.Y - PA.Y, 3.5f, 3.5f, 3.5f, 3.5f, Hex(TEXT("0EA5E9"), 0.76f));
+			D.ChamferStroke(PA.X, PA.Y, PB.X - PA.X, PB.Y - PA.Y, 3.5f, 3.5f, 3.5f, 3.5f, Hex(TEXT("7DD3FC"), 0.92f), 1.0f);
+		}
+
+		// 6) West (Red) & East (Blue) Team Base Domes (±56.5, 0) + Base Jump Pad rings
+		{
+			const FVector2f RedBase = M(-56.5f, 0.f);
+			const FVector2f BlueBase = M(56.5f, 0.f);
+			const float BaseR = FMath::Abs(M(-45.3f, 0.f).X - RedBase.X);
+			D.Disc(RedBase, BaseR, Hex(TEXT("7F1D1D"), 0.85f), 20);
+			D.Ring(RedBase, BaseR - 1.8f, BaseR, Hex(TEXT("FF5A5F"), 0.92f), 0.f, 2.f * PI, 20);
+			D.Disc(BlueBase, BaseR, Hex(TEXT("1E3A8A"), 0.85f), 20);
+			D.Ring(BlueBase, BaseR - 1.8f, BaseR, Hex(TEXT("38BDF8"), 0.92f), 0.f, 2.f * PI, 20);
+			// Jump Pad launch rings inside each team's base
+			const AKWArenaDirector* DirJP = GetArenaDirector();
+			const FVector RedPadW = DirJP ? DirJP->GetJumpPadLocationForTeam(KWTeam::Red) : FVector(-5150.f, 0.f, 0.f);
+			const FVector BluePadW = DirJP ? DirJP->GetJumpPadLocationForTeam(KWTeam::Blue) : FVector(5150.f, 0.f, 0.f);
+			const FVector2f RedPadP = RedPadW.IsNearlyZero() ? M(-51.5f, 0.f) : WorldToMinimap(RedPadW);
+			const FVector2f BluePadP = BluePadW.IsNearlyZero() ? M(51.5f, 0.f) : WorldToMinimap(BluePadW);
+			D.Ring(RedPadP, 2.4f, 4.0f, Gold, 0.f, 2.f * PI, 14);
+			D.Disc(RedPadP, 1.5f, White, 10);
+			D.Ring(BluePadP, 2.4f, 4.0f, Cyan, 0.f, 2.f * PI, 14);
+			D.Disc(BluePadP, 1.5f, White, 10);
+		}
+
+		// 7) 16 Emerald Tall Grass Stealth Zones (live Fow->GetGrassZones() with canonical 16-zone fallback)
+		{
+			const FLinearColor GrassFill = Hex(TEXT("10B981"), 0.88f);
+			const FLinearColor GrassRim = Hex(TEXT("6EE7B7"), 0.92f);
+			const AKWFogOfWarManager* FowG = AKWFogOfWarManager::Get(GetWorld());
+			if (FowG && FowG->GetGrassZones().Num() > 0)
+			{
+				for (const FKWStealthGrassZone& Z : FowG->GetGrassZones())
+				{
+					const float RxM = (Z.IsEllipse() ? Z.RadiusX : Z.RadiusCm) / 100.f;
+					const float RyM = (Z.IsEllipse() ? Z.RadiusY : Z.RadiusCm) / 100.f;
+					const float CxM = (float)Z.Center.X / 100.f;
+					const float CyM = (float)Z.Center.Y / 100.f;
+					const float HalfX = FMath::Clamp(RxM, 2.2f, 5.5f);
+					const float HalfY = FMath::Clamp(RyM, 1.8f, 4.2f);
+					const FVector2f GA = M(CxM - HalfX, CyM - HalfY), GB = M(CxM + HalfX, CyM + HalfY);
+					D.Chamfer(GA.X, GA.Y, GB.X - GA.X, GB.Y - GA.Y, 2.5f, 2.5f, 2.5f, 2.5f, GrassFill);
+					D.ChamferStroke(GA.X, GA.Y, GB.X - GA.X, GB.Y - GA.Y, 2.5f, 2.5f, 2.5f, 2.5f, GrassRim, 0.75f);
+				}
+			}
+			else
+			{
+				static const FVector2f GrassQuads[4] = {
+					{ 9.6f, 7.3f }, { 12.2f, 21.0f }, { 36.5f, 12.8f }, { 32.5f, 6.1f }
+				};
+				for (const FVector2f& Q : GrassQuads)
+				{
+					for (int32 Sx = -1; Sx <= 1; Sx += 2)
+					{
+						for (int32 Sy = -1; Sy <= 1; Sy += 2)
+						{
+							const FVector2f GA = M(Sx * Q.X - 3.0f, Sy * Q.Y - 2.0f);
+							const FVector2f GB = M(Sx * Q.X + 3.0f, Sy * Q.Y + 2.0f);
+							D.Chamfer(GA.X, GA.Y, GB.X - GA.X, GB.Y - GA.Y, 2.5f, 2.5f, 2.5f, 2.5f, GrassFill);
+							D.ChamferStroke(GA.X, GA.Y, GB.X - GA.X, GB.Y - GA.Y, 2.5f, 2.5f, 2.5f, 2.5f, GrassRim, 0.75f);
+						}
+					}
+				}
+			}
+		}
+
+		// 8) PC Worth Center Legendary Pit at (0, 0) (R = 9.2 m)
+		{
+			const FVector2f CenterP = M(0.f, 0.f);
+			const float PitR = FMath::Abs(M(9.2f, 0.f).X - CenterP.X);
+			D.Disc(CenterP, PitR, Hex(TEXT("0B1E32"), 0.94f), 24);
+			D.Ring(CenterP, PitR - 1.8f, PitR + 0.4f, Gold, 0.f, 2.f * PI, 24);
+			D.Ring(CenterP, PitR * 0.62f, PitR * 0.68f, WithA(Cyan, 0.65f), 0.f, 2.f * PI, 18);
+			if (BrandMark)
+			{
+				const float LogoW = 16.f;
+				const float LogoH = LogoW * 515.f / 576.f;
+				D.Image(BrandBrush, CenterP.X - LogoW * 0.5f, CenterP.Y - LogoH * 0.5f, LogoW, LogoH, FLinearColor(1.f, 1.f, 1.f, 0.88f));
+			}
+		}
+
+		// Subtle Top & Bot Objective Pit rings at (0, -27.5) and (0, +27.5)
+		{
+			const FVector2f TopPit = M(0.f, -27.5f), BotPit = M(0.f, 27.5f);
+			D.Disc(TopPit, 5.2f, Hex(TEXT("082238"), 0.78f), 14);
+			D.Ring(TopPit, 4.4f, 5.6f, Hex(TEXT("38BDF8"), 0.75f), 0.f, 2.f * PI, 14);
+			D.Disc(BotPit, 5.2f, Hex(TEXT("2A1708"), 0.78f), 14);
+			D.Ring(BotPit, 4.4f, 5.6f, Hex(TEXT("FB923C"), 0.75f), 0.f, 2.f * PI, 14);
+		}
+
+		D.ChamferStroke(MinX, MinY, MW, MH, 2.f, 2.f, 2.f, 2.f, Hex(TEXT("38BDF8"), 0.80f), 1.4f);
+	}
+	else if (bIsThreeLaneMap)
 	{
 		const float Hx = (float)ArenaBounds.Max.X / 100.f, Hy = (float)ArenaBounds.Max.Y / 100.f;
 		D.RectGradV(MinimapRect.Min.X, MinimapRect.Min.Y, MW, MH, Hex(TEXT("0B2338")), Hex(TEXT("071726")));
@@ -503,13 +699,13 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 		switch (Mk.Type)
 		{
 		case 1: if (!bHasLocalCamps) { D.Ring(P, 2.6f, 4.2f, Mk.Color); } break;         // camp (static fallback / LAN client)
-		case 2: D.Ring(P, 5.f, 7.f, Mk.Color); D.Disc(P, 2.5f, Mk.Color); break;         // boss pit
+		case 2: if (!bTropicalNow) { D.Ring(P, 5.f, 7.f, Mk.Color); D.Disc(P, 2.5f, Mk.Color); } break; // boss pit (Tropical draws custom center/top/bot pits)
 		case 3: D.Diamond(P, 4.f, WithA(Mk.Color, 0.4f)); break;                          // rune shrine
 		case 4: D.Diamond(P, 4.5f, Mk.Color); D.Diamond(P, 2.f, Ink); break;             // secret shop
-		case 5: if (!bIsSkybridgeMap) { D.Rect(P.X - 2.5f, P.Y - 2.5f, 5.f, 5.f, Mk.Color); } break; // turret (live actors draw on Skybridge)
-		case 6: if (!bIsSkybridgeMap) { D.Ring(P, 4.f, 5.2f, WithA(Mk.Color, 0.8f)); } break;        // fountain
+		case 5: if (!bIsSkybridgeMap && !bTropicalNow) { D.Rect(P.X - 2.5f, P.Y - 2.5f, 5.f, 5.f, Mk.Color); } break; // turret (live actors draw on Skybridge)
+		case 6: if (!bIsSkybridgeMap && !bTropicalNow) { D.Ring(P, 4.f, 5.2f, WithA(Mk.Color, 0.8f)); } break;        // fountain
 		case 7: break;                                                                               // teleport pads drawn post-FoW below
-		case 8: if (!bIsSkybridgeMap) { D.Diamond(P, 3.f, WithA(Mk.Color, 0.8f)); } break;           // base shop
+		case 8: if (!bIsSkybridgeMap && !bTropicalNow) { D.Diamond(P, 3.f, WithA(Mk.Color, 0.8f)); } break;           // base shop
 		default: break;
 		}
 	}
@@ -537,7 +733,17 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 					{
 						const double WX0 = FowMin.X + ((double)GX / (double)GridN) * FowSpan.X;
 						const double WX1 = FowMin.X + ((double)FMath::Min(GridN, GX + Step) / (double)GridN) * FowSpan.X;
-						if (bIsSkybridgeMap)
+						if (bTropicalNow)
+						{
+							// Clip Tropical Unite minimap fog cleanly to the Coastal Island Oval so the turquoise ocean border stays bright!
+							const double MidX = 0.5 * (WX0 + WX1);
+							const double MidY = 0.5 * (WY0 + WY1);
+							if (FMath::Square(MidX / 7150.0) + FMath::Square(MidY / 4350.0) > 1.0)
+							{
+								continue;
+							}
+						}
+						else if (bIsSkybridgeMap)
 						{
 							// Clip Skybridge minimap fog cleanly to the floating bridge + extended Top/Bottom wings (keep outer clouds bright!)
 							const double MidX = FMath::Abs(0.5 * (WX0 + WX1));
@@ -559,8 +765,13 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 						const float Ry1 = FMath::Clamp(FMath::Max(P0.Y, P1.Y), MinimapRect.Min.Y, MinimapRect.Max.Y);
 						if (Rx1 > Rx0 + 0.1f && Ry1 > Ry0 + 0.1f)
 						{
-							const float FogAlpha = (Vis == AKWFogOfWarManager::VisUnexplored) ? 0.88f : 0.64f;
-							D.Rect(Rx0, Ry0, Rx1 - Rx0, Ry1 - Ry0, FLinearColor(0.005f, 0.012f, 0.03f, FogAlpha));
+							const float FogAlpha = bTropicalNow
+								? ((Vis == AKWFogOfWarManager::VisUnexplored) ? 0.42f : 0.24f)
+								: ((Vis == AKWFogOfWarManager::VisUnexplored) ? 0.88f : 0.64f);
+							const FLinearColor FogTint = bTropicalNow
+								? FLinearColor(0.02f, 0.08f, 0.16f, FogAlpha)
+								: FLinearColor(0.005f, 0.012f, 0.03f, FogAlpha);
+							D.Rect(Rx0, Ry0, Rx1 - Rx0, Ry1 - Ry0, FogTint);
 						}
 					}
 				}
@@ -568,7 +779,9 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 		}
 	}
 
-	// ---- Teleportation Pads on minimap (drawn POST-FoW so allied portals shine cleanly even through Fog of War!) ----
+	// ---- Teleportation Pads on minimap (drawn POST-FoW so allied portals shine cleanly even through Fog of War;
+	// skipped on Tropical Unite where Base Jump Pads draw their own Unite pad badges) ----
+	if (!bTropicalNow)
 	{
 		const float TpPulse = 0.5f + 0.5f * FMath::Sin((float)Now() * 4.6f);
 		const AKWHeroCharacter* TpMe = GetViewHero();
@@ -690,6 +903,87 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 		}
 	}
 
+	// ---- Pokémon UNITE: Live 10 Goal Zone rings & Glowing Golden Energy Orbs (drawn POST-FoW!) ----
+	if (bTropicalNow && GetWorld())
+	{
+		const float GoalPulse = 0.55f + 0.45f * FMath::Sin((float)Now() * 5.2f);
+		TArray<const AKWGoalZone*, TInlineAllocator<12>> LiveGoals;
+		if (Dir && Dir->GetGoalZones().Num() > 0)
+		{
+			for (const TObjectPtr<AKWGoalZone>& GP : Dir->GetGoalZones())
+			{
+				if (GP && !GP->IsPendingKillPending())
+				{
+					LiveGoals.Add(GP.Get());
+				}
+			}
+		}
+		if (LiveGoals.Num() == 0)
+		{
+			for (TActorIterator<AKWGoalZone> It(GetWorld()); It; ++It)
+			{
+				if (*It && !It->IsPendingKillPending())
+				{
+					LiveGoals.Add(*It);
+				}
+			}
+		}
+
+		for (const AKWGoalZone* Goal : LiveGoals)
+		{
+			const FVector2f GP = WorldToMinimap(Goal->GetActorLocation());
+			const float RingR = Goal->IsUnlimited() ? 7.6f : 6.2f;
+			const FLinearColor TeamCol = (Goal->GetTeam() == KWTeam::Blue) ? Hex(TEXT("38BDF8")) : Hex(TEXT("FF4D52"));
+			if (Goal->IsBroken())
+			{
+				// Dark broken ring with crisp crossed-out X
+				D.Disc(GP, RingR - 0.5f, Hex(TEXT("0B131E"), 0.88f), 16);
+				D.Ring(GP, RingR - 1.6f, RingR, Hex(TEXT("475569"), 0.82f), 0.f, 2.f * PI, 16);
+				const float CrossR = RingR * 0.58f;
+				D.Line(GP + FVector2f(-CrossR, -CrossR), GP + FVector2f(CrossR, CrossR), Hex(TEXT("94A3B8"), 0.90f), 1.6f);
+				D.Line(GP + FVector2f(CrossR, -CrossR), GP + FVector2f(-CrossR, CrossR), Hex(TEXT("94A3B8"), 0.90f), 1.6f);
+			}
+			else if (Goal->IsWeakenedNow())
+			{
+				// Pulsing golden weakened ring (fast scoring!)
+				const FLinearColor WGold = Lerp(Gold, Hex(TEXT("FFF3B0")), GoalPulse);
+				D.Disc(GP, RingR + 2.4f, WithA(Gold, 0.25f * GoalPulse), 18);
+				D.Disc(GP, RingR - 0.5f, Hex(TEXT("2A1E06"), 0.92f), 18);
+				D.Ring(GP, RingR - 2.0f, RingR + 0.6f, WGold, 0.f, 2.f * PI, 18);
+				D.Disc(GP, 2.4f, Hex(TEXT("FFE27A")), 10);
+			}
+			else
+			{
+				const float RemFrac = FMath::Clamp(Goal->GetRemainingRatio(), 0.f, 1.f);
+				D.Disc(GP, RingR, Hex(TEXT("061420"), 0.90f), 18);
+				D.Ring(GP, RingR - 2.0f, RingR, WithA(TeamCol, 0.30f), 0.f, 2.f * PI, 18);
+				if (RemFrac > 0.01f)
+				{
+					D.Ring(GP, RingR - 2.0f, RingR + 0.3f, TeamCol, -PI * 0.5f, -PI * 0.5f + 2.f * PI * RemFrac, 20);
+				}
+				D.Disc(GP, Goal->IsUnlimited() ? 2.8f : 2.1f, Lerp(TeamCol, White, 0.45f), 10);
+			}
+		}
+
+		// Glowing golden Aeos Energy Orb dots scattered on the arena floor (FoW-filtered)
+		for (TActorIterator<AKWEnergyOrb> It(GetWorld()); It; ++It)
+		{
+			const AKWEnergyOrb* Orb = *It;
+			if (!Orb || Orb->IsPendingKillPending() || Orb->IsConsumed())
+			{
+				continue;
+			}
+			if (bApplyFow && !Fow->IsWorldPointVisible(ViewerTeam, Orb->GetActorLocation()))
+			{
+				continue;
+			}
+			const FVector2f OP = WorldToMinimap(Orb->GetActorLocation());
+			const float OrbR = Orb->GetEnergyValue() >= 10 ? 2.4f : 1.7f;
+			D.Disc(OP, OrbR + 1.8f, WithA(Gold, 0.26f), 8);
+			D.Disc(OP, OrbR, Hex(TEXT("FDE047")), 8);
+		}
+	}
+
 	// ---- active Vision Wards on minimap (allied + true-sight revealed enemy wards) ----
 	if (GetWorld())
 	{
@@ -753,15 +1047,29 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 			case EKWUnitKind::Neutral:
 				if (const AKWNeutralUnit* NU = Cast<AKWNeutralUnit>(U); NU && NU->IsBoss())
 				{
-					const AKWWorldBoss* WB = Cast<AKWWorldBoss>(NU);
-					const FLinearColor BossDotCol = (WB && WB->GetBossId() == TEXT("BossJensen")) ? Hex(TEXT("22C55E"))
-						: ((WB && WB->GetBossId() == TEXT("BossLisa")) ? Hex(TEXT("EF4444")) : Hex(TEXT("E879F9")));
-					D.Disc(P, 7.5f, Ink);
-					D.Disc(P, 6.f, BossDotCol);
-					D.Ring(P, 7.5f, 9.f, WithA(BossDotCol, 0.6f + 0.4f * FMath::Sin((float)Now() * 4.f)));
-					if (WB && WB->GetUpgradeTier() >= 1)
+					if (bTropicalNow && NU->GetUniteObjKind() != EKWUniteObjKind::Wild)
 					{
-						D.Ring(P, 9.5f, 11.2f, WithA(Gold, 0.85f));
+						const EKWUniteObjKind Kind = NU->GetUniteObjKind();
+						const FLinearColor BossDotCol = (Kind == EKWUniteObjKind::CenterLegendary) ? Gold
+							: ((Kind == EKWUniteObjKind::TopObjective) ? Hex(TEXT("38BDF8")) : Hex(TEXT("FB923C")));
+						const float BSize = (Kind == EKWUniteObjKind::CenterLegendary) ? 8.2f : 6.6f;
+						D.Disc(P, BSize + 1.4f, Ink, 16);
+						D.Diamond(P, BSize, BossDotCol);
+						D.Diamond(P, BSize * 0.48f, White);
+						D.Ring(P, BSize + 1.2f, BSize + 2.8f, WithA(BossDotCol, 0.55f + 0.45f * FMath::Sin((float)Now() * 5.f)), 0.f, 2.f * PI, 18);
+					}
+					else
+					{
+						const AKWWorldBoss* WB = Cast<AKWWorldBoss>(NU);
+						const FLinearColor BossDotCol = (WB && WB->GetBossId() == TEXT("BossJensen")) ? Hex(TEXT("22C55E"))
+							: ((WB && WB->GetBossId() == TEXT("BossLisa")) ? Hex(TEXT("EF4444")) : Hex(TEXT("E879F9")));
+						D.Disc(P, 7.5f, Ink);
+						D.Disc(P, 6.f, BossDotCol);
+						D.Ring(P, 7.5f, 9.f, WithA(BossDotCol, 0.6f + 0.4f * FMath::Sin((float)Now() * 4.f)));
+						if (WB && WB->GetUpgradeTier() >= 1)
+						{
+							D.Ring(P, 9.5f, 11.2f, WithA(Gold, 0.85f));
+						}
 					}
 				}
 				else
@@ -847,30 +1155,45 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 		}
 	}
 
-	// ---- header: title + day/night badge ----
-	const AKWGameState* GS = GetKWGameState();
-	const float MatchT = GS ? GS->GetMatchTime() : 0.f;
-	const float Cyc = FMath::Fmod(MatchT, 240.f);
-	const bool bNight = Cyc >= 120.f;                    // spec §2: 240 s cycle, 0-120 day, 120-240 night
-	const float PhaseLeft = bNight ? 240.f - Cyc : 120.f - Cyc;
-	const FVector2f Orb(PX + PW - 98.f, PY + 15.f);
-	if (bNight)
+	// ---- header: title + day/night badge (or Unite countdown badge on Tropical) ----
+	if (bTropicalNow && GS)
 	{
-		D.Disc(Orb, 7.f, Hex(TEXT("C7D2FE")));
-		D.Disc(Orb + FVector2f(3.5f, -2.5f), 6.f, Hex(TEXT("0B2236")));
+		const float UniteRem = GS->GetUniteTimeRemaining();
+		const bool bFinal2M = GS->IsFinalTwoMinutes() || UniteRem <= 120.f;
+		const float PulseM = 0.55f + 0.45f * FMath::Sin((float)Now() * 6.5f);
+		const FLinearColor TimerC = bFinal2M ? Lerp(Gold, Hex(TEXT("FF4D52")), PulseM) : Cyan;
+		const FVector2f Orb(PX + PW - 102.f, PY + 15.f);
+		D.Diamond(Orb, 5.5f, TimerC);
+		D.Diamond(Orb, 2.6f, White);
+		D.L = BaseL + 2;
+		D.TextV(TEXT("TROPICAL UNITE"), PX + 14.f, PY + 15.f, Font(TEXT("Black"), 8.5f), Gold);
+		D.TextV(FString::Printf(TEXT("%s  %s"), bFinal2M ? TEXT("2X") : TEXT("TIME"), *FormatClock(UniteRem)), Orb.X + 12.f, Orb.Y, Font(TEXT("Black"), 7.8f), TimerC);
 	}
 	else
 	{
-		D.Disc(Orb, 5.5f, Gold);
-		for (int32 I = 0; I < 8; ++I)
+		const float MatchT = GS ? GS->GetMatchTime() : 0.f;
+		const float Cyc = FMath::Fmod(MatchT, 240.f);
+		const bool bNight = Cyc >= 120.f;                    // spec §2: 240 s cycle, 0-120 day, 120-240 night
+		const float PhaseLeft = bNight ? 240.f - Cyc : 120.f - Cyc;
+		const FVector2f Orb(PX + PW - 98.f, PY + 15.f);
+		if (bNight)
 		{
-			const float A = I * PI / 4.f;
-			D.Line(Orb + FVector2f(FMath::Cos(A), FMath::Sin(A)) * 7.5f, Orb + FVector2f(FMath::Cos(A), FMath::Sin(A)) * 10.f, Gold, 1.4f);
+			D.Disc(Orb, 7.f, Hex(TEXT("C7D2FE")));
+			D.Disc(Orb + FVector2f(3.5f, -2.5f), 6.f, Hex(TEXT("0B2236")));
 		}
+		else
+		{
+			D.Disc(Orb, 5.5f, Gold);
+			for (int32 I = 0; I < 8; ++I)
+			{
+				const float A = I * PI / 4.f;
+				D.Line(Orb + FVector2f(FMath::Cos(A), FMath::Sin(A)) * 7.5f, Orb + FVector2f(FMath::Cos(A), FMath::Sin(A)) * 10.f, Gold, 1.4f);
+			}
+		}
+		D.L = BaseL + 2;
+		D.TextV(TEXT("TACTICAL MAP"), PX + 14.f, PY + 15.f, Font(TEXT("Black"), 8.5f), Light);
+		D.TextV(FString::Printf(TEXT("%s  %s"), bNight ? TEXT("NIGHT") : TEXT("DAY"), *FormatClock(PhaseLeft)), Orb.X + 14.f, Orb.Y, Font(TEXT("Bold"), 7.5f), bNight ? Hex(TEXT("C7D2FE")) : Gold);
 	}
-	D.L = BaseL + 2;
-	D.TextV(TEXT("TACTICAL MAP"), PX + 14.f, PY + 15.f, Font(TEXT("Black"), 8.5f), Light);
-	D.TextV(FString::Printf(TEXT("%s  %s"), bNight ? TEXT("NIGHT") : TEXT("DAY"), *FormatClock(PhaseLeft)), Orb.X + 14.f, Orb.Y, Font(TEXT("Bold"), 7.5f), bNight ? Hex(TEXT("C7D2FE")) : Gold);
 	D.L = BaseL;
 }
 
@@ -887,95 +1210,189 @@ void AKWHUD::PaintTopBar(FKWDraw& D)
 	const float Cx = D.Size.X * 0.5f;
 	const float BlockW = 128.f, MidW = 244.f, Hh = 66.f, Y = 8.f;
 	const float X0 = Cx - MidW * 0.5f - BlockW;
-	const int32 RedS = GS->GetTeamScore(KWTeam::Red), BlueS = GS->GetTeamScore(KWTeam::Blue);
+	const bool bUnite = GS->IsUniteMode();
+	const int32 RedS = bUnite ? GS->GetUniteScore(KWTeam::Red) : GS->GetTeamScore(KWTeam::Red);
+	const int32 BlueS = bUnite ? GS->GetUniteScore(KWTeam::Blue) : GS->GetTeamScore(KWTeam::Blue);
 	const int32 Limit = FMath::Max(1, GS->GetKillLimit());
+	const float UniteRem = bUnite ? GS->GetUniteTimeRemaining() : 0.f;
+	const bool bFinal2M = bUnite && (GS->IsFinalTwoMinutes() || (UniteRem <= 120.f && GS->GetPhase() == EKWMatchPhase::Active));
+	const float FinalPulse = 0.55f + 0.45f * FMath::Sin((float)Now() * 6.5f);
+	bFinalStretchBanner = false;
 
 	// shadow + blocks
 	D.Chamfer(X0 + 3.f, Y + 5.f, BlockW * 2.f + MidW, Hh, 0.f, 0.f, 18.f, 18.f, FLinearColor(0, 0, 0, 0.35f));
 	D.ChamferGradV(X0, Y, BlockW, Hh, 0.f, 0.f, 0.f, 18.f, Hex(TEXT("E11D24")), Hex(TEXT("8E1216")));
 	D.ChamferGradV(Cx + MidW * 0.5f, Y, BlockW, Hh, 0.f, 0.f, 18.f, 0.f, Hex(TEXT("2AA0F5")), Hex(TEXT("11609C")));
-	D.ChamferGradV(Cx - MidW * 0.5f, Y, MidW, Hh, 0.f, 0.f, 0.f, 0.f, Hex(TEXT("0F3A58"), 0.96f), Hex(TEXT("071A29"), 0.96f));
-	D.Rect(Cx - MidW * 0.5f, Y, 2.f, Hh, WithA(White, 0.25f));
-	D.Rect(Cx + MidW * 0.5f - 2.f, Y, 2.f, Hh, WithA(White, 0.25f));
-	D.Rect(X0, Y + Hh - 2.f, BlockW * 2.f + MidW, 2.f, WithA(Cyan, 0.0f));
-	// kill-limit progress under the blocks
+	D.ChamferGradV(Cx - MidW * 0.5f, Y, MidW, Hh, 0.f, 0.f, 0.f, 0.f,
+		bFinal2M ? Hex(TEXT("362108"), 0.96f) : Hex(TEXT("0F3A58"), 0.96f),
+		bFinal2M ? Hex(TEXT("1C0F04"), 0.96f) : Hex(TEXT("071A29"), 0.96f));
+	D.Rect(Cx - MidW * 0.5f, Y, 2.f, Hh, bFinal2M ? WithA(Gold, 0.70f + 0.30f * FinalPulse) : WithA(White, 0.25f));
+	D.Rect(Cx + MidW * 0.5f - 2.f, Y, 2.f, Hh, bFinal2M ? WithA(Gold, 0.70f + 0.30f * FinalPulse) : WithA(White, 0.25f));
+	if (bFinal2M)
+	{
+		D.Rect(Cx - MidW * 0.5f, Y + Hh - 2.5f, MidW, 2.5f, Lerp(Gold, Hex(TEXT("FF4D52")), FinalPulse));
+	}
+	else
+	{
+		D.Rect(X0, Y + Hh - 2.f, BlockW * 2.f + MidW, 2.f, WithA(Cyan, 0.0f));
+	}
+	// progress bar under the blocks (Unite score share bar OR Kill-Limit race bars)
 	const float PBY = Y + Hh + 4.f, PBH = 6.f, PBW = BlockW + MidW * 0.5f - 6.f;
 	D.Rect(Cx - PBW - 3.f, PBY, PBW, PBH, Hex(TEXT("061420"), 0.9f));
 	D.Rect(Cx + 3.f, PBY, PBW, PBH, Hex(TEXT("061420"), 0.9f));
-	const float RP = FMath::Clamp((float)RedS / Limit, 0.f, 1.f), BP = FMath::Clamp((float)BlueS / Limit, 0.f, 1.f);
-	D.RectGradH(Cx - 3.f - PBW * RP, PBY, PBW * RP, PBH, Hex(TEXT("FF5A5F")), KWUI::Red);
-	D.RectGradH(Cx + 3.f, PBY, PBW * BP, PBH, Blue, Hex(TEXT("38BDF8")));
-	// sub bar chips: next wave \u00B7 runes \u00B7 world boss (+ LAN player count / spectator indicators)
+	if (bUnite)
+	{
+		const int32 TotalPts = RedS + BlueS;
+		const float RP = TotalPts > 0 ? FMath::Clamp((float)RedS / (float)TotalPts, 0.f, 1.f) : 0.f;
+		const float BP = TotalPts > 0 ? FMath::Clamp((float)BlueS / (float)TotalPts, 0.f, 1.f) : 0.f;
+		D.RectGradH(Cx - 3.f - PBW * RP, PBY, PBW * RP, PBH, bFinal2M ? Gold : Hex(TEXT("FF5A5F")), KWUI::Red);
+		D.RectGradH(Cx + 3.f, PBY, PBW * BP, PBH, Blue, bFinal2M ? Gold : Hex(TEXT("38BDF8")));
+	}
+	else
+	{
+		const float RP = FMath::Clamp((float)RedS / Limit, 0.f, 1.f), BP = FMath::Clamp((float)BlueS / Limit, 0.f, 1.f);
+		D.RectGradH(Cx - 3.f - PBW * RP, PBY, PBW * RP, PBH, Hex(TEXT("FF5A5F")), KWUI::Red);
+		D.RectGradH(Cx + 3.f, PBY, PBW * BP, PBH, Blue, Hex(TEXT("38BDF8")));
+	}
+
+	// sub bar chips: Unite Objective Boss timers OR classic wave/runes/world boss (+ AI / LAN / Spec / Rock / Tab)
 	const float SubY = PBY + PBH + 4.f;
 	const bool bSpec = IsSpectating();
 	struct FChip { FString Text; FLinearColor Color; };
 	FChip Chips[8];
 	int32 NumChips = 0;
-	const float MinionsSpawnIn = GS->GetMinionsSpawnIn();
-	Chips[NumChips++] = MinionsSpawnIn > 0.f
-		? FChip{ FString::Printf(TEXT("MINIONS IN  %ds"), FMath::CeilToInt(MinionsSpawnIn)), Gold }
-		: FChip{ FString::Printf(TEXT("WAVE  %ds"), FMath::CeilToInt(GS->GetNextWaveIn())), Hex(TEXT("9AD7FF")) };
-	// League-style minion timer banner under the score bar ("MINIONS SPAWN IN 0:14")
-	if (MinionsSpawnIn > 0.f)
-	{
-		const int32 SecLeft = FMath::CeilToInt(MinionsSpawnIn);
-		const FString BannerTxt = FString::Printf(TEXT("MINIONS SPAWN IN  0:%02d"), SecLeft);
-		const FSlateFontInfo BannerF = Font(TEXT("Black"), SecLeft <= 5 ? 12.f : 10.5f);
-		const float BW = D.Measure(BannerTxt, BannerF).X + 44.f, BH = 28.f, BY = SubY + 26.f;
-		const float Pulse = SecLeft <= 5 ? (0.55f + 0.45f * FMath::Abs(FMath::Sin((float)GS->GetServerWorldTimeSeconds() * 3.2f))) : 0.85f;
-		D.L = BaseL + 1;
-		D.Chamfer(Cx - BW * 0.5f, BY, BW, BH, 9.f, 3.f, 9.f, 3.f, Hex(TEXT("2A1E08"), 0.92f));
-		D.ChamferStroke(Cx - BW * 0.5f, BY, BW, BH, 9.f, 3.f, 9.f, 3.f, WithA(Gold, Pulse), 1.4f);
-		D.L = BaseL + 2;
-		D.TextV(BannerTxt, Cx, BY + BH * 0.5f, BannerF, Gold, EAlign::Center);
-		D.L = BaseL;
-	}
+
 	const AKWArenaDirector* Dir = GetArenaDirector();
 	const AKWWorldBoss* BossSouth = nullptr;
 	const AKWWorldBoss* BossNorth = nullptr;
+	const AKWNeutralUnit* UniteTopObj = nullptr;
+	const AKWNeutralUnit* UniteBotObj = nullptr;
+	const AKWNeutralUnit* UniteCenterObj = nullptr;
+	bool bShowMinionBanner = false;
+
+	if (bUnite)
 	{
-		const AKWWorldBoss* CandA = (Dir && Dir->GetBoss()) ? Dir->GetBoss() : GS->GetWorldBoss();
-		const AKWWorldBoss* CandB = (Dir && Dir->GetBossSecondary()) ? Dir->GetBossSecondary() : GS->GetWorldBossSecondary();
-		for (const AKWWorldBoss* C : { CandA, CandB })
+		// Resolve live Unite objectives (director pointers on server, replicated units scan on LAN clients)
+		if (Dir)
 		{
-			if (!C || C->IsDead()) continue;
-			if (C->GetBossId() == TEXT("BossLisa")) BossNorth = C;
-			else BossSouth = C;
+			UniteTopObj = Dir->GetUniteTopObjective();
+			UniteBotObj = Dir->GetUniteBotObjective();
+			UniteCenterObj = Dir->GetUniteCenterLegendary();
+		}
+		if (const UKWEventsSubsystem* EvU = UKWEventsSubsystem::Get(this))
+		{
+			for (const TObjectPtr<AKWUnitBase>& UP : EvU->GetUnits())
+			{
+				const AKWNeutralUnit* NU = Cast<AKWNeutralUnit>(UP.Get());
+				if (!NU || NU->IsDead() || !NU->IsTargetable()) continue;
+				switch (NU->GetUniteObjKind())
+				{
+				case EKWUniteObjKind::TopObjective:    if (!UniteTopObj) UniteTopObj = NU; break;
+				case EKWUniteObjKind::BotObjective:    if (!UniteBotObj) UniteBotObj = NU; break;
+				case EKWUniteObjKind::CenterLegendary: if (!UniteCenterObj) UniteCenterObj = NU; break;
+				default: break;
+				}
+			}
+		}
+
+		// Chip 1: TOP BOSS (Firewall Colossus)
+		if (UniteTopObj && !UniteTopObj->IsDead())
+		{
+			Chips[NumChips++] = { TEXT("TOP: COLOSSUS LIVE"), Hex(TEXT("38BDF8")) };
+		}
+		else if (GS->TopObjectiveSpawnRemaining > 0.5f)
+		{
+			Chips[NumChips++] = { FString::Printf(TEXT("TOP BOSS  %s"), *FormatClock(GS->TopObjectiveSpawnRemaining)), Hex(TEXT("7DD3FC")) };
+		}
+		// Chip 2: BOT BOSS (Overclock Dragon)
+		if (UniteBotObj && !UniteBotObj->IsDead())
+		{
+			Chips[NumChips++] = { TEXT("BOT: DRAGON LIVE"), Hex(TEXT("FB923C")) };
+		}
+		else if (GS->BotObjectiveSpawnRemaining > 0.5f)
+		{
+			Chips[NumChips++] = { FString::Printf(TEXT("BOT BOSS  %s"), *FormatClock(GS->BotObjectiveSpawnRemaining)), Hex(TEXT("FDBA74")) };
+		}
+		// Chip 3: CENTER TITAN (Blue Screen Titan)
+		if (UniteCenterObj && !UniteCenterObj->IsDead())
+		{
+			Chips[NumChips++] = { TEXT("CENTER: TITAN LIVE!"), Gold };
+		}
+		else if (GS->LegendaryBossSpawnRemaining > 0.5f)
+		{
+			Chips[NumChips++] = { FString::Printf(TEXT("CENTER TITAN  %s"), *FormatClock(GS->LegendaryBossSpawnRemaining)), Hex(TEXT("FDE047")) };
+		}
+		else if (bFinal2M)
+		{
+			Chips[NumChips++] = { TEXT("CENTER TITAN  DOWN"), Hex(TEXT("94A3B8")) };
 		}
 	}
-	int32 RunesUp = 0;
-	if (GetWorld())
+	else
 	{
-		for (TActorIterator<AKWPowerRune> It(GetWorld()); It; ++It)
+		const float MinionsSpawnIn = GS->GetMinionsSpawnIn();
+		Chips[NumChips++] = MinionsSpawnIn > 0.f
+			? FChip{ FString::Printf(TEXT("MINIONS IN  %ds"), FMath::CeilToInt(MinionsSpawnIn)), Gold }
+			: FChip{ FString::Printf(TEXT("WAVE  %ds"), FMath::CeilToInt(GS->GetNextWaveIn())), Hex(TEXT("9AD7FF")) };
+		// League-style minion timer banner under the score bar ("MINIONS SPAWN IN 0:14")
+		if (MinionsSpawnIn > 0.f)
 		{
-			if (*It && !It->IsPendingKillPending()) { ++RunesUp; }
+			bShowMinionBanner = true;
+			const int32 SecLeft = FMath::CeilToInt(MinionsSpawnIn);
+			const FString BannerTxt = FString::Printf(TEXT("MINIONS SPAWN IN  0:%02d"), SecLeft);
+			const FSlateFontInfo BannerF = Font(TEXT("Black"), SecLeft <= 5 ? 12.f : 10.5f);
+			const float BW = D.Measure(BannerTxt, BannerF).X + 44.f, BH = 28.f, BY = SubY + 26.f;
+			const float Pulse = SecLeft <= 5 ? (0.55f + 0.45f * FMath::Abs(FMath::Sin((float)GS->GetServerWorldTimeSeconds() * 3.2f))) : 0.85f;
+			D.L = BaseL + 1;
+			D.Chamfer(Cx - BW * 0.5f, BY, BW, BH, 9.f, 3.f, 9.f, 3.f, Hex(TEXT("2A1E08"), 0.92f));
+			D.ChamferStroke(Cx - BW * 0.5f, BY, BW, BH, 9.f, 3.f, 9.f, 3.f, WithA(Gold, Pulse), 1.4f);
+			D.L = BaseL + 2;
+			D.TextV(BannerTxt, Cx, BY + BH * 0.5f, BannerF, Gold, EAlign::Center);
+			D.L = BaseL;
 		}
-	}
-	const float NextRuneIn = (Dir && Dir->HasAuthority()) ? Dir->GetNextRuneIn() : GS->GetNextRuneIn();
-	const float BossRespawnIn = (Dir && Dir->HasAuthority()) ? Dir->GetBossRespawnIn() : GS->GetBossRespawnIn();
-	const float NorthRespawnIn = (Dir && Dir->HasAuthority()) ? Dir->GetBossNorthRespawnIn() : BossRespawnIn;
-	const float SouthRespawnIn = (Dir && Dir->HasAuthority()) ? Dir->GetBossSouthRespawnIn() : BossRespawnIn;
-	if (Dir || GS->IsLanMatch() || BossSouth || BossNorth || NextRuneIn > 0.f)
-	{
-		Chips[NumChips++] = RunesUp > 0 ? FChip{ FString::Printf(TEXT("RUNES UP  %d"), RunesUp), Cyan }
-			: FChip{ FString::Printf(TEXT("RUNES  %s"), *FormatClock(NextRuneIn)), Hex(TEXT("7FA6C2")) };
-		if (BossNorth)
 		{
-			const FString Mk = BossNorth->GetUpgradeTier() > 0 ? (TEXT(" ") + AKWWorldBoss::GetTierRoman(BossNorth->GetUpgradeTier())) : FString();
-			Chips[NumChips++] = { FString::Printf(TEXT("N: LISA%s"), *Mk), Hex(TEXT("EF4444")) };
+			const AKWWorldBoss* CandA = (Dir && Dir->GetBoss()) ? Dir->GetBoss() : GS->GetWorldBoss();
+			const AKWWorldBoss* CandB = (Dir && Dir->GetBossSecondary()) ? Dir->GetBossSecondary() : GS->GetWorldBossSecondary();
+			for (const AKWWorldBoss* C : { CandA, CandB })
+			{
+				if (!C || C->IsDead()) continue;
+				if (C->GetBossId() == TEXT("BossLisa")) BossNorth = C;
+				else BossSouth = C;
+			}
 		}
-		else if (NorthRespawnIn > 0.f)
+		int32 RunesUp = 0;
+		if (GetWorld())
 		{
-			Chips[NumChips++] = { FString::Printf(TEXT("N: LISA  %s"), *FormatClock(NorthRespawnIn)), Hex(TEXT("F87171")) };
+			for (TActorIterator<AKWPowerRune> It(GetWorld()); It; ++It)
+			{
+				if (*It && !It->IsPendingKillPending()) { ++RunesUp; }
+			}
 		}
-		if (BossSouth)
+		const float NextRuneIn = (Dir && Dir->HasAuthority()) ? Dir->GetNextRuneIn() : GS->GetNextRuneIn();
+		const float BossRespawnIn = (Dir && Dir->HasAuthority()) ? Dir->GetBossRespawnIn() : GS->GetBossRespawnIn();
+		const float NorthRespawnIn = (Dir && Dir->HasAuthority()) ? Dir->GetBossNorthRespawnIn() : BossRespawnIn;
+		const float SouthRespawnIn = (Dir && Dir->HasAuthority()) ? Dir->GetBossSouthRespawnIn() : BossRespawnIn;
+		if (Dir || GS->IsLanMatch() || BossSouth || BossNorth || NextRuneIn > 0.f)
 		{
-			const FString Mk = BossSouth->GetUpgradeTier() > 0 ? (TEXT(" ") + AKWWorldBoss::GetTierRoman(BossSouth->GetUpgradeTier())) : FString();
-			Chips[NumChips++] = { FString::Printf(TEXT("S: JENSEN%s"), *Mk), Hex(TEXT("22C55E")) };
-		}
-		else if (SouthRespawnIn > 0.f)
-		{
-			Chips[NumChips++] = { FString::Printf(TEXT("S: JENSEN  %s"), *FormatClock(SouthRespawnIn)), Hex(TEXT("4ADE80")) };
+			Chips[NumChips++] = RunesUp > 0 ? FChip{ FString::Printf(TEXT("RUNES UP  %d"), RunesUp), Cyan }
+				: FChip{ FString::Printf(TEXT("RUNES  %s"), *FormatClock(NextRuneIn)), Hex(TEXT("7FA6C2")) };
+			if (BossNorth)
+			{
+				const FString Mk = BossNorth->GetUpgradeTier() > 0 ? (TEXT(" ") + AKWWorldBoss::GetTierRoman(BossNorth->GetUpgradeTier())) : FString();
+				Chips[NumChips++] = { FString::Printf(TEXT("N: LISA%s"), *Mk), Hex(TEXT("EF4444")) };
+			}
+			else if (NorthRespawnIn > 0.f)
+			{
+				Chips[NumChips++] = { FString::Printf(TEXT("N: LISA  %s"), *FormatClock(NorthRespawnIn)), Hex(TEXT("F87171")) };
+			}
+			if (BossSouth)
+			{
+				const FString Mk = BossSouth->GetUpgradeTier() > 0 ? (TEXT(" ") + AKWWorldBoss::GetTierRoman(BossSouth->GetUpgradeTier())) : FString();
+				Chips[NumChips++] = { FString::Printf(TEXT("S: JENSEN%s"), *Mk), Hex(TEXT("22C55E")) };
+			}
+			else if (SouthRespawnIn > 0.f)
+			{
+				Chips[NumChips++] = { FString::Printf(TEXT("S: JENSEN  %s"), *FormatClock(SouthRespawnIn)), Hex(TEXT("4ADE80")) };
+			}
 		}
 	}
 	if (NumChips < 8)
@@ -1037,19 +1454,28 @@ void AKWHUD::PaintTopBar(FKWDraw& D)
 		D.ChamferStroke(Cxp, SubY, TabChipW, 18.f, 0.f, 0.f, 7.f, 7.f, (bScoreOpen || bTabHov) ? Cyan : WithA(Cyan, 0.55f), (bScoreOpen || bTabHov) ? 1.4f : 1.f);
 		D.Rect(Cxp + 7.f, SubY + 6.f, 3.f, 6.f, Cyan);
 	}
-	// day/night orb in the centre panel
-	const float Cyc = FMath::Fmod(GS->GetMatchTime(), 240.f);
-	const bool bNight = Cyc >= 120.f;
+	// day/night orb in the centre panel (or glowing 2X / Aeos diamond emblem in Unite mode)
 	const FVector2f Orb(Cx + MidW * 0.5f - 18.f, Y + 16.f);
-	D.Disc(Orb, 8.5f, bNight ? Hex(TEXT("1E3A5F")) : Hex(TEXT("3B2A05")));
-	if (bNight)
+	if (bUnite)
 	{
-		D.Disc(Orb, 5.5f, Hex(TEXT("C7D2FE")));
-		D.Disc(Orb + FVector2f(2.8f, -2.f), 4.8f, Hex(TEXT("1E3A5F")));
+		D.Disc(Orb, 9.5f, bFinal2M ? WithA(Gold, 0.25f + 0.35f * FinalPulse) : Hex(TEXT("0A2940")));
+		D.Diamond(Orb, 6.2f, bFinal2M ? Lerp(Gold, Hex(TEXT("FFF3B0")), FinalPulse) : Gold);
+		D.Diamond(Orb, 2.8f, White);
 	}
 	else
 	{
-		D.Disc(Orb, 5.f, Gold);
+		const float Cyc = FMath::Fmod(GS->GetMatchTime(), 240.f);
+		const bool bNight = Cyc >= 120.f;
+		D.Disc(Orb, 8.5f, bNight ? Hex(TEXT("1E3A5F")) : Hex(TEXT("3B2A05")));
+		if (bNight)
+		{
+			D.Disc(Orb, 5.5f, Hex(TEXT("C7D2FE")));
+			D.Disc(Orb + FVector2f(2.8f, -2.f), 4.8f, Hex(TEXT("1E3A5F")));
+		}
+		else
+		{
+			D.Disc(Orb, 5.f, Gold);
+		}
 	}
 	// PC Worth mark
 	if (BrandMark)
@@ -1059,13 +1485,24 @@ void AKWHUD::PaintTopBar(FKWDraw& D)
 	}
 
 	D.L = BaseL + 2;
-	D.Text(TEXT("RED"), X0 + 14.f, Y + 7.f, Font(TEXT("Black"), 8.f), FLinearColor(1, 1, 1, 0.8f));
-	D.TextV(FString::FromInt(RedS), X0 + BlockW - 16.f, Y + Hh * 0.55f, Font(TEXT("Black"), 30.f, 1.f, FLinearColor(0.3f, 0, 0, 0.6f)), White, EAlign::Right);
-	D.Text(TEXT("BLUE"), Cx + MidW * 0.5f + BlockW - 14.f, Y + 7.f, Font(TEXT("Black"), 8.f), FLinearColor(1, 1, 1, 0.8f), EAlign::Right);
-	D.TextV(FString::FromInt(BlueS), Cx + MidW * 0.5f + 16.f, Y + Hh * 0.55f, Font(TEXT("Black"), 30.f, 1.f, FLinearColor(0, 0.1f, 0.3f, 0.6f)), White);
-	D.TextV(FormatClock(GS->GetMatchTime()), Cx, Y + 26.f, Font(TEXT("Black"), 19.f), White, EAlign::Center);
-	D.TextV(GS->ModeName.ToString().ToUpper(), Cx, Y + 46.f, Font(TEXT("BoldCondensed"), 7.5f), Hex(TEXT("8FB3CC")), EAlign::Center);
-	D.TextV(FString::Printf(TEXT("FIRST TO %d"), Limit), Cx, Y + 58.f, Font(TEXT("Black"), 7.f), Gold, EAlign::Center);
+	D.Text(bUnite ? TEXT("RED SCORE") : TEXT("RED"), X0 + 14.f, Y + 7.f, Font(TEXT("Black"), bUnite ? 7.2f : 8.f), FLinearColor(1, 1, 1, 0.85f));
+	const float ScoreFontSz = (RedS >= 1000 || BlueS >= 1000) ? 24.f : ((RedS >= 100 || BlueS >= 100) ? 27.f : 30.f);
+	D.TextV(FString::FromInt(RedS), X0 + BlockW - 14.f, Y + Hh * 0.57f, Font(TEXT("Black"), ScoreFontSz, 1.f, FLinearColor(0.3f, 0, 0, 0.6f)), White, EAlign::Right);
+	D.Text(bUnite ? TEXT("BLUE SCORE") : TEXT("BLUE"), Cx + MidW * 0.5f + BlockW - 14.f, Y + 7.f, Font(TEXT("Black"), bUnite ? 7.2f : 8.f), FLinearColor(1, 1, 1, 0.85f), EAlign::Right);
+	D.TextV(FString::FromInt(BlueS), Cx + MidW * 0.5f + 14.f, Y + Hh * 0.57f, Font(TEXT("Black"), ScoreFontSz, 1.f, FLinearColor(0, 0.1f, 0.3f, 0.6f)), White);
+	if (bUnite)
+	{
+		const FLinearColor ClockCol = bFinal2M ? Lerp(Gold, Hex(TEXT("FF4D52")), FinalPulse) : White;
+		D.TextV(FormatClock(UniteRem), Cx, Y + 25.f, Font(TEXT("Black"), 20.f, bFinal2M ? 1.5f : 0.f, FLinearColor(0.25f, 0.05f, 0.f, 0.8f)), ClockCol, EAlign::Center);
+		D.TextV(TEXT("TROPICAL UNITE"), Cx, Y + 46.f, Font(TEXT("BoldCondensed"), 7.6f), bFinal2M ? Hex(TEXT("FFE27A")) : Hex(TEXT("8FB3CC")), EAlign::Center);
+		D.TextV(bFinal2M ? TEXT("2\u00D7 FINAL STRETCH!") : TEXT("10:00 POINT SCORING"), Cx, Y + 58.f, Font(TEXT("Black"), 7.0f), bFinal2M ? Lerp(Gold, Hex(TEXT("FF6B70")), FinalPulse) : Gold, EAlign::Center);
+	}
+	else
+	{
+		D.TextV(FormatClock(GS->GetMatchTime()), Cx, Y + 26.f, Font(TEXT("Black"), 19.f), White, EAlign::Center);
+		D.TextV(GS->ModeName.ToString().ToUpper(), Cx, Y + 46.f, Font(TEXT("BoldCondensed"), 7.5f), Hex(TEXT("8FB3CC")), EAlign::Center);
+		D.TextV(FString::Printf(TEXT("FIRST TO %d"), Limit), Cx, Y + 58.f, Font(TEXT("Black"), 7.f), Gold, EAlign::Center);
+	}
 	{
 		float Cxp = Cx - ChipsTotal * 0.5f;
 		for (int32 I = 0; I < NumChips; ++I)
@@ -1076,6 +1513,32 @@ void AKWHUD::PaintTopBar(FKWDraw& D)
 		D.TextV(RockChipTxt, Cxp + 16.f, SubY + 9.f, ChipF, bRockOn ? Gold : Hex(TEXT("94B4CC")));
 		Cxp += RockChipW + 6.f;
 		D.TextV(TabChipTxt, Cxp + 14.f, SubY + 9.f, ChipF, bScoreOpen ? White : Cyan);
+	}
+
+	// Glowing golden "FINAL STRETCH · 2× SCORES!" pill during final 2 minutes of Unite mode
+	float NextY = SubY + 24.f;
+	if (bShowMinionBanner)
+	{
+		NextY = SubY + 58.f;
+	}
+	if (bFinal2M)
+	{
+		bFinalStretchBanner = true;
+		const FString FsTxt = TEXT("FINAL STRETCH  \u00B7  2\u00D7 SCORES!");
+		const FSlateFontInfo FsF = Font(TEXT("Black"), 10.5f, 1.2f, FLinearColor(0.25f, 0.10f, 0.f, 0.85f));
+		const float BW = D.Measure(FsTxt, FsF).X + 54.f, BH = 26.f;
+		const float BX = Cx - BW * 0.5f, BY = NextY;
+		D.L = BaseL;
+		D.Chamfer(BX - 3.f, BY - 3.f, BW + 6.f, BH + 6.f, 10.f, 4.f, 10.f, 4.f, WithA(Gold, 0.24f * FinalPulse));
+		D.ChamferGradV(BX, BY, BW, BH, 8.f, 3.f, 8.f, 3.f, Hex(TEXT("5E3A06"), 0.96f), Hex(TEXT("261402"), 0.96f));
+		D.L = BaseL + 1;
+		D.ChamferStroke(BX, BY, BW, BH, 8.f, 3.f, 8.f, 3.f, Lerp(Gold, Hex(TEXT("FFF3B0")), FinalPulse), 1.7f);
+		D.Diamond(FVector2f(BX + 14.f, BY + BH * 0.5f), 4.5f, Hex(TEXT("FFE27A")));
+		D.Diamond(FVector2f(BX + BW - 14.f, BY + BH * 0.5f), 4.5f, Hex(TEXT("FFE27A")));
+		D.L = BaseL + 2;
+		D.TextV(FsTxt, Cx, BY + BH * 0.5f, FsF, Lerp(Hex(TEXT("FFE27A")), White, FinalPulse * 0.45f), EAlign::Center);
+		D.L = BaseL;
+		NextY = BY + BH + 6.f;
 	}
 
 	// team portrait strips (clickable in Spectator mode to inspect & follow any hero!)
@@ -1132,16 +1595,16 @@ void AKWHUD::PaintTopBar(FKWDraw& D)
 		}
 	}
 
-	// boss context bar (spec §10) — show whichever of North Boss Lisa or South Boss Jensen is engaged or near player/camera
-	float NextY = SubY + 26.f;
+	// boss context bar (spec §10) — show whichever World Boss OR Unite Objective Boss is engaged or near player/camera
 	bContextBar = false;
 	{
 		const AKWHeroCharacter* Me = GetViewHero();
 		const AKWPlayerController* KPC = GetKWController();
 		const AKWCameraPawn* Cam = KPC ? KPC->GetCameraPawn() : nullptr;
-		const AKWWorldBoss* ActiveBoss = nullptr;
+		const AKWNeutralUnit* ActiveBoss = nullptr;
 		float BestDist = BIG_NUMBER;
-		for (const AKWWorldBoss* Cand : { BossSouth, BossNorth })
+		const AKWNeutralUnit* BossCands[5] = { BossSouth, BossNorth, UniteCenterObj, UniteTopObj, UniteBotObj };
+		for (const AKWNeutralUnit* Cand : BossCands)
 		{
 			if (!Cand || Cand->IsDead()) continue;
 			const FVector BL = Cand->GetActorLocation();
@@ -1205,12 +1668,33 @@ void AKWHUD::PaintContextBar(FKWDraw& D, float Y)
 	const AKWHeroCharacter* Me = GetViewHero();
 	const AKWPlayerController* KPC = GetKWController();
 	const AKWCameraPawn* Cam = KPC ? KPC->GetCameraPawn() : nullptr;
-	const AKWWorldBoss* Boss = nullptr;
+	const AKWNeutralUnit* BossUnit = nullptr;
 	{
-		const AKWWorldBoss* CandA = (Dir && Dir->GetBoss()) ? Dir->GetBoss() : (GS ? GS->GetWorldBoss() : nullptr);
-		const AKWWorldBoss* CandB = (Dir && Dir->GetBossSecondary()) ? Dir->GetBossSecondary() : (GS ? GS->GetWorldBossSecondary() : nullptr);
+		TArray<const AKWNeutralUnit*, TInlineAllocator<6>> Cands;
+		if (const AKWWorldBoss* A = (Dir && Dir->GetBoss()) ? Dir->GetBoss() : (GS ? GS->GetWorldBoss() : nullptr)) Cands.Add(A);
+		if (const AKWWorldBoss* B = (Dir && Dir->GetBossSecondary()) ? Dir->GetBossSecondary() : (GS ? GS->GetWorldBossSecondary() : nullptr)) Cands.Add(B);
+		if (GS && GS->IsUniteMode())
+		{
+			if (Dir)
+			{
+				if (Dir->GetUniteCenterLegendary()) Cands.AddUnique(Dir->GetUniteCenterLegendary());
+				if (Dir->GetUniteTopObjective()) Cands.AddUnique(Dir->GetUniteTopObjective());
+				if (Dir->GetUniteBotObjective()) Cands.AddUnique(Dir->GetUniteBotObjective());
+			}
+			if (const UKWEventsSubsystem* EvU = UKWEventsSubsystem::Get(this))
+			{
+				for (const TObjectPtr<AKWUnitBase>& UP : EvU->GetUnits())
+				{
+					const AKWNeutralUnit* NU = Cast<AKWNeutralUnit>(UP.Get());
+					if (NU && !NU->IsDead() && NU->IsBoss() && NU->GetUniteObjKind() != EKWUniteObjKind::Wild)
+					{
+						Cands.AddUnique(NU);
+					}
+				}
+			}
+		}
 		float BestDist = BIG_NUMBER;
-		for (const AKWWorldBoss* C : { CandA, CandB })
+		for (const AKWNeutralUnit* C : Cands)
 		{
 			if (!C || C->IsDead()) continue;
 			const FVector BL = C->GetActorLocation();
@@ -1219,23 +1703,34 @@ void AKWHUD::PaintContextBar(FKWDraw& D, float Y)
 			if (DMin < BestDist)
 			{
 				BestDist = DMin;
-				Boss = C;
+				BossUnit = C;
 			}
 		}
 	}
-	if (!Boss)
+	if (!BossUnit)
 	{
 		return;
 	}
+	const AKWWorldBoss* Boss = Cast<AKWWorldBoss>(BossUnit);
 	const int32 BaseL = D.L;
 	const float Cx = D.Size.X * 0.5f;
 	const float W = 420.f, Hh = 42.f, X = Cx - W * 0.5f;
-	const bool bIsJensen = Boss->GetBossId() == TEXT("BossJensen");
-	const bool bIsLisa = Boss->GetBossId() == TEXT("BossLisa");
-	const FLinearColor BossC = bIsJensen ? Hex(TEXT("22C55E")) : (bIsLisa ? Hex(TEXT("EF4444")) : Hex(TEXT("E879F9")));
-	const FLinearColor BgTop = bIsJensen ? Hex(TEXT("0A2E1A"), 0.94f) : (bIsLisa ? Hex(TEXT("3B0D14"), 0.94f) : Hex(TEXT("2A0F3D"), 0.92f));
-	const FLinearColor BarA = bIsJensen ? Hex(TEXT("15803D")) : (bIsLisa ? Hex(TEXT("B91C1C")) : Hex(TEXT("7E22CE")));
-	const FLinearColor BarB = bIsJensen ? Hex(TEXT("4ADE80")) : (bIsLisa ? Hex(TEXT("F87171")) : Hex(TEXT("E11D48")));
+	const bool bIsJensen = Boss && Boss->GetBossId() == TEXT("BossJensen");
+	const bool bIsLisa = Boss && Boss->GetBossId() == TEXT("BossLisa");
+	const EKWUniteObjKind ObjKind = BossUnit->GetUniteObjKind();
+	const bool bUniteObj = !Boss && ObjKind != EKWUniteObjKind::Wild;
+	const FLinearColor BossC = bUniteObj
+		? (ObjKind == EKWUniteObjKind::CenterLegendary ? Gold : (ObjKind == EKWUniteObjKind::TopObjective ? Hex(TEXT("38BDF8")) : Hex(TEXT("FB923C"))))
+		: (bIsJensen ? Hex(TEXT("22C55E")) : (bIsLisa ? Hex(TEXT("EF4444")) : Hex(TEXT("E879F9"))));
+	const FLinearColor BgTop = bUniteObj
+		? (ObjKind == EKWUniteObjKind::CenterLegendary ? Hex(TEXT("3B2705"), 0.94f) : (ObjKind == EKWUniteObjKind::TopObjective ? Hex(TEXT("082C42"), 0.94f) : Hex(TEXT("3B1906"), 0.94f)))
+		: (bIsJensen ? Hex(TEXT("0A2E1A"), 0.94f) : (bIsLisa ? Hex(TEXT("3B0D14"), 0.94f) : Hex(TEXT("2A0F3D"), 0.92f)));
+	const FLinearColor BarA = bUniteObj
+		? (ObjKind == EKWUniteObjKind::CenterLegendary ? Hex(TEXT("B45309")) : (ObjKind == EKWUniteObjKind::TopObjective ? Hex(TEXT("0369A1")) : Hex(TEXT("C2410C"))))
+		: (bIsJensen ? Hex(TEXT("15803D")) : (bIsLisa ? Hex(TEXT("B91C1C")) : Hex(TEXT("7E22CE"))));
+	const FLinearColor BarB = bUniteObj
+		? (ObjKind == EKWUniteObjKind::CenterLegendary ? Hex(TEXT("FDE047")) : (ObjKind == EKWUniteObjKind::TopObjective ? Hex(TEXT("38BDF8")) : Hex(TEXT("FB923C"))))
+		: (bIsJensen ? Hex(TEXT("4ADE80")) : (bIsLisa ? Hex(TEXT("F87171")) : Hex(TEXT("E11D48"))));
 	D.Chamfer(X + 3.f, Y + 4.f, W, Hh, 10.f, 10.f, 10.f, 10.f, FLinearColor(0, 0, 0, 0.35f));
 	D.ChamferGradV(X, Y, W, Hh, 10.f, 10.f, 10.f, 10.f, BgTop, Hex(TEXT("071A29"), 0.94f));
 	D.ChamferStroke(X, Y, W, Hh, 10.f, 10.f, 10.f, 10.f, WithA(BossC, 0.85f), 1.3f);
@@ -1245,19 +1740,21 @@ void AKWHUD::PaintContextBar(FKWDraw& D, float Y)
 	D.Diamond(Cr, 8.f, BgTop);
 	D.Disc(Cr, 3.f, BossC);
 	const float BX = X + 44.f, BW = W - 56.f;
-	const float Pct = FMath::Clamp(Boss->GetHealthPct(), 0.f, 1.f);
+	const float Pct = FMath::Clamp(BossUnit->GetHealthPct(), 0.f, 1.f);
 	D.Bar(BX, Y + 20.f, BW, 11.f, Pct, BarA, BarB, Hex(TEXT("061420"), 0.95f), 3.f);
-	const float Tel = FMath::Clamp(Boss->GetTelegraphProgress(), 0.f, 1.f);
+	const float Tel = Boss ? FMath::Clamp(Boss->GetTelegraphProgress(), 0.f, 1.f) : 0.f;
 	if (Tel > 0.f)
 	{
 		D.Rect(BX, Y + 34.f, BW * Tel, 3.f, Hex(TEXT("F59E0B")));
 	}
 	D.L = BaseL + 2;
-	D.TextV(Boss->GetDisplayName().ToString().ToUpper(), BX, Y + 11.f, Font(TEXT("Black"), 9.f), White);
-	const FString PitTag = bIsLisa ? TEXT("NORTH BOSS") : (bIsJensen ? TEXT("SOUTH BOSS") : TEXT("FINAL BOSS"));
-	const FString Right = Tel > 0.f && !Boss->GetSkillName().IsEmpty()
+	D.TextV(BossUnit->GetDisplayName().ToString().ToUpper(), BX, Y + 11.f, Font(TEXT("Black"), 9.f), White);
+	const FString PitTag = bUniteObj
+		? (ObjKind == EKWUniteObjKind::CenterLegendary ? TEXT("CENTER LEGENDARY") : (ObjKind == EKWUniteObjKind::TopObjective ? TEXT("TOP BOSS") : TEXT("BOT BOSS")))
+		: (bIsLisa ? TEXT("NORTH BOSS") : (bIsJensen ? TEXT("SOUTH BOSS") : TEXT("FINAL BOSS")));
+	const FString Right = (Boss && Tel > 0.f && !Boss->GetSkillName().IsEmpty())
 		? FString::Printf(TEXT("CASTING  %s"), *Boss->GetSkillName().ToString().ToUpper())
-		: FString::Printf(TEXT("%s  \u00B7  %s / %s"), *PitTag, *FormatNum(Boss->GetHealth()), *FormatNum(Boss->GetMaxHealth()));
+		: FString::Printf(TEXT("%s  \u00B7  %s / %s"), *PitTag, *FormatNum(BossUnit->GetHealth()), *FormatNum(BossUnit->GetMaxHealth()));
 	D.TextV(Right, BX + BW, Y + 11.f, Font(TEXT("Bold"), 7.5f), Tel > 0.f ? Hex(TEXT("FBBF24")) : BossC, EAlign::Right);
 	D.L = BaseL;
 }
@@ -1368,6 +1865,11 @@ namespace
 		if (IdLower == TEXT("runes"))       return TEXT("* POWER RUNES *");
 		if (IdLower == TEXT("tower_destroyed")) return TEXT("* DEFENSE TOWER SHATTERED *");
 		if (IdLower == TEXT("aegis_claimed"))   return TEXT("* BOSS DROP CLAIMED *");
+		if (IdLower == TEXT("final_stretch"))   return TEXT("* FINAL 2 MINUTES \u00B7 2X SCORES *");
+		if (IdLower == TEXT("goal_broken"))     return TEXT("* GOAL ZONE DESTROYED *");
+		if (IdLower == TEXT("unite_boss") || IdLower == TEXT("legendary_spawn")) return TEXT("* UNITE OBJECTIVE *");
+		if (IdLower == TEXT("legendary_slain")) return TEXT("* LEGENDARY TITAN DEFEATED *");
+		if (IdLower == TEXT("unite_score"))     return TEXT("* HUGE GOAL SCORE *");
 		return FString();
 	}
 
@@ -1429,7 +1931,7 @@ void AKWHUD::PaintBanners(FKWDraw& D)
 	const float W = BaseW * (0.86f + 0.14f * Ease);
 	const float Hh = bHasHeroHeader ? 148.f : 102.f;
 	const float X = Cx - W * 0.5f;
-	const float Y = bContextBar ? 188.f : 144.f;
+	const float Y = 144.f + (bContextBar ? 44.f : 0.f) + (bFinalStretchBanner ? 30.f : 0.f);
 	const float Ch = 14.f;
 
 	// ---- outer glow & dark-glass broadcast card (matches Vercel web announcer card) ----

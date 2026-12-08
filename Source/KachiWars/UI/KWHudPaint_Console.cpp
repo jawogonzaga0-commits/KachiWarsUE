@@ -5,6 +5,7 @@
 #include "KWPublicApi.h"
 #include "KWItems.h"
 #include "KWBossDropItem.h"
+#include "KWGoalZone.h"
 
 using namespace KWUI;
 
@@ -178,12 +179,19 @@ static FString SlotKey(const FKWUserSettingsData& Settings, EKWSkillSlot Slot)
 
 void AKWHUD::PaintConsole(FKWDraw& D)
 {
+	UniteEnergyGaugeRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	for (int32 I = 0; I < 3; ++I)
+	{
+		JumpPadBtnRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	}
 	AKWHeroCharacter* H = GetViewHero();
 	if (!H)
 	{
 		return;
 	}
 	const int32 BaseL = D.L;
+	const AKWGameState* GS = GetKWGameState();
+	const bool bUniteMode = GS && GS->IsUniteMode();
 	const float W = 830.f, Hh = 172.f;
 	const float X0 = FMath::RoundToFloat(D.Size.X * 0.5f - W * 0.5f);
 	const float Y0 = D.Size.Y - Hh - 10.f;
@@ -610,6 +618,169 @@ void AKWHUD::PaintConsole(FKWDraw& D)
 		D.L = BaseL;
 	}
 
+	// ---------- Pokémon UNITE: Carried Energy Gauge (left of console portrait, mirroring inventory) ----------
+	if (bUniteMode)
+	{
+		const float MinimapRight = GetSettingsData().bShowMinimap ? 340.f : 12.f;
+		const float EW = 96.f;
+		const float EX = FMath::Max(MinimapRight + 8.f, X0 - EW - 10.f);
+		const float EY = Y0;
+		const float EH = Hh;
+		UniteEnergyGaugeRect = FBox2f(FVector2f(EX, EY), FVector2f(EX + EW, EY + EH));
+
+		const int32 CurE = H->GetCarriedEnergy();
+		const int32 MaxE = FMath::Max(1, H->GetMaxEnergyCapacity());
+		const float EFrac = FMath::Clamp((float)CurE / (float)MaxE, 0.f, 1.f);
+		const bool bFullE = CurE >= MaxE;
+		const bool bFinal2M = GS->IsFinalTwoMinutes();
+		const bool bScoringNow = H->IsScoring();
+		const AKWGoalZone* ScorableGoal = (!IsSpectating() && !H->IsDead() && CurE > 0 && !bScoringNow) ? H->FindScorableEnemyGoal(nullptr) : nullptr;
+		const bool bCanClickScore = (ScorableGoal != nullptr);
+		const bool bGaugeHov = bCanClickScore && UniteEnergyGaugeRect.IsInside(MouseRef);
+		const int32 DunkPts = bFinal2M ? (CurE * 2) : CurE;
+		const float EPulse = 0.62f + 0.38f * FMath::Sin((float)Now() * (bCanClickScore || bScoringNow ? 8.f : 4.2f));
+		const FLinearColor GaugeAccent = bScoringNow ? Hex(TEXT("F59E0B")) : ((bCanClickScore || bFullE || bFinal2M) ? Gold : Cyan);
+
+		D.L = BaseL;
+		DrawPanel(D, EX, EY, EW, EH, 12.f, GaugeAccent, false);
+		if (bCanClickScore || bFullE || bScoringNow)
+		{
+			D.ChamferStroke(EX, EY, EW, EH, 12.f, 6.f, 12.f, 6.f,
+				bGaugeHov ? White : WithA(GaugeAccent, 0.55f + 0.45f * EPulse), bGaugeHov ? 2.2f : 1.6f);
+		}
+
+		// Circular energy dial
+		const FVector2f DialC(EX + EW * 0.5f, EY + 74.f);
+		const float OuterR = 35.f, InnerR = 28.5f;
+		D.Disc(DialC, OuterR + 1.f, Hex(TEXT("05121E"), 0.96f), 28);
+		D.Ring(DialC, InnerR, OuterR, Hex(TEXT("173750"), 0.90f), 0.f, 2.f * PI, 28);
+		const float DialFill = bScoringNow ? FMath::Clamp(H->GetScoreChannelProgress(), 0.02f, 1.f) : EFrac;
+		if (DialFill > 0.005f)
+		{
+			const FLinearColor ArcCol = bScoringNow ? Hex(TEXT("FFE27A"))
+				: (bCanClickScore || bFullE ? Lerp(Gold, Hex(TEXT("FFE27A")), EPulse) : Lerp(Cyan, Gold, EFrac * 0.75f));
+			D.Ring(DialC, InnerR - 0.5f, OuterR + 0.5f, ArcCol, -PI * 0.5f, -PI * 0.5f + 2.f * PI * DialFill, 32);
+		}
+		// Crisp vector energy orb emblem inside top of dial (Wasm/Roboto safe)
+		const FVector2f OrbP(DialC.X, DialC.Y - 19.f);
+		D.Diamond(OrbP, 5.2f, bFullE || bCanClickScore ? Gold : Cyan);
+		D.Diamond(OrbP, 2.4f, White);
+
+		// Bottom status / clickable score button inside Energy Gauge
+		const float BtnX = EX + 7.f, BtnY = EY + EH - 33.f, BtnW = EW - 14.f, BtnH = 24.f;
+		D.L = BaseL + 1;
+		if (bScoringNow)
+		{
+			const float Prog = FMath::Clamp(H->GetScoreChannelProgress(), 0.f, 1.f);
+			D.Chamfer(BtnX, BtnY, BtnW, BtnH, 5.f, 2.f, 5.f, 2.f, Hex(TEXT("3B2305"), 0.96f));
+			D.RectGradH(BtnX + 2.f, BtnY + 2.f, (BtnW - 4.f) * Prog, BtnH - 4.f, Hex(TEXT("D97706")), Hex(TEXT("FDE047")));
+			D.ChamferStroke(BtnX, BtnY, BtnW, BtnH, 5.f, 2.f, 5.f, 2.f, Gold, 1.3f);
+		}
+		else if (bCanClickScore)
+		{
+			const FLinearColor FillC = bGaugeHov ? Hex(TEXT("FFF08A")) : Lerp(Gold, Hex(TEXT("FFE27A")), EPulse * 0.55f);
+			D.Chamfer(BtnX, BtnY, BtnW, BtnH, 5.f, 2.f, 5.f, 2.f, FillC);
+			D.ChamferStroke(BtnX, BtnY, BtnW, BtnH, 5.f, 2.f, 5.f, 2.f, White, bGaugeHov ? 1.8f : 1.3f);
+		}
+		else
+		{
+			D.Chamfer(BtnX, BtnY, BtnW, BtnH, 5.f, 2.f, 5.f, 2.f, bFullE ? Hex(TEXT("3B2A06"), 0.94f) : Hex(TEXT("081C2C"), 0.92f));
+			D.ChamferStroke(BtnX, BtnY, BtnW, BtnH, 5.f, 2.f, 5.f, 2.f, bFullE ? WithA(Gold, 0.85f) : Hex(TEXT("224E6E"), 0.70f), 1.f);
+		}
+
+		D.L = BaseL + 2;
+		D.TextV(bFinal2M ? TEXT("2X ENERGY") : TEXT("ENERGY"), EX + EW * 0.5f, EY + 14.f, Font(TEXT("Black"), 7.4f), bFinal2M ? Gold : Light, EAlign::Center);
+		D.TextV(FString::FromInt(CurE), DialC.X, DialC.Y - 1.f, Font(TEXT("Black"), 18.f, 1.2f), (bFullE || bCanClickScore) ? Gold : White, EAlign::Center);
+		D.TextV(FString::Printf(TEXT("/ %d"), MaxE), DialC.X, DialC.Y + 15.f, Font(TEXT("Bold"), 7.5f), Silver, EAlign::Center);
+
+		if (bScoringNow)
+		{
+			D.TextV(TEXT("SCORING!"), BtnX + BtnW * 0.5f, BtnY + BtnH * 0.5f, Font(TEXT("Black"), 7.2f, 1.f), White, EAlign::Center);
+		}
+		else if (bCanClickScore)
+		{
+			D.TextV(FString::Printf(TEXT("[X] +%d"), DunkPts), BtnX + BtnW * 0.5f, BtnY + BtnH * 0.5f, Font(TEXT("Black"), 8.0f), Ink, EAlign::Center);
+		}
+		else if (bFullE)
+		{
+			D.TextV(TEXT("MAX FULL"), BtnX + BtnW * 0.5f, BtnY + BtnH * 0.5f, Font(TEXT("Black"), 7.2f), Gold, EAlign::Center);
+		}
+		else if (CurE > 0)
+		{
+			D.TextV(FString::Printf(TEXT("+%d PTS"), DunkPts), BtnX + BtnW * 0.5f, BtnY + BtnH * 0.5f, Font(TEXT("Bold"), 7.2f), bFinal2M ? Gold : Hex(TEXT("9AD7FF")), EAlign::Center);
+		}
+		else
+		{
+			D.TextV(TEXT("KO WILDS"), BtnX + BtnW * 0.5f, BtnY + BtnH * 0.5f, Font(TEXT("Bold"), 6.6f), Hex(TEXT("64748B")), EAlign::Center);
+		}
+		D.L = BaseL;
+	}
+
+	// ---------- Pokémon UNITE: Base Jump Pad Launch Bar (centered above console, zero overlap with 1-6 or chat) ----------
+	if (bUniteMode && !IsSpectating() && !H->IsDead() && H->IsOnJumpPad() && !H->IsJumpingFromPad())
+	{
+		const float PadCd = H->GetJumpPadCooldownRemaining();
+		const bool bPadReady = PadCd <= 0.05f;
+		const float JPulse = 0.65f + 0.35f * FMath::Sin((float)Now() * 5.8f);
+		const float JW = 540.f, JH = 52.f;
+		const float JX = FMath::RoundToFloat(D.Size.X * 0.5f - JW * 0.5f);
+		const float JY = H->IsRecalling() ? (HdrY - 108.f) : (HdrY - 78.f);
+
+		D.L = BaseL;
+		DrawPanel(D, JX, JY, JW, JH, 10.f, bPadReady ? Cyan : Gold, false);
+		D.ChamferStroke(JX, JY, JW, JH, 10.f, 5.f, 10.f, 5.f,
+			bPadReady ? WithA(Cyan, 0.65f + 0.35f * JPulse) : WithA(Gold, 0.78f), 1.6f);
+
+		static const TCHAR* PadLabels[3] = { TEXT("TOP LANE"), TEXT("CENTER JUNGLE"), TEXT("BOTTOM LANE") };
+		const FLinearColor PadCols[3] = { Hex(TEXT("38BDF8")), Gold, Hex(TEXT("FB923C")) };
+		const float BtnGap = 8.f;
+		const float BtnW = (JW - 24.f - BtnGap * 2.f) / 3.f;
+		const float BtnH = 25.f;
+		const float BtnY = JY + 21.f;
+
+		for (int32 I = 0; I < 3; ++I)
+		{
+			const float Bx = JX + 12.f + I * (BtnW + BtnGap);
+			const FBox2f R(FVector2f(Bx, BtnY), FVector2f(Bx + BtnW, BtnY + BtnH));
+			JumpPadBtnRects[I] = R;
+			const bool bHov = bPadReady && R.IsInside(MouseRef);
+			const FLinearColor AC = bPadReady ? PadCols[I] : Hex(TEXT("64748B"));
+
+			D.L = BaseL + 1;
+			D.Chamfer(Bx, BtnY, BtnW, BtnH, 6.f, 2.f, 6.f, 2.f,
+				bHov ? AC : (bPadReady ? WithA(AC, 0.24f) : Hex(TEXT("0A1D2B"), 0.90f)));
+			D.ChamferStroke(Bx, BtnY, BtnW, BtnH, 6.f, 2.f, 6.f, 2.f,
+				bHov ? White : WithA(AC, bPadReady ? 0.92f : 0.45f), bHov ? 1.7f : 1.2f);
+			// Tiny directional glyph on left of button
+			const FVector2f Ic(Bx + 14.f, BtnY + BtnH * 0.5f);
+			if (I == 0)
+			{
+				const FVector2f Up[3] = { Ic + FVector2f(0.f, -4.5f), Ic + FVector2f(4.5f, 3.5f), Ic + FVector2f(-4.5f, 3.5f) };
+				D.Poly(Up, 3, bHov ? Ink : AC, false);
+			}
+			else if (I == 1)
+			{
+				D.Diamond(Ic, 4.5f, bHov ? Ink : AC);
+			}
+			else
+			{
+				const FVector2f Dn[3] = { Ic + FVector2f(0.f, 4.5f), Ic + FVector2f(4.5f, -3.5f), Ic + FVector2f(-4.5f, -3.5f) };
+				D.Poly(Dn, 3, bHov ? Ink : AC, false);
+			}
+
+			D.L = BaseL + 2;
+			D.TextV(PadLabels[I], Bx + BtnW * 0.5f + 5.f, BtnY + BtnH * 0.5f, Font(TEXT("Black"), 7.8f),
+				bHov ? Ink : (bPadReady ? White : Hex(TEXT("64748B"))), EAlign::Center);
+		}
+
+		D.L = BaseL + 2;
+		const FString PadHdr = bPadReady
+			? TEXT("BASE JUMP PAD  \u00B7  CLICK A LANE TO LAUNCH (OR PRESS [J])")
+			: FString::Printf(TEXT("BASE JUMP PAD  \u00B7  RECHARGING %.1fs"), PadCd);
+		D.TextV(PadHdr, JX + JW * 0.5f, JY + 11.f, Font(TEXT("Black"), 7.2f), bPadReady ? Cyan : Gold, EAlign::Center);
+		D.L = BaseL;
+	}
+
 	// ---------- floating tooltips (above console, never underneath modals) ----------
 	if (bCanShowTooltips)
 	{
@@ -752,22 +923,53 @@ void AKWHUD::PaintInventory(FKWDraw& D)
 				D.L = BaseL + 1;
 				D.TexChamfer(*IconB, X + 1.5f, Y + 1.5f, S - 3.f, S - 3.f, 6.f, FBox2f(FVector2f(0.f, 0.f), FVector2f(1.f, 1.f)), FLinearColor::White);
 			}
+			const int32 SlotLvl = Items ? Items->GetSlotLevel(I) : 0;
+			const int32 SlotMaxLvl = Items ? Items->GetSlotMaxLevel(I) : 1;
+			const bool bCoreSlot = (SlotLvl > 0 && SlotMaxLvl > 1);
+			const bool bCoreMax = bCoreSlot && (SlotLvl >= SlotMaxLvl);
 			D.L = BaseL + 1;
-			D.ChamferStroke(X, Y, S, S, 7.f, 2.f, 7.f, 2.f, bSlotHov ? Gold : WithA(Def->Color, 0.92f), bSlotHov ? 1.8f : 1.3f);
+			D.ChamferStroke(X, Y, S, S, 7.f, 2.f, 7.f, 2.f, bSlotHov ? White : (bCoreSlot ? Gold : WithA(Def->Color, 0.92f)), (bSlotHov || bCoreMax) ? 1.8f : 1.3f);
 			const float Cd = Items->GetSlotCooldownRemaining(I);
 			if (Cd > 0.f)
 			{
 				D.SweepRect(X, Y, S, S, Cd / FMath::Max(0.01f, Items->GetSlotCooldownDuration(I)), FLinearColor(0.f, 0.02f, 0.05f, 0.7f));
+			}
+			// Core item Lv.1..Lv.5 golden badge (top-right) & 5 tiny golden level pips (bottom edge)
+			if (bCoreSlot)
+			{
+				const float BadgeW = 26.f, BadgeH = 12.f;
+				const float BadgeX = X + S - BadgeW - 1.5f;
+				const float BadgeY = Y + 1.5f;
+				D.Chamfer(BadgeX, BadgeY, BadgeW, BadgeH, 3.f, 1.5f, 3.f, 1.5f, bCoreMax ? Gold : Hex(TEXT("2A1E08"), 0.94f));
+				D.ChamferStroke(BadgeX, BadgeY, BadgeW, BadgeH, 3.f, 1.5f, 3.f, 1.5f, bCoreMax ? Hex(TEXT("FFF3B0")) : Gold, 0.9f);
+
+				const int32 PipCount = FMath::Clamp(SlotMaxLvl, 1, 5);
+				const float PipY = Y + S - 6.f;
+				const float PipH = 3.5f;
+				const float PipSpan = S - 8.f;
+				const float PipGap = 2.f;
+				const float PipW = (PipSpan - PipGap * (PipCount - 1)) / (float)PipCount;
+				D.Rect(X + 3.f, PipY - 1.f, S - 6.f, PipH + 2.f, Hex(TEXT("040E17"), 0.88f));
+				for (int32 PIdx = 0; PIdx < PipCount; ++PIdx)
+				{
+					const float Px = X + 4.f + PIdx * (PipW + PipGap);
+					const FLinearColor PipCol = (PIdx < SlotLvl) ? (bCoreMax ? Hex(TEXT("FFE27A")) : Gold) : Hex(TEXT("243B4E"), 0.85f);
+					D.Rect(Px, PipY, PipW, PipH, PipCol);
+				}
 			}
 			D.L = BaseL + 2;
 			if (!IconB)
 			{
 				D.TextV(Def->Symbol.IsEmpty() ? Def->Id.ToString().Left(3).ToUpper() : Def->Symbol, X + S * 0.5f, Y + S * 0.48f, SymF, White, EAlign::Center);
 			}
+			if (bCoreSlot)
+			{
+				D.TextV(FString::Printf(TEXT("LV %d"), SlotLvl), X + S - 14.5f, Y + 7.5f, Font(TEXT("Black"), 5.7f), bCoreMax ? Ink : Hex(TEXT("FFE27A")), EAlign::Center);
+			}
 			const int32 Ch = Items->GetSlotCharges(I);
 			if (Ch > 0)
 			{
-				D.Text(FString::FromInt(Ch), X + S - 5.f, Y + S - 16.f, Font(TEXT("Black"), 8.f, 1.f), Gold, EAlign::Right);
+				D.Text(FString::FromInt(Ch), X + S - 5.f, bCoreSlot ? (Y + S - 21.f) : (Y + S - 16.f), Font(TEXT("Black"), 8.f, 1.f), Gold, EAlign::Right);
 			}
 			if (Cd > 0.f)
 			{
@@ -1040,16 +1242,39 @@ void AKWHUD::PaintBuildGuide(FKWDraw& D)
 	const float Pulse = 0.58f + 0.42f * FMath::Sin((float)Now() * 5.0f);
 
 	bool bAnyBuyReady = false;
-	int32 TotalItems = 0;
-	for (const FKWBuildGuideStage& Stage : Stages)
+	constexpr int32 MaxVisibleStages = 3;
+	int32 FirstIncompleteStage = Stages.Num();
+	for (int32 SIdx = 0; SIdx < Stages.Num(); ++SIdx)
 	{
-		for (const FName& Id : Stage.ItemIds)
+		bool bStageHasUnowned = false;
+		for (const FName& Id : Stages[SIdx].ItemIds)
 		{
 			if (!UKWItemData::Find(Id)) continue;
-			++TotalItems;
-			if (Items && !Items->HasItemOrUpgrade(Id) && Items->CanBuyItem(Id))
+			const bool bOwnedIt = Items && Items->HasItemOrUpgrade(Id);
+			if (!bOwnedIt)
 			{
-				bAnyBuyReady = true;
+				bStageHasUnowned = true;
+				if (Items && Items->CanBuyItem(Id))
+				{
+					bAnyBuyReady = true;
+				}
+			}
+		}
+		if (bStageHasUnowned && FirstIncompleteStage == Stages.Num())
+		{
+			FirstIncompleteStage = SIdx;
+		}
+	}
+	const int32 StartStage = FMath::Clamp(FirstIncompleteStage, 0, FMath::Max(0, Stages.Num() - MaxVisibleStages));
+	const int32 EndStage = FMath::Min(Stages.Num(), StartStage + MaxVisibleStages);
+	int32 VisibleItems = 0;
+	for (int32 SIdx = StartStage; SIdx < EndStage; ++SIdx)
+	{
+		for (const FName& Id : Stages[SIdx].ItemIds)
+		{
+			if (UKWItemData::Find(Id))
+			{
+				++VisibleItems;
 			}
 		}
 	}
@@ -1097,7 +1322,8 @@ void AKWHUD::PaintBuildGuide(FKWDraw& D)
 	const float StageHdrH = 17.f;
 	const float RowH = 36.f;
 	const float FooterH = 21.f;
-	const float TotalH = HeaderH + Stages.Num() * (StageHdrH + 2.f) + TotalItems * RowH + FooterH + 10.f;
+	const int32 VisibleStageCount = FMath::Max(0, EndStage - StartStage);
+	const float TotalH = HeaderH + VisibleStageCount * (StageHdrH + 2.f) + VisibleItems * RowH + FooterH + 10.f;
 	const float GY = FMath::Max(166.f, MinimapTop - TotalH - 10.f);
 	BuildGuidePanelRect = FBox2f(FVector2f(GX, GY), FVector2f(GX + GW, GY + TotalH));
 
@@ -1120,25 +1346,32 @@ void AKWHUD::PaintBuildGuide(FKWDraw& D)
 	D.L = BaseL + 2;
 	D.TextV(UKWHeroData::GetAttrShort(CDef.Classification), GX + 23.f, GY + 16.5f, Font(TEXT("Black"), 6.4f), Ink, EAlign::Center);
 	D.Text(TEXT("RECOMMENDED PC BUILD"), GX + 41.f, GY + 6.f, Font(TEXT("Black"), 8.0f), White);
-	D.Text(FString::Printf(TEXT("%s  \u00B7  %s"), *CDef.DisplayName.ToString().ToUpper(),
-		bDead ? TEXT("DEAD SHOP") : (bInRange ? TEXT("SHOP READY") : TEXT("BASE SHOP"))),
+	const FString StageProgTag = Stages.Num() > MaxVisibleStages
+		? FString::Printf(TEXT("S%d-%d/%d"), StartStage + 1, EndStage, Stages.Num())
+		: FString();
+	D.Text(FString::Printf(TEXT("%s  \u00B7  %s%s%s"), *CDef.DisplayName.ToString().ToUpper(),
+		bDead ? TEXT("DEAD SHOP") : (bInRange ? TEXT("SHOP READY") : TEXT("BASE SHOP")),
+		StageProgTag.IsEmpty() ? TEXT("") : TEXT("  \u00B7  "), *StageProgTag),
 		GX + 41.f, GY + 19.f, Font(TEXT("Bold"), 6.3f), bDead ? Cyan : (bInRange ? Emerald : Hex(TEXT("8FB3CC"))));
 
-	// 3-Stage Build Progression Rows
-	static const FLinearColor StageCols[3] = {
-		Hex(TEXT("FACC15")), // Stage 1: Starter Parts
-		Hex(TEXT("38BDF8")), // Stage 2: Mid-Range T2
-		Hex(TEXT("E879F9"))  // Stage 3: Flagship T3
+	// 6-Stage Build Progression Window (shows 3 active stages at a time so panel never overlaps HeroCard or Minimap)
+	static const FLinearColor StageCols[6] = {
+		Hex(TEXT("FACC15")), // Stage 1: Starter Parts (T1)
+		Hex(TEXT("38BDF8")), // Stage 2: Mid-Range (T2)
+		Hex(TEXT("E879F9")), // Stage 3: Flagship (T3)
+		Hex(TEXT("FB923C")), // Stage 4: Exascale (T4)
+		Hex(TEXT("F43F5E")), // Stage 5: Omega (T5)
+		Hex(TEXT("A78BFA"))  // Stage 6: Singularity (T6)
 	};
 	const FKWItemDef* HoverDef = nullptr;
 	FBox2f HoverRowRect(ForceInit);
 	const bool bMouseOverShop = bShopOpen && ShopPanelRect.IsInside(MouseRef);
 
 	float CurY = GY + HeaderH + 4.f;
-	for (int32 SIdx = 0; SIdx < Stages.Num(); ++SIdx)
+	for (int32 SIdx = StartStage; SIdx < EndStage; ++SIdx)
 	{
 		const FKWBuildGuideStage& Stage = Stages[SIdx];
-		const FLinearColor SCol = StageCols[FMath::Clamp(SIdx, 0, 2)];
+		const FLinearColor SCol = StageCols[FMath::Clamp(SIdx, 0, 5)];
 		D.L = BaseL;
 		D.RectGradH(GX + 8.f, CurY, GW - 16.f, StageHdrH, WithA(SCol, 0.22f), WithA(SCol, 0.02f));
 		D.Rect(GX + 8.f, CurY + 3.f, 2.5f, StageHdrH - 6.f, SCol);
@@ -1161,17 +1394,20 @@ void AKWHUD::PaintBuildGuide(FKWDraw& D)
 				HoverDef = Def;
 				HoverRowRect = RowR;
 			}
-			const bool bOwned = Items && Items->HasItemOrUpgrade(ItemId);
+			const int32 OwnedCoreSlot = (Def->bIsCoreUpgradeable && Items) ? Items->FindSlot(ItemId) : INDEX_NONE;
+			const int32 OwnedCoreLvl = (OwnedCoreSlot >= 0 && Items) ? Items->GetSlotLevel(OwnedCoreSlot) : 0;
+			const bool bCoreCanUpgrade = (OwnedCoreSlot >= 0 && OwnedCoreLvl < Def->MaxUpgradeLevel);
+			const bool bOwned = bCoreCanUpgrade ? false : (Items && Items->HasItemOrUpgrade(ItemId));
 			const int32 Cost = Items ? Items->GetPurchaseCost(ItemId) : Def->Cost;
-			const bool bHasDiscount = !bOwned && Def->IsFusion() && Cost < Def->Cost;
-			const bool bCanBuy = !bOwned && Items && Items->CanBuyItem(ItemId);
+			const bool bHasDiscount = !bOwned && !bCoreCanUpgrade && Def->IsFusion() && Cost < Def->Cost;
+			const bool bCanBuy = !bOwned && Items && (bCoreCanUpgrade ? Items->CanUpgradeSlot(OwnedCoreSlot) : Items->CanBuyItem(ItemId));
 			const bool bAfford = Items && (Items->GetGold() + 0.01f >= (float)Cost);
 
 			D.L = BaseL;
 			const FLinearColor Bg = bOwned
 				? Hex(TEXT("092820"), 0.58f)
 				: (bCanBuy
-					? (bRowHov ? WithA(bHasDiscount ? Cyan : Emerald, 0.34f) : Hex(TEXT("0E3142"), 0.86f))
+					? (bRowHov ? WithA(bCoreCanUpgrade ? Gold : (bHasDiscount ? Cyan : Emerald), 0.34f) : Hex(TEXT("0E3142"), 0.86f))
 					: (bRowHov ? Hex(TEXT("1A3C57"), 0.72f) : Hex(TEXT("081C2C"), 0.72f)));
 			D.Rect(RowR.Min.X, RowR.Min.Y, RowR.GetSize().X, RowR.GetSize().Y, Bg);
 			if (bOwned)
@@ -1180,9 +1416,10 @@ void AKWHUD::PaintBuildGuide(FKWDraw& D)
 			}
 			else if (bCanBuy)
 			{
-				D.Rect(RowR.Min.X, RowR.Min.Y, 3.f, RowR.GetSize().Y, bHasDiscount ? Cyan : Emerald);
+				const FLinearColor ReadyC = bCoreCanUpgrade ? Gold : (bHasDiscount ? Cyan : Emerald);
+				D.Rect(RowR.Min.X, RowR.Min.Y, 3.f, RowR.GetSize().Y, ReadyC);
 				D.ChamferStroke(RowR.Min.X, RowR.Min.Y, RowR.GetSize().X, RowR.GetSize().Y, 2.f, 2.f, 2.f, 2.f,
-					WithA(bHasDiscount ? Cyan : Emerald, bRowHov ? 0.98f : (0.50f + 0.35f * Pulse)), 1.1f);
+					WithA(ReadyC, bRowHov ? 0.98f : (0.50f + 0.35f * Pulse)), 1.1f);
 			}
 			else if (bRowHov)
 			{
@@ -1200,7 +1437,7 @@ void AKWHUD::PaintBuildGuide(FKWDraw& D)
 					bOwned ? FLinearColor(0.75f, 0.95f, 0.85f, 1.f) : FLinearColor::White);
 			}
 			D.L = BaseL + 1;
-			D.ChamferStroke(Ix, Iy, Is, Is, 4.f, 2.f, 4.f, 2.f, bOwned ? Emerald : WithA(Def->Color, 0.88f), 1.1f);
+			D.ChamferStroke(Ix, Iy, Is, Is, 4.f, 2.f, 4.f, 2.f, bOwned ? Emerald : (bCoreCanUpgrade ? Gold : WithA(Def->Color, 0.88f)), 1.1f);
 
 			// Right-side action badge (56x20)
 			const float PillW = 56.f, PillH = 19.f;
@@ -1213,7 +1450,7 @@ void AKWHUD::PaintBuildGuide(FKWDraw& D)
 			}
 			else if (bCanBuy)
 			{
-				const FLinearColor BtnC = (bHasDiscount || Def->IsFusion()) ? Cyan : Emerald;
+				const FLinearColor BtnC = bCoreCanUpgrade ? Gold : ((bHasDiscount || Def->IsFusion()) ? Cyan : Emerald);
 				D.Chamfer(PillX, PillY, PillW, PillH, 4.f, 2.f, 4.f, 2.f, bRowHov ? BtnC : WithA(BtnC, 0.28f));
 				D.ChamferStroke(PillX, PillY, PillW, PillH, 4.f, 2.f, 4.f, 2.f, BtnC, 1.3f);
 			}
@@ -1236,15 +1473,20 @@ void AKWHUD::PaintBuildGuide(FKWDraw& D)
 			const float TextX = Ix + Is + 7.f;
 			D.Text(NameStr, TextX, RowR.Min.Y + 3.f, Font(TEXT("Bold"), 7.4f), bOwned ? Hex(TEXT("86EFAC")) : White);
 
-			// Subline: Tier tag + live discounted gold cost
-			const TCHAR* TierStr = Def->Tier >= 3 ? TEXT("T3") : (Def->Tier == 2 ? TEXT("T2") : TEXT("T1"));
+			// Subline: Tier tag + live discounted / Core upgrade gold cost
+			const FString TierStr = UKWItemData::GetTierLabel(*Def);
 			if (bOwned)
 			{
-				D.Text(FString::Printf(TEXT("%s  \u00B7  BUILT"), TierStr), TextX, RowR.Min.Y + 18.f, Font(TEXT("Bold"), 6.4f), Hex(TEXT("6EE7B7")));
+				D.Text(FString::Printf(TEXT("%s  \u00B7  BUILT"), *TierStr), TextX, RowR.Min.Y + 18.f, Font(TEXT("Bold"), 6.4f), Hex(TEXT("6EE7B7")));
+			}
+			else if (bCoreCanUpgrade)
+			{
+				D.Text(FString::Printf(TEXT("LV %d\u2192%d  \u00B7  %s g"), OwnedCoreLvl, OwnedCoreLvl + 1, *FormatNum((float)Cost)),
+					TextX, RowR.Min.Y + 18.f, Font(TEXT("Bold"), 6.5f), bAfford ? Gold : Hex(TEXT("94A3B8")));
 			}
 			else
 			{
-				D.Text(FString::Printf(TEXT("%s  \u00B7  %s g%s"), TierStr, *FormatNum((float)Cost), bHasDiscount ? TEXT(" (DISC)") : TEXT("")),
+				D.Text(FString::Printf(TEXT("%s  \u00B7  %s g%s"), *TierStr, *FormatNum((float)Cost), bHasDiscount ? TEXT(" (DISC)") : TEXT("")),
 					TextX, RowR.Min.Y + 18.f, Font(TEXT("Bold"), 6.5f),
 					bAfford ? (bHasDiscount ? Cyan : Gold) : Hex(TEXT("94A3B8")));
 			}
@@ -1256,7 +1498,9 @@ void AKWHUD::PaintBuildGuide(FKWDraw& D)
 			}
 			else if (bCanBuy)
 			{
-				const TCHAR* ActionTxt = (bHasDiscount || Def->IsFusion()) ? TEXT("UPGRADE") : TEXT("BUY");
+				const FString ActionTxt = bCoreCanUpgrade
+					? FString::Printf(TEXT("LV %d"), OwnedCoreLvl + 1)
+					: ((bHasDiscount || Def->IsFusion()) ? TEXT("UPGRADE") : TEXT("BUY"));
 				D.TextV(ActionTxt, PillX + PillW * 0.5f, PillY + PillH * 0.5f, Font(TEXT("Black"), 6.8f), bRowHov ? Ink : White, EAlign::Center);
 			}
 			else if (!bInRange)

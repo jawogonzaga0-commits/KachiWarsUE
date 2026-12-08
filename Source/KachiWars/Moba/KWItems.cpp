@@ -21,6 +21,93 @@ void FKWItemStats::Accumulate(const FKWItemStats& O)
 	Int += O.Int;
 }
 
+FKWItemStats FKWItemDef::GetStatsAtLevel(int32 Level) const
+{
+	if (!bIsCoreUpgradeable || MaxUpgradeLevel <= 1)
+	{
+		return Stats;
+	}
+	const int32 Steps = FMath::Clamp(Level - 1, 0, FMath::Max(0, MaxUpgradeLevel - 1));
+	if (Steps <= 0)
+	{
+		return Stats;
+	}
+	const float Mult = 1.0f + 0.35f * (float)Steps;
+	FKWItemStats Out = Stats;
+	Out.Atk *= Mult;
+	Out.AttackSpeed *= Mult;
+	Out.Armor *= Mult;
+	Out.MoveSpeed *= Mult;
+	Out.Crit = FMath::Min(0.85f, Out.Crit * Mult);
+	if (Out.CritMult > 0.f)
+	{
+		// Scale bonus multiplier above 1.0x gently so crit damage stays balanced.
+		Out.CritMult = 1.0f + (Out.CritMult - 1.0f) * (1.0f + 0.12f * (float)Steps);
+	}
+	Out.Cdr = FMath::Min(0.45f, Out.Cdr * Mult);
+	Out.SpellAmp *= Mult;
+	Out.Hp *= Mult;
+	Out.HpRegen *= Mult;
+	Out.Mp *= Mult;
+	Out.MpRegen *= Mult;
+	Out.MagicResist = FMath::Min(0.65f, Out.MagicResist * Mult);
+	Out.Str *= Mult;
+	Out.Agi *= Mult;
+	Out.Int *= Mult;
+	return Out;
+}
+
+int32 FKWItemDef::GetUpgradeCostFromLevel(int32 CurrentLevel) const
+{
+	if (!bIsCoreUpgradeable || MaxUpgradeLevel <= 1 || CurrentLevel < 1 || CurrentLevel >= MaxUpgradeLevel)
+	{
+		return 0;
+	}
+	return FMath::RoundToInt((float)Cost * (0.55f + 0.25f * (float)(CurrentLevel - 1)));
+}
+
+int32 FKWItemDef::GetTotalInvestedCostAtLevel(int32 Level) const
+{
+	int32 Total = Cost;
+	if (bIsCoreUpgradeable && MaxUpgradeLevel > 1)
+	{
+		const int32 ClampedLevel = FMath::Clamp(Level, 1, MaxUpgradeLevel);
+		for (int32 L = 1; L < ClampedLevel; ++L)
+		{
+			Total += GetUpgradeCostFromLevel(L);
+		}
+	}
+	return Total;
+}
+
+float FKWItemDef::GetScoreSpeedBonusAtLevel(int32 Level) const
+{
+	if (ScoreSpeedBonus <= 0.f)
+	{
+		return 0.f;
+	}
+	if (!bIsCoreUpgradeable || MaxUpgradeLevel <= 1)
+	{
+		return ScoreSpeedBonus;
+	}
+	const int32 Steps = FMath::Clamp(Level - 1, 0, FMath::Max(0, MaxUpgradeLevel - 1));
+	return ScoreSpeedBonus * (1.0f + 0.35f * (float)Steps);
+}
+
+float FKWItemDef::GetActiveCooldownAtLevel(int32 Level) const
+{
+	if (ActiveCooldown <= 0.f || !bIsCoreUpgradeable || MaxUpgradeLevel <= 1)
+	{
+		return ActiveCooldown;
+	}
+	const int32 Steps = FMath::Clamp(Level - 1, 0, FMath::Max(0, MaxUpgradeLevel - 1));
+	if (Id == TEXT("blink_charm") || ActiveId == TEXT("blink"))
+	{
+		return FMath::Max(4.f, ActiveCooldown - 1.5f * (float)Steps);
+	}
+	return ActiveCooldown;
+}
+
 namespace
 {
 	FKWItemDef MakeItem(const TCHAR* Id, const TCHAR* Name, const TCHAR* Symbol, const TCHAR* Shop, int32 Tier, int32 Cost, const TCHAR* ColorHex, const TCHAR* Desc, EKWHeroAttr AttrFocus = EKWHeroAttr::None)
@@ -87,6 +174,49 @@ const TArray<FKWItemDef>& UKWItemData::GetItems()
 		D.Stats.Str = 85.f; D.Stats.Atk = 210.f; D.Stats.Armor = 56.f; D.Stats.Hp = 1400.f; D.Stats.HpRegen = 22.f; D.Stats.AttackSpeed = 0.40f;
 		Items.Add(D);
 	}
+	// STR Tier 4..6 High-Tier PC Worth Builds (T3 -> T4 -> T5 -> T6)
+	{
+		FKWItemDef D = MakeItem(TEXT("pcworth_t4_behemoth_rack"), TEXT("PC Worth Behemoth Rack"), TEXT("BHM"), TEXT("tier4"), 4, 29000, TEXT("FF4D2E"), TEXT("Tier-4 Exascale STR Build: PC Worth Juggernaut Server + Tower Frame Chassis + 5,500 g. +215 STR, +4,200 HP, +85 HP/s, +44 Armor, +24% MR."), EKWHeroAttr::Strength);
+		D.Components = { TEXT("pcworth_juggernaut_rig"), TEXT("champion_belt") };
+		D.RecipeFee = 5500;
+		D.Stats.Str = 215.f; D.Stats.Hp = 4200.f; D.Stats.HpRegen = 85.f; D.Stats.Armor = 44.f; D.Stats.MagicResist = 0.24f;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("pcworth_t4_liquid_titan"), TEXT("Liquid-Cooled Titan Rig"), TEXT("LQT"), TEXT("tier4"), 4, 29800, TEXT("F59E0B"), TEXT("Tier-4 Exascale STR Build: RTX Titan Warlord Rig + M.2 Armor Heatsink + 5,100 g. +128 STR, +295 ATK, +92 Armor, +2,400 HP, +36 HP/s, +55% AS."), EKWHeroAttr::Strength);
+		D.Components = { TEXT("pcworth_warlord_rig"), TEXT("mithril_shield") };
+		D.RecipeFee = 5100;
+		D.Stats.Str = 128.f; D.Stats.Atk = 295.f; D.Stats.Armor = 92.f; D.Stats.Hp = 2400.f; D.Stats.HpRegen = 36.f; D.Stats.AttackSpeed = 0.55f;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("pcworth_t5_aegis_fortress"), TEXT("Aegis Exascale Fortress"), TEXT("AFX"), TEXT("tier5"), 5, 40000, TEXT("FF3B30"), TEXT("Tier-5 Omega STR Build: PC Worth Behemoth Rack + 1000W Gold PSU + 7,800 g. +295 STR, +6,600 HP, +128 HP/s, +64 Armor, +32% MR."), EKWHeroAttr::Strength);
+		D.Components = { TEXT("pcworth_t4_behemoth_rack"), TEXT("stone_of_health") };
+		D.RecipeFee = 7800;
+		D.Stats.Str = 295.f; D.Stats.Hp = 6600.f; D.Stats.HpRegen = 128.f; D.Stats.Armor = 64.f; D.Stats.MagicResist = 0.32f;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("pcworth_t5_omega_warframe"), TEXT("Omega RTX Warframe"), TEXT("OMW"), TEXT("tier5"), 5, 41800, TEXT("FB923C"), TEXT("Tier-5 Omega STR Build: Liquid-Cooled Titan Rig + RTX Flagship GPU + 6,500 g. +180 STR, +445 ATK, +122 Armor, +3,600 HP, +54 HP/s, +85% AS."), EKWHeroAttr::Strength);
+		D.Components = { TEXT("pcworth_t4_liquid_titan"), TEXT("warriors_axe") };
+		D.RecipeFee = 6500;
+		D.Stats.Str = 180.f; D.Stats.Atk = 445.f; D.Stats.Armor = 122.f; D.Stats.Hp = 3600.f; D.Stats.HpRegen = 54.f; D.Stats.AttackSpeed = 0.85f;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("pcworth_t6_singularity_monolith"), TEXT("Singularity Monolith"), TEXT("SGM"), TEXT("tier6"), 6, 55000, TEXT("FF2D55"), TEXT("Tier-6 Singularity STR Flagship: Aegis Exascale Fortress + 360mm Liquid Cooler + 10,200 g. +410 STR, +9,800 HP, +195 HP/s, +92 Armor, +42% MR."), EKWHeroAttr::Strength);
+		D.Components = { TEXT("pcworth_t5_aegis_fortress"), TEXT("titan_gauntlet") };
+		D.RecipeFee = 10200;
+		D.Stats.Str = 410.f; D.Stats.Hp = 9800.f; D.Stats.HpRegen = 195.f; D.Stats.Armor = 92.f; D.Stats.MagicResist = 0.42f;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("pcworth_t6_sovereign_colossus"), TEXT("Sovereign Colossus Rig"), TEXT("SVC"), TEXT("tier6"), 6, 57000, TEXT("FFD60A"), TEXT("Tier-6 Singularity STR Flagship: Omega RTX Warframe + Tower Frame Chassis + 11,200 g. +275 STR, +620 ATK, +165 Armor, +5,400 HP, +84 HP/s, +115% AS."), EKWHeroAttr::Strength);
+		D.Components = { TEXT("pcworth_t5_omega_warframe"), TEXT("champion_belt") };
+		D.RecipeFee = 11200;
+		D.Stats.Str = 275.f; D.Stats.Atk = 620.f; D.Stats.Armor = 165.f; D.Stats.Hp = 5400.f; D.Stats.HpRegen = 84.f; D.Stats.AttackSpeed = 1.15f;
+		Items.Add(D);
+	}
 
 	// =========================================================================
 	// AGILITY (AGI) PC PARTS & ESPORTS BUILDS — Peripherals, Fans, Pro Rigs (+1.5 ATK/AGI on AGI heroes)
@@ -132,6 +262,49 @@ const TArray<FKWItemDef>& UKWItemData::GetItems()
 		D.Components = { TEXT("zephyr_butterfly"), TEXT("boots_of_speed") };
 		D.RecipeFee = 3800;
 		D.Stats.Agi = 118.f; D.Stats.Atk = 160.f; D.Stats.AttackSpeed = 0.78f; D.Stats.MoveSpeed = 165.f; D.Stats.Crit = 0.22f;
+		Items.Add(D);
+	}
+	// AGI Tier 4..6 High-Tier PC Worth Builds (T3 -> T4 -> T5 -> T6)
+	{
+		FKWItemDef D = MakeItem(TEXT("pcworth_t4_hyperion_720hz"), TEXT("Hyperion 720Hz Apex"), TEXT("HYP"), TEXT("tier4"), 4, 29800, TEXT("22C55E"), TEXT("Tier-4 Exascale AGI Build: PC Worth 540Hz Esports Apex + Pro Esports Mouse + 5,000 g. +152 AGI, +270 ATK, +125% AS, +54% Crit (2.75x), +65 MS."), EKWHeroAttr::Agility);
+		D.Components = { TEXT("pcworth_esports_apex"), TEXT("crimson_claws") };
+		D.RecipeFee = 5000;
+		D.Stats.Agi = 152.f; D.Stats.Atk = 270.f; D.Stats.AttackSpeed = 1.25f; D.Stats.Crit = 0.54f; D.Stats.CritMult = 2.75f; D.Stats.MoveSpeed = 65.f;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("pcworth_t4_nvme_phantom"), TEXT("NVMe Gen6 Phantom Rig"), TEXT("PHM"), TEXT("tier4"), 4, 28800, TEXT("10B981"), TEXT("Tier-4 Exascale AGI Build: Gen5 Overdrive Super-Rig + High-RPM Case Fans + 5,100 g. +175 AGI, +235 ATK, +135% AS, +205 Move Speed, +32% Crit (2.10x)."), EKWHeroAttr::Agility);
+		D.Components = { TEXT("pcworth_overdrive_rig"), TEXT("gloves_of_haste") };
+		D.RecipeFee = 5100;
+		D.Stats.Agi = 175.f; D.Stats.Atk = 235.f; D.Stats.AttackSpeed = 1.35f; D.Stats.MoveSpeed = 205.f; D.Stats.Crit = 0.32f; D.Stats.CritMult = 2.10f;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("pcworth_t5_lightspeed_apex"), TEXT("Lightspeed 1000Hz Apex"), TEXT("LSP"), TEXT("tier5"), 5, 42000, TEXT("4ADE80"), TEXT("Tier-5 Omega AGI Build: Hyperion 720Hz Apex + RTX Flagship GPU + 6,700 g. +210 AGI, +430 ATK, +165% AS, +65% Crit (3.00x), +85 MS."), EKWHeroAttr::Agility);
+		D.Components = { TEXT("pcworth_t4_hyperion_720hz"), TEXT("warriors_axe") };
+		D.RecipeFee = 6700;
+		D.Stats.Agi = 210.f; D.Stats.Atk = 430.f; D.Stats.AttackSpeed = 1.65f; D.Stats.Crit = 0.65f; D.Stats.CritMult = 3.00f; D.Stats.MoveSpeed = 85.f;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("pcworth_t5_chronos_overdrive"), TEXT("Chronos Overdrive Array"), TEXT("CHR"), TEXT("tier5"), 5, 40200, TEXT("2DD4BF"), TEXT("Tier-5 Omega AGI Build: NVMe Gen6 Phantom Rig + Speed Switch Keyboard + 7,400 g. +255 AGI, +335 ATK, +175% AS, +245 Move Speed, +44% Crit (2.45x)."), EKWHeroAttr::Agility);
+		D.Components = { TEXT("pcworth_t4_nvme_phantom"), TEXT("blade_of_alacrity") };
+		D.RecipeFee = 7400;
+		D.Stats.Agi = 255.f; D.Stats.Atk = 335.f; D.Stats.AttackSpeed = 1.75f; D.Stats.MoveSpeed = 245.f; D.Stats.Crit = 0.44f; D.Stats.CritMult = 2.45f;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("pcworth_t6_infinity_esports"), TEXT("Infinity Frame Esports"), TEXT("INF"), TEXT("tier6"), 6, 57800, TEXT("00FF88"), TEXT("Tier-6 Singularity AGI Flagship: Lightspeed 1000Hz Apex + Pro Esports Mouse + 10,800 g. +295 AGI, +610 ATK, +220% AS, +78% Crit (3.35x), +115 MS."), EKWHeroAttr::Agility);
+		D.Components = { TEXT("pcworth_t5_lightspeed_apex"), TEXT("crimson_claws") };
+		D.RecipeFee = 10800;
+		D.Stats.Agi = 295.f; D.Stats.Atk = 610.f; D.Stats.AttackSpeed = 2.20f; D.Stats.Crit = 0.78f; D.Stats.CritMult = 3.35f; D.Stats.MoveSpeed = 115.f;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("pcworth_t6_tachyon_striker"), TEXT("Tachyon Zero-Latency"), TEXT("TCH"), TEXT("tier6"), 6, 54000, TEXT("00F5D4"), TEXT("Tier-6 Singularity AGI Flagship: Chronos Overdrive Array + Gen5 NVMe SSD + 10,600 g. +350 AGI, +470 ATK, +230% AS, +340 Move Speed, +58% Crit (2.75x)."), EKWHeroAttr::Agility);
+		D.Components = { TEXT("pcworth_t5_chronos_overdrive"), TEXT("boots_of_speed") };
+		D.RecipeFee = 10600;
+		D.Stats.Agi = 350.f; D.Stats.Atk = 470.f; D.Stats.AttackSpeed = 2.30f; D.Stats.MoveSpeed = 340.f; D.Stats.Crit = 0.58f; D.Stats.CritMult = 2.75f;
 		Items.Add(D);
 	}
 
@@ -181,43 +354,113 @@ const TArray<FKWItemDef>& UKWItemData::GetItems()
 		D.Stats.Int = 112.f; D.Stats.Hp = 1500.f; D.Stats.MagicResist = 0.42f; D.Stats.Cdr = 0.26f; D.Stats.SpellAmp = 0.36f; D.Stats.MpRegen = 22.f;
 		Items.Add(D);
 	}
+	// INT Tier 4..6 High-Tier PC Worth Builds (T3 -> T4 -> T5 -> T6)
+	{
+		FKWItemDef D = MakeItem(TEXT("pcworth_t4_tensor_superpod"), TEXT("Tensor AI Superpod"), TEXT("TNS"), TEXT("tier4"), 4, 29600, TEXT("38BDF8"), TEXT("Tier-4 Exascale INT Build: PC Worth Quantum AI Cluster + Neural AI Accelerator + 5,200 g. +205 INT, +36% CDR, +65% Spell Amp, +2,100 MP, +60 MP/s."), EKWHeroAttr::Intelligence);
+		D.Components = { TEXT("pcworth_quantum_cluster"), TEXT("arcane_codex") };
+		D.RecipeFee = 5200;
+		D.Stats.Int = 205.f; D.Stats.Cdr = 0.36f; D.Stats.SpellAmp = 0.65f; D.Stats.Mp = 2100.f; D.Stats.MpRegen = 60.f;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("pcworth_t4_zero_trust_core"), TEXT("Zero-Trust Cyber Core"), TEXT("ZTC"), TEXT("tier4"), 4, 29400, TEXT("A855F7"), TEXT("Tier-4 Exascale INT Build: Neural Datacenter Core + UPS Surge Protector + 5,100 g. +160 INT, +2,650 HP, +52% MR, +32% CDR, +52% Spell Amp, +36 MP/s."), EKWHeroAttr::Intelligence);
+		D.Components = { TEXT("pcworth_cyber_datacenter"), TEXT("spellweaver_cloak") };
+		D.RecipeFee = 5100;
+		D.Stats.Int = 160.f; D.Stats.Hp = 2650.f; D.Stats.MagicResist = 0.52f; D.Stats.Cdr = 0.32f; D.Stats.SpellAmp = 0.52f; D.Stats.MpRegen = 36.f;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("pcworth_t5_neural_nexus"), TEXT("Neural Exa-Nexus"), TEXT("NXS"), TEXT("tier5"), 5, 41000, TEXT("0EA5E9"), TEXT("Tier-5 Omega INT Build: Tensor AI Superpod + Ryzen Core CPU + 7,400 g. +295 INT, +40% CDR, +90% Spell Amp, +3,100 MP, +88 MP/s."), EKWHeroAttr::Intelligence);
+		D.Components = { TEXT("pcworth_t4_tensor_superpod"), TEXT("staff_of_wizardry") };
+		D.RecipeFee = 7400;
+		D.Stats.Int = 295.f; D.Stats.Cdr = 0.40f; D.Stats.SpellAmp = 0.90f; D.Stats.Mp = 3100.f; D.Stats.MpRegen = 88.f;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("pcworth_t5_quantum_citadel"), TEXT("Quantum Bastion Citadel"), TEXT("QCT"), TEXT("tier5"), 5, 39800, TEXT("C084FC"), TEXT("Tier-5 Omega INT Build: Zero-Trust Cyber Core + DDR5 RGB RAM Kit + 7,400 g. +225 INT, +3,900 HP, +1,600 MP, +60% MR, +38% CDR, +72% Spell Amp, +64 MP/s."), EKWHeroAttr::Intelligence);
+		D.Components = { TEXT("pcworth_t4_zero_trust_core"), TEXT("mana_crystal") };
+		D.RecipeFee = 7400;
+		D.Stats.Int = 225.f; D.Stats.Hp = 3900.f; D.Stats.Mp = 1600.f; D.Stats.MagicResist = 0.60f; D.Stats.Cdr = 0.38f; D.Stats.SpellAmp = 0.72f; D.Stats.MpRegen = 64.f;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("pcworth_t6_asi_mainframe"), TEXT("ASI Singularity Mainframe"), TEXT("ASI"), TEXT("tier6"), 6, 57000, TEXT("00E5FF"), TEXT("Tier-6 Singularity INT Flagship: Neural Exa-Nexus + Hyperthread Clock Chip + 11,000 g. +415 INT, +45% CDR, +128% Spell Amp, +4,500 MP, +128 MP/s."), EKWHeroAttr::Intelligence);
+		D.Components = { TEXT("pcworth_t5_neural_nexus"), TEXT("chrono_gem") };
+		D.RecipeFee = 11000;
+		D.Stats.Int = 415.f; D.Stats.Cdr = 0.45f; D.Stats.SpellAmp = 1.28f; D.Stats.Mp = 4500.f; D.Stats.MpRegen = 128.f;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("pcworth_t6_eternal_protocol"), TEXT("Eternal Zero-Day Protocol"), TEXT("ETP"), TEXT("tier6"), 6, 55000, TEXT("E879F9"), TEXT("Tier-6 Singularity INT Flagship: Quantum Bastion Citadel + Neural AI Accelerator + 10,400 g. +325 INT, +5,600 HP, +2,400 MP, +68% MR, +44% CDR, +105% Spell Amp, +96 MP/s."), EKWHeroAttr::Intelligence);
+		D.Components = { TEXT("pcworth_t5_quantum_citadel"), TEXT("arcane_codex") };
+		D.RecipeFee = 10400;
+		D.Stats.Int = 325.f; D.Stats.Hp = 5600.f; D.Stats.Mp = 2400.f; D.Stats.MagicResist = 0.68f; D.Stats.Cdr = 0.44f; D.Stats.SpellAmp = 1.05f; D.Stats.MpRegen = 96.f;
+		Items.Add(D);
+	}
 
 	// =========================================================================
-	// CORE PC PARTS (Universal Hardware — Fits Every PC Build!)
+	// CORE PC PARTS & UNITE CORE GEAR (Upgradeable Lv.1 -> Lv.5!)
 	// =========================================================================
 	{
 		FKWItemDef D = MakeItem(TEXT("boots_of_speed"), TEXT("Gen5 NVMe SSD"), TEXT("SSD"), TEXT("basic"), 1, 3200, TEXT("38BDF8"), TEXT("Blazing PCIe 5.0 solid-state drive. +125 Move Speed."));
 		D.Stats.MoveSpeed = 125.f;
+		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5;
 		Items.Add(D);
 	}
 	{
 		FKWItemDef D = MakeItem(TEXT("stone_of_health"), TEXT("1000W Gold PSU"), TEXT("PSU"), TEXT("basic"), 1, 3200, TEXT("22C55E"), TEXT("80+ Gold modular power supply unit. +1,100 Max HP, +18 HP/s Regen."));
 		D.Stats.Hp = 1100.f; D.Stats.HpRegen = 18.f;
+		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5;
 		Items.Add(D);
 	}
 	{
 		FKWItemDef D = MakeItem(TEXT("mana_crystal"), TEXT("DDR5 RGB RAM Kit"), TEXT("RAM"), TEXT("basic"), 1, 3000, TEXT("3B82F6"), TEXT("Dual-channel 64GB high-frequency memory. +750 Max MP, +16 MP/s Regen."));
 		D.Stats.Mp = 750.f; D.Stats.MpRegen = 16.f;
+		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5;
 		Items.Add(D);
 	}
 	{
 		FKWItemDef D = MakeItem(TEXT("warriors_axe"), TEXT("RTX Flagship GPU"), TEXT("GPU"), TEXT("basic"), 1, 5500, TEXT("EF4444"), TEXT("Triple-fan discrete flagship graphics card. +110 Attack Damage, +20% Attack Speed."));
 		D.Stats.Atk = 110.f; D.Stats.AttackSpeed = 0.20f;
+		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5;
 		Items.Add(D);
 	}
 	{
 		FKWItemDef D = MakeItem(TEXT("mithril_shield"), TEXT("M.2 Armor Heatsink"), TEXT("HSK"), TEXT("basic"), 1, 4500, TEXT("94A3B8"), TEXT("CNC-milled aluminum thermal armor plating. +26 Armor, +400 Max HP."));
 		D.Stats.Armor = 26.f; D.Stats.Hp = 400.f;
+		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5;
 		Items.Add(D);
 	}
 	{
 		FKWItemDef D = MakeItem(TEXT("spellweaver_cloak"), TEXT("UPS Surge Protector"), TEXT("UPS"), TEXT("basic"), 1, 4500, TEXT("A855F7"), TEXT("Uninterruptible power & voltage regulator. +25% Magic Resistance, +650 Max HP."));
 		D.Stats.MagicResist = 0.25f; D.Stats.Hp = 650.f;
+		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5;
 		Items.Add(D);
 	}
 	{
 		FKWItemDef D = MakeItem(TEXT("blink_charm"), TEXT("RAID Turbo Blink Drive"), TEXT("RTD"), TEXT("basic"), 1, 5500, TEXT("7EF4FF"), TEXT("Active (SSD Blink): instant teleport up to 14 m toward cursor (14s CD; disabled 3s after hero damage)."));
 		D.ActiveId = TEXT("blink"); D.ActiveCooldown = 14.f;
+		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5;
+		Items.Add(D);
+	}
+	// 3 NEW Unite-ready Core Items (Upgradeable Lv.1 -> Lv.5)
+	{
+		FKWItemDef D = MakeItem(TEXT("core_score_shield"), TEXT("Aeos Score Shield"), TEXT("SHD"), TEXT("core"), 1, 3800, TEXT("FBBF24"), TEXT("Unite Core Gear (Upgradeable Lv.1-5). +900 HP, +18 Armor, +20% Scoring Speed (scales up to Lv.5!)."));
+		D.Stats.Hp = 900.f; D.Stats.Armor = 18.f;
+		D.ScoreSpeedBonus = 0.20f;
+		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("core_energy_amp"), TEXT("Energy Amplifier Core"), TEXT("AMP"), TEXT("core"), 1, 4000, TEXT("C084FC"), TEXT("Unite Core Gear (Upgradeable Lv.1-5). +28 INT, +12% CDR, +14% Spell Amp (scales up to Lv.5!)."));
+		D.Stats.Int = 28.f; D.Stats.Cdr = 0.12f; D.Stats.SpellAmp = 0.14f;
+		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("core_focus_band"), TEXT("Hyper Focus Band"), TEXT("BND"), TEXT("core"), 1, 3800, TEXT("FB7185"), TEXT("Unite Core Gear (Upgradeable Lv.1-5). +45 ATK, +25% AS, +16 Armor, +18 HP/s (scales up to Lv.5!)."));
+		D.Stats.Atk = 45.f; D.Stats.AttackSpeed = 0.25f; D.Stats.Armor = 16.f; D.Stats.HpRegen = 18.f;
+		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5;
 		Items.Add(D);
 	}
 
@@ -299,25 +542,75 @@ FKWItemDef UKWItemData::GetItemDef(FName ItemId)
 	return D ? *D : FKWItemDef();
 }
 
+bool UKWItemData::IsCoreItemById(FName ItemId)
+{
+	const FKWItemDef* D = Find(ItemId);
+	return D && IsCoreItem(*D);
+}
+
+TArray<const FKWItemDef*> UKWItemData::GetCoreItems()
+{
+	TArray<const FKWItemDef*> Out;
+	for (const FKWItemDef& D : GetItems())
+	{
+		if (IsCoreItem(D))
+		{
+			Out.Add(&D);
+		}
+	}
+	return Out;
+}
+
+FString UKWItemData::GetTierLabel(const FKWItemDef& D)
+{
+	if (IsSecretItem(D))
+	{
+		return TEXT("SECRET");
+	}
+	if (D.Tier <= 0 || D.Shop == TEXT("consumables"))
+	{
+		return TEXT("USE");
+	}
+	if (D.Shop == TEXT("core"))
+	{
+		return TEXT("CORE");
+	}
+	return FString::Printf(TEXT("T%d"), D.Tier);
+}
+
 const TArray<FName>& UKWItemData::GetBotBuild(FName ClassId)
 {
 	// Balanced per-classification builds (STR / AGI / INT): each builds its signature Tier-1 attribute items and auto-forges
-	// into Tier-2 classification capstones so all 3 archetypes scale evenly from early to late game.
+	// all the way through T2 -> T3 -> T4 -> T5 -> T6 Singularity flagships so late-game scaling stays smooth.
 	static const TArray<FName> AgiStriker = {
 		TEXT("greater_healing_potion"), TEXT("boots_of_speed"), TEXT("crimson_claws"), TEXT("gloves_of_haste"), TEXT("phantom_demon_edge"),
-		TEXT("blade_of_alacrity"), TEXT("pcworth_esports_apex"), TEXT("warriors_axe"), TEXT("zephyr_butterfly"), TEXT("pcworth_overdrive_rig"), TEXT("blink_charm")
+		TEXT("blade_of_alacrity"), TEXT("pcworth_esports_apex"), TEXT("warriors_axe"), TEXT("zephyr_butterfly"), TEXT("pcworth_overdrive_rig"),
+		TEXT("blink_charm"),
+		TEXT("pcworth_t4_hyperion_720hz"), TEXT("pcworth_t4_nvme_phantom"),
+		TEXT("pcworth_t5_lightspeed_apex"), TEXT("pcworth_t5_chronos_overdrive"),
+		TEXT("pcworth_t6_infinity_esports"), TEXT("pcworth_t6_tachyon_striker")
 	};
 	static const TArray<FName> AgiMarksman = {
 		TEXT("greater_healing_potion"), TEXT("boots_of_speed"), TEXT("blade_of_alacrity"), TEXT("warriors_axe"), TEXT("zephyr_butterfly"),
-		TEXT("pcworth_overdrive_rig"), TEXT("crimson_claws"), TEXT("gloves_of_haste"), TEXT("phantom_demon_edge"), TEXT("pcworth_esports_apex"), TEXT("blink_charm")
+		TEXT("pcworth_overdrive_rig"), TEXT("crimson_claws"), TEXT("gloves_of_haste"), TEXT("phantom_demon_edge"), TEXT("pcworth_esports_apex"),
+		TEXT("blink_charm"),
+		TEXT("pcworth_t4_nvme_phantom"), TEXT("pcworth_t4_hyperion_720hz"),
+		TEXT("pcworth_t5_chronos_overdrive"), TEXT("pcworth_t5_lightspeed_apex"),
+		TEXT("pcworth_t6_tachyon_striker"), TEXT("pcworth_t6_infinity_esports")
 	};
 	static const TArray<FName> StrVanguard = {
 		TEXT("greater_healing_potion"), TEXT("boots_of_speed"), TEXT("champion_belt"), TEXT("titan_gauntlet"), TEXT("colossus_heart"),
-		TEXT("stone_of_health"), TEXT("pcworth_juggernaut_rig"), TEXT("mithril_shield"), TEXT("warriors_axe"), TEXT("imperial_sword"), TEXT("pcworth_warlord_rig")
+		TEXT("stone_of_health"), TEXT("pcworth_juggernaut_rig"), TEXT("mithril_shield"), TEXT("warriors_axe"), TEXT("imperial_sword"), TEXT("pcworth_warlord_rig"),
+		TEXT("pcworth_t4_behemoth_rack"), TEXT("pcworth_t4_liquid_titan"),
+		TEXT("pcworth_t5_aegis_fortress"), TEXT("pcworth_t5_omega_warframe"),
+		TEXT("pcworth_t6_singularity_monolith"), TEXT("pcworth_t6_sovereign_colossus")
 	};
 	static const TArray<FName> IntArchmage = {
 		TEXT("greater_healing_potion"), TEXT("boots_of_speed"), TEXT("staff_of_wizardry"), TEXT("chrono_gem"), TEXT("ethereal_scepter"),
-		TEXT("mana_crystal"), TEXT("pcworth_quantum_cluster"), TEXT("arcane_codex"), TEXT("spellweaver_cloak"), TEXT("void_aegis_grimoire"), TEXT("pcworth_cyber_datacenter")
+		TEXT("mana_crystal"), TEXT("pcworth_quantum_cluster"), TEXT("arcane_codex"), TEXT("spellweaver_cloak"), TEXT("void_aegis_grimoire"), TEXT("pcworth_cyber_datacenter"),
+		TEXT("pcworth_t4_tensor_superpod"), TEXT("pcworth_t4_zero_trust_core"),
+		TEXT("pcworth_t5_neural_nexus"), TEXT("pcworth_t5_quantum_citadel"),
+		TEXT("pcworth_t6_asi_mainframe"), TEXT("pcworth_t6_eternal_protocol")
 	};
 	if (ClassId == TEXT("aegis") || ClassId == TEXT("ignis"))
 	{
@@ -339,22 +632,34 @@ const TArray<FKWBuildGuideStage>& UKWItemData::GetRecommendedBuildStages(FName C
 	static const TArray<FKWBuildGuideStage> StrStages = {
 		{ TEXT("STAGE 1  \u00B7  STARTER PARTS"), { TEXT("boots_of_speed"), TEXT("champion_belt"), TEXT("titan_gauntlet") } },
 		{ TEXT("STAGE 2  \u00B7  MID-RANGE PC BUILD (T2)"), { TEXT("colossus_heart"), TEXT("imperial_sword") } },
-		{ TEXT("STAGE 3  \u00B7  FLAGSHIP UPGRADE (T3)"), { TEXT("pcworth_juggernaut_rig"), TEXT("pcworth_warlord_rig") } }
+		{ TEXT("STAGE 3  \u00B7  FLAGSHIP UPGRADE (T3)"), { TEXT("pcworth_juggernaut_rig"), TEXT("pcworth_warlord_rig") } },
+		{ TEXT("STAGE 4  \u00B7  EXASCALE TIER 4 (T4)"), { TEXT("pcworth_t4_behemoth_rack"), TEXT("pcworth_t4_liquid_titan") } },
+		{ TEXT("STAGE 5  \u00B7  OMEGA TIER 5 (T5)"), { TEXT("pcworth_t5_aegis_fortress"), TEXT("pcworth_t5_omega_warframe") } },
+		{ TEXT("STAGE 6  \u00B7  SINGULARITY ULTIMATE (T6)"), { TEXT("pcworth_t6_singularity_monolith"), TEXT("pcworth_t6_sovereign_colossus") } }
 	};
 	static const TArray<FKWBuildGuideStage> AgiStrikerStages = {
 		{ TEXT("STAGE 1  \u00B7  STARTER PARTS"), { TEXT("boots_of_speed"), TEXT("crimson_claws"), TEXT("gloves_of_haste") } },
 		{ TEXT("STAGE 2  \u00B7  MID-RANGE PC BUILD (T2)"), { TEXT("phantom_demon_edge"), TEXT("zephyr_butterfly") } },
-		{ TEXT("STAGE 3  \u00B7  FLAGSHIP UPGRADE (T3)"), { TEXT("pcworth_esports_apex"), TEXT("pcworth_overdrive_rig") } }
+		{ TEXT("STAGE 3  \u00B7  FLAGSHIP UPGRADE (T3)"), { TEXT("pcworth_esports_apex"), TEXT("pcworth_overdrive_rig") } },
+		{ TEXT("STAGE 4  \u00B7  EXASCALE TIER 4 (T4)"), { TEXT("pcworth_t4_hyperion_720hz"), TEXT("pcworth_t4_nvme_phantom") } },
+		{ TEXT("STAGE 5  \u00B7  OMEGA TIER 5 (T5)"), { TEXT("pcworth_t5_lightspeed_apex"), TEXT("pcworth_t5_chronos_overdrive") } },
+		{ TEXT("STAGE 6  \u00B7  SINGULARITY ULTIMATE (T6)"), { TEXT("pcworth_t6_infinity_esports"), TEXT("pcworth_t6_tachyon_striker") } }
 	};
 	static const TArray<FKWBuildGuideStage> AgiMarksmanStages = {
 		{ TEXT("STAGE 1  \u00B7  STARTER PARTS"), { TEXT("boots_of_speed"), TEXT("blade_of_alacrity"), TEXT("warriors_axe") } },
 		{ TEXT("STAGE 2  \u00B7  MID-RANGE PC BUILD (T2)"), { TEXT("zephyr_butterfly"), TEXT("phantom_demon_edge") } },
-		{ TEXT("STAGE 3  \u00B7  FLAGSHIP UPGRADE (T3)"), { TEXT("pcworth_overdrive_rig"), TEXT("pcworth_esports_apex") } }
+		{ TEXT("STAGE 3  \u00B7  FLAGSHIP UPGRADE (T3)"), { TEXT("pcworth_overdrive_rig"), TEXT("pcworth_esports_apex") } },
+		{ TEXT("STAGE 4  \u00B7  EXASCALE TIER 4 (T4)"), { TEXT("pcworth_t4_nvme_phantom"), TEXT("pcworth_t4_hyperion_720hz") } },
+		{ TEXT("STAGE 5  \u00B7  OMEGA TIER 5 (T5)"), { TEXT("pcworth_t5_chronos_overdrive"), TEXT("pcworth_t5_lightspeed_apex") } },
+		{ TEXT("STAGE 6  \u00B7  SINGULARITY ULTIMATE (T6)"), { TEXT("pcworth_t6_tachyon_striker"), TEXT("pcworth_t6_infinity_esports") } }
 	};
 	static const TArray<FKWBuildGuideStage> IntStages = {
 		{ TEXT("STAGE 1  \u00B7  STARTER PARTS"), { TEXT("boots_of_speed"), TEXT("staff_of_wizardry"), TEXT("chrono_gem") } },
 		{ TEXT("STAGE 2  \u00B7  MID-RANGE PC BUILD (T2)"), { TEXT("ethereal_scepter"), TEXT("void_aegis_grimoire") } },
-		{ TEXT("STAGE 3  \u00B7  FLAGSHIP UPGRADE (T3)"), { TEXT("pcworth_quantum_cluster"), TEXT("pcworth_cyber_datacenter") } }
+		{ TEXT("STAGE 3  \u00B7  FLAGSHIP UPGRADE (T3)"), { TEXT("pcworth_quantum_cluster"), TEXT("pcworth_cyber_datacenter") } },
+		{ TEXT("STAGE 4  \u00B7  EXASCALE TIER 4 (T4)"), { TEXT("pcworth_t4_tensor_superpod"), TEXT("pcworth_t4_zero_trust_core") } },
+		{ TEXT("STAGE 5  \u00B7  OMEGA TIER 5 (T5)"), { TEXT("pcworth_t5_neural_nexus"), TEXT("pcworth_t5_quantum_citadel") } },
+		{ TEXT("STAGE 6  \u00B7  SINGULARITY ULTIMATE (T6)"), { TEXT("pcworth_t6_asi_mainframe"), TEXT("pcworth_t6_eternal_protocol") } }
 	};
 
 	if (ClassId == TEXT("aegis") || ClassId == TEXT("ignis"))
