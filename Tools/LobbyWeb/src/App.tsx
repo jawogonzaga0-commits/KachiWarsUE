@@ -100,6 +100,8 @@ function parseHandoff(
   const room =
     payload.room && typeof payload.room === 'object' ? (payload.room as Record<string, unknown>) : null;
   const connectEndpoint = String(payload.connectEndpoint ?? room?.connectEndpoint ?? 'LOCAL_PRACTICE');
+  const rawWsRelay = payload.wsRelayUrl ?? room?.wsRelayUrl;
+  const wsRelayUrl = typeof rawWsRelay === 'string' && rawWsRelay.trim() ? rawWsRelay.trim() : undefined;
   return {
     matchId: String(payload.matchId ?? room?.matchId ?? `m_${Date.now()}`),
     matchToken: String(payload.matchToken ?? ''),
@@ -110,6 +112,7 @@ function parseHandoff(
     playerId: String(payload.playerId ?? fallbackUser.playerId),
     playerName: String(payload.playerName ?? fallbackUser.username),
     relayHost: String(payload.relayHost ?? getDefaultRelayHost()),
+    ...(wsRelayUrl ? { wsRelayUrl } : {}),
     dedicatedAvailable:
       typeof payload.dedicatedAvailable === 'boolean'
         ? payload.dedicatedAvailable
@@ -771,6 +774,7 @@ export const App: React.FC = () => {
     let matchId = room.roomId || `room_${Date.now()}`;
     let matchToken = '';
     let connectEndpoint = room.connectEndpoint || 'LOCAL_PRACTICE';
+    let wsRelayUrl = room.wsRelayUrl && room.wsRelayUrl.trim() ? room.wsRelayUrl.trim() : undefined;
     let mapName = room.mapName || 'L_Arena';
     let heroId = favoriteHeroId;
     let team = 0;
@@ -794,6 +798,9 @@ export const App: React.FC = () => {
         matchId = res.matchId || matchId;
         matchToken = res.matchToken || '';
         connectEndpoint = res.connectEndpoint || connectEndpoint;
+        if (typeof res.wsRelayUrl === 'string' && res.wsRelayUrl.trim()) {
+          wsRelayUrl = res.wsRelayUrl.trim();
+        }
         mapName = res.mapName || mapName;
         heroId = res.heroId || heroId;
         team = typeof res.team === 'number' ? res.team : team;
@@ -843,6 +850,7 @@ export const App: React.FC = () => {
       playerId: user.playerId,
       playerName: user.username,
       relayHost: getDefaultRelayHost(),
+      ...(wsRelayUrl ? { wsRelayUrl } : {}),
       dedicatedAvailable: Boolean(connectEndpoint && connectEndpoint !== 'LOCAL_PRACTICE'),
       teamSize,
       killLimit,

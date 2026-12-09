@@ -1110,7 +1110,8 @@ function buildWsRelayUrl(req, relayTarget) {
 function resolveUeMapPath(mapName) {
   const clean = sanitizeSingleLine(mapName || 'L_Arena', 128);
   if (clean.startsWith('/Game/')) return clean;
-  return MAP_SHORT_TO_UE_PATH.get(clean) || `/Game/KachiWars/Maps/${clean}`;
+  const shortName = extractShortMapName(clean);
+  return MAP_SHORT_TO_UE_PATH.get(shortName) || `/Game/KachiWars/Maps/${shortName}`;
 }
 
 function extractShortMapName(mapName) {
@@ -2186,6 +2187,13 @@ async function createDedicatedRoom({
         ok: false,
         statusCode: 409,
         error: 'The dedicated server is in use by a password-protected room.',
+      };
+    }
+    if (existingRoom && existingRoom.mapName && extractShortMapName(existingRoom.mapName) !== safeMapName) {
+      return {
+        ok: false,
+        statusCode: 503,
+        error: `Dedicated server is currently running ${getMapDisplayLabel(existingRoom.mapName)}; ${getMapDisplayLabel(safeMapName)} is not available on this single-server host.`,
       };
     }
     // Room password: this server is already running, so the plaintext cannot be passed to it (no -KWRoomPass);
@@ -4082,7 +4090,7 @@ async function handleApiRequest(req, res, urlObj) {
     const teamSize = clampInt(body.teamSize, 4, 1, 5);
     const killLimit = clampInt(body.killLimit, 50, 5, 500);
     const fillBots = body.fillBots !== false;
-    const mapName = extractShortMapName(body.mapName || 'L_Arena');
+    const mapName = extractShortMapName(body.mapName || body.map || 'L_Arena');
     const useChampSelect = Boolean(body.useChampSelect);
     const targetPlayers = Math.min(2, teamSize * 2);
     // Missing protocolVersion means an older client of the current protocol
@@ -4518,7 +4526,7 @@ async function handleApiRequest(req, res, urlObj) {
     const hostName = sanitizeSingleLine(body.hostName || 'Player', 32) || 'Player';
     const roomName =
       sanitizeSingleLine(body.roomName || `${hostName}'s Arena`, 48) || `${hostName}'s Arena`;
-    const mapName = extractShortMapName(body.mapName || 'L_Arena');
+    const mapName = extractShortMapName(body.mapName || body.map || 'L_Arena');
     const teamSize = clampInt(body.teamSize, 4, 1, 5);
     const killLimit = clampInt(body.killLimit, 50, 5, 500);
     const maxPlayers = clampInt(body.maxPlayers, teamSize * 2, 2, 10);
@@ -5646,7 +5654,18 @@ function handleWsUdpRelayUpgrade(req, socket, head, urlObj, isNativeUdpPath) {
     }
   });
 
+  let lastTransientDnsLogAt = 0;
   udpSocket.on('error', (err) => {
+    // Freshly spawned webhook containers (e.g. kachiwars-dedi-1) can return ENOTFOUND/EAI_AGAIN for
+    // ~1-2 s while Docker attaches them to the bridge network; keep the WS session alive so UE retries succeed.
+    if (err && (err.code === 'ENOTFOUND' || err.code === 'EAI_AGAIN')) {
+      const now = Date.now();
+      if (now - lastTransientDnsLogAt >= 2000) {
+        lastTransientDnsLogAt = now;
+        console.warn(`[ws-relay] Waiting for container DNS (${session.target}): ${err.message}`);
+      }
+      return;
+    }
     console.error(`[ws-relay] UDP socket error (${session.target}): ${err.message}`);
     session.close(1011, 'UDP relay error');
   });
@@ -5671,6 +5690,14 @@ function handleWsUdpRelayUpgrade(req, socket, head, urlObj, isNativeUdpPath) {
       lastActivity = Date.now();
       udpSocket.send(payload, targetPort, udpTargetIp, (err) => {
         if (err && !closed) {
+          if (err.code === 'ENOTFOUND' || err.code === 'EAI_AGAIN') {
+            const now = Date.now();
+            if (now - lastTransientDnsLogAt >= 2000) {
+              lastTransientDnsLogAt = now;
+              console.warn(`[ws-relay] Waiting for container DNS (${session.target}): ${err.message}`);
+            }
+            return;
+          }
           console.error(`[ws-relay] UDP send error (${session.target}): ${err.message}`);
         }
       });

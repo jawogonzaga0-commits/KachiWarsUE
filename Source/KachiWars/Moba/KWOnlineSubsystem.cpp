@@ -291,14 +291,35 @@ EM_JS(void, WasmSockets_SetActiveRelayUrl, (double RelayUrlPtr), {
 		Raw = Raw ? String(Raw).trim() : "";
 		if (!Raw) { return; }
 
-		// Normalize full relay URL (e.g. "wss://game.pcworth.com/kachiwar/udp?to=127.0.0.1:7777"
-		// or "wss://game.pcworth.com/ws-relay?target=...") down to the base origin+prefix
-		// that UE 5.9 SocketSubsystemWasm expects before appending "/udp?to=<ip>:<port>".
+		// Parse BOTH the base origin+prefix (e.g. "wss://www.pcworth.com/kachiwar") AND the optional
+		// ?to= / ?target= destination (e.g. "kachiwars-dedi-1:7777" for webhook-spawned Docker containers).
+		// SocketSubsystemWasm can only ClientTravel to numeric IPv4 ("127.0.0.1:7777"), so preserving Target
+		// here lets WrappedWS rewrite /udp?to=127.0.0.1:7777 -> /udp?to=kachiwars-dedi-1%3A7777 instead of
+		// misrouting webhook matches (such as Tropical Unite) onto a pre-warmed 127.0.0.1:7777 Classic server.
 		var QueryIdx = Raw.indexOf("?");
 		var Base = (QueryIdx >= 0) ? Raw.slice(0, QueryIdx) : Raw;
+		var QueryStr = (QueryIdx >= 0) ? Raw.slice(QueryIdx + 1) : "";
+		var Target = "";
+		if (QueryStr) {
+			var Pairs = QueryStr.split("&");
+			for (var I = 0; I < Pairs.length; ++I) {
+				var Eq = Pairs[I].indexOf("=");
+				if (Eq < 0) { continue; }
+				var Key = Pairs[I].slice(0, Eq).trim().toLowerCase();
+				if (Key === "to" || Key === "target") {
+					var Val = Pairs[I].slice(Eq + 1);
+					try { Target = decodeURIComponent(Val).trim(); } catch (DecErr) { Target = Val.trim(); }
+					if (Target) { break; }
+				}
+			}
+		}
 		if (Base.indexOf("://") < 0) {
 			var Proto = (Root.location && Root.location.protocol === "https:") ? "wss://" : "ws://";
-			Base = Proto + Base;
+			if (Base.charAt(0) === "/" && Root.location && Root.location.host) {
+				Base = Proto + Root.location.host + Base;
+			} else {
+				Base = Proto + Base;
+			}
 		} else if (Base.slice(0, 8).toLowerCase() === "https://") {
 			Base = "wss://" + Base.slice(8);
 		} else if (Base.slice(0, 7).toLowerCase() === "http://") {
@@ -318,25 +339,34 @@ EM_JS(void, WasmSockets_SetActiveRelayUrl, (double RelayUrlPtr), {
 		if (!Base) { return; }
 
 		Root.__kwActiveRelayBase = Base;
+		Root.__kwActiveRelayTarget = Target;
 
-		// Install idempotent WebSocket URL rewriter on main thread if index.html didn't already
-		// (also covers preserved host index.html pages that booted with an older -WebRelay).
-		if (!Root.__kwWsRelayWrapped && typeof Root.WebSocket === "function") {
+		// Install idempotent WebSocket URL rewriter on main thread if index.html didn't already install the
+		// target-aware version (also rescues older cached index.html pages that only rewrote the base host).
+		if (!Root.__kwWsRelayTargetWrapped && typeof Root.WebSocket === "function") {
 			var NativeWS = Root.WebSocket;
 			var WrappedWS = function(url, protocols) {
 				var UrlStr = String(url || "");
 				try {
 					var Override = Root.__kwActiveRelayBase;
-					if (Override && typeof Override === "string") {
-						var UdpIdx = UrlStr.indexOf("/udp?");
-						var BeaconIdx = UrlStr.indexOf("/beacon?");
-						var SuffixIdx = (UdpIdx >= 0) ? UdpIdx : BeaconIdx;
-						if (SuffixIdx >= 0) {
-							var Rewritten = Override + UrlStr.slice(SuffixIdx);
-							if (Rewritten !== UrlStr) {
-								console.log("KWONLINE (Wasm): Rerouted relay WS " + UrlStr + " -> " + Rewritten);
-								UrlStr = Rewritten;
-							}
+					var TargetOverride = Root.__kwActiveRelayTarget;
+					var UdpIdx = UrlStr.indexOf("/udp?");
+					var BeaconIdx = UrlStr.indexOf("/beacon?");
+					if (UdpIdx >= 0 && ((Override && typeof Override === "string") || (TargetOverride && typeof TargetOverride === "string"))) {
+						var EffectiveBase = (Override && typeof Override === "string") ? Override : UrlStr.slice(0, UdpIdx);
+						var EffectiveSuffix = (TargetOverride && typeof TargetOverride === "string")
+							? ("/udp?to=" + encodeURIComponent(TargetOverride))
+							: UrlStr.slice(UdpIdx);
+						var RewrittenUdp = EffectiveBase + EffectiveSuffix;
+						if (RewrittenUdp !== UrlStr) {
+							console.log("KWONLINE (Wasm): Rerouted relay WS " + UrlStr + " -> " + RewrittenUdp);
+							UrlStr = RewrittenUdp;
+						}
+					} else if (BeaconIdx >= 0 && Override && typeof Override === "string") {
+						var RewrittenBeacon = Override + UrlStr.slice(BeaconIdx);
+						if (RewrittenBeacon !== UrlStr) {
+							console.log("KWONLINE (Wasm): Rerouted relay WS " + UrlStr + " -> " + RewrittenBeacon);
+							UrlStr = RewrittenBeacon;
 						}
 					}
 				} catch (RewriteErr) {}
@@ -352,16 +382,19 @@ EM_JS(void, WasmSockets_SetActiveRelayUrl, (double RelayUrlPtr), {
 			WrappedWS.CLOSED = NativeWS.CLOSED;
 			Root.WebSocket = WrappedWS;
 			Root.__kwWsRelayWrapped = true;
+			Root.__kwWsRelayTargetWrapped = true;
 		}
 
-		// Update any already-open UE 5.9 datagram sockets and drop stale connections
+		// Update any already-open UE 5.9 datagram sockets and drop stale connections whenever EITHER
+		// the relay base OR the ?to= target changes (e.g. switching between 127.0.0.1:7777 and kachiwars-dedi-1:7777).
 		if (typeof Module !== "undefined" && Module && Module["ueSockets"]) {
 			var Sockets = Module["ueSockets"];
 			for (var Key in Sockets) {
 				if (!Object.prototype.hasOwnProperty.call(Sockets, Key)) { continue; }
 				var Sock = Sockets[Key];
-				if (Sock && !Sock.Closed && Sock.Relay !== Base) {
+				if (Sock && !Sock.Closed && (Sock.Relay !== Base || (Sock._kwRelayTarget || "") !== Target)) {
 					Sock.Relay = Base;
+					Sock._kwRelayTarget = Target;
 					if (Sock.Conns && typeof Sock.Conns.forEach === "function") {
 						Sock.Conns.forEach(function(Conn) {
 							if (Conn && Conn.Ws) {
@@ -373,7 +406,7 @@ EM_JS(void, WasmSockets_SetActiveRelayUrl, (double RelayUrlPtr), {
 				}
 			}
 		}
-		console.log("KWONLINE (Wasm): Active WS-to-UDP relay base = " + Base);
+		console.log("KWONLINE (Wasm): Active WS-to-UDP relay base = " + Base + (Target ? (" target = " + Target) : ""));
 	} catch (Err) {
 	}
 });
@@ -841,6 +874,38 @@ namespace
 		}
 
 		return !OutInfo.RoomId.IsEmpty() || !OutInfo.ConnectEndpoint.IsEmpty();
+	}
+
+	FString NormalizeOnlineMapShortName(const FString& MapShortName)
+	{
+		FString Clean = MapShortName.TrimStartAndEnd();
+		if (Clean.IsEmpty())
+		{
+			return TEXT("L_Arena");
+		}
+		int32 SlashIdx = INDEX_NONE;
+		if (Clean.FindLastChar(TEXT('/'), SlashIdx))
+		{
+			Clean = Clean.Mid(SlashIdx + 1);
+		}
+		int32 DotIdx = INDEX_NONE;
+		if (Clean.FindChar(TEXT('.'), DotIdx) && DotIdx > 0)
+		{
+			Clean = Clean.Left(DotIdx);
+		}
+		if (Clean.Contains(TEXT("Tropical"), ESearchCase::IgnoreCase) || Clean.Contains(TEXT("Unite"), ESearchCase::IgnoreCase))
+		{
+			return TEXT("L_Arena_Tropical");
+		}
+		if (Clean.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase))
+		{
+			return TEXT("L_Arena_Skybridge");
+		}
+		if (Clean.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase))
+		{
+			return TEXT("L_Arena_3Lane");
+		}
+		return TEXT("L_Arena");
 	}
 
 	FString ResolveArenaMapPath(const FString& MapShortName)
@@ -2194,7 +2259,7 @@ void UKWOnlineSubsystem::HandleMatchmakingResponse(const FString& ResponseBody, 
 		}
 		if (PC)
 		{
-			JoinOnlineMatch(PC, MatchedRoom.ConnectEndpoint, MatchedClassId, MatchedTeam, MatchedRoom.RoomName, MatchedRoom.WsRelayUrl, MatchToken, RawHeroId);
+			JoinOnlineMatch(PC, MatchedRoom.ConnectEndpoint, MatchedClassId, MatchedTeam, MatchedRoom.RoomName, MatchedRoom.WsRelayUrl, MatchToken, RawHeroId, MatchId);
 		}
 		else
 		{
@@ -2240,7 +2305,10 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 		CancelMatchmakingQueueInternal(false);
 	}
 
-	// A password-locked lobby is never turned into a claim of an existing public Dedicated Server room
+	const FString CleanMap = NormalizeOnlineMapShortName(MapShortName);
+
+	// A password-locked lobby is never turned into a claim of an existing public Dedicated Server room,
+	// and we only claim an open dedicated room when its map matches the requested arena map.
 	auto TryClaimOpenDedicatedRoom = [&]() -> bool
 	{
 		if (bWantsPassword)
@@ -2255,6 +2323,10 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 				continue;
 			}
 			if (!Rm.Phase.Equals(TEXT("LOBBY"), ESearchCase::IgnoreCase) || Rm.PlayerCount >= Rm.MaxPlayers)
+			{
+				continue;
+			}
+			if (!NormalizeOnlineMapShortName(Rm.MapName).Equals(CleanMap, ESearchCase::IgnoreCase))
 			{
 				continue;
 			}
@@ -2297,7 +2369,7 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 #if PLATFORM_WASM
 		if (bServerReachable)
 		{
-			SetStatus(TEXT("No Dedicated Server online yet — join a room or switch to LOCAL SOLO."), true);
+			SetStatus(TEXT("No Dedicated Server online for this map yet — join a room or switch to LOCAL SOLO."), true);
 			return;
 		}
 #endif
@@ -2312,7 +2384,6 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 
 	const int32 ClampedTeamSize = FMath::Clamp(TeamSize, 1, 5);
 	const int32 ClampedKillLimit = FMath::Max(1, KillLimit);
-	const FString CleanMap = MapShortName.TrimStartAndEnd().IsEmpty() ? TEXT("L_Arena") : MapShortName.TrimStartAndEnd();
 	const FString DefaultRoomName = FString::Printf(TEXT("%s's Arena"), *LocalPlayerName);
 
 	PendingClassId = ClassId;
@@ -2450,7 +2521,8 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 					break;
 				}
 				if (Rm.bIsDedicated && Rm.IsCompatibleBuild() && !Rm.ConnectEndpoint.IsEmpty() && !Rm.bHasPassword
-					&& Rm.Phase.Equals(TEXT("LOBBY"), ESearchCase::IgnoreCase) && Rm.PlayerCount < Rm.MaxPlayers)
+					&& Rm.Phase.Equals(TEXT("LOBBY"), ESearchCase::IgnoreCase) && Rm.PlayerCount < Rm.MaxPlayers
+					&& NormalizeOnlineMapShortName(Rm.MapName).Equals(CleanMap, ESearchCase::IgnoreCase))
 				{
 #if PLATFORM_WASM
 					if (IsPrivateLanIPv4Host(Rm.ConnectEndpoint) && Self->ResolveWsRelayUrl(Rm.WsRelayUrl).IsEmpty())
@@ -2571,7 +2643,7 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 	}
 }
 
-bool UKWOnlineSubsystem::JoinOnlineMatch(APlayerController* PC, const FString& EndpointOrRoomId, FName ClassId, int32 PreferredTeam, const FString& RoomName, const FString& WsRelayUrl, const FString& MatchToken, const FString& RawHeroId)
+bool UKWOnlineSubsystem::JoinOnlineMatch(APlayerController* PC, const FString& EndpointOrRoomId, FName ClassId, int32 PreferredTeam, const FString& RoomName, const FString& WsRelayUrl, const FString& MatchToken, const FString& RawHeroId, const FString& InMatchId)
 {
 	// The room pass belongs to this one join attempt only: consume it up front so it never leaks into a later travel
 	const FString CleanRoomPass = PendingRoomPass.TrimStartAndEnd();
@@ -2680,6 +2752,9 @@ bool UKWOnlineSubsystem::JoinOnlineMatch(APlayerController* PC, const FString& E
 		}
 	}
 
+	// Preserve the server-advertised room endpoint before Wasm IPv4 travel mapping so reconnect matching keeps it intact.
+	const FString CanonicalEndpoint = Target;
+
 #if PLATFORM_WASM
 	const bool bMatchedNonDedicated = (MatchedRoom != nullptr && !MatchedRoom->bIsDedicated);
 	FString TargetHostPart;
@@ -2701,7 +2776,8 @@ bool UKWOnlineSubsystem::JoinOnlineMatch(APlayerController* PC, const FString& E
 	// UE 5.9 SocketSubsystemWasm::GetAddressInfo only parses numeric IPv4 ("A.B.C.D") or "localhost",
 	// and sends datagrams via -WebRelay (/udp?to=ip:port). Prefer the server-computed numeric IPv4
 	// relay target when present (hairpin-NAT safe + guaranteed allowlisted on the relay), and map
-	// any DNS hostname connectEndpoint (e.g. game.pcworth.com:7777) to a numeric IPv4 target.
+	// any DNS / Docker container hostname (e.g. kachiwars-dedi-1:7777 or game.pcworth.com:7777) to a
+	// numeric IPv4 travel placeholder while WasmSockets_SetActiveRelayUrl preserves the real ?to= target.
 	{
 		const FString OriginalTarget = Target;
 		FString RelayIpEndpoint;
@@ -2718,12 +2794,12 @@ bool UKWOnlineSubsystem::JoinOnlineMatch(APlayerController* PC, const FString& E
 		{
 			const int32 ParsedPort = TargetPortPart.IsNumeric() ? FCString::Atoi(*TargetPortPart) : UKWLanSubsystem::GamePort;
 			Target = FString::Printf(TEXT("127.0.0.1:%d"), FMath::Clamp(ParsedPort, 1, 65535));
-			UE_LOG(LogKachiWars, Display, TEXT("KWONLINE (Wasm): Mapped domain endpoint %s -> %s for -WebRelay UDP tunnel"),
+			UE_LOG(LogKachiWars, Display, TEXT("KWONLINE (Wasm): Mapped non-IPv4 endpoint %s -> %s for UE travel (WS relay preserves ?to= target)"),
 				*OriginalTarget, *Target);
 		}
 	}
 
-	// Switch the browser's active WS-to-UDP relay base dynamically before ClientTravel opens a new datagram socket.
+	// Switch the browser's active WS-to-UDP relay base + ?to= target dynamically before ClientTravel opens a new datagram socket.
 	{
 		FString EffectiveRelay = ResolvedRelay;
 		if (EffectiveRelay.IsEmpty() && !ServerWsRelayPath.IsEmpty())
@@ -2733,6 +2809,19 @@ bool UKWOnlineSubsystem::JoinOnlineMatch(APlayerController* PC, const FString& E
 		if (EffectiveRelay.IsEmpty())
 		{
 			EffectiveRelay = ServerApiUrl;
+		}
+		// Rescue case: if an older Web Lobby handed off a Docker container endpoint (e.g. "kachiwars-dedi-1:7777")
+		// without wsRelayUrl, preserve that container target in ?to= so the relay does not hit 127.0.0.1:7777.
+		if (!EffectiveRelay.Contains(TEXT("?")) && bHasHostPort && !IsNumericIPv4Host(TargetHostPart) && !TargetHostPart.Contains(TEXT(".")))
+		{
+			const int32 ParsedPort = TargetPortPart.IsNumeric() ? FCString::Atoi(*TargetPortPart) : UKWLanSubsystem::GamePort;
+			FString BaseRelay = EffectiveRelay;
+			while (BaseRelay.EndsWith(TEXT("/"))) { BaseRelay.LeftChopInline(1); }
+			if (!BaseRelay.EndsWith(TEXT("/udp"), ESearchCase::IgnoreCase))
+			{
+				BaseRelay += TEXT("/udp");
+			}
+			EffectiveRelay = FString::Printf(TEXT("%s?to=%s:%d"), *BaseRelay, *TargetHostPart, FMath::Clamp(ParsedPort, 1, 65535));
 		}
 		ApplyWasmRelayUrlOnMainThread(EffectiveRelay);
 	}
@@ -2747,14 +2836,14 @@ bool UKWOnlineSubsystem::JoinOnlineMatch(APlayerController* PC, const FString& E
 	}
 
 	// Save reconnect state BEFORE ClientTravel so disconnects can 1-click reconnect to exact hero
-	if (LastOnlineEndpoint != Target)
+	if (LastOnlineEndpoint != CanonicalEndpoint)
 	{
 		// A different room than the one the server offered: this session is no longer the server's to end
 		bReconnectSessionFromServer = false;
 		ReconnectMatchId.Reset();
 	}
-	LastOnlineEndpoint = Target;
-	LastOnlineRoomName = ResolvedRoomName.IsEmpty() ? Target : ResolvedRoomName;
+	LastOnlineEndpoint = CanonicalEndpoint;
+	LastOnlineRoomName = ResolvedRoomName.IsEmpty() ? CanonicalEndpoint : ResolvedRoomName;
 	LastWsRelayUrl = ResolvedRelay;
 	LastMatchToken = CleanMatchToken;
 	LastRawHeroId = CleanRawHeroId;
@@ -2773,6 +2862,8 @@ bool UKWOnlineSubsystem::JoinOnlineMatch(APlayerController* PC, const FString& E
 	const FString SafeName = SanitizeUrlOptionValue(LocalPlayerName);
 	const FString SafePlayerId = SanitizeUrlOptionValue(PersistentPlayerId);
 	const FString EffectiveHeroOpt = !CleanRawHeroId.IsEmpty() ? CleanRawHeroId : ClassId.ToString();
+	const FString CleanInMatchId = InMatchId.TrimStartAndEnd();
+	const FString EffectiveMatchId = !CleanInMatchId.IsEmpty() ? CleanInMatchId : ActiveWebMatchId;
 
 	FString Url = FString::Printf(
 		TEXT("%s?KWOnline=1?KWPlayerId=%s?KWPlayerClass=%s?KWHero=%s?KWTeam=%s?KWName=%s"),
@@ -2791,9 +2882,9 @@ bool UKWOnlineSubsystem::JoinOnlineMatch(APlayerController* PC, const FString& E
 	{
 		Url += FString::Printf(TEXT("?KWToken=%s"), *SanitizeUrlOptionValue(CleanMatchToken));
 	}
-	if (!ActiveWebMatchId.IsEmpty())
+	if (!EffectiveMatchId.IsEmpty())
 	{
-		Url += FString::Printf(TEXT("?KWMatchId=%s"), *SanitizeUrlOptionValue(ActiveWebMatchId));
+		Url += FString::Printf(TEXT("?KWMatchId=%s"), *SanitizeUrlOptionValue(EffectiveMatchId));
 	}
 	if (!ResolvedRelay.IsEmpty())
 	{
@@ -2981,6 +3072,7 @@ void UKWOnlineSubsystem::JoinLockedRoom(APlayerController* PC, const FString& Ro
 			const FString JoinRoomName = ReadJsonString(Root, TEXT("roomName"), RoomName).TrimStartAndEnd();
 			const FString Relay = Self->ResolveWsRelayUrl(ReadJsonString(Root, TEXT("wsRelayUrl")));
 			const FString SignedTok = ReadJsonString(Root, TEXT("matchToken")).TrimStartAndEnd();
+			const FString JoinMatchId = ReadJsonString(Root, TEXT("matchId")).TrimStartAndEnd();
 			const FString RawHeroId = ReadJsonString(Root, TEXT("heroId")).TrimStartAndEnd();
 			const FString EchoedPass = ReadJsonString(Root, TEXT("roomPass")).TrimStartAndEnd();
 
@@ -3005,7 +3097,7 @@ void UKWOnlineSubsystem::JoinLockedRoom(APlayerController* PC, const FString& Ro
 			}
 
 			Self->PendingRoomPass = !EchoedPass.IsEmpty() ? EchoedPass : Password;
-			if (!Self->JoinOnlineMatch(LocalPC, Endpoint, JoinClassId, JoinTeam, JoinRoomName.IsEmpty() ? CleanRoomId : JoinRoomName, Relay, JoinToken, JoinRawHero))
+			if (!Self->JoinOnlineMatch(LocalPC, Endpoint, JoinClassId, JoinTeam, JoinRoomName.IsEmpty() ? CleanRoomId : JoinRoomName, Relay, JoinToken, JoinRawHero, JoinMatchId))
 			{
 				Self->RoomJoinError = (Self->bLastStatusIsError && !Self->LastStatusMessage.IsEmpty())
 					? Self->LastStatusMessage
@@ -3051,7 +3143,7 @@ bool UKWOnlineSubsystem::JoinFromReconnectSession(APlayerController* PC)
 	const FString RawHero = LastRawHeroId;
 	SetStatus(FString::Printf(TEXT("Reconnecting to %s..."), *GetReconnectSummary()));
 	PendingRoomPass = LastRoomPass;
-	return JoinOnlineMatch(PC, Endpoint, PendingClassId, PendingPreferredTeam, RoomName, Relay, Token, RawHero);
+	return JoinOnlineMatch(PC, Endpoint, PendingClassId, PendingPreferredTeam, RoomName, Relay, Token, RawHero, ReconnectMatchId);
 }
 
 bool UKWOnlineSubsystem::ReconnectToLastMatch(APlayerController* PC)
@@ -3357,7 +3449,7 @@ bool UKWOnlineSubsystem::TryAutoJoinFromWebLobby(APlayerController* PC)
 		}
 #endif
 		PendingRoomPass = SessionRoomPass;
-		return JoinOnlineMatch(PC, ConnectEndpoint, ResolvedClassId, TeamInt, DisplayRoom, WsRelayUrl, MatchToken, RawHeroId);
+		return JoinOnlineMatch(PC, ConnectEndpoint, ResolvedClassId, TeamInt, DisplayRoom, WsRelayUrl, MatchToken, RawHeroId, MatchId);
 	}
 
 	// Seamless Local Solo / Practice fallback when no live Dedicated Server is allocated yet

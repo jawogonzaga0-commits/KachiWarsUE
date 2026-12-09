@@ -565,6 +565,7 @@ export interface JoinMatchmakingResponse {
   mapName?: string;
   heroId?: string | null;
   relayHost?: string;
+  wsRelayUrl?: string;
   dedicatedAvailable?: boolean;
   practiceFallback?: boolean;
 }
@@ -855,6 +856,7 @@ export async function getActiveMatch(
         playerId: String(h.playerId ?? user.playerId),
         playerName: String(h.playerName ?? user.username),
         relayHost: String(h.relayHost ?? getDefaultRelayHost()),
+        ...(typeof h.wsRelayUrl === 'string' && h.wsRelayUrl.trim() ? { wsRelayUrl: h.wsRelayUrl.trim() } : {}),
         dedicatedAvailable: true,
         practiceFallback: false,
         teamSize: typeof h.teamSize === 'number' ? h.teamSize : undefined,

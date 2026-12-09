@@ -536,7 +536,8 @@ export const PlayView: React.FC<PlayViewProps> = ({
                 SEARCHING FOR MATCH · {formatMapName(config.mapName, true)}
               </div>
               <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>
-                {config.teamSize}v{config.teamSize} · First to {config.killLimit} Kills ·{' '}
+                {config.teamSize}v{config.teamSize} ·{' '}
+                {config.mapName === 'L_Arena_Tropical' ? '10:00 Unite Scoring' : `First to ${config.killLimit} Kills`} ·{' '}
                 {config.fillBots ? 'AI Bots Fill Enabled' : 'Humans Only'} ·{' '}
                 <strong style={{ color: 'var(--cyan)' }}>{Math.max(1, queuePlayers)} player(s) in queue</strong>
               </div>

@@ -306,6 +306,10 @@ export class LobbySocketClient {
 
     if (upper === 'MATCH_START') {
       const payload = (msg.payload as Record<string, unknown>) ?? msg;
+      const wsRelayUrl =
+        typeof payload.wsRelayUrl === 'string' && payload.wsRelayUrl.trim()
+          ? payload.wsRelayUrl.trim()
+          : undefined;
       this.handlers.onMatchStart({
         matchId: String(payload.matchId ?? `m_${Date.now()}`),
         matchToken: String(payload.matchToken ?? ''),
@@ -316,6 +320,7 @@ export class LobbySocketClient {
         playerId: String(payload.playerId ?? ''),
         playerName: String(payload.playerName ?? ''),
         relayHost: String(payload.relayHost ?? getDefaultRelayHost()),
+        ...(wsRelayUrl ? { wsRelayUrl } : {}),
         dedicatedAvailable:
           typeof payload.dedicatedAvailable === 'boolean'
             ? payload.dedicatedAvailable

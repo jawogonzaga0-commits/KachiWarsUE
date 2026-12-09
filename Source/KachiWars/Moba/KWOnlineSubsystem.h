@@ -124,7 +124,7 @@ public:
 	void HostOnlineMatch(UObject* WorldContext, FName ClassId, int32 KillLimit, int32 TeamSize, int32 PreferredTeam = -1, bool bFillBots = true, const FString& MapShortName = TEXT("L_Arena"), const FString& RoomPassword = TEXT(""));
 
 	UFUNCTION(BlueprintCallable, Category = "KW|Online")
-	bool JoinOnlineMatch(APlayerController* PC, const FString& EndpointOrRoomId, FName ClassId, int32 PreferredTeam = -1, const FString& RoomName = TEXT(""), const FString& WsRelayUrl = TEXT(""), const FString& MatchToken = TEXT(""), const FString& RawHeroId = TEXT(""));
+	bool JoinOnlineMatch(APlayerController* PC, const FString& EndpointOrRoomId, FName ClassId, int32 PreferredTeam = -1, const FString& RoomName = TEXT(""), const FString& WsRelayUrl = TEXT(""), const FString& MatchToken = TEXT(""), const FString& RawHeroId = TEXT(""), const FString& InMatchId = TEXT(""));
 
 	UFUNCTION(BlueprintCallable, Category = "KW|Online")
 	bool SpectateOnlineMatch(APlayerController* PC, const FString& EndpointOrRoomId, const FString& RoomName = TEXT(""), const FString& WsRelayUrl = TEXT(""));

@@ -918,8 +918,12 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 			{
 				D.TextV(TEXT("QUICK PLAY"), QuickTagX + QuickTagW * 0.5f, CurY + 22.f, Font(TEXT("Black"), 5.9f), Gold, EAlign::Center);
 			}
-			D.Text(FString::Printf(TEXT("%dv%d \u00B7 First to %d \u00B7 %s \u00B7 Auto-Match"),
-				MenuTeamSize, MenuTeamSize, MenuKillLimit, MapDisplayShort),
+			const FString FindSubText = (MenuMapIndex == MenuMapTropical)
+				? FString::Printf(TEXT("%dv%d \u00B7 10:00 Unite \u00B7 %s \u00B7 Auto-Match"),
+					MenuTeamSize, MenuTeamSize, MapDisplayShort)
+				: FString::Printf(TEXT("%dv%d \u00B7 First to %d \u00B7 %s \u00B7 Auto-Match"),
+					MenuTeamSize, MenuTeamSize, MenuKillLimit, MapDisplayShort);
+			D.Text(FindSubText,
 				BtnX + 62.f, CurY + 38.f, Font(TEXT("Medium"), 7.4f), Hex(TEXT("E0F2FE")));
 			D.TextV(TEXT("\u25B6"), BtnX + BtnW - 16.f, CurY + FindH * 0.5f, Font(TEXT("Black"), 12.f), White, EAlign::Right);
 		}
@@ -932,9 +936,19 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 		bool bHasOpenDedicatedRoom = false;
 		if (Online)
 		{
+			auto ClassifyOnlineMap = [](const FString& RawMap) -> int32
+			{
+				if (RawMap.Contains(TEXT("Tropical"), ESearchCase::IgnoreCase) || RawMap.Contains(TEXT("Unite"), ESearchCase::IgnoreCase)) return MenuMapTropical;
+				if (RawMap.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase)) return 2;
+				if (RawMap.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase)) return 1;
+				return 0;
+			};
 			for (const FKWOnlineRoomInfo& Rm : Online->GetRooms())
 			{
-				if (Rm.bIsDedicated && !Rm.bHasPassword && Rm.IsCompatibleBuild() && Rm.Phase.Equals(TEXT("LOBBY"), ESearchCase::IgnoreCase) && Rm.PlayerCount < Rm.MaxPlayers)
+				if (Rm.bIsDedicated && !Rm.bHasPassword && Rm.IsCompatibleBuild()
+					&& Rm.Phase.Equals(TEXT("LOBBY"), ESearchCase::IgnoreCase)
+					&& Rm.PlayerCount < Rm.MaxPlayers
+					&& ClassifyOnlineMap(Rm.MapName) == MenuMapIndex)
 				{
 					bHasOpenDedicatedRoom = true;
 					break;
@@ -967,8 +981,11 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 				? FString(TEXT("Needs Dedicated Server  \u00B7  Play LOCAL SOLO or Join Room"))
 				: (bHasOpenDedicatedRoom && !bHostPassSet && Online && !Online->IsServerDedicatedCapable()
 					? FString::Printf(TEXT("Claim Dedicated Room  \u00B7  %dv%d  \u00B7  %s"), MenuTeamSize, MenuTeamSize, MapDisplayShort)
-					: FString::Printf(TEXT("Custom %dv%d  \u00B7  First to %d  \u00B7  %s  \u00B7  %s"),
-						MenuTeamSize, MenuTeamSize, MenuKillLimit, MapDisplayShort, bHostPassSet ? TEXT("Locked Room") : TEXT("Public Room"))));
+					: (MenuMapIndex == MenuMapTropical
+						? FString::Printf(TEXT("Custom %dv%d  \u00B7  10:00 Unite  \u00B7  %s  \u00B7  %s"),
+							MenuTeamSize, MenuTeamSize, MapDisplayShort, bHostPassSet ? TEXT("Locked Room") : TEXT("Public Room"))
+						: FString::Printf(TEXT("Custom %dv%d  \u00B7  First to %d  \u00B7  %s  \u00B7  %s"),
+							MenuTeamSize, MenuTeamSize, MenuKillLimit, MapDisplayShort, bHostPassSet ? TEXT("Locked Room") : TEXT("Public Room")))));
 		D.Text(HostSubText,
 			BtnX + 42.f, CurY + 24.f, Font(TEXT("Medium"), 6.8f), bHostPassErr ? Hex(TEXT("FF6B70")) : (bWasmNeedsDedicated ? Gold : PurpBright));
 		D.TextV(TEXT("\u25B6"), BtnX + BtnW - 16.f, CurY + HostH * 0.5f, Font(TEXT("Black"), 10.f), bHostHov ? Cyan : PurpBright, EAlign::Right);

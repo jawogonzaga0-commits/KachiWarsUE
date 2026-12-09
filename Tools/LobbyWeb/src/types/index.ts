@@ -173,6 +173,8 @@ export interface MatchHandoffPayload {
   playerId: string;
   playerName: string;
   relayHost: string;
+  /** Full WS-to-UDP relay URL including ?to=<host>:<port> so Wasm routes to per-match webhook containers. */
+  wsRelayUrl?: string;
   dedicatedAvailable?: boolean;
   /** True when no dedicated server was available and the player is sent to a local practice match. */
   practiceFallback?: boolean;

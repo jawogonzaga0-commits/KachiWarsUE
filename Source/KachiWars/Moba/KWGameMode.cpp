@@ -1485,7 +1485,8 @@ void AKWGameMode::SyncOnlineHeartbeat()
 	{
 		return;
 	}
-	Online->UpdateRoomHeartbeatStats(GS->ActivePlayerCount, TeamSize * 2, GetOnlinePhaseString(), TeamSize, KillLimit);
+	const FString CurrentMapShort = UGameplayStatics::GetCurrentLevelName(this, true);
+	Online->UpdateRoomHeartbeatStats(GS->ActivePlayerCount, TeamSize * 2, GetOnlinePhaseString(), TeamSize, KillLimit, CurrentMapShort);
 }
 
 void AKWGameMode::ScheduleDedicatedResetIfEmpty(float DelaySeconds)

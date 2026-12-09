@@ -385,6 +385,35 @@ for (const level of ['log', 'warn', 'error']) {
 
   const safeArg = (v) => String(v || '').replace(/[\r\n"'`]/g, '').trim().replace(/\s+/g, '_');
   const stripRelayScheme = (v) => String(v || '').trim().replace(/^(?:wss?|https?):\/\//i, '').replace(/\/+$/, '');
+  const parseRelayUrlParts = (raw) => {
+    const s = String(raw || '').trim();
+    if (!s) return { base: '', target: '' };
+    const qIdx = s.indexOf('?');
+    let base = qIdx >= 0 ? s.slice(0, qIdx) : s;
+    const queryStr = qIdx >= 0 ? s.slice(qIdx + 1) : '';
+    let target = '';
+    if (queryStr) {
+      for (const pair of queryStr.split('&')) {
+        const eq = pair.indexOf('=');
+        if (eq < 0) continue;
+        const k = pair.slice(0, eq).trim().toLowerCase();
+        if (k === 'to' || k === 'target') {
+          try { target = decodeURIComponent(pair.slice(eq + 1)).trim(); } catch (e) { target = pair.slice(eq + 1).trim(); }
+          if (target) break;
+        }
+      }
+    }
+    if (base.indexOf('://') < 0) {
+      const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+      base = base.charAt(0) === '/' ? (proto + location.host + base) : (proto + base);
+    } else if (/^https:\/\//i.test(base)) {
+      base = 'wss://' + base.slice(8);
+    } else if (/^http:\/\//i.test(base)) {
+      base = 'ws://' + base.slice(7);
+    }
+    base = base.replace(/\/+$/, '').replace(/\/(?:udp|ws-relay)$/i, '').replace(/\/+$/, '');
+    return { base, target };
+  };
   const queryMode = pageMeta('ue-query-args', 'safe');
   const hasQueryRelay = queryMode === 'all' && /(?:^|[\s"])[-/]webrelay=/i.test(query.get('args') || '');
   const hasPageRelay = /(?:^|[\s"])[-/]webrelay=/i.test(pageMeta('ue-args'));
@@ -421,6 +450,17 @@ for (const level of ['log', 'warn', 'error']) {
       const cleanRelay = stripRelayScheme(matchSession.relayHost);
       if (cleanRelay) relayArg = cleanRelay;
     }
+    if (typeof matchSession.wsRelayUrl === 'string' && matchSession.wsRelayUrl.trim()) {
+      const parsedRelay = parseRelayUrlParts(matchSession.wsRelayUrl);
+      if (parsedRelay.base) {
+        window.__kwActiveRelayBase = parsedRelay.base;
+        const cleanFromWs = stripRelayScheme(parsedRelay.base);
+        if (cleanFromWs) relayArg = cleanFromWs;
+      }
+      if (parsedRelay.target) {
+        window.__kwActiveRelayTarget = parsedRelay.target;
+      }
+    }
   }
 
   const hasExtraRelay = extra.some((a) => /(?:^|[\s"])[-/]webrelay=/i.test(String(a)));
@@ -430,24 +470,34 @@ for (const level of ['log', 'warn', 'error']) {
   window.ueExtraArgs = extra;
 
   // Dynamic WS-to-UDP relay URL rewriter for UE 5.9 SocketSubsystemWasm (/udp?to= & /beacon?port=):
-  // SocketSubsystemWasm reads -WebRelay once at boot; KWOnlineSubsystem updates window.__kwActiveRelayBase
-  // before ClientTravel so switching servers or joining a room on another relay host works at runtime.
-  if (!window.__kwWsRelayWrapped && typeof window.WebSocket === 'function') {
+  // SocketSubsystemWasm reads -WebRelay once at boot and can only ClientTravel to numeric IPv4;
+  // KWOnlineSubsystem updates window.__kwActiveRelayBase AND window.__kwActiveRelayTarget before
+  // ClientTravel so switching servers or routing to Docker container targets (e.g. kachiwars-dedi-1:7777)
+  // works seamlessly at runtime.
+  if (!window.__kwWsRelayTargetWrapped && typeof window.WebSocket === 'function') {
     const NativeWS = window.WebSocket;
     const WrappedWS = function (url, protocols) {
       let urlStr = String(url || '');
       try {
         const override = window.__kwActiveRelayBase;
-        if (override && typeof override === 'string') {
-          const udpIdx = urlStr.indexOf('/udp?');
-          const beaconIdx = urlStr.indexOf('/beacon?');
-          const suffixIdx = udpIdx >= 0 ? udpIdx : beaconIdx;
-          if (suffixIdx >= 0) {
-            const rewritten = override + urlStr.slice(suffixIdx);
-            if (rewritten !== urlStr) {
-              console.log('KWONLINE (Wasm): Rerouted relay WS ' + urlStr + ' -> ' + rewritten);
-              urlStr = rewritten;
-            }
+        const target = window.__kwActiveRelayTarget;
+        const udpIdx = urlStr.indexOf('/udp?');
+        const beaconIdx = urlStr.indexOf('/beacon?');
+        if (udpIdx >= 0 && ((override && typeof override === 'string') || (target && typeof target === 'string'))) {
+          const base = (override && typeof override === 'string') ? override : urlStr.slice(0, udpIdx);
+          const suffix = (target && typeof target === 'string')
+            ? ('/udp?to=' + encodeURIComponent(target))
+            : urlStr.slice(udpIdx);
+          const rewritten = base + suffix;
+          if (rewritten !== urlStr) {
+            console.log('KWONLINE (Wasm): Rerouted relay WS ' + urlStr + ' -> ' + rewritten);
+            urlStr = rewritten;
+          }
+        } else if (beaconIdx >= 0 && override && typeof override === 'string') {
+          const rewritten = override + urlStr.slice(beaconIdx);
+          if (rewritten !== urlStr) {
+            console.log('KWONLINE (Wasm): Rerouted relay WS ' + urlStr + ' -> ' + rewritten);
+            urlStr = rewritten;
           }
         }
       } catch (e) {}
@@ -460,6 +510,7 @@ for (const level of ['log', 'warn', 'error']) {
     WrappedWS.CLOSED = NativeWS.CLOSED;
     window.WebSocket = WrappedWS;
     window.__kwWsRelayWrapped = true;
+    window.__kwWsRelayTargetWrapped = true;
   }
 
   window.__kwNotifyMatchEnded = function (summaryJson) {
