@@ -13,7 +13,7 @@ Saw your alignment commit **`36a423c5`** (*"Align hero/unit files with main to c
 | **GitHub** (`jawogonzaga0-commits/KachiWarsUE`) | `main` | `3b2277c` (+ this handoff commit) | Source includes `v1.3.10` + PR #2 + Online anim/ring/FoW fixes |
 | **Simso Gitea** (`rainierz97/kachiwars-web`) | `main` (`KachiWarsUE/`) | `93b3ebd` (+ this handoff commit) | Bit-for-bit identical (`BLOB_DIFF_COUNT : 0`); root Three.js app untouched |
 | **Simso Gitea PR #2** (`chat/kachiwars-dedi-linux-v1-3-9-is-this-3f051814`) | head | `36a423c5` | Already squash-merged into both `main`s; safe to close or merge without reverting `v1.3.10` art / `LobbyWeb/dist/assets/index-DyHsoOsY.js` / `KWFogOfWar` / `KWMinion` / `KWNeutralUnit` |
-| **Published Release Binaries** (GitHub Releases) | `v1.3.10` (`--latest`), `v1.3.10-wasm`, `kachiwars-dedi-linux-v1.3.10` | `aeb85e2` / `ee7b210` | **Important:** `AppVersion=1.3.10` and `ota-manifest.json` are intentionally held at `1.3.10` until **`v1.3.11`** binaries are built & published, so existing Win64 OTA clients do not hit broken release links. |
+| **Published Release Binaries** (GitHub Releases) | `v1.3.11` (`--latest`), `v1.3.11-wasm`, `kachiwars-dedi-linux-v1.3.11` | `v1.3.11` release commit | **Live:** Matched `v1.3.11` trio published (`AppVersion=1.3.11`, `ota-manifest.json` updated, `update_pcworth_kachiwar.sh` defaults to `v1.3.11-wasm`, `Dockerfile` CRLF entrypoint bug fixed + `.gitattributes` LF rule added). |
 
 ---
 
@@ -89,12 +89,12 @@ Cleanly fused **100% of your Simso PR #2 commits** (`686f74c7`, `ac820fb1`, `508
 
 1. **External Website HUD Overlap (`"Playing as Jawo"`):**
    - In the player's bug-report recording (`ONLINE · 161ms`, `L_Arena`), the top-center `"Playing as Jawo"` badge overlaps the scoreboard timer. That DOM element comes from PC Worth's external `kw-account.js` on `www.pcworth.com/kachiwar/` (outside `KachiWarsUE`) — worth repositioning on the website wrapper when deploying.
-2. **Next Release Trio (`v1.3.11`):**
-   - Once you finish any remaining edits on `main` (or approve `3b2277c` / `93b3ebd` as-is), we should bump `AppVersion=1.3.11` and build/publish the matched **`v1.3.11`** trio so players get PR #2 (room passwords + webhook spawner + web movement feel) AND the Online animation / hollow ring / Classic FoW fixes live:
-     - `v1.3.11-wasm` (`KachiWars_Wasm_v1.3.11.zip` + `KachiArena_Web_v1.3.11.zip`, update `update_pcworth_kachiwar.sh` default tag)
-     - `v1.3.11` (`--latest`, `KachiWars_Win64_UE59.zip` + `ota-manifest.json`)
-     - `kachiwars-dedi-linux-v1.3.11` (`kachiwars-dedi:v1.3.11` Docker image + `LinuxServer` tarball)
+2. **Matched `v1.3.11` Trio Shipped & Verified (2026-12-09 17:36 +08:00):**
+   - **Win64 OTA (`v1.3.11`, `--latest`):** `KachiWars_Win64_UE59.zip` (`574.19 MB`, `602,082,539` bytes, SHA-256 `a3bb7f44d68ae250f47b9c549fbd11efbc64d667b12ddb5e01a45ca417360050`, `AppVersion=1.3.11`, `ota-manifest.json` updated).
+   - **WASM WebGPU + Kachi Arena (`v1.3.11-wasm`, `--latest=false`):** `KachiWars_Wasm_v1.3.11.zip` (`186.44 MB`, `195,493,070` bytes, SHA-256 `fc098b8de8c237514f6f69edc19421ba3fe35e3e5e08e479589ecd0821d21d62`, Epic `check_stage.py`: **`all passed`**) + `KachiArena_Web_v1.3.11.zip` (`173.70 MB`, `182,135,584` bytes, SHA-256 `696ebafc9ab24b0ae22152772f7d278ed10c8ebb364485bc6ad17e87fb7dd3dc`); `update_pcworth_kachiwar.sh` updated to default to `v1.3.11-wasm`.
+   - **Linux Dedicated Server (`kachiwars-dedi-linux-v1.3.11`, `--latest=false`):** `kachiwars-dedi-v1.3.11.docker.tar.gz` (`495.80 MB`, `519,882,246` bytes, SHA-256 `c29b21c3342d7e3955bde7ebd8f7f7ee569583eba33230ea9b20a48a82945b8c`) + `KachiWars_LinuxHeadlessDev_v1.3.11.tar.gz` (`457.25 MB`, `479,456,214` bytes, SHA-256 `c03403b55211a89adcf8b74122862c7bc4dbce539b7f12057d514122f9e0fc9d`) + `kachiwars-dedi-v1.3.11.sha256.txt`.
+   - **Dockerfile CRLF Fix Caught in Live Smoke Test:** Fixed Windows CRLF line endings in `Tools/DedicatedServer/Dockerfile` (which had caused `/usr/bin/env: 'bash\r': No such file or directory` in the embedded heredoc `/usr/local/bin/kw-entrypoint.sh`), added `RUN sed -i 's/\r$//' /usr/local/bin/kw-entrypoint.sh` guard inside `Dockerfile`, and added `Dockerfile text eol=lf` to `.gitattributes`. Re-verified live container startup: UDP `7777` bound in 2s, `L_Arena_Tropical` loaded, `PreLogin Gate: STRICT`, `-KWRoomPass` forwarded.
 3. **Production Server Rollout (`game.pcworth.com` + Spawner Host):**
-   - Deploy `Tools/OnlineServer/server.mjs` + `Tools/LobbyWeb/dist/` from `main`, run `spawner_agent_test.mjs` on Linux, wire `Tools/DedicatedServer/spawner/agent.mjs` (`kachiwars-spawner.service`) if enabling webhook per-room hosting, and refresh `www.pcworth.com/kachiwar/` once `v1.3.11-wasm` is up.
+   - Deploy `Tools/OnlineServer/server.mjs` + `Tools/LobbyWeb/dist/` from `main`, run `spawner_agent_test.mjs` on Linux, wire `Tools/DedicatedServer/spawner/agent.mjs` (`kachiwars-spawner.service`) if enabling webhook per-room hosting, load `kachiwars-dedi:v1.3.11`, and run `bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar` for `v1.3.11-wasm`.
 4. **Local Working Tree Hygiene (Jawo's Machine):**
    - Untracked local drop files (`AI Robot.glb`, `Boss Jensen.glb`, `Boss Lisa.glb`, `Combat/`, `graphics glitch/`) live in Jawo's local `KachiWarsUE` root and are intentionally kept out of Git.

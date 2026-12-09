@@ -272,6 +272,9 @@ echo "================================================================"
 exec "${SERVER_BIN}" "${MAP_ARG}" "${ARGS[@]}" "$@"
 EOF
 
+# Strip any accidental Windows CR bytes from heredoc entrypoint (safe guard if checked out with CRLF)
+RUN sed -i 's/\r$//' /usr/local/bin/kw-entrypoint.sh
+
 WORKDIR /game
 USER ue
 

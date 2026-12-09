@@ -1,9 +1,11 @@
 # Auto-detect text files and normalize line endings
 * text=auto
 
-# Keep Unix LF for macOS / Linux shell scripts
+# Keep Unix LF for macOS / Linux shell scripts and Dockerfiles (heredoc entrypoints)
 *.sh text eol=lf
 *.command text eol=lf
+Dockerfile text eol=lf
+Dockerfile.* text eol=lf
 
 # Keep Windows CRLF for batch / PowerShell scripts
 *.bat text eol=crlf
