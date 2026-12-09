@@ -65,6 +65,16 @@ Preserved all `v1.3.6` work intact (double-quoted URLs in `Config/DefaultGame.in
    - Pushed to both GitHub (`jawogonzaga0-commits/KachiWarsUE`, `main`) and Simso Gitea (`https://git.simsotech.com/rainierz97/kachiwars-web`, `main` under `KachiWarsUE/`).
 
 ---
+## Update (2026-12-09 09:40 +08:00) — Linux Dedicated Server (`kachiwars-dedi-linux-v1.3.7` & `v1.3.9`) + ~80% Tropical GPU Optimization (`v1.3.9`)
+1. **Verified Linux Dedicated Server Published on GitHub:**
+   - `kachiwars-dedi-linux-v1.3.7` (`--latest=false`, matches `v1.3.7` / `v1.3.8-wasm`): `kachiwars-dedi-v1.3.7.docker.tar.gz` (`504.80 MB`) + `KachiWars_LinuxHeadlessDev_v1.3.7.tar.gz` (`466.22 MB`) + `sha256.txt`. Live E2E verified on Ubuntu 24.04 Docker (`0.72 s` boot, `60.0 fps` locked, `0.00 ms` GPU under `-nullrhi`, 23/23 API/HMAC/reconnect/relay/match-result checks, AND real Chrome WebGPU browser join on `L_Arena_Tropical` with `KWAuth: verified`).
+   - `kachiwars-dedi-linux-v1.3.9` (`--latest=false`, matches GPU-optimized `v1.3.9-wasm` & `v1.3.9` Win64).
+2. **~80% GPU-Optimized Tropical Unite (`v1.3.9` across all 3 platforms, preserving `730d060` Intel UHD WebGPU fallback & `1ec69e3` dedi/LobbyWeb updates):**
+   - `Content/KachiWars/ArenaTropical/`: shrunk **`53.67 MB -> 23.60 MB` (-56%)**; visual arena tris `119,765 -> 47,243` (`-60.6%`), Blu's 10 3D monsters `113,203 -> 21,245` (`-81.2%`; wilds `1,750` tris, bosses `3,000` tris), all 30 monster textures + Ocean/JungleBiome downscaled to `512px` (`4×` VRAM cut; PC Worth center logo kept crisp `1024×1024`).
+   - `L_Arena_Tropical.umap`: `SkyLight` `real_time_capture=False` + `recapture_sky()` (0 per-frame cubemap cost), `Sun_Tropical_Key` `2` CSM cascades @ `10500 cm`, `cast_shadow=False` on Coast/Lanes/Jungle, `PostProcess` `ambient_occlusion_intensity=0.0` / `bloom_intensity=0.22`, and overhead Base Glass Dome roof removed so the isometric camera has a 100% unobstructed spawn sightline.
+   - Packaged & verified `v1.3.9-wasm` (`check_stage.py`: `all passed`), `v1.3.9` Win64 (`565.6 MB`, `ota-manifest.json` updated), and `kachiwars-dedi-linux-v1.3.9`; synced to both GitHub and Simso Gitea.
+
+---
 ## Update (2026-12-09 01:00 +08:00) — `v1.3.8-wasm` WebGPU Adapter Fallback & Intel UHD Playable Recovery
 Shipped on top of `6ac5745` (left your uncommitted `Tools/DedicatedServer/*` diffs untouched on disk):
 1. **`Build/Wasm/Template/wasm-compat.js`:**

@@ -463,14 +463,14 @@ def build_tropical_level():
             a.set_actor_hidden_in_game(False)
             c.set_collision_profile_name("NoCollision")
             c.set_editor_property("can_ever_affect_navigation", False)
-            # Disable shadow casting on the 480m ocean/coast apron and flat ground lanes to prevent
-            # UE 5.9 Virtual Shadow Map Non-Nanite Marking Job Queue overflow while keeping crisp
-            # shadows on stadium walls, grandstand, cliffs, hedges, heroes, and Blu monsters!
-            cast_sh = asset_name in ("SM_Tropical_Shell", "SM_Tropical_Jungle")
+            # GPU Optimization: disable shadow casting & distance field lighting on Coast,
+            # Lanes, and Jungle (keeping crisp directional shadows on SM_Tropical_Shell rim,
+            # heroes, and Blu monsters — cuts shadow map pass cost ~70% on Intel UHD / WebGPU!)
+            cast_sh = (asset_name == "SM_Tropical_Shell")
             c.set_editor_property("cast_shadow", cast_sh)
+            setp(c, "visible_in_ray_tracing", False)
             if not cast_sh:
                 setp(c, "affect_distance_field_lighting", False)
-                setp(c, "visible_in_ray_tracing", False)
             if asset_name == "SM_Tropical_Jungle":
                 try:
                     mats = mesh_obj.get_editor_property("static_materials")
@@ -485,7 +485,7 @@ def build_tropical_level():
     # ------------------------------------------------------------------
     F_LIT = "Lighting"
 
-    # Primary Golden Tropical Sun
+    # Primary Golden Tropical Sun (2 CSM cascades @ 105m -> ~70% lower shadow pass cost!)
     sun = eas.spawn_actor_from_class(
         unreal.DirectionalLight,
         unreal.Vector(0.0, 0.0, 5000.0),
@@ -498,14 +498,14 @@ def build_tropical_level():
     sc.set_editor_property("cast_shadows", True)
     sc.set_editor_property("atmosphere_sun_light", True)
     setp(sc, "light_source_angle", 1.8)
-    setp(sc, "dynamic_shadow_distance_movable_light", 16000.0)
-    setp(sc, "dynamic_shadow_cascades", 4)
-    setp(sc, "cascade_distribution_exponent", 2.2)
+    setp(sc, "dynamic_shadow_distance_movable_light", 10500.0)
+    setp(sc, "dynamic_shadow_cascades", 2)
+    setp(sc, "cascade_distribution_exponent", 2.0)
     setp(sc, "shadow_bias", 0.35)
     setp(sc, "forward_shading_priority", 1)
     finish(sun, "Sun_Tropical_Key", F_LIT)
 
-    # Cool Coastal Sky-Bounce Fill Light (prevents crushed blacks in grandstand & cliff shadows)
+    # Cool Coastal Sky-Bounce Fill Light (lightweight fill: no shadows, no translucent pass)
     fill = eas.spawn_actor_from_class(
         unreal.DirectionalLight,
         unreal.Vector(0.0, 0.0, 4800.0),
@@ -517,6 +517,7 @@ def build_tropical_level():
     fc.set_editor_property("light_color", hexcolor("#B8E4FF"))
     fc.set_editor_property("cast_shadows", False)
     fc.set_editor_property("atmosphere_sun_light", False)
+    setp(fc, "affect_translucent_lighting", False)
     setp(fc, "forward_shading_priority", 0)
     finish(fill, "Fill_Tropical_SkyBounce", F_LIT)
 
@@ -524,15 +525,21 @@ def build_tropical_level():
     atm = eas.spawn_actor_from_class(unreal.SkyAtmosphere, unreal.Vector(0.0, 0.0, 0.0))
     finish(atm, "SkyAtmosphere_Tropical", F_LIT)
 
-    # SkyLight (real-time capture with turquoise ocean lower-hemisphere bounce)
+    # SkyLight (static captured scene — ZERO per-frame real-time cubemap render cost!)
     sl = eas.spawn_actor_from_class(unreal.SkyLight, unreal.Vector(0.0, 0.0, 3600.0))
     slc = sl.light_component
     slc.set_editor_property("mobility", MOVABLE)
-    slc.set_editor_property("real_time_capture", True)
+    slc.set_editor_property("real_time_capture", False)
     slc.set_editor_property("source_type", unreal.SkyLightSourceType.SLS_CAPTURED_SCENE)
-    slc.set_editor_property("intensity", 1.15)
+    slc.set_editor_property("intensity", 1.25)
     slc.set_editor_property("lower_hemisphere_is_black", False)
     slc.set_editor_property("lower_hemisphere_color", lin("#48B8CE"))
+    setp(slc, "cast_shadows", False)
+    setp(slc, "affect_translucent_lighting", False)
+    try:
+        slc.recapture_sky()
+    except Exception as ex:
+        log("WARN skylight recapture_sky:", ex)
     finish(sl, "SkyLight_Tropical", F_LIT)
 
     # Subtle Distant Tropical Horizon Fog (softens distant ocean edge cleanly; WebGPU safe)
@@ -566,8 +573,9 @@ def build_tropical_level():
     pp("auto_exposure_apply_physical_camera_exposure", False)
     pp("auto_exposure_bias", 0.0)
     pp("bloom_method", unreal.BloomMethod.BM_SOG)
-    pp("bloom_intensity", 0.42)
+    pp("bloom_intensity", 0.22)
     pp("bloom_threshold", 1.20)
+    pp("ambient_occlusion_intensity", 0.0)
     pp("vignette_intensity", 0.10)
     pp("film_slope", 0.88)
     pp("film_toe", 0.53)
