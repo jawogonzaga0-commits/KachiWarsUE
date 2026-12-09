@@ -8,7 +8,7 @@
 #
 # Usage:
 #   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar
-#   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar /path/to/KachiWars_Wasm_v1.3.9.zip
+#   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar /path/to/KachiWars_Wasm_v1.3.10.zip
 #   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar <wasm_zip> <arena_zip_url|arena_zip|arena_dist_dir>
 #
 # Kachi Arena (Blu's Three.js client) is deployed next to the Wasm game at <webroot>/arena
@@ -25,7 +25,7 @@
 set -euo pipefail
 
 WEBROOT="${1:-}"
-ZIP_SRC="${2:-https://github.com/jawogonzaga0-commits/KachiWarsUE/releases/download/v1.3.9-wasm/KachiWars_Wasm_v1.3.9.zip}"
+ZIP_SRC="${2:-https://github.com/jawogonzaga0-commits/KachiWarsUE/releases/download/v1.3.10-wasm/KachiWars_Wasm_v1.3.10.zip}"
 ARENA_SRC="${3:-${ARENA_SRC:-}}"
 ARENA_WS_URL_EXPLICIT="${ARENA_WS_URL:+1}"
 ARENA_WS_URL="${ARENA_WS_URL:-wss://game.pcworth.com/kachiwar/arena/ws}"

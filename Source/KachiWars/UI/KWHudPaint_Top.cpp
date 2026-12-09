@@ -168,17 +168,17 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 			}
 		};
 
-		// 1) Turquoise tropical ocean border + shallow reef lagoon + warm South Beach cove
-		D.RectGradV(MinX, MinY, MW, MH * 0.55f, Hex(TEXT("074E6B")), Hex(TEXT("0D7D99")));
-		D.RectGradV(MinX, MinY + MH * 0.55f, MW, MH * 0.45f, Hex(TEXT("0D7D99")), Hex(TEXT("085874")));
+		// 1) Deep coastal Pacific navy-teal ocean border + calm reef lagoon + muted beach cove
+		D.RectGradV(MinX, MinY, MW, MH * 0.55f, Hex(TEXT("06253A")), Hex(TEXT("0B3C54")));
+		D.RectGradV(MinX, MinY + MH * 0.55f, MW, MH * 0.45f, Hex(TEXT("0B3C54")), Hex(TEXT("072B42")));
 		// Gentle coastal wave shimmer accents
 		for (int32 WIdx = 0; WIdx < 4; ++WIdx)
 		{
 			const float Wy = (WIdx < 2) ? (-46.5f - WIdx * 4.0f) : (46.0f + (WIdx - 2) * 3.8f);
-			D.Line(M(-66.f, Wy), M(-24.f, Wy), Hex(TEXT("67E8F9"), 0.16f), 1.0f);
-			D.Line(M(24.f, Wy), M(66.f, Wy), Hex(TEXT("67E8F9"), 0.16f), 1.0f);
+			D.Line(M(-66.f, Wy), M(-24.f, Wy), Hex(TEXT("38BDF8"), 0.14f), 1.0f);
+			D.Line(M(24.f, Wy), M(66.f, Wy), Hex(TEXT("38BDF8"), 0.14f), 1.0f);
 		}
-		// South beach cove golden sandbar along bottom (+Y)
+		// South beach cove warm sandbar along bottom (+Y)
 		{
 			TArray<FVector2f, TInlineAllocator<48>> BeachPts;
 			for (int32 I = 0; I <= 14; ++I)
@@ -187,38 +187,38 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 				const float Ang = FMath::Lerp(PI * 0.15f, PI * 0.85f, Frac);
 				BeachPts.Add(M(FMath::Cos(Ang) * 44.f, 22.f + FMath::Sin(Ang) * 28.f));
 			}
-			D.Poly(BeachPts.GetData(), BeachPts.Num(), Hex(TEXT("E6C78A"), 0.52f), true);
+			D.Poly(BeachPts.GetData(), BeachPts.Num(), Hex(TEXT("8C724A"), 0.50f), true);
 		}
-		// Shallow turquoise lagoon halo around island
+		// Subtle lagoon halo around island
 		TArray<FVector2f, TInlineAllocator<48>> OvalPts;
 		MakeOval(0.f, 0.f, 73.2f, 45.2f, 40, OvalPts);
-		D.Poly(OvalPts.GetData(), OvalPts.Num(), Hex(TEXT("22D3EE"), 0.28f), true);
+		D.Poly(OvalPts.GetData(), OvalPts.Num(), Hex(TEXT("0EA5E9"), 0.18f), true);
 
-		// 2) Crisp silver-white stadium outer rim (Rx=70 m, Ry=42 m)
+		// 2) Sleek PC Worth Navy-Steel stadium outer rim (Rx=70 m, Ry=42 m)
 		MakeOval(0.f, 0.f, 70.0f, 42.0f, 40, OvalPts);
-		D.Poly(OvalPts.GetData(), OvalPts.Num(), Hex(TEXT("CBD5E1"), 0.96f), true);
-		D.Stroke(OvalPts.GetData(), OvalPts.Num(), true, Hex(TEXT("F8FAFC"), 0.90f), 1.6f);
+		D.Poly(OvalPts.GetData(), OvalPts.Num(), Hex(TEXT("182C46"), 0.98f), true);
+		D.Stroke(OvalPts.GetData(), OvalPts.Num(), true, Hex(TEXT("4B6B94"), 0.90f), 1.6f);
 
-		// 3) Split Curved Lanes — Cool Blue-Purple Left (X<=0) vs Warm Orange-Tan Right (X>=0)
+		// 3) Split Curved Lanes — PC Worth Crimson Red Left (X<=0) vs PC Worth Navy Blue Right (X>=0)
 		TArray<FVector2f, TInlineAllocator<32>> HalfPts;
 		MakeHalfOval(64.5f, 38.2f, false, 20, HalfPts);
-		D.Poly(HalfPts.GetData(), HalfPts.Num(), Hex(TEXT("3B67B5"), 0.96f), false);
+		D.Poly(HalfPts.GetData(), HalfPts.Num(), Hex(TEXT("8F1922"), 0.96f), false);
 		MakeHalfOval(64.5f, 38.2f, true, 20, HalfPts);
-		D.Poly(HalfPts.GetData(), HalfPts.Num(), Hex(TEXT("D47635"), 0.96f), false);
+		D.Poly(HalfPts.GetData(), HalfPts.Num(), Hex(TEXT("14366B"), 0.96f), false);
 
 		// Subtle inner lane road highlight band (centerline ~54 x 30.5 m)
 		MakeHalfOval(58.5f, 33.8f, false, 20, HalfPts);
-		D.Stroke(HalfPts.GetData(), HalfPts.Num(), false, Hex(TEXT("93C5FD"), 0.42f), 2.2f);
+		D.Stroke(HalfPts.GetData(), HalfPts.Num(), false, Hex(TEXT("F87171"), 0.44f), 2.2f);
 		MakeHalfOval(58.5f, 33.8f, true, 20, HalfPts);
-		D.Stroke(HalfPts.GetData(), HalfPts.Num(), false, Hex(TEXT("FDBA74"), 0.42f), 2.2f);
+		D.Stroke(HalfPts.GetData(), HalfPts.Num(), false, Hex(TEXT("38BDF8"), 0.44f), 2.2f);
 
-		// 4) Recessed Tropical Central Jungle Basin (Rx=47.0 m, Ry=24.2 m) — Emerald Left / Golden-Olive Right
+		// 4) Recessed Central Jungle Basin (Rx=47.0 m, Ry=24.2 m) — Deep Forest Grass Left / Rich Loam Soil Right
 		MakeHalfOval(47.2f, 24.4f, false, 18, HalfPts);
-		D.Poly(HalfPts.GetData(), HalfPts.Num(), Hex(TEXT("135E4E"), 0.96f), false);
+		D.Poly(HalfPts.GetData(), HalfPts.Num(), Hex(TEXT("17452B"), 0.96f), false);
 		MakeHalfOval(47.2f, 24.4f, true, 18, HalfPts);
-		D.Poly(HalfPts.GetData(), HalfPts.Num(), Hex(TEXT("446B34"), 0.96f), false);
+		D.Poly(HalfPts.GetData(), HalfPts.Num(), Hex(TEXT("523D24"), 0.96f), false);
 		MakeOval(0.f, 0.f, 47.2f, 24.4f, 36, OvalPts);
-		D.Stroke(OvalPts.GetData(), OvalPts.Num(), true, Hex(TEXT("0B2433"), 0.72f), 1.3f);
+		D.Stroke(OvalPts.GetData(), OvalPts.Num(), true, Hex(TEXT("0A192A"), 0.78f), 1.3f);
 
 		// Central dividing meridian & mid jungle cross-trails
 		D.Line(M(0.f, -38.2f), M(0.f, 38.2f), Hex(TEXT("E2E8F0"), 0.34f), 1.0f);

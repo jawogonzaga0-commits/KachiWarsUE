@@ -85,3 +85,17 @@ Shipped on top of `6ac5745` (left your uncommitted `Tools/DedicatedServer/*` dif
 3. **Validation & Release (`v1.3.8-wasm`, `--latest=false`):**
    - Verified with UE 5.9 `syntax_floor.mjs` (`all passed`), `check_stage.py` (`all passed`), and 4 real Chrome 158 scenarios (`normal`, `lowpower` auto-recovery, `blocked-uhd`, `blocked-uhd-with-sw`).
    - Updated `Tools/OnlineServer/update_pcworth_kachiwar.sh` default tag to `v1.3.8-wasm` and added `wasm-compat.js` / `wasm-play.js` to its Cloudflare purge reminder.
+
+---
+## Update (2026-12-09 10:55 +08:00) — `v1.3.10` Shipped Across All 3 Platforms (PC Worth Navy Blue & Red Tropical Unite + PBR Tree/Grass/Soil Textures + Glare-Free Lighting)
+1. **Less-Bright, Eye-Friendly Lighting (`Tools/Scripts/arenatropical/build_tropical_map.py`, `Content/KachiWars/Maps/L_Arena_Tropical.umap`):**
+   - Toned down directional sunlight (`4.6 -> 3.45`), sky-bounce fill (`1.15 -> 0.78`), static SkyLight (`1.25 -> 0.96`, `real_time_capture=False`), manual exposure bias (`-0.06`), and bloom (`0.16`) while keeping 2 CSM cascades, `AO=0.0`, and `0` `[VSM]` warnings.
+2. **21 Seamless Tileable PBR Diffuse + Normal Textures for Trees, Grass, Soil & Stone:**
+   - Generated & packed lossless PBR textures with world-scale box UVs & cylindrical palm-trunk UVs (`Content/KachiWars/ArenaTropical/Environment`): ringed palm bark (`T_Tropical_Bark_{D,N}`), ribbed palm fronds (`T_Tropical_PalmFrond_{D,N}`), mossy lush grass (`T_Tropical_Grass_{D,N}`), layered leafy hedges (`T_Tropical_Foliage_{D,N}`), textured earthen loam/soil & rippled beach sand (`T_Tropical_Soil_{D,N}`, `T_Tropical_BeachSand_D`, `T_Tropical_JungleBiome{,_N}`), and dark weathered stone (`T_Tropical_Stone_{D,N}`). Total `ArenaTropical` footprint remains compact (`37.68 MB`; `Environment` `21.18 MB`).
+3. **Full PC Worth Navy Blue & Red Arena Theme (`Content/KachiWars/ArenaTropical/Environment`, `Source/KachiWars/UI/KWHudPaint_Top.cpp`):**
+   - Brushed dark PC Worth Navy-Steel stadium shell (`T_Tropical_TechNavy_D` + `T_Tropical_Tech_N`), **PC Worth Crimson Red** Left (`-X`, Red Team) lanes/goal pads/grandstand/neon trim, **PC Worth Deep Navy Blue** Right (`+X`, Blue Team) lanes/goal pads/grandstand/neon trim, glowing PC Worth center logo medallion, and matching Red/Navy Tropical minimap.
+4. **Matched `v1.3.10` Trio Published & Dual-Repo Synced:**
+   - `v1.3.10-wasm` (`--latest=false`): `KachiWars_Wasm_v1.3.10.zip` (`186.43 MB`, Epic `check_stage.py`: **`all passed`**) + `KachiArena_Web_v1.3.10.zip` (`173.70 MB`); `Tools/OnlineServer/update_pcworth_kachiwar.sh` updated to default to `v1.3.10-wasm`.
+   - `v1.3.10` (`--latest`): `KachiWars_Win64_UE59.zip` (`574.19 MB`, `602,084,337` bytes, SHA-256 `25107cbdc04809614a6490aa74b6deb67509e279fc59ecfd09f8c2a7ede4d73c`, `AppVersion=1.3.10`, `ota-manifest.json` updated).
+   - `kachiwars-dedi-linux-v1.3.10` (`--latest=false`): `kachiwars-dedi-v1.3.10.docker.tar.gz` (`495.79 MB`, SHA-256 `78910d3d3df4b4f01ae4a421a1bf34c955f326b2af3c14a5e12fba1a6b6b62b0`) + `KachiWars_LinuxHeadlessDev_v1.3.10.tar.gz` (`457.24 MB`, SHA-256 `ba47cb6279c5b851d5924e380bd55edf7b62670b35c36168f38bc9e9f20f3e3d`), verified live on Docker UDP `7777` (`L_Arena_Tropical`, `PreLogin Gate: STRICT`).
+   - Synced bit-for-bit (`0` blob diffs) to both GitHub (`jawogonzaga0-commits/KachiWarsUE`, `main`) and Simso Gitea (`https://git.simsotech.com/rainierz97/kachiwars-web`, `main` under `KachiWarsUE/`) with tags `v1.3.10` and `kachiwars-dedi-linux-v1.3.10`.

@@ -213,17 +213,22 @@ def _find_imported_static_mesh(imported_paths, dest_path, dest_name):
 
 
 def _postprocess_imported_textures(imported_paths):
-    """Ensure imported GLB textures have clean sRGB/clamp settings and are saved."""
+    """Ensure imported GLB textures have clean sRGB/clamp/wrap settings and are saved."""
     for p in imported_paths:
         pkg = p.split(".")[0]
         obj = unreal.load_asset(pkg)
         if isinstance(obj, unreal.Texture2D):
             nm = obj.get_name().lower()
-            if "pcworth" in nm or "junglebiome" in nm or "ocean" in nm:
+            is_normal = nm.endswith("_n") or nm.endswith("_n1") or "_normal" in nm
+            if not is_normal:
                 setp(obj, "srgb", True)
+            if "pcworth" in nm or "junglebiome" in nm or "ocean" in nm:
                 setp(obj, "address_x", unreal.TextureAddress.TA_CLAMP)
                 setp(obj, "address_y", unreal.TextureAddress.TA_CLAMP)
-                setp(obj, "lod_group", unreal.TextureGroup.TEXTUREGROUP_WORLD)
+            else:
+                setp(obj, "address_x", unreal.TextureAddress.TA_WRAP)
+                setp(obj, "address_y", unreal.TextureAddress.TA_WRAP)
+            setp(obj, "lod_group", unreal.TextureGroup.TEXTUREGROUP_WORLD)
         if obj is not None:
             try:
                 eal.save_asset(pkg, only_if_is_dirty=False)
@@ -481,11 +486,11 @@ def build_tropical_level():
             finish(a, asset_name, "Tropical/Environment")
 
     # ------------------------------------------------------------------
-    # 2. Bright Sunny Tropical Daytime Lighting, Atmosphere & PostProcess
+    # 2. Grounded, Less-Bright Esports Daylight + PC Worth Navy/Red Grading
     # ------------------------------------------------------------------
     F_LIT = "Lighting"
 
-    # Primary Golden Tropical Sun (2 CSM cascades @ 105m -> ~70% lower shadow pass cost!)
+    # Calibrated Natural Daylight Sun (less bright vs v1.3.9's 4.6, crisp glare-free contrast; 2 CSM cascades @ 105m)
     sun = eas.spawn_actor_from_class(
         unreal.DirectionalLight,
         unreal.Vector(0.0, 0.0, 5000.0),
@@ -493,8 +498,8 @@ def build_tropical_level():
     )
     sc = sun.light_component
     sc.set_editor_property("mobility", MOVABLE)
-    sc.set_editor_property("intensity", 4.6)
-    sc.set_editor_property("light_color", hexcolor("#FFF5DF"))
+    sc.set_editor_property("intensity", 3.45)
+    sc.set_editor_property("light_color", hexcolor("#F6EBD8"))
     sc.set_editor_property("cast_shadows", True)
     sc.set_editor_property("atmosphere_sun_light", True)
     setp(sc, "light_source_angle", 1.8)
@@ -505,7 +510,7 @@ def build_tropical_level():
     setp(sc, "forward_shading_priority", 1)
     finish(sun, "Sun_Tropical_Key", F_LIT)
 
-    # Cool Coastal Sky-Bounce Fill Light (lightweight fill: no shadows, no translucent pass)
+    # Subtle Cool Navy Sky-Bounce Fill Light (toned down from 1.15 -> 0.78; no shadows/translucent pass)
     fill = eas.spawn_actor_from_class(
         unreal.DirectionalLight,
         unreal.Vector(0.0, 0.0, 4800.0),
@@ -513,27 +518,27 @@ def build_tropical_level():
     )
     fc = fill.light_component
     fc.set_editor_property("mobility", MOVABLE)
-    fc.set_editor_property("intensity", 1.15)
-    fc.set_editor_property("light_color", hexcolor("#B8E4FF"))
+    fc.set_editor_property("intensity", 0.78)
+    fc.set_editor_property("light_color", hexcolor("#8BB4DF"))
     fc.set_editor_property("cast_shadows", False)
     fc.set_editor_property("atmosphere_sun_light", False)
     setp(fc, "affect_translucent_lighting", False)
     setp(fc, "forward_shading_priority", 0)
     finish(fill, "Fill_Tropical_SkyBounce", F_LIT)
 
-    # SkyAtmosphere (crisp vibrant coastal sky dome)
+    # SkyAtmosphere
     atm = eas.spawn_actor_from_class(unreal.SkyAtmosphere, unreal.Vector(0.0, 0.0, 0.0))
     finish(atm, "SkyAtmosphere_Tropical", F_LIT)
 
-    # SkyLight (static captured scene — ZERO per-frame real-time cubemap render cost!)
+    # SkyLight (static captured scene — ZERO per-frame cubemap render cost, toned down 1.25 -> 0.96)
     sl = eas.spawn_actor_from_class(unreal.SkyLight, unreal.Vector(0.0, 0.0, 3600.0))
     slc = sl.light_component
     slc.set_editor_property("mobility", MOVABLE)
     slc.set_editor_property("real_time_capture", False)
     slc.set_editor_property("source_type", unreal.SkyLightSourceType.SLS_CAPTURED_SCENE)
-    slc.set_editor_property("intensity", 1.25)
+    slc.set_editor_property("intensity", 0.96)
     slc.set_editor_property("lower_hemisphere_is_black", False)
-    slc.set_editor_property("lower_hemisphere_color", lin("#48B8CE"))
+    slc.set_editor_property("lower_hemisphere_color", lin("#26597D"))
     setp(slc, "cast_shadows", False)
     setp(slc, "affect_translucent_lighting", False)
     try:
@@ -542,18 +547,18 @@ def build_tropical_level():
         log("WARN skylight recapture_sky:", ex)
     finish(sl, "SkyLight_Tropical", F_LIT)
 
-    # Subtle Distant Tropical Horizon Fog (softens distant ocean edge cleanly; WebGPU safe)
+    # Subtle Deep Ocean Horizon Fog (less bright, grounded coastal navy mist)
     fog = eas.spawn_actor_from_class(unreal.ExponentialHeightFog, unreal.Vector(0.0, 0.0, 800.0))
     fogc = fog.get_component_by_class(unreal.ExponentialHeightFogComponent)
-    setp(fogc, "fog_density", 0.00075)
-    setp(fogc, "fog_height_falloff", 0.025)
-    setp(fogc, "start_distance", 14000.0)
-    setp(fogc, "fog_max_opacity", 0.65)
-    setp(fogc, ["fog_inscattering_luminance", "fog_inscattering_color"], lin("#9EE0F8"))
+    setp(fogc, "fog_density", 0.00060)
+    setp(fogc, "fog_height_falloff", 0.028)
+    setp(fogc, "start_distance", 15000.0)
+    setp(fogc, "fog_max_opacity", 0.48)
+    setp(fogc, ["fog_inscattering_luminance", "fog_inscattering_color"], lin("#5A93B8"))
     setp(fogc, ["enable_volumetric_fog", "volumetric_fog", "b_enable_volumetric_fog"], False)
     finish(fog, "HeightFog_TropicalHorizon", F_LIT)
 
-    # Unbound PostProcessVolume (vibrant Pokemon UNITE / Overwatch sunny daytime grading!)
+    # Unbound PostProcessVolume (grounded, less-bright esports contrast — easy on the eyes!)
     ppv = eas.spawn_actor_from_class(unreal.PostProcessVolume, unreal.Vector(0.0, 0.0, 600.0))
     ppv.set_editor_property("unbound", True)
     ppv.set_editor_property("priority", 0.0)
@@ -571,16 +576,16 @@ def build_tropical_level():
 
     pp("auto_exposure_method", unreal.AutoExposureMethod.AEM_MANUAL)
     pp("auto_exposure_apply_physical_camera_exposure", False)
-    pp("auto_exposure_bias", 0.0)
+    pp("auto_exposure_bias", -0.06)
     pp("bloom_method", unreal.BloomMethod.BM_SOG)
-    pp("bloom_intensity", 0.22)
-    pp("bloom_threshold", 1.20)
+    pp("bloom_intensity", 0.16)
+    pp("bloom_threshold", 1.30)
     pp("ambient_occlusion_intensity", 0.0)
-    pp("vignette_intensity", 0.10)
+    pp("vignette_intensity", 0.14)
     pp("film_slope", 0.88)
-    pp("film_toe", 0.53)
+    pp("film_toe", 0.55)
     pp("film_shoulder", 0.26)
-    pp("color_saturation", unreal.Vector4(1.12, 1.12, 1.14, 1.0))
+    pp("color_saturation", unreal.Vector4(1.00, 1.00, 1.02, 1.0))
     pp("color_contrast", unreal.Vector4(1.04, 1.04, 1.05, 1.0))
     pp("scene_fringe_intensity", 0.0)
     pp("motion_blur_amount", 0.0)
