@@ -104,13 +104,16 @@ namespace
 		}
 		static const FName CommonMontages[] = {
 			TEXT("AM_Kachi_BasicAttack"),
-			TEXT("AM_Kachi_FastestFist"),
-			TEXT("AM_Kachi_WindCyclone"),
-			TEXT("AM_Kachi_OneHandSmash"),
-			TEXT("AM_Kachi_MeteorStrike"),
+			TEXT("AM_Kachi_Q"),
+			TEXT("AM_Kachi_W"),
+			TEXT("AM_Kachi_E"),
+			TEXT("AM_Kachi_D"),
+			TEXT("AM_Kachi_R"),
+			TEXT("AM_Kachi_F"),
 			TEXT("AM_Kachi_FlashStep"),
 			TEXT("AM_Kachi_Parry"),
 			TEXT("AM_Kachi_Recall"),
+			TEXT("AM_Kachi_HitReact"),
 			TEXT("AM_Kachi_Stun"),
 			TEXT("AM_Kachi_Death"),
 		};
@@ -726,8 +729,7 @@ bool AKWHeroCharacter::CastSlot(EKWSkillSlot Slot, FVector TargetLocation, AKWUn
 
 bool AKWHeroCharacter::TryBasicAttack(AKWUnitBase* Target)
 {
-	if (!Target || !Target->IsTargetable() || bDead || AbilityHandles.Num() == 0 || !IsBasicAttackReady() || IsBusy()
-		|| GetWorld()->GetTimeSeconds() < SkillAnimLockUntil)
+	if (!Target || !Target->IsTargetable() || bDead || AbilityHandles.Num() == 0 || !IsBasicAttackReady() || IsBusy())
 	{
 		return false;
 	}

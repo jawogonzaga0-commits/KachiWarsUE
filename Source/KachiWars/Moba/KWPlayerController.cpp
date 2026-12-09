@@ -610,54 +610,11 @@ void AKWPlayerController::ServerAttackTarget_Implementation(AKWUnitBase* Target)
 
 void AKWPlayerController::ServerFaceLocation_Implementation(FVector Location, bool bHeroesOnly)
 {
+	(void)bHeroesOnly;
 	if (bIsSpectator) return;
 	if (AKWHeroCharacter* H = GetHero())
 	{
-		// Old web game basicAttack(point): swing at the nearest enemy within 2.8 m of the click when it is within range + 0.8 m
-		// of the hero, else at the nearest enemy within range + 0.8 m (Kachi 4.2 m) of the hero. Centre distances, visible
-		// units only; the current order (move / attack) is left untouched.
-		UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
-		if (Events && !H->IsDead() && !H->IsBusy() && !H->IsRecalling() && !H->IsScoring())
-		{
-			const uint8 Team = H->GetTeam();
-			const FVector HeroLoc = H->GetActorLocation();
-			const float Reach = H->GetAttackRangeCm() + 80.f;
-			const AKWFogOfWarManager* Fow = AKWFogOfWarManager::Get(this);
-			TArray<AKWUnitBase*> Found;
-			auto NearestVisible = [&](const FVector& Center, float RadiusCm) -> AKWUnitBase*
-			{
-				Found.Reset();
-				Events->QueryEnemies(Team, Center, RadiusCm, Found, false);
-				AKWUnitBase* Best = nullptr;
-				float BestDistSq = FMath::Square(RadiusCm);
-				for (AKWUnitBase* Cand : Found)
-				{
-					if (!Cand || (bHeroesOnly && !Cand->IsHero()) || (Fow && !Fow->IsUnitVisibleToTeam(Cand, Team)))
-					{
-						continue;
-					}
-					const float DSq = FVector::DistSquared2D(Center, Cand->GetActorLocation());
-					if (DSq <= BestDistSq)
-					{
-						BestDistSq = DSq;
-						Best = Cand;
-					}
-				}
-				return Best;
-			};
-			AKWUnitBase* Target = NearestVisible(Location, 280.f);
-			if (!Target || FVector::Dist2D(HeroLoc, Target->GetActorLocation()) > Reach)
-			{
-				Target = NearestVisible(HeroLoc, FMath::Max(420.f, Reach));
-			}
-			if (Target)
-			{
-				H->FaceLocation(Target->GetActorLocation());
-				H->TryBasicAttack(Target);
-				return;
-			}
-		}
-		// Not while walking: bOrientRotationToMovement would swing the body straight back mid-stride.
+		// Match v1.3.8: LMB on empty ground cleanly faces the cursor when standing still without triggering mid-stride swings.
 		if (!H->IsDead() && !H->IsBusy() && H->GetVelocity().SizeSquared2D() < FMath::Square(50.f))
 		{
 			H->FaceLocation(Location);
@@ -1531,15 +1488,18 @@ void AKWPlayerController::OnSelect(const FInputActionValue& V)
 		SelectUnit(U);
 		return;
 	}
-	// LMB on ground: basic attack toward the point without changing the current order (old web game: enemy within 2.8 m of
-	// it, else nearest within reach of the hero; target picked on the server), otherwise just face it.
+	// Match v1.3.8: LMB on ground attacks an enemy within 2.8 m (clean stop + full attack animations), otherwise faces the point.
 	AKWHeroCharacter* H = GetHero();
 	FVector Ground;
 	if (!H || H->IsDead() || bAutoPlayView || !GetCursorGround(Ground))
 	{
 		return;
 	}
-	if (!H->IsBusy())
+	if (AKWUnitBase* T = FindEnemyNear(Ground, KW_M(2.8f)))
+	{
+		RequestAttackTarget(T);
+	}
+	else if (!H->IsBusy())
 	{
 		RequestFaceLocation(Ground, IsTargetHeroesOnlyActive());
 	}

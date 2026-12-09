@@ -251,10 +251,10 @@ void AKWHeroAIController::ClearMoveOrder()
 
 void AKWHeroAIController::StopAfterSkillCast()
 {
-	// Old web game: casting clears both the move and the attack order, the player's hero stands still afterwards.
+	// Drop stale Move orders after casting a skill while preserving Attack orders so heroes smoothly resume normal attacks (v1.3.8 feel).
 	if (!bBrainEnabled)
 	{
-		IssueStop();
+		ClearMoveOrder();
 	}
 }
 
@@ -379,11 +379,8 @@ void AKWHeroAIController::UpdateOrder()
 				break;
 			}
 		}
-		// Old game measured attack range centre-to-centre (Kachi 3.4 m); edge-to-edge made melee heroes punch the air ~0.9 m
-		// short. Keep a small edge floor so big targets (boss, structures) stay hittable.
-		const float RadiiCm = Hero->GetUnitRadius() + T->GetUnitRadius() + 30.f;
-		const float CentreRange = FMath::Max(Range, RadiiCm);
-		if (FVector::Dist2D(Hero->GetActorLocation(), T->GetActorLocation()) <= CentreRange)
+		// Match v1.3.8: edge-to-edge attack engagement keeps clean melee/ranged spacing without heroes overlapping inside targets.
+		if (Edge <= Range)
 		{
 			if (GetMoveStatus() != EPathFollowingStatus::Idle || Hero->HasDirectMoveTarget())
 			{
@@ -396,9 +393,7 @@ void AKWHeroAIController::UpdateOrder()
 		}
 		else
 		{
-			// No overlap stop: with it UE stops at 0.85 x range + ~53 cm, which is outside CentreRange for ranges < ~3.5 m
-			// (Kachi / Viper) and the order would idle short of the target forever.
-			MoveTowards(T->GetActorLocation(), FMath::Max(40.f, CentreRange * 0.85f), false);
+			MoveTowards(T->GetActorLocation(), FMath::Max(40.f, (Range + Hero->GetUnitRadius() + T->GetUnitRadius()) * 0.85f));
 		}
 		break;
 	}
@@ -410,8 +405,8 @@ void AKWHeroAIController::UpdateOrder()
 			{
 				const AKWFogOfWarManager* Fow = AKWFogOfWarManager::Get(this);
 				Scratch.Reset();
-				// Old game: range + 0.35 m centre distance.
-				Events->QueryEnemies(Hero->GetTeam(), Hero->GetActorLocation(), FMath::Max(Hero->GetAttackRangeCm() + 35.f, Hero->GetUnitRadius() + 90.f), Scratch, false);
+				// Match v1.3.8: responsive idle auto-attack acquire radius across Coliseum, ARAM, 3-Lane & Tropical.
+				Events->QueryEnemies(Hero->GetTeam(), Hero->GetActorLocation(), Hero->GetAttackRangeCm() + Hero->GetUnitRadius() + 60.f, Scratch, false);
 				AKWUnitBase* BestVisible = nullptr;
 				float BestDistSq = BIG_NUMBER;
 				for (AKWUnitBase* Cand : Scratch)

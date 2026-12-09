@@ -260,15 +260,13 @@ bool UKWAbility_BasicAttack::BeginAction(AKWHeroCharacter* Hero)
 	const bool bGun = Hero->IsGunHero();
 	const bool bRanged = Hero->GetAttackRangeCm() >= 600.f;
 	const int32 Combo = Hero->BasicComboIndex++;
-	bKick = !bRanged && (Combo % 3 == 2); // A3 = roundhouse kick
+	bKick = !bRanged && (Combo % 2 == 1);
 	static const FName Sections[] = { TEXT("A1"), TEXT("A2"), TEXT("A3") };
 	FallbackHitDelay = FMath::Clamp((bGun ? 0.11f : 0.25f) / Rate, 0.08f, 0.25f);
 	SafetyHitDelay = 0.6f;
-	// Old game clip lock: min(0.42, 0.34 / (1 + attack-speed bonus)); 1 + bonus = AttackCD / interval (RecomputeStats).
-	const float AsMul = Hero->GetClassDef().AttackCD / FMath::Max(0.2f, Interval);
-	const float MoveLock = FMath::Min(0.42f, 0.34f / FMath::Max(0.1f, AsMul));
+	// v1.3.8 basic attack feel: play the full A1/A2/A3 attack montage cleanly without MoveCancel cutting swings off mid-animation.
 	PlayAction(Hero, bGun ? TEXT("AM_Kachi_GunAttack") : TEXT("AM_Kachi_BasicAttack"), Sections[Combo % 3],
-		bKick ? AnimAttack2 : AnimAttack1, Rate * (bGun ? 1.15f : 1.25f), MoveLock);
+		bKick ? AnimAttack2 : AnimAttack1, Rate * (bGun ? 1.15f : 1.25f));
 	return true;
 }
 
@@ -421,18 +419,9 @@ bool UKWAbility_Skill::BeginAction(AKWHeroCharacter* Hero)
 	{
 		FallbackHitDelay = Def.Shape == EKWSkillShape::SkyStrike ? 0.3f : 0.25f;
 	}
-	// Old game clip lock: 0.56 s (Q/W/E/D), 0.88 s (R/F); a dash started on the hit plays out first.
-	const float MoveLock = (Slot == EKWSkillSlot::R || Slot == EKWSkillSlot::F) ? 0.88f : 0.56f;
-	float DashAfterHit = 0.f;
-	if (Def.Shape == EKWSkillShape::DashCorridor) DashAfterHit = 0.16f;
-	else if (Def.Shape == EKWSkillShape::GroundCircle && Def.DashDist > 0.f) DashAfterHit = 0.18f;
-	else if (Def.Shape == EKWSkillShape::SkyStrike) DashAfterHit = 0.36f;
-	PlayAction(Hero, MontageToPlay, NAME_None, FallbackForArchetype(Def.AnimArchetype), MontageRate, MoveLock, DashAfterHit);
-	if (const UAnimMontage* M = ActiveMontage.Get())
-	{
-		Hero->SkillAnimLockUntil = Hero->GetWorld()->GetTimeSeconds()
-			+ FMath::Max(0.f, M->GetPlayLength() - M->GetDefaultBlendOutTime()) / FMath::Max(0.2f, MontageRate);
-	}
+	// Match v1.3.8: play each character's full skill montage (Q/W/E/D/R/F & GunSkill/GunUlt) without MoveLock cutting off follow-through.
+	PlayAction(Hero, MontageToPlay, NAME_None, FallbackForArchetype(Def.AnimArchetype), MontageRate);
+	Hero->SkillAnimLockUntil = 0.0;
 	return true;
 }
 
