@@ -59,6 +59,8 @@ AKWNeutralUnit::AKWNeutralUnit()
 {
 	Kind = EKWUnitKind::Neutral;
 	TeamId = KWTeam::Neutral;
+	SetNetUpdateFrequency(12.f);
+	SetMinNetUpdateFrequency(2.f);
 	DisplayName = NSLOCTEXT("KW", "Neutral", "Neutral");
 	RingRadiusCm = 60.f;
 	UCharacterMovementComponent* Move = GetCharacterMovement();

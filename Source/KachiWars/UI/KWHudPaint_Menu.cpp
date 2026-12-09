@@ -2224,11 +2224,13 @@ void AKWHUD::PaintPauseMenu(FKWDraw& D)
 	D.L = BaseL;
 	D.Rect(0.f, 0.f, D.Size.X, D.Size.Y, FLinearColor(0.01f, 0.03f, 0.06f, 0.52f));
 
+	const bool bCanSurrender = GS && GS->Phase == EKWMatchPhase::Active && !bSpec;
+	const float SurrenderExtraH = bCanSurrender ? 62.f : 0.f;
 	const float W = 456.f;
 #if defined(PLATFORM_WASM) && PLATFORM_WASM
-	const float H = bIsNet ? (bIsHost ? 408.f : 346.f) : 372.f;
+	const float H = (bIsNet ? (bIsHost ? 408.f : 346.f) : 372.f) + SurrenderExtraH;
 #else
-	const float H = bIsNet ? (bIsHost ? 470.f : 408.f) : 434.f;
+	const float H = (bIsNet ? (bIsHost ? 470.f : 408.f) : 434.f) + SurrenderExtraH;
 #endif
 	const float X = D.Size.X * 0.5f - W * 0.5f;
 	const float Y = D.Size.Y * 0.5f - H * 0.5f;
@@ -2316,6 +2318,7 @@ void AKWHUD::PaintPauseMenu(FKWDraw& D)
 	};
 
 	PauseRestartRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	PauseSurrenderRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	PauseQuitRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	DrawBtn(PauseResumeRect, BY, 58.f, bSpec ? TEXT("\u25B6   RETURN TO MATCH") : TEXT("\u25B6   RETURN TO GAME"), true, false); BY += 72.f;
 	if (bIsHost)
@@ -2323,11 +2326,73 @@ void AKWHUD::PaintPauseMenu(FKWDraw& D)
 		DrawBtn(PauseRestartRect, BY, 50.f, bSpec ? TEXT("NEW AI MATCH") : TEXT("RESTART MATCH"), false, false); BY += 62.f;
 	}
 	DrawBtn(PauseControlsRect, BY, 50.f, TEXT("OPTIONS / SETTINGS"), false, false); BY += 62.f;
+	if (bCanSurrender)
+	{
+		const bool bConfirming = Now() < PauseSurrenderConfirmUntil;
+		DrawBtn(PauseSurrenderRect, BY, 50.f, bConfirming ? TEXT("CONFIRM SURRENDER?  (CLICK AGAIN)") : TEXT("SURRENDER GAME  (/ff)"), false, true); BY += 62.f;
+	}
 	DrawBtn(PauseMainMenuRect, BY, 50.f, bIsOnline ? (bIsHost ? TEXT("END ONLINE & MAIN MENU") : TEXT("LEAVE ONLINE MATCH")) : (bIsLan ? (bIsHost ? TEXT("END LAN & MAIN MENU") : TEXT("DISCONNECT TO MENU")) : TEXT("MAIN MENU")), false, false);
 #if !(defined(PLATFORM_WASM) && PLATFORM_WASM)
 	BY += 62.f;
 	DrawBtn(PauseQuitRect, BY, 50.f, TEXT("QUIT GAME"), false, true);
 #endif
+
+	D.L = BaseL;
+}
+
+void AKWHUD::PaintSurrenderVote(FKWDraw& D)
+{
+	SurrenderYesRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	SurrenderNoRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+
+	const AKWGameState* GS = GetKWGameState();
+	const AKWPlayerController* KWPC = GetKWController();
+	const AKWHeroCharacter* MyHero = KWPC ? KWPC->GetHero() : nullptr;
+	if (!GS || !GS->IsSurrenderVoteActive() || IsSpectating() || !MyHero || MyHero->GetTeam() != GS->SurrenderTeam)
+	{
+		return;
+	}
+
+	const int32 BaseL = D.L;
+	const float W = 286.f, H = 122.f;
+	const float X = D.Size.X - W - 22.f;
+	const float Y = 228.f;
+	const float Rem = GS->GetSurrenderRemaining();
+	const float Frac = FMath::Clamp(Rem / 30.f, 0.f, 1.f);
+
+	D.L = BaseL;
+	DrawPanel(D, X, Y, W, H, 10.f, KWUI::Red, true);
+	D.Rect(X, Y + 10.f, 3.5f, H - 20.f, Hex(TEXT("FF5A5F")));
+
+	D.L = BaseL + 1;
+	D.Text(TEXT("SURRENDER VOTE"), X + 14.f, Y + 10.f, Font(TEXT("Black"), 10.5f), Hex(TEXT("FF7B80")));
+	D.Text(FString::Printf(TEXT("%ds"), FMath::CeilToInt(Rem)), X + W - 14.f, Y + 10.f, Font(TEXT("Black"), 10.f), Gold, EAlign::Right);
+	D.Text(FString::Printf(TEXT("%s  \u00B7  %d / %d YES  (%d NO)"),
+		*GS->SurrenderInitiatorName.Left(14), GS->SurrenderYesCount, FMath::Max(1, GS->SurrenderNeededCount), GS->SurrenderNoCount),
+		X + 14.f, Y + 32.f, Font(TEXT("Bold"), 7.8f), Light);
+
+	// Countdown bar
+	const float BarX = X + 14.f, BarY = Y + 54.f, BarW = W - 28.f, BarH = 6.f;
+	D.Rect(BarX, BarY, BarW, BarH, Hex(TEXT("0A1D2E"), 0.95f));
+	D.Rect(BarX, BarY, BarW * Frac, BarH, Hex(TEXT("FF5A5F")));
+
+	// YES / NO buttons
+	const float BtnY = Y + 70.f, BtnH = 36.f, Gap = 10.f;
+	const float BtnW = (W - 28.f - Gap) * 0.5f;
+	SurrenderYesRect = FBox2f(FVector2f(BarX, BtnY), FVector2f(BarX + BtnW, BtnY + BtnH));
+	SurrenderNoRect = FBox2f(FVector2f(BarX + BtnW + Gap, BtnY), FVector2f(BarX + BarW, BtnY + BtnH));
+	const bool bYesHov = SurrenderYesRect.IsInside(MouseRef);
+	const bool bNoHov = SurrenderNoRect.IsInside(MouseRef);
+
+	D.L = BaseL;
+	D.Chamfer(SurrenderYesRect.Min.X, BtnY, BtnW, BtnH, 6.f, 2.f, 6.f, 2.f, bYesHov ? Hex(TEXT("DC2626"), 0.95f) : WithA(KWUI::Red, 0.36f));
+	D.ChamferStroke(SurrenderYesRect.Min.X, BtnY, BtnW, BtnH, 6.f, 2.f, 6.f, 2.f, bYesHov ? White : Hex(TEXT("FF5A5F")), 1.3f);
+	D.Chamfer(SurrenderNoRect.Min.X, BtnY, BtnW, BtnH, 6.f, 2.f, 6.f, 2.f, bNoHov ? Hex(TEXT("1D5A82"), 0.95f) : Hex(TEXT("0D263A"), 0.92f));
+	D.ChamferStroke(SurrenderNoRect.Min.X, BtnY, BtnW, BtnH, 6.f, 2.f, 6.f, 2.f, bNoHov ? White : Cyan, 1.2f);
+
+	D.L = BaseL + 1;
+	D.TextV(TEXT("YES  (/yes)"), SurrenderYesRect.GetCenter().X, SurrenderYesRect.GetCenter().Y, Font(TEXT("Black"), 8.6f), White, EAlign::Center);
+	D.TextV(TEXT("NO  (/no)"), SurrenderNoRect.GetCenter().X, SurrenderNoRect.GetCenter().Y, Font(TEXT("Black"), 8.6f), bNoHov ? White : Silver, EAlign::Center);
 
 	D.L = BaseL;
 }

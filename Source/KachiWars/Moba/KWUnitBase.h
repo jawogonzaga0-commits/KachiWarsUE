@@ -141,6 +141,8 @@ protected:
 	virtual void OnStunChanged(bool bStunned) {}
 	void EnableRagdoll();
 	void ResetMeshAfterRagdoll();
+	/** Unconditionally resets ragdoll physics, mesh base offset, and any stuck death montage on respawn (server & client). */
+	void ResetVisualPoseAfterRespawn();
 	/** Set alive state (tags, collision, visibility). */
 	void SetDeadState(bool bNewDead);
 

@@ -398,6 +398,27 @@ void UKWSettingsSubsystem::ApplyVideoSettings() const
 	{
 		return;
 	}
+#if defined(PLATFORM_WASM) && PLATFORM_WASM
+	// Browser WebGPU uses WasmDeviceProfiles.ini for resolution/DPR/FXAA/CSM/TextureQuality=3.
+	// Apply individual non-texture scalability groups instead of SetOverallScalabilityLevel so
+	// changing Options never downgrades TextureQuality=3 or clobbers WebGPU anti-aliasing/shadow CVars.
+	if (UGameUserSettings* GUS = GEngine->GetGameUserSettings())
+	{
+		const int32 Q = FMath::Clamp(Data.QualityLevel, 0, 2);
+		GUS->SetViewDistanceQuality(Q);
+		GUS->SetShadowQuality(Q);
+		GUS->SetPostProcessingQuality(Q);
+		GUS->SetVisualEffectQuality(Q);
+		GUS->SetFoliageQuality(Q);
+		GUS->SetShadingQuality(Q);
+		GUS->SetTextureQuality(3);
+		const float Limit = GFrameLimits[FMath::Clamp(Data.FrameRateIndex, 0, 3)];
+		// Unlimited (0) lets browser requestAnimationFrame pace frames cleanly to VSync with zero beat judder.
+		GUS->SetFrameRateLimit(Limit > 0.f ? FMath::Min(Limit, 60.f) : 0.f);
+		GUS->ApplyNonResolutionSettings();
+	}
+	return;
+#else
 	if (UGameUserSettings* GUS = GEngine->GetGameUserSettings())
 	{
 		const EWindowMode::Type Mode = Data.WindowMode == 2 ? EWindowMode::Fullscreen
@@ -410,4 +431,5 @@ void UKWSettingsSubsystem::ApplyVideoSettings() const
 		GUS->SetFrameRateLimit(GFrameLimits[FMath::Clamp(Data.FrameRateIndex, 0, 3)]);
 		GUS->ApplySettings(false);
 	}
+#endif
 }

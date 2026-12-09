@@ -40,8 +40,8 @@ namespace
 AKWMinion::AKWMinion()
 {
 	Kind = EKWUnitKind::Minion;
-	SetNetUpdateFrequency(18.f);
-	SetMinNetUpdateFrequency(4.f);
+	SetNetUpdateFrequency(12.f);
+	SetMinNetUpdateFrequency(2.f);
 	NetPriority = 1.0f;
 	RingRadiusCm = 48.f;
 	DisplayName = NSLOCTEXT("KW", "RobotMinion", "AI Robot Minion");

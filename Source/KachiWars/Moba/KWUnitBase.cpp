@@ -33,8 +33,8 @@ AKWUnitBase::AKWUnitBase()
 	bReplicates = true;
 	SetReplicateMovement(true);
 	bAlwaysRelevant = true;
-	SetNetUpdateFrequency(30.f);
-	SetMinNetUpdateFrequency(8.f);
+	SetNetUpdateFrequency(20.f);
+	SetMinNetUpdateFrequency(4.f);
 
 	AbilitySystem = CreateDefaultSubobject<UAbilitySystemComponent>(TEXT("AbilitySystem"));
 	AbilitySystem->SetIsReplicated(false);
@@ -55,9 +55,9 @@ AKWUnitBase::AKWUnitBase()
 	Move->GroundFriction = 8.f;
 	Move->bRunPhysicsWithNoController = true;
 	Move->NetworkSmoothingMode = ENetworkSmoothingMode::Exponential;
-	Move->NetworkSimulatedSmoothLocationTime = 0.08f;
-	Move->NetworkSimulatedSmoothRotationTime = 0.06f;
-	Move->NetworkMaxSmoothUpdateDistance = 450.f;
+	Move->NetworkSimulatedSmoothLocationTime = 0.12f;
+	Move->NetworkSimulatedSmoothRotationTime = 0.08f;
+	Move->NetworkMaxSmoothUpdateDistance = 600.f;
 	Move->NetworkNoSmoothUpdateDistance = 1200.f;
 	if (FNavMovementProperties* NavProps = Move->GetNavMovementProperties())
 	{
@@ -120,7 +120,7 @@ void AKWUnitBase::SyncReplicatedVitals()
 	{
 		return;
 	}
-	constexpr float Deadband = 0.5f;
+	constexpr float Deadband = 2.0f;
 	auto ShouldSync = [Deadband](float Current, float Replicated, float MaxVal) -> bool
 	{
 		if (FMath::Abs(Current - Replicated) >= Deadband)
@@ -168,6 +168,11 @@ void AKWUnitBase::OnRep_TeamId()
 void AKWUnitBase::OnRep_Dead()
 {
 	SetDeadState(bDead);
+	if (!bDead)
+	{
+		SetActorHiddenInGame(false);
+		ResetVisualPoseAfterRespawn();
+	}
 }
 
 void AKWUnitBase::OnRep_Pooled()
@@ -654,6 +659,11 @@ void AKWUnitBase::MulticastPlayMontage_Implementation(const FString& MontagePath
 {
 	if (!HasAuthority() && !MontagePath.IsEmpty())
 	{
+		// Guard against late-arriving unreliable death montages freezing a freshly respawned unit in its death pose.
+		if (!bDead && MontagePath.Contains(TEXT("Death"), ESearchCase::IgnoreCase))
+		{
+			return;
+		}
 		UAnimMontage* Montage = nullptr;
 		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 		{
@@ -794,8 +804,15 @@ void AKWUnitBase::SetupVisual(const TCHAR* MeshPath, const TCHAR* AnimClassPath,
 		AnimClass ? *AnimClass->GetName() : TEXT("none"), MeshHeight, Scale, bUsingFallbackMesh ? TEXT(" [fallback]") : TEXT(""));
 
 	// Ponytail secondary motion (Contracts §5) when the mesh has physics bodies under ponytail_01.
+	// Skip Chaos cloth/hair physics on headless dedicated servers and browser WASM to save CPU frame time.
+	const bool bRunSecondaryHairPhysics = !IsRunningDedicatedServer() && FApp::CanEverRender();
+#if defined(PLATFORM_WASM) && PLATFORM_WASM
+	const bool bAllowPonytailSim = false;
+#else
+	const bool bAllowPonytailSim = bRunSecondaryHairPhysics;
+#endif
 	static const FName Ponytail(TEXT("ponytail_01"));
-	if (SkMesh->GetBoneIndex(Ponytail) != INDEX_NONE && SkMesh->GetPhysicsAsset() && SkMesh->GetBodyInstance(Ponytail))
+	if (bAllowPonytailSim && SkMesh->GetBoneIndex(Ponytail) != INDEX_NONE && SkMesh->GetPhysicsAsset() && SkMesh->GetBodyInstance(Ponytail))
 	{
 		// Bodies need physics collision to simulate; ignore every channel so the hair never blocks anything.
 		SkMesh->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
@@ -905,8 +922,11 @@ void AKWUnitBase::ResetMeshAfterRagdoll()
 		return;
 	}
 	bRagdoll = false;
+	SkMesh->bBlendPhysics = false;
+	SkMesh->SetAllBodiesPhysicsBlendWeight(0.f);
 	SkMesh->SetSimulatePhysics(false);
 	SkMesh->SetAllBodiesSimulatePhysics(false);
+	SkMesh->PutAllRigidBodiesToSleep();
 	SkMesh->SetCollisionProfileName(TEXT("NoCollision"));
 	SkMesh->AttachToComponent(GetCapsuleComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 	SkMesh->SetRelativeScale3D(MeshRelScale);
@@ -919,6 +939,34 @@ void AKWUnitBase::ResetMeshAfterRagdoll()
 		SkMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
 		SkMesh->SetAllBodiesBelowSimulatePhysics(Ponytail, true, true);
 		SkMesh->SetAllBodiesBelowPhysicsBlendWeight(Ponytail, 0.8f, false, true);
+	}
+}
+
+void AKWUnitBase::ResetVisualPoseAfterRespawn()
+{
+	ResetMeshAfterRagdoll();
+	MoveCancelMontage = nullptr;
+	MoveCancelAt = 0.0;
+	if (USkeletalMeshComponent* SkMesh = GetMesh())
+	{
+		if (SkMesh->GetAttachParent() != GetCapsuleComponent())
+		{
+			SkMesh->AttachToComponent(GetCapsuleComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		}
+		SkMesh->SetRelativeScale3D(MeshRelScale);
+		SyncMeshBaseOffset();
+		if (UAnimInstance* Anim = SkMesh->GetAnimInstance())
+		{
+			Anim->StopAllMontages(0.f);
+		}
+		// Force an immediate upright pose refresh so no residual bent death-montage frame or root offset persists.
+		SkMesh->TickPose(0.f, false);
+		SkMesh->RefreshBoneTransforms();
+		SkMesh->UpdateComponentToWorld();
+	}
+	else
+	{
+		SyncMeshBaseOffset();
 	}
 }
 

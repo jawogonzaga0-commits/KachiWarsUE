@@ -744,6 +744,7 @@ void AKWHUD::TogglePause()
 	bPauseForced = false;
 	bPauseOpen = !bPauseOpen;
 	bControlsOpen = false;
+	PauseSurrenderConfirmUntil = -100.0;
 	if (bPauseOpen)
 	{
 		bShopOpen = false;
@@ -2040,6 +2041,28 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 				OpenOptions(0);
 				return true;
 			}
+			if (PauseSurrenderRect.GetSize().X > 1.f && PauseSurrenderRect.IsInside(P))
+			{
+				if (Now() < PauseSurrenderConfirmUntil)
+				{
+					PauseSurrenderConfirmUntil = -100.0;
+					bPauseOpen = false;
+					bPauseForced = false;
+					if (AKWPlayerController* KWPC = GetKWController())
+					{
+						KWPC->RequestSurrender();
+					}
+				}
+				else
+				{
+					PauseSurrenderConfirmUntil = Now() + 4.0;
+					if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this))
+					{
+						Audio->PlayUiSfx(TEXT("ui_click"));
+					}
+				}
+				return true;
+			}
 			if (PauseMainMenuRect.IsInside(P))
 			{
 				bPauseOpen = false;
@@ -2133,6 +2156,23 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 			return true;
 		}
 		CloseMatchChat(false);
+	}
+
+	// Active team surrender vote YES / NO buttons
+	if (Button == EKeys::LeftMouseButton && GS && GS->IsSurrenderVoteActive())
+	{
+		if (SurrenderYesRect.GetSize().X > 1.f && SurrenderYesRect.IsInside(P))
+		{
+			if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+			if (AKWPlayerController* KWPC = GetKWController()) { KWPC->RequestSurrenderVote(true); }
+			return true;
+		}
+		if (SurrenderNoRect.GetSize().X > 1.f && SurrenderNoRect.IsInside(P))
+		{
+			if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+			if (AKWPlayerController* KWPC = GetKWController()) { KWPC->RequestSurrenderVote(false); }
+			return true;
+		}
 	}
 
 	// Live Battle Rock Music ("Medyo #1 na PC Store") ON/OFF toggle pill on Top HUD
@@ -3269,6 +3309,15 @@ void AKWHUD::PaintHud(FKWDraw& D)
 	{
 		ScoreboardPanelRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 		ScoreboardCloseRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	}
+	if (!bEnded && !bPaused && !bOpt && GS && GS->IsSurrenderVoteActive())
+	{
+		D.L = 10; PaintSurrenderVote(D);
+	}
+	else
+	{
+		SurrenderYesRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+		SurrenderNoRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	}
 	if (bChatOpenNow)
 	{

@@ -189,6 +189,8 @@ const WS_RELAY_DEFAULT_PORT = clampInt(
 const WS_RELAY_IDLE_MS = clampInt(process.env.WS_RELAY_IDLE_MS, 60_000, 5_000, 3_600_000);
 const WS_LOBBY_IDLE_MS = clampInt(process.env.WS_LOBBY_IDLE_MS, 300_000, 15_000, 3_600_000);
 const WS_MAX_FRAME_BYTES = clampInt(process.env.WS_MAX_FRAME_BYTES, 1_048_576, 4096, 16_777_216);
+// Tight per-client TCP send-buffer cap for UDP-over-WS relay (~0.3 s of traffic) to eliminate TCP bufferbloat ping spikes.
+const WS_RELAY_MAX_QUEUE_BYTES = clampInt(process.env.WS_RELAY_MAX_QUEUE_BYTES, 32_768, 4096, 262_144);
 
 const ROOM_STALE_MS = clampInt(process.env.ROOM_STALE_MS, 25_000, 5_000, 300_000);
 const DEDICATED_BOOT_GRACE_MS = clampInt(
@@ -197,13 +199,11 @@ const DEDICATED_BOOT_GRACE_MS = clampInt(
   10_000,
   300_000
 );
-// Webhook mode only: release (delete room + stop its match host) a hosted room that has had no players and no
-// slot reservations for this long. Without it the match host keeps heartbeating after a match and holds its
-// slot until the agent's MAX_MATCH_MINUTES reaper. The 1 s minimum exists for tests; use minutes in production.
-// DEDICATED_IDLE_RELEASE_MS covers a room nobody has entered yet (the host may still be loading the game);
+// Release (delete room + stop its match host) an empty room that has had no real human players and no
+// slot reservations for this long. DEDICATED_IDLE_RELEASE_MS covers a room nobody has entered yet;
 // DEDICATED_EMPTY_CLOSE_MS covers a room that had players and is empty again (everyone left).
-const DEDICATED_IDLE_RELEASE_MS = clampInt(process.env.DEDICATED_IDLE_RELEASE_MS, 180_000, 1_000, 7_200_000);
-const DEDICATED_EMPTY_CLOSE_MS = clampInt(process.env.DEDICATED_EMPTY_CLOSE_MS, 60_000, 1_000, 7_200_000);
+const DEDICATED_IDLE_RELEASE_MS = clampInt(process.env.DEDICATED_IDLE_RELEASE_MS, 90_000, 1_000, 7_200_000);
+const DEDICATED_EMPTY_CLOSE_MS = clampInt(process.env.DEDICATED_EMPTY_CLOSE_MS, 20_000, 1_000, 7_200_000);
 const MATCHMAKING_AUTO_START_SEC = clampInt(process.env.MATCHMAKING_AUTO_START_SEC, 6, 1, 300);
 const MATCHMAKING_CHAMP_POP_MS = clampInt(process.env.MATCHMAKING_CHAMP_POP_MS, 1500, 100, 15_000);
 const CHAMP_SELECT_DURATION_MS = clampInt(process.env.CHAMP_SELECT_DURATION_MS, 30_000, 5_000, 120_000);
@@ -1265,8 +1265,16 @@ function cleanupRoomResources(room, roomId) {
   if (room._webhookMatchId) stopWebhookMatch(room._webhookMatchId);
 }
 
+// Rooms recently released by idle/empty cleanup (roomId -> expiresAt) so a dying match host's
+// late register/heartbeat cannot resurrect a zombie room during teardown.
+const recentlyReleasedRooms = new Map();
+const RECENTLY_RELEASED_TTL_MS = 180_000;
+
 function pruneStaleRooms() {
   const now = Date.now();
+  for (const [rid, exp] of recentlyReleasedRooms.entries()) {
+    if (exp <= now) recentlyReleasedRooms.delete(rid);
+  }
   for (const [roomId, room] of rooms.entries()) {
     if (room._bootGraceUntil && now < room._bootGraceUntil) {
       if (room._proc && room._proc.exitCode !== null) {
@@ -1283,19 +1291,42 @@ function pruneStaleRooms() {
       continue;
     }
 
-    if (WEBHOOK_READY && room._webhookMatchId && isWebhookRoomIdle(room, now)) {
-      console.log(
-        `[orchestrator:webhook] Releasing idle room ${roomId} match=${room._webhookMatchId} (no players for ${Math.round((now - room._lastOccupiedAt) / 1000)} s)`
-      );
+    const isSpawnedHost = Boolean(
+      (WEBHOOK_READY && room._webhookMatchId) || room._dockerContainerName || room._proc
+    );
+    const isAutoClosableEmptyLobby =
+      isSpawnedHost ||
+      room.orchestrator === 'listen' ||
+      (room.orchestrator === 'self-registered' && Boolean(room.matchId));
+    if (isAutoClosableEmptyLobby && isWebhookRoomIdle(room, now)) {
+      const idleSec = Math.round((now - room._lastOccupiedAt) / 1000);
+      if (WEBHOOK_READY && room._webhookMatchId) {
+        console.log(
+          `[orchestrator:webhook] Releasing idle room ${roomId} match=${room._webhookMatchId} (no players for ${idleSec} s)`
+        );
+      } else if (room._dockerContainerName || room._proc) {
+        const hostTag = room._dockerContainerName
+          ? `docker=${room._dockerContainerName}`
+          : `proc pid=${room._proc?.pid || '?'}`;
+        console.log(
+          `[orchestrator] Releasing idle room ${roomId} (${hostTag}, no players for ${idleSec} s)`
+        );
+      } else {
+        console.log(
+          `[rooms] Closing empty online lobby ${roomId} (${room.orchestrator}, no human players for ${idleSec} s)`
+        );
+      }
+      recentlyReleasedRooms.set(roomId, now + RECENTLY_RELEASED_TTL_MS);
+      openRoomRosters.delete(roomId);
       rooms.delete(roomId);
       cleanupRoomResources(room, roomId);
     }
   }
 }
 
-// Webhook rooms: playerCount 0 and no live slot reservations for DEDICATED_EMPTY_CLOSE_MS once a player has been
-// in the room, else DEDICATED_IDLE_RELEASE_MS (the caller has already skipped rooms still in their boot grace).
-// Occupied rooms refresh _lastOccupiedAt here as well.
+// Auto-closable rooms (webhook / docker / process / listen / matchId-bound): playerCount 0 and no live slot
+// reservations for DEDICATED_EMPTY_CLOSE_MS once a player has been in the room (or shorter once phase === 'ENDED'),
+// else DEDICATED_IDLE_RELEASE_MS. Occupied rooms refresh _lastOccupiedAt here as well.
 function isWebhookRoomIdle(room, now) {
   if (!Number.isFinite(room._lastOccupiedAt)) room._lastOccupiedAt = now;
   if ((Number(room.playerCount) || 0) > 0) room._hadPlayers = true;
@@ -1303,7 +1334,12 @@ function isWebhookRoomIdle(room, now) {
     room._lastOccupiedAt = now;
     return false;
   }
-  const limit = room._hadPlayers ? DEDICATED_EMPTY_CLOSE_MS : DEDICATED_IDLE_RELEASE_MS;
+  const isEnded = String(room.phase || '').toUpperCase() === 'ENDED';
+  const limit = isEnded
+    ? Math.min(DEDICATED_EMPTY_CLOSE_MS, 10_000)
+    : room._hadPlayers
+      ? DEDICATED_EMPTY_CLOSE_MS
+      : DEDICATED_IDLE_RELEASE_MS;
   return now - room._lastOccupiedAt > limit;
 }
 
@@ -1946,6 +1982,8 @@ async function createDedicatedRoom({
       _dockerContainerName: null,
       _spawnedPort: port,
       _bootGraceUntil: now + DEDICATED_BOOT_GRACE_MS,
+      _lastOccupiedAt: now,
+      _hadPlayers: false,
       _relayTarget: relayTarget,
       _passwordHash: lockHash,
     };
@@ -2010,6 +2048,8 @@ async function createDedicatedRoom({
       _dockerContainerName: launch.containerName,
       _spawnedPort: port,
       _bootGraceUntil: now + DEDICATED_BOOT_GRACE_MS,
+      _lastOccupiedAt: now,
+      _hadPlayers: false,
       _relayTarget: relayTarget,
       _passwordHash: lockHash,
     };
@@ -4542,6 +4582,7 @@ async function handleApiRequest(req, res, urlObj) {
     const relayTarget = computeRelayTargetForEndpoint(connectEndpoint, false);
     const wsRelayUrl = buildWsRelayUrl(req, relayTarget);
 
+    const listenPlayerCount = clampInt(body.playerCount, 1, 0, maxPlayers);
     const room = {
       roomId,
       matchId: null,
@@ -4553,7 +4594,7 @@ async function handleApiRequest(req, res, urlObj) {
       mapName,
       teamSize,
       killLimit,
-      playerCount: clampInt(body.playerCount, 1, 0, maxPlayers),
+      playerCount: listenPlayerCount,
       maxPlayers,
       phase: sanitizeSingleLine(body.phase || 'LOBBY', 24) || 'LOBBY',
       hostClassId,
@@ -4565,6 +4606,8 @@ async function handleApiRequest(req, res, urlObj) {
       _dockerContainerName: null,
       _spawnedPort: null,
       _bootGraceUntil: 0,
+      _lastOccupiedAt: now,
+      _hadPlayers: listenPlayerCount > 0,
       _relayTarget: relayTarget,
       _passwordHash: passwordHash,
     };
@@ -4602,6 +4645,13 @@ async function handleApiRequest(req, res, urlObj) {
     const roomId = sanitizeRoomId(body.roomId) || generateRoomId();
     // An existing room keeps its lock (see resolveRoomPasswordForUpdate); a new room takes the sent password
     const existingBefore = rooms.get(roomId);
+    if (!existingBefore) {
+      const releasedUntil = recentlyReleasedRooms.get(roomId) || 0;
+      if (releasedUntil > Date.now()) {
+        sendJson(res, 410, { ok: false, error: 'Room was closed because no playing accounts remained.' });
+        return;
+      }
+    }
     const passwordUpdate = await resolveRoomPasswordForUpdate(passwordField, existingBefore);
     const passwordHash = passwordUpdate.hash;
     const existing = rooms.get(roomId);
@@ -4729,6 +4779,11 @@ async function handleApiRequest(req, res, urlObj) {
     const now = Date.now();
 
     if (!room) {
+      const releasedUntil = recentlyReleasedRooms.get(roomId) || 0;
+      if (releasedUntil > now) {
+        sendJson(res, 410, { ok: false, error: 'Room was closed because no playing accounts remained.' });
+        return;
+      }
       if (body.connectEndpoint || body.roomName) {
         const teamSize = clampInt(body.teamSize, 4, 1, 5);
         const maxPlayers = clampInt(body.maxPlayers, teamSize * 2, 2, 10);
@@ -5003,25 +5058,24 @@ function encodeWsFrame(opcode, payloadBuffer) {
     ? payloadBuffer
     : Buffer.from(payloadBuffer || '');
   const len = payload.length;
-  let header;
+  const headerLen = len < 126 ? 2 : len <= 0xffff ? 4 : 10;
+  const frame = Buffer.allocUnsafe(headerLen + len);
+  frame[0] = 0x80 | (opcode & 0x0f);
 
   if (len < 126) {
-    header = Buffer.allocUnsafe(2);
-    header[0] = 0x80 | (opcode & 0x0f);
-    header[1] = len;
+    frame[1] = len;
   } else if (len <= 0xffff) {
-    header = Buffer.allocUnsafe(4);
-    header[0] = 0x80 | (opcode & 0x0f);
-    header[1] = 126;
-    header.writeUInt16BE(len, 2);
+    frame[1] = 126;
+    frame.writeUInt16BE(len, 2);
   } else {
-    header = Buffer.allocUnsafe(10);
-    header[0] = 0x80 | (opcode & 0x0f);
-    header[1] = 127;
-    header.writeBigUInt64BE(BigInt(len), 2);
+    frame[1] = 127;
+    frame.writeBigUInt64BE(BigInt(len), 2);
   }
 
-  return len === 0 ? header : Buffer.concat([header, payload]);
+  if (len > 0) {
+    payload.copy(frame, headerLen);
+  }
+  return frame;
 }
 
 function buildCloseFrame(code = 1000, reason = '') {
@@ -5545,7 +5599,7 @@ function handleWsUdpRelayUpgrade(req, socket, head, urlObj, isNativeUdpPath) {
   const udpTargetIp = resolveLocalUdpDestination(targetHost, targetPort);
   completeWsHandshake(req, socket);
 
-  const udpSocket = dgram.createSocket('udp4');
+  const udpSocket = dgram.createSocket({ type: 'udp4', recvBufferSize: 262_144, sendBufferSize: 262_144 });
   let closed = false;
   let lastActivity = Date.now();
 
@@ -5580,7 +5634,9 @@ function handleWsUdpRelayUpgrade(req, socket, head, urlObj, isNativeUdpPath) {
 
   udpSocket.on('message', (msg) => {
     if (closed || socket.destroyed || !socket.writable) return;
-    if (socket.writableLength > WS_MAX_FRAME_BYTES) return;
+    // Drop stale datagrams once TCP write queue exceeds WS_RELAY_MAX_QUEUE_BYTES (32 KB) so congested
+    // browser links stay responsive instead of accumulating seconds of bufferbloat ping spikes.
+    if (socket.writableLength > WS_RELAY_MAX_QUEUE_BYTES) return;
     lastActivity = Date.now();
     try {
       // Zero extra framing bytes: 1 UDP datagram === 1 RFC-6455 binary (0x2) WebSocket message

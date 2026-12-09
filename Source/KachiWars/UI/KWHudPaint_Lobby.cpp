@@ -8,6 +8,7 @@
 #include "Moba/KWOnlineSubsystem.h"
 #include "Engine/Texture2D.h"
 #include "GameFramework/PlayerState.h"
+#include "Kismet/GameplayStatics.h"
 
 using namespace KWUI;
 
@@ -154,6 +155,7 @@ void AKWHUD::PaintRoomLobby(FKWDraw& D)
 		LobbySpecSlotRects[I] = LobbySpecKickRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 		LobbySpecKickIds[I] = 0;
 		LobbyKillLimitRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+		LobbyMapRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	}
 	LobbyFillBotsRect = LobbyAdvancedToggleRect = LobbySpectateBtnRect = LobbyQuickStartRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	LobbyShuffleRect = LobbySwapRect = LobbyReadyRect = LobbyStartSelectRect = LobbyLeaveRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
@@ -214,20 +216,37 @@ void AKWHUD::PaintRoomLobby(FKWDraw& D)
 	D.L = BaseL + 1;
 	D.Rect(PX + 24.f, PY + 74.f, PW - 48.f, 1.5f, Hex(TEXT("22618A"), 0.55f));
 
-	// ---- CLEAN SINGLE-ROW MATCH RULES BAR (TEAM SIZE 1v1..5v5 | KILL GOAL | AI BOTS ON/OFF) ----
+	// ---- 2-ROW MATCH RULES BAR (Row 1: TEAMS | KILL GOAL | AI BOTS, Row 2: ARENA MAP PICKER) ----
 	static const int32 TeamChoices[5] = { 1, 2, 3, 4, 5 };
 	static const int32 KillChoices[4] = { 15, 30, 50, 100 };
-	const float RuleBarY = PY + 86.f;
-	const float RuleBarH = 54.f;
+	static const TCHAR* LobbyMapNames[4] = { TEXT("CLASSIC"), TEXT("3-LANE"), TEXT("SKYBRIDGE"), TEXT("TROPICAL") };
+	static const TCHAR* LobbyMapShorts[4] = { TEXT("L_Arena"), TEXT("L_Arena_3Lane"), TEXT("L_Arena_Skybridge"), TEXT("L_Arena_Tropical") };
+	static const TCHAR* LobbyMapFullNames[4] = { TEXT("Classic Coliseum"), TEXT("3-Lane Cyber Rift"), TEXT("Skybridge ARAM"), TEXT("Tropical Unite") };
+	const FString ActiveMapShort = (GS && !GS->LobbyMapName.IsEmpty())
+		? GS->LobbyMapName
+		: UGameplayStatics::GetCurrentLevelName(this, true);
+	int32 ActiveLobbyMapIdx = 0;
+	for (int32 I = 0; I < 4; ++I)
+	{
+		if (ActiveMapShort.Equals(LobbyMapShorts[I], ESearchCase::IgnoreCase))
+		{
+			ActiveLobbyMapIdx = I;
+			break;
+		}
+	}
+
+	const float RuleBarY = PY + 84.f;
+	const float RuleBarH = 92.f;
 	D.L = BaseL + 1;
 	D.Chamfer(PX + 28.f, RuleBarY, PW - 56.f, RuleBarH, 8.f, 3.f, 8.f, 3.f, Hex(TEXT("061624"), 0.88f));
 	D.ChamferStroke(PX + 28.f, RuleBarY, PW - 56.f, RuleBarH, 8.f, 3.f, 8.f, 3.f, Hex(TEXT("22618A"), 0.55f), 1.f);
+	D.Rect(PX + 42.f, RuleBarY + 46.f, PW - 84.f, 1.f, Hex(TEXT("22618A"), 0.36f));
 
-	const float PillH = 30.f;
-	const float PillY = RuleBarY + 12.f;
+	const float PillH = 28.f;
+	const float PillY = RuleBarY + 10.f;
 	float Sx = PX + 46.f;
 	D.L = BaseL + 2;
-	D.TextV(TEXT("TEAMS"), Sx, RuleBarY + RuleBarH * 0.5f, Font(TEXT("Black"), 8.0f), Hex(TEXT("8FB3CC")));
+	D.TextV(TEXT("TEAMS"), Sx, PillY + PillH * 0.5f, Font(TEXT("Black"), 8.0f), Hex(TEXT("8FB3CC")));
 	Sx += 62.f;
 	for (int32 I = 0; I < 5; ++I)
 	{
@@ -247,7 +266,7 @@ void AKWHUD::PaintRoomLobby(FKWDraw& D)
 
 	Sx += 26.f;
 	D.L = BaseL + 2;
-	D.TextV(TEXT("KILL GOAL"), Sx, RuleBarY + RuleBarH * 0.5f, Font(TEXT("Black"), 8.0f), Hex(TEXT("8FB3CC")));
+	D.TextV(TEXT("KILL GOAL"), Sx, PillY + PillH * 0.5f, Font(TEXT("Black"), 8.0f), Hex(TEXT("8FB3CC")));
 	Sx += 84.f;
 	for (int32 I = 0; I < 4; ++I)
 	{
@@ -265,7 +284,7 @@ void AKWHUD::PaintRoomLobby(FKWDraw& D)
 		Sx += W + 5.f;
 	}
 
-	// Prominent AI BOTS ON / OFF Toggle Pill on right of rules bar
+	// Prominent AI BOTS ON / OFF Toggle Pill on right of Row 1
 	const float AiW = 248.f;
 	const float AiX = PX + PW - 44.f - AiW;
 	LobbyFillBotsRect = FBox2f(FVector2f(AiX, PillY), FVector2f(AiX + AiW, PillY + PillH));
@@ -279,12 +298,39 @@ void AKWHUD::PaintRoomLobby(FKWDraw& D)
 	D.TextV(bFillBots ? TEXT("AI BOTS: ON  (AUTO-FILL)") : TEXT("AI BOTS: OFF  (HUMANS ONLY)"),
 		AiX + AiW * 0.5f, PillY + PillH * 0.5f, Font(TEXT("Black"), 8.0f), bFillBots ? Emerald : Hex(TEXT("FFC9CB")), EAlign::Center);
 
+	// Row 2: Custom Lobby ARENA MAP Selector (Classic / 3-Lane / Skybridge / Tropical)
+	const float MapPillY = RuleBarY + 54.f;
+	float Mx = PX + 46.f;
+	D.L = BaseL + 2;
+	D.TextV(TEXT("ARENA MAP"), Mx, MapPillY + PillH * 0.5f, Font(TEXT("Black"), 8.0f), Hex(TEXT("8FB3CC")));
+	Mx += 96.f;
+	for (int32 I = 0; I < 4; ++I)
+	{
+		const float MW = 122.f;
+		LobbyMapRects[I] = FBox2f(FVector2f(Mx, MapPillY), FVector2f(Mx + MW, MapPillY + PillH));
+		const bool bAct = ActiveLobbyMapIdx == I;
+		const bool bHov = bIsHost && LobbyMapRects[I].IsInside(MouseRef);
+		const FLinearColor MC = I == 3 ? Hex(TEXT("14B8A6"))
+			: (I == 2 ? Cyan : (I == 1 ? Lerp(Cyan, Hex(TEXT("A855F7")), 0.48f) : Gold));
+		D.L = BaseL + 1;
+		D.Chamfer(Mx, MapPillY, MW, PillH, 5.f, 2.f, 5.f, 2.f,
+			bAct ? WithA(MC, 0.30f) : (bHov ? Hex(TEXT("22618A"), 0.7f) : Hex(TEXT("0A2033"), 0.9f)));
+		D.ChamferStroke(Mx, MapPillY, MW, PillH, 5.f, 2.f, 5.f, 2.f,
+			bAct ? MC : (bHov ? White : Hex(TEXT("22618A"), 0.55f)), bAct ? 1.5f : 1.f);
+		D.L = BaseL + 2;
+		D.TextV(LobbyMapNames[I], Mx + MW * 0.5f, MapPillY + PillH * 0.5f, Font(TEXT("Black"), 8.0f), bAct ? White : Silver, EAlign::Center);
+		Mx += MW + 8.f;
+	}
+	D.L = BaseL + 2;
+	D.TextV(FString::Printf(TEXT("%s%s"), LobbyMapFullNames[ActiveLobbyMapIdx], bIsHost ? TEXT("  \u00B7  Click to change") : TEXT("")),
+		PX + PW - 44.f, MapPillY + PillH * 0.5f, Font(TEXT("Bold"), 7.6f), Hex(TEXT("9AD7FF")), EAlign::Right);
+
 	// ---- CLEAN 2-COLUMN TEAM ROSTERS (RED vs BLUE — ONLY ACTIVE SLOTS SHOWN!) ----
 	const float ColGap = 28.f;
 	const float ColW = (PW - 56.f - ColGap) * 0.5f;
-	const float ColY = RuleBarY + RuleBarH + 16.f;
-	const float TeamHdrH = 44.f;
-	const float RowH = 60.f, RowGap = 8.f;
+	const float ColY = RuleBarY + RuleBarH + 12.f;
+	const float TeamHdrH = 40.f;
+	const float RowH = 54.f, RowGap = 6.f;
 
 	for (int32 Team = 0; Team < 2; ++Team)
 	{
@@ -332,26 +378,26 @@ void AKWHUD::PaintRoomLobby(FKWDraw& D)
 				D.ChamferStroke(CX, RY, ColW, RowH, 7.f, 3.f, 7.f, 3.f,
 					bIsMe ? (bSelfHov ? White : Gold) : WithA(TC, 0.65f), bIsMe ? 1.6f : 1.1f);
 
-				const float PortS = 44.f;
+				const float PortS = 42.f;
 				if (const FSlateBrush* PB = GetPortraitBrushForClass(HDef.Id))
 				{
 					D.L = BaseL + 2;
-					D.TexChamfer(*PB, CX + 14.f, RY + 8.f, PortS, PortS, 6.f, GetPortraitUV(HDef.Id), FLinearColor::White);
+					D.TexChamfer(*PB, CX + 14.f, RY + 6.f, PortS, PortS, 6.f, GetPortraitUV(HDef.Id), FLinearColor::White);
 				}
 				D.L = BaseL + 3;
-				D.ChamferStroke(CX + 14.f, RY + 8.f, PortS, PortS, 6.f, 6.f, 6.f, 6.f, TC, 1.3f);
+				D.ChamferStroke(CX + 14.f, RY + 6.f, PortS, PortS, 6.f, 6.f, 6.f, 6.f, TC, 1.3f);
 
 				const float KickSpace = (bIsHost && !Occ->bIsHost) ? 38.f : 0.f;
 				const float ReadyW = 92.f;
 				const float ReadyX = CX + ColW - 14.f - KickSpace - ReadyW;
-				D.Chamfer(ReadyX, RY + 17.f, ReadyW, 26.f, 5.f, 2.f, 5.f, 2.f,
+				D.Chamfer(ReadyX, RY + 14.f, ReadyW, 26.f, 5.f, 2.f, 5.f, 2.f,
 					Occ->bReady ? WithA(Emerald, 0.24f) : Hex(TEXT("0D2234"), 0.9f));
-				D.ChamferStroke(ReadyX, RY + 17.f, ReadyW, 26.f, 5.f, 2.f, 5.f, 2.f,
+				D.ChamferStroke(ReadyX, RY + 14.f, ReadyW, 26.f, 5.f, 2.f, 5.f, 2.f,
 					Occ->bReady ? Emerald : Hex(TEXT("3B5163"), 0.7f), 1.1f);
 
 				if (bIsHost && !Occ->bIsHost)
 				{
-					const FBox2f KickR(FVector2f(CX + ColW - 38.f, RY + 17.f), FVector2f(CX + ColW - 12.f, RY + 43.f));
+					const FBox2f KickR(FVector2f(CX + ColW - 38.f, RY + 14.f), FVector2f(CX + ColW - 12.f, RY + 40.f));
 					if (Team == 0) { LobbyRedKickRects[Slot] = KickR; LobbyRedKickIds[Slot] = Occ->PlayerId; }
 					else { LobbyBlueKickRects[Slot] = KickR; LobbyBlueKickIds[Slot] = Occ->PlayerId; }
 					const bool bKHov = KickR.IsInside(MouseRef);
@@ -364,19 +410,19 @@ void AKWHUD::PaintRoomLobby(FKWDraw& D)
 				FString TagStr;
 				if (Occ->bIsHost) TagStr += TEXT("  [HOST]");
 				if (bIsMe) TagStr += TEXT("  [YOU]");
-				D.Text(Occ->PlayerName + TagStr, CX + 70.f, RY + 11.f, Font(TEXT("Black"), 10.5f), bIsMe ? Gold : White);
+				D.Text(Occ->PlayerName + TagStr, CX + 68.f, RY + 9.f, Font(TEXT("Black"), 10.2f), bIsMe ? Gold : White);
 				D.Text(FString::Printf(TEXT("%s  \u00B7  %s%s"),
 					*HDef.DisplayName.ToString(), *UKWHeroData::GetAttrShort(HDef.Classification),
 					bIsMe ? TEXT("   (Click to switch hero)") : TEXT("")),
-					CX + 70.f, RY + 34.f, Font(TEXT("Medium"), 7.6f), Hex(TEXT("9AD7FF")));
-				D.TextV(Occ->bReady ? TEXT("READY \u2713") : TEXT("NOT READY"), ReadyX + ReadyW * 0.5f, RY + 30.f, Font(TEXT("Black"), 7.6f), Occ->bReady ? Emerald : Silver, EAlign::Center);
+					CX + 68.f, RY + 30.f, Font(TEXT("Medium"), 7.6f), Hex(TEXT("9AD7FF")));
+				D.TextV(Occ->bReady ? TEXT("READY \u2713") : TEXT("NOT READY"), ReadyX + ReadyW * 0.5f, RY + 27.f, Font(TEXT("Black"), 7.6f), Occ->bReady ? Emerald : Silver, EAlign::Center);
 			}
 			else
 			{
 				const bool bSlotHasBot = GS ? GS->IsSlotBotEnabled((uint8)Team, Slot) : bFillBots;
 				const float BotBtnW = bIsHost ? (bSlotHasBot ? 98.f : 72.f) : 0.f;
 				const FBox2f BotBtnR = bIsHost
-					? FBox2f(FVector2f(CX + ColW - 14.f - BotBtnW, RY + 16.f), FVector2f(CX + ColW - 14.f, RY + 44.f))
+					? FBox2f(FVector2f(CX + ColW - 14.f - BotBtnW, RY + 13.f), FVector2f(CX + ColW - 14.f, RY + 41.f))
 					: FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 				if (Team == 0) LobbyRedBotBtnRects[Slot] = BotBtnR;
 				else LobbyBlueBotBtnRects[Slot] = BotBtnR;
@@ -736,6 +782,16 @@ bool AKWHUD::HandleRoomLobbyMouseDown(FVector2f P, const FKey& Button)
 				if (Audio) Audio->PlayUiSfx(TEXT("ui_click"));
 				KWPC->RequestLobbySetSettings(GS->TeamSize, GS->GetKillLimit(), !GS->bFillWithBots);
 				return true;
+			}
+			static const TCHAR* LobbyMapShorts[4] = { TEXT("L_Arena"), TEXT("L_Arena_3Lane"), TEXT("L_Arena_Skybridge"), TEXT("L_Arena_Tropical") };
+			for (int32 I = 0; I < 4; ++I)
+			{
+				if (LobbyMapRects[I].GetSize().X > 1.f && LobbyMapRects[I].IsInside(P))
+				{
+					if (Audio) Audio->PlayUiSfx(TEXT("ui_click"));
+					KWPC->RequestLobbySetMap(LobbyMapShorts[I]);
+					return true;
+				}
 			}
 			if (LobbyShuffleRect.GetSize().X > 1.f && LobbyShuffleRect.IsInside(P))
 			{

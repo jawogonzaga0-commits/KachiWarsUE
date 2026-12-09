@@ -30,6 +30,7 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void Die(AKWUnitBase* Killer) override;
+	virtual void OnRep_Dead() override;
 	virtual void OnDamaged(const FKWDamageEvent& Event) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual int32 GetUnitLevel() const override { return Level; }

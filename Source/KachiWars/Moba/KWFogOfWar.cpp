@@ -98,7 +98,7 @@ namespace
 AKWVisionWard::AKWVisionWard()
 {
 	PrimaryActorTick.bCanEverTick = true;
-	PrimaryActorTick.TickInterval = 0.f;
+	PrimaryActorTick.TickInterval = 0.05f;
 	bReplicates = true;
 	bAlwaysRelevant = true;
 	Tags.AddUnique(TEXT("KW.Ward"));
@@ -380,7 +380,11 @@ void AKWVisionWard::Tick(float DeltaSeconds)
 AKWFogOfWarManager::AKWFogOfWarManager()
 {
 	PrimaryActorTick.bCanEverTick = true;
+#if defined(PLATFORM_WASM) && PLATFORM_WASM
+	PrimaryActorTick.TickInterval = 0.05f;
+#else
 	PrimaryActorTick.TickInterval = 0.f;
+#endif
 	bReplicates = true;
 	bAlwaysRelevant = true;
 
@@ -1660,7 +1664,12 @@ void AKWFogOfWarManager::Tick(float DeltaSeconds)
 	}
 
 	TextureUploadAccum += DeltaSeconds;
-	if (bTextureDirty && TextureUploadAccum >= 0.045f)
+#if defined(PLATFORM_WASM) && PLATFORM_WASM
+	constexpr float UploadIntervalSec = 0.10f;
+#else
+	constexpr float UploadIntervalSec = 0.045f;
+#endif
+	if (bTextureDirty && TextureUploadAccum >= UploadIntervalSec)
 	{
 		TextureUploadAccum = 0.f;
 		bTextureDirty = false;

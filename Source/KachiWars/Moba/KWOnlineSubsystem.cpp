@@ -40,6 +40,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "Modules/ModuleManager.h"
@@ -3604,34 +3605,38 @@ void UKWOnlineSubsystem::StartRoomHeartbeat(const FString& InRoomId, const FStri
 		*ActiveRoomId, *ActiveRoomName, *ActiveEndpoint, bActiveDedicated ? 1 : 0, *ActivePhase);
 }
 
-void UKWOnlineSubsystem::UpdateRoomHeartbeatStats(int32 InPlayerCount, int32 InMaxPlayers, const FString& InPhase, int32 InTeamSize, int32 InKillLimit)
+void UKWOnlineSubsystem::UpdateRoomHeartbeatStats(int32 InPlayerCount, int32 InMaxPlayers, const FString& InPhase, int32 InTeamSize, int32 InKillLimit, const FString& InMapName)
 {
 	const FString CleanPhase = InPhase.TrimStartAndEnd().IsEmpty() ? ActivePhase : InPhase.TrimStartAndEnd().ToUpper();
 	const int32 NewPlayerCount = FMath::Max(0, InPlayerCount);
 	const int32 NewMaxPlayers = FMath::Max(2, InMaxPlayers);
 	const int32 NewTeamSize = InTeamSize > 0 ? FMath::Clamp(InTeamSize, 1, 5) : ActiveTeamSize;
 	const int32 NewKillLimit = InKillLimit > 0 ? FMath::Max(1, InKillLimit) : ActiveKillLimit;
+	const FString CleanMap = InMapName.TrimStartAndEnd().IsEmpty() ? ActiveMapName : InMapName.TrimStartAndEnd();
 
 	const bool bPhaseChanged = (CleanPhase != ActivePhase);
-	const bool bStatsChanged = bPhaseChanged || (NewPlayerCount != ActivePlayerCount) || (NewTeamSize != ActiveTeamSize) || (NewKillLimit != ActiveKillLimit);
+	const bool bMapChanged = (CleanMap != ActiveMapName);
+	const bool bBecameEmpty = (NewPlayerCount == 0 && ActivePlayerCount > 0);
+	const bool bStatsChanged = bPhaseChanged || bMapChanged || (NewPlayerCount != ActivePlayerCount) || (NewTeamSize != ActiveTeamSize) || (NewKillLimit != ActiveKillLimit);
 
 	ActivePlayerCount = NewPlayerCount;
 	ActiveMaxPlayers = NewMaxPlayers;
 	ActivePhase = CleanPhase;
 	ActiveTeamSize = NewTeamSize;
 	ActiveKillLimit = NewKillLimit;
+	ActiveMapName = CleanMap;
 
 	if (bHeartbeatActive && bStatsChanged)
 	{
 		const double Now = FPlatformTime::Seconds();
-		if (bPhaseChanged || (Now - LastHeartbeatSentTime) >= 1.5)
+		if (bPhaseChanged || bMapChanged || bBecameEmpty || (Now - LastHeartbeatSentTime) >= 1.5)
 		{
 			SendRoomHeartbeatOnce();
 		}
 	}
 }
 
-void UKWOnlineSubsystem::StopRoomHeartbeat()
+void UKWOnlineSubsystem::StopRoomHeartbeat(TFunction<void()> OnComplete)
 {
 	if (HeartbeatTicker.IsValid())
 	{
@@ -3649,7 +3654,35 @@ void UKWOnlineSubsystem::StopRoomHeartbeat()
 
 	if (bWasActive && !RoomIdCopy.IsEmpty())
 	{
-		SendRoomDelete(RoomIdCopy);
+		SendRoomDelete(RoomIdCopy, MoveTemp(OnComplete));
+	}
+	else if (OnComplete)
+	{
+		OnComplete();
+	}
+}
+
+void UKWOnlineSubsystem::HandleRoomClosedByRegistry(int32 StatusCode)
+{
+	if (HeartbeatTicker.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(HeartbeatTicker);
+		HeartbeatTicker.Reset();
+	}
+	const bool bHadMatchId = !ActiveMatchId.IsEmpty();
+	const bool bWasDedicated = bActiveDedicated;
+	const FString ClosedRoomId = ActiveRoomId;
+	bHeartbeatActive = false;
+	ActiveRoomId.Reset();
+	ActiveMatchId.Reset();
+	ActiveEndpoint.Reset();
+
+	UE_LOG(LogKachiWars, Display, TEXT("KWONLINE: Registry closed empty room %s (HTTP %d) — stopped heartbeat"), *ClosedRoomId, StatusCode);
+
+	if (bWasDedicated && bHadMatchId && (IsRunningDedicatedServer() || FParse::Param(FCommandLine::Get(), TEXT("KWDedicatedServer"))))
+	{
+		UE_LOG(LogKachiWars, Display, TEXT("KWONLINE: Exiting per-match dedicated server cleanly after HTTP %d"), StatusCode);
+		FPlatformMisc::RequestExit(false);
 	}
 }
 
@@ -3717,7 +3750,11 @@ void UKWOnlineSubsystem::SendRoomRegister()
 				return;
 			}
 			Self->HeartbeatRequest.Reset();
-			if (!bSucceeded || Code < 200 || Code >= 300)
+			if (bSucceeded && Code == 410 && Self->bHeartbeatActive)
+			{
+				Self->HandleRoomClosedByRegistry(Code);
+			}
+			else if (!bSucceeded || Code < 200 || Code >= 300)
 			{
 				UE_LOG(LogKachiWars, Verbose, TEXT("KWONLINE: room register HTTP %d"), Code);
 			}
@@ -3778,7 +3815,12 @@ void UKWOnlineSubsystem::SendRoomHeartbeatOnce()
 				return;
 			}
 			Self->HeartbeatRequest.Reset();
-			if (bSucceeded && Code == 404 && Self->bHeartbeatActive)
+			if (bSucceeded && Code == 410 && Self->bHeartbeatActive)
+			{
+				// Lobby server explicitly closed this room because no playing accounts remained — do not resurrect.
+				Self->HandleRoomClosedByRegistry(Code);
+			}
+			else if (bSucceeded && Code == 404 && Self->bHeartbeatActive)
 			{
 				// Registry server restarted or pruned the room — re-register automatically
 				Self->SendRoomRegister();
@@ -3786,26 +3828,41 @@ void UKWOnlineSubsystem::SendRoomHeartbeatOnce()
 		});
 }
 
-void UKWOnlineSubsystem::SendRoomDelete(const FString& RoomIdToDelete)
+void UKWOnlineSubsystem::SendRoomDelete(const FString& RoomIdToDelete, TFunction<void()> OnComplete)
 {
 	if (RoomIdToDelete.IsEmpty())
 	{
+		if (OnComplete) { OnComplete(); }
 		return;
 	}
 #if PLATFORM_WASM
 	if (IsEngineExitRequested())
 	{
+		if (OnComplete) { OnComplete(); }
 		return;
 	}
 #else
 	if (IsEngineExitRequested() && !FModuleManager::Get().IsModuleLoaded(TEXT("HTTP")))
 	{
+		if (OnComplete) { OnComplete(); }
 		return;
 	}
 #endif
 
 	const FString Url = FString::Printf(TEXT("%s/api/rooms/%s"), *ServerApiUrl, *RoomIdToDelete);
-	SendJsonHttpRequest(TEXT("DELETE"), Url, FString(), 4.0f, FKWHttpCallback());
+	FKWHttpCallback Cb;
+	if (OnComplete)
+	{
+		TSharedRef<TFunction<void()>> SharedDone = MakeShared<TFunction<void()>>(MoveTemp(OnComplete));
+		Cb = [SharedDone](bool, int32, const FString&)
+		{
+			if (*SharedDone)
+			{
+				(*SharedDone)();
+			}
+		};
+	}
+	SendJsonHttpRequest(TEXT("DELETE"), Url, FString(), 4.0f, MoveTemp(Cb));
 }
 
 void UKWOnlineSubsystem::HandleNetworkFailure(UWorld* World, UNetDriver* NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString)

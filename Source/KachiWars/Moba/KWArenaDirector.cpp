@@ -19,6 +19,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/App.h"
 #include "NiagaraComponent.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
@@ -128,6 +129,10 @@ void AKWPowerRune::InitRune(FName InRuneId, FName InShrineId)
 void AKWPowerRune::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (IsRunningDedicatedServer() || !FApp::CanEverRender())
+	{
+		return;
+	}
 	Phase += DeltaSeconds;
 	Crystal->SetRelativeLocation(FVector(0, 0, 130.f + 18.f * FMath::Sin(Phase * 2.2f)));
 	Crystal->SetRelativeRotation(FRotator(0.f, Phase * 90.f, 0.f));
@@ -1585,7 +1590,11 @@ void AKWArenaDirector::ThinkTropicalObjectives(double Now, float Dt)
 		else if (!UniteTopObjective && bUniteTopPendingRespawn)
 		{
 			const float Rem = FMath::Max(0.f, UniteTopNextSpawnMatchTime - MatchTime);
-			GS->TopObjectiveSpawnRemaining = Rem;
+			const float QuantRem = FMath::CeilToFloat(Rem);
+			if (!FMath::IsNearlyEqual(GS->TopObjectiveSpawnRemaining, QuantRem))
+			{
+				GS->TopObjectiveSpawnRemaining = QuantRem;
+			}
 			if (Rem <= 0.f)
 			{
 				SpawnUniteTopObjective();
@@ -1621,7 +1630,11 @@ void AKWArenaDirector::ThinkTropicalObjectives(double Now, float Dt)
 		else if (!UniteBotObjective && bUniteBotPendingRespawn)
 		{
 			const float Rem = FMath::Max(0.f, UniteBotNextSpawnMatchTime - MatchTime);
-			GS->BotObjectiveSpawnRemaining = Rem;
+			const float QuantRem = FMath::CeilToFloat(Rem);
+			if (!FMath::IsNearlyEqual(GS->BotObjectiveSpawnRemaining, QuantRem))
+			{
+				GS->BotObjectiveSpawnRemaining = QuantRem;
+			}
 			if (Rem <= 0.f)
 			{
 				SpawnUniteBotObjective();
@@ -1648,7 +1661,11 @@ void AKWArenaDirector::ThinkTropicalObjectives(double Now, float Dt)
 	{
 		const float LegendaryAt = FMath::Max(0.f, GS->UniteMatchDuration - 120.f);
 		const float Rem = FMath::Max(0.f, LegendaryAt - MatchTime);
-		GS->LegendaryBossSpawnRemaining = Rem;
+		const float QuantRem = FMath::CeilToFloat(Rem);
+		if (!FMath::IsNearlyEqual(GS->LegendaryBossSpawnRemaining, QuantRem))
+		{
+			GS->LegendaryBossSpawnRemaining = QuantRem;
+		}
 		if (Rem <= 0.f)
 		{
 			SpawnUniteLegendaryBoss();

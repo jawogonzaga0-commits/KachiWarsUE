@@ -129,6 +129,8 @@ public:
 	UPROPERTY(Replicated) EKWSessionTransport SessionTransport = EKWSessionTransport::Local;
 	UPROPERTY(Replicated) FString LanHostAddress;
 	UPROPERTY(Replicated) FString LobbyName;
+	/** Short map name selected in Custom Lobby (L_Arena, L_Arena_3Lane, L_Arena_Skybridge, L_Arena_Tropical). */
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Lobby") FString LobbyMapName = TEXT("L_Arena");
 	UPROPERTY(Replicated) bool bFillWithBots = true;
 	/** Per-slot AI bot bitmask: bits 0..4 = Red slots 0..4, bits 5..9 = Blue slots 0..4. */
 	UPROPERTY(Replicated) uint16 SlotBotMask = 0x03FF;
@@ -163,6 +165,17 @@ public:
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Unite") float LegendaryBossSpawnRemaining = 0.f;
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Unite") float TopObjectiveSpawnRemaining = 0.f;
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Unite") float BotObjectiveSpawnRemaining = 0.f;
+
+	// ---- Team Surrender Vote replicated state ----
+	/** Team currently holding a surrender vote (0 = Red, 1 = Blue, 255 = none). */
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Match") uint8 SurrenderTeam = 255;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Match") int32 SurrenderYesCount = 0;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Match") int32 SurrenderNoCount = 0;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Match") int32 SurrenderNeededCount = 0;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Match") double SurrenderEndTime = 0.0;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "KW|Match") FString SurrenderInitiatorName;
+	UFUNCTION(BlueprintCallable, Category = "KW|Match") bool IsSurrenderVoteActive() const { return Phase == EKWMatchPhase::Active && SurrenderTeam <= 1 && SurrenderEndTime > 0.0; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Match") float GetSurrenderRemaining() const { return IsSurrenderVoteActive() ? (float)FMath::Max(0.0, SurrenderEndTime - GetServerWorldTimeSeconds()) : 0.f; }
 
 	int32 Unanswered[2] = { 0, 0 };
 	TWeakObjectPtr<AKWHeroCharacter> PlayerHero;

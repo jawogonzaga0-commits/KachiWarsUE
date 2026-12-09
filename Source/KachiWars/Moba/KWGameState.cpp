@@ -11,6 +11,8 @@
 AKWGameState::AKWGameState()
 {
 	bAlwaysRelevant = true;
+	SetNetUpdateFrequency(10.f);
+	SetMinNetUpdateFrequency(2.f);
 }
 
 void AKWGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -38,6 +40,7 @@ void AKWGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(AKWGameState, SessionTransport);
 	DOREPLIFETIME(AKWGameState, LanHostAddress);
 	DOREPLIFETIME(AKWGameState, LobbyName);
+	DOREPLIFETIME(AKWGameState, LobbyMapName);
 	DOREPLIFETIME(AKWGameState, bFillWithBots);
 	DOREPLIFETIME(AKWGameState, SlotBotMask);
 	DOREPLIFETIME(AKWGameState, PreMatchStage);
@@ -68,6 +71,12 @@ void AKWGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(AKWGameState, LegendaryBossSpawnRemaining);
 	DOREPLIFETIME(AKWGameState, TopObjectiveSpawnRemaining);
 	DOREPLIFETIME(AKWGameState, BotObjectiveSpawnRemaining);
+	DOREPLIFETIME(AKWGameState, SurrenderTeam);
+	DOREPLIFETIME(AKWGameState, SurrenderYesCount);
+	DOREPLIFETIME(AKWGameState, SurrenderNoCount);
+	DOREPLIFETIME(AKWGameState, SurrenderNeededCount);
+	DOREPLIFETIME(AKWGameState, SurrenderEndTime);
+	DOREPLIFETIME(AKWGameState, SurrenderInitiatorName);
 }
 
 float AKWGameState::GetMatchTime() const

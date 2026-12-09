@@ -135,8 +135,8 @@ AKWHeroCharacter::AKWHeroCharacter()
 	Kind = EKWUnitKind::Hero;
 	bRegenEnabled = true;
 	RingRadiusCm = 75.f;
-	SetNetUpdateFrequency(60.f);
-	SetMinNetUpdateFrequency(15.f);
+	SetNetUpdateFrequency(30.f);
+	SetMinNetUpdateFrequency(8.f);
 	NetPriority = 4.0f;
 	bAlwaysRelevant = true;
 	if (AbilitySystem)
@@ -1337,20 +1337,45 @@ void AKWHeroCharacter::Die(AKWUnitBase* Killer)
 	HideCorpseTimer = 3.0f;
 }
 
+void AKWHeroCharacter::OnRep_Dead()
+{
+	Super::OnRep_Dead();
+	if (bDead)
+	{
+		if (ClassRing) ClassRing->SetVisibility(false);
+		if (AuraVfx) { AuraVfx->DeactivateImmediate(); AuraVfx->ReleaseToPool(); AuraVfx = nullptr; }
+		if (GuardVfx) { GuardVfx->DeactivateImmediate(); GuardVfx->ReleaseToPool(); GuardVfx = nullptr; }
+		if (HasteVfx) { HasteVfx->DeactivateImmediate(); HasteVfx->ReleaseToPool(); HasteVfx = nullptr; }
+		if (DoubleDamageVfx) { DoubleDamageVfx->DeactivateImmediate(); DoubleDamageVfx->ReleaseToPool(); DoubleDamageVfx = nullptr; }
+	}
+	else
+	{
+		HideCorpseTimer = 0.f;
+		SkillAnimLockUntil = 0.0;
+		if (ClassRing) ClassRing->SetVisibility(true);
+		if (ClassEquipment)
+		{
+			if (USkeletalMeshComponent* Armor = ClassEquipment->GetArmorComponent())
+			{
+				Armor->SetLeaderPoseComponent(GetMesh(), true);
+				Armor->RefreshBoneTransforms();
+			}
+		}
+	}
+}
+
 void AKWHeroCharacter::Respawn(const FVector& Location, const FRotator& Rotation)
 {
+	HideCorpseTimer = 0.f;
+	SkillAnimLockUntil = 0.0;
 	SetActorHiddenInGame(false);
-	ResetMeshAfterRagdoll();
+	ResetVisualPoseAfterRespawn();
 	if (ClassEquipment)
 	{
 		if (USkeletalMeshComponent* Armor = ClassEquipment->GetArmorComponent())
 		{
 			Armor->SetLeaderPoseComponent(GetMesh(), true);
 		}
-	}
-	if (UAnimInstance* Anim = GetMesh()->GetAnimInstance())
-	{
-		Anim->StopAllMontages(0.f);
 	}
 	SetDeadState(false);
 	bOnJumpPad = false;

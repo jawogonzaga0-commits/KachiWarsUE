@@ -840,6 +840,34 @@ void AKWPlayerController::ClientReceiveMatchChat_Implementation(const FKWMatchCh
 	}
 }
 
+void AKWPlayerController::RequestSurrender()
+{
+	if (HasAuthority()) { ServerRequestSurrender_Implementation(); }
+	else { ServerRequestSurrender(); }
+}
+
+void AKWPlayerController::RequestSurrenderVote(bool bAccept)
+{
+	if (HasAuthority()) { ServerSurrenderVote_Implementation(bAccept); }
+	else { ServerSurrenderVote(bAccept); }
+}
+
+void AKWPlayerController::ServerRequestSurrender_Implementation()
+{
+	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
+	{
+		GM->HandleSurrenderRequest(this);
+	}
+}
+
+void AKWPlayerController::ServerSurrenderVote_Implementation(bool bAccept)
+{
+	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
+	{
+		GM->HandleSurrenderVote(this, bAccept);
+	}
+}
+
 // ------------------------------------------------------------------------------- Lobby & Hero Select Unified RPCs
 
 void AKWPlayerController::RequestLobbyJoinSlot(uint8 Team, int32 SlotIndex)
@@ -865,6 +893,13 @@ void AKWPlayerController::RequestLobbySetSettings(int32 NewTeamSize, int32 NewKi
 {
 	if (HasAuthority()) { ServerLobbySetSettings_Implementation(NewTeamSize, NewKillLimit, bFillBots); }
 	else { ServerLobbySetSettings(NewTeamSize, NewKillLimit, bFillBots); }
+}
+
+void AKWPlayerController::RequestLobbySetMap(const FString& NewMapShort)
+{
+	if (NewMapShort.TrimStartAndEnd().IsEmpty()) return;
+	if (HasAuthority()) { ServerLobbySetMap_Implementation(NewMapShort); }
+	else { ServerLobbySetMap(NewMapShort); }
 }
 
 void AKWPlayerController::RequestLobbyToggleSlotBot(uint8 Team, int32 SlotIndex)
@@ -974,6 +1009,14 @@ void AKWPlayerController::ServerLobbySetSettings_Implementation(int32 NewTeamSiz
 	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
 	{
 		GM->LobbySetSettings(this, NewTeamSize, NewKillLimit, bFillBots);
+	}
+}
+
+void AKWPlayerController::ServerLobbySetMap_Implementation(const FString& NewMapShort)
+{
+	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
+	{
+		GM->LobbySetMap(this, NewMapShort);
 	}
 }
 

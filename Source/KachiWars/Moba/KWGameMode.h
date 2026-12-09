@@ -92,6 +92,7 @@ public:
 	void LobbySendChat(class AKWPlayerController* PC, const FString& Message);
 	void LobbyAddSystemChat(const FString& Message);
 	void LobbySetSettings(class AKWPlayerController* PC, int32 NewTeamSize, int32 NewKillLimit, bool bNewFillBots);
+	void LobbySetMap(class AKWPlayerController* PC, const FString& NewMapShort);
 	void LobbyToggleSlotBot(class AKWPlayerController* PC, uint8 Team, int32 SlotIndex);
 	void LobbyCycleHero(class AKWPlayerController* PC);
 	void LobbyStartMatchDirect(class AKWPlayerController* PC);
@@ -108,6 +109,13 @@ public:
 	// ---- Live In-Game Chat (All Chat + Team Chat, team-private delivery) ----
 	void HandleMatchChat(class AKWPlayerController* SenderPC, const FString& RawText, bool bTeamOnly);
 	void AddMatchSystemChat(const FString& Message);
+
+	// ---- Surrender Game (Instant if solo human on team, 30s team vote if 2+ humans on team) ----
+	void HandleSurrenderRequest(class AKWPlayerController* PC);
+	void HandleSurrenderVote(class AKWPlayerController* PC, bool bAccept);
+	void ReevaluateSurrenderVoteAfterLogout(const class AKWPlayerController* ExitingPC);
+	void ClearSurrenderVote();
+	void OnSurrenderVoteTimeout();
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") FVector GetFountainLocation(uint8 Team) const;
 	UFUNCTION(BlueprintCallable, Category = "KW|Match") FBox2D GetCameraBounds() const { return CameraBounds; }
 	AKWWaveManager* GetWaveManager() const { return WaveManager; }
@@ -142,6 +150,7 @@ protected:
 	void ScheduleDedicatedResetIfEmpty(float DelaySeconds);
 	void CancelDedicatedReset();
 	void ExecuteDedicatedReset();
+	void ExecuteDedicatedProcessExit();
 	void InitAgonesSidecarIfConfigured(const FString& Options);
 	void SendAgonesPost(const TCHAR* EndpointPath);
 	void TickAgonesHealth();
@@ -244,8 +253,12 @@ protected:
 	FTimerHandle PreMatchTimer;
 	FTimerHandle PreMatchFightClearTimer;
 	FTimerHandle DedicatedResetTimer;
+	FTimerHandle DedicatedExitFallbackTimer;
 	FTimerHandle AgonesHealthTimer;
 	FTimerHandle WasmLobbyReturnTimer;
+	FTimerHandle SurrenderVoteTimer;
+	TMap<TWeakObjectPtr<class AKWPlayerController>, bool> SurrenderVotes;
+	double SurrenderCooldownUntil[2] = { 0.0, 0.0 };
 
 	// perf accumulators (no allocations)
 	int64 PerfFrames = 0;

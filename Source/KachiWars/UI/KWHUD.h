@@ -121,6 +121,7 @@ protected:
 	void PaintHeroSelect(FKWDraw& D);
 	void PaintPreMatchOverlay(FKWDraw& D);
 	void PaintPauseMenu(FKWDraw& D);
+	void PaintSurrenderVote(FKWDraw& D);
 	void PaintControlsOverlay(FKWDraw& D);
 	void PaintOptions(FKWDraw& D);
 	void PaintContextBar(FKWDraw& D, float Y);
@@ -493,9 +494,13 @@ protected:
 	FBox2f PauseResumeRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f PauseRestartRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f PauseControlsRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f PauseSurrenderRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f PauseMainMenuRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f PauseQuitRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f PauseCloseRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f SurrenderYesRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f SurrenderNoRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	double PauseSurrenderConfirmUntil = -100.0;
 	FBox2f ControlsPanelRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f ControlsCloseRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f EndPlayAgainRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
@@ -514,6 +519,7 @@ protected:
 	int32 LobbySpecKickIds[4] = { 0, 0, 0, 0 };
 	FBox2f LobbyTeamSizeRects[5];
 	FBox2f LobbyKillLimitRects[4];
+	FBox2f LobbyMapRects[4];
 	FBox2f LobbyFillBotsRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f LobbyAdvancedToggleRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f LobbySpectateBtnRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);

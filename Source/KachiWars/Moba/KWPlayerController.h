@@ -96,11 +96,18 @@ public:
 	UFUNCTION(Server, Reliable) void ServerSendMatchChat(const FString& Text, bool bTeamOnly);
 	UFUNCTION(Client, Reliable) void ClientReceiveMatchChat(const FKWMatchChatMessage& Message);
 
+	// ---- Surrender Game (Instant when solo on team, 30s team vote when 2+ humans on team) ----
+	void RequestSurrender();
+	void RequestSurrenderVote(bool bAccept);
+	UFUNCTION(Server, Reliable) void ServerRequestSurrender();
+	UFUNCTION(Server, Reliable) void ServerSurrenderVote(bool bAccept);
+
 	// ---- Pre-Match Lobby & Hero Select Unified Helpers + Server RPCs (LAN now, Online-ready) ----
 	void RequestLobbyJoinSlot(uint8 Team, int32 SlotIndex);
 	void RequestLobbyToggleReady();
 	void RequestLobbySendChat(const FString& Message);
 	void RequestLobbySetSettings(int32 NewTeamSize, int32 NewKillLimit, bool bFillBots);
+	void RequestLobbySetMap(const FString& NewMapShort);
 	void RequestLobbyToggleSlotBot(uint8 Team, int32 SlotIndex);
 	void RequestLobbyCycleHero();
 	void RequestLobbyStartMatchDirect();
@@ -119,6 +126,7 @@ public:
 	UFUNCTION(Server, Reliable) void ServerLobbyToggleReady();
 	UFUNCTION(Server, Reliable) void ServerLobbySendChat(const FString& Message);
 	UFUNCTION(Server, Reliable) void ServerLobbySetSettings(int32 NewTeamSize, int32 NewKillLimit, bool bFillBots);
+	UFUNCTION(Server, Reliable) void ServerLobbySetMap(const FString& NewMapShort);
 	UFUNCTION(Server, Reliable) void ServerLobbyToggleSlotBot(uint8 Team, int32 SlotIndex);
 	UFUNCTION(Server, Reliable) void ServerLobbyCycleHero();
 	UFUNCTION(Server, Reliable) void ServerLobbyStartMatchDirect();

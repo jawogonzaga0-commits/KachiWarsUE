@@ -204,8 +204,8 @@ public:
 
 	// ---- Active Room Heartbeat (Dedicated Server & Listen Host) ----
 	void StartRoomHeartbeat(const FString& InRoomId, const FString& InRoomName, const FString& InEndpoint, const FString& InMapName, int32 InTeamSize, int32 InKillLimit, bool bInFillBots, bool bInDedicated, const FString& InitialPhase = TEXT("LOBBY"), const FString& InMatchId = FString());
-	void UpdateRoomHeartbeatStats(int32 InPlayerCount, int32 InMaxPlayers, const FString& InPhase, int32 InTeamSize = 0, int32 InKillLimit = 0);
-	void StopRoomHeartbeat();
+	void UpdateRoomHeartbeatStats(int32 InPlayerCount, int32 InMaxPlayers, const FString& InPhase, int32 InTeamSize = 0, int32 InKillLimit = 0, const FString& InMapName = FString());
+	void StopRoomHeartbeat(TFunction<void()> OnComplete = nullptr);
 	bool IsRoomHeartbeatActive() const { return bHeartbeatActive; }
 	FString GetActiveRoomId() const { return ActiveRoomId; }
 	FString GetActiveEndpoint() const { return ActiveEndpoint; }
@@ -268,7 +268,8 @@ private:
 	bool TickRoomHeartbeat(float DeltaTime);
 	void SendRoomRegister();
 	void SendRoomHeartbeatOnce();
-	void SendRoomDelete(const FString& RoomIdToDelete);
+	void SendRoomDelete(const FString& RoomIdToDelete, TFunction<void()> OnComplete = nullptr);
+	void HandleRoomClosedByRegistry(int32 StatusCode);
 	bool TickWasmRemoteMatchEnd(float DeltaTime);
 	FString BuildClientMatchEndSummaryJson(UWorld* World) const;
 

@@ -166,9 +166,11 @@ ARGS=(
 )
 
 if [[ "${SERVER_MODE}" == "headless-game" ]]; then
-  # Epic Launcher Linux Game build running in authoritative headless dedicated mode
+  # Epic Launcher Linux Game build running in authoritative headless dedicated mode.
+  # Cap tick rate to 30 FPS (-MaxFPS=30) so headless-game matches NetServerMaxTickRate=30 and never burns
+  # through Docker --cpus CFS quota (which causes periodic 40-100 ms kernel stalls -> ping spikes + hitches).
   MAP_ARG="${MAP_PATH}?listen?KWDedicated=1"
-  ARGS+=(-nullrhi -nosound)
+  ARGS+=(-nullrhi -nosound -MaxFPS=30)
 fi
 
 if [[ -n "${KW_ONLINE_API}" ]]; then
