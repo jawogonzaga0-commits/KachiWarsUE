@@ -111,10 +111,11 @@ public:
 	void TrackFacing(AKWUnitBase* Target, float Duration = 0.8f);
 	void ClearFacingTarget();
 
-	/** Play a montage from Contracts §5 (or a fallback sequence on DefaultSlot). Returns the montage that plays (may be dynamic) or nullptr. */
-	UAnimMontage* PlayUnitMontage(UAnimMontage* Montage, float Rate = 1.f, FName Section = NAME_None);
+	/** Play a montage from Contracts §5 (or a fallback sequence on DefaultSlot). Returns the montage that plays (may be dynamic) or nullptr.
+	 *  MoveCancelAfter >= 0: after that many seconds the montage is cut as soon as the unit moves (heroes, see AKWHeroCharacter::Tick); < 0 = never. */
+	UAnimMontage* PlayUnitMontage(UAnimMontage* Montage, float Rate = 1.f, FName Section = NAME_None, float MoveCancelAfter = -1.f);
 	UAnimMontage* PlayFallbackAnim(const TCHAR* SequencePath, float Rate = 1.f, float BlendOut = 0.15f);
-	UFUNCTION(NetMulticast, Unreliable) void MulticastPlayMontage(UAnimMontage* Montage, float Rate, FName Section);
+	UFUNCTION(NetMulticast, Unreliable) void MulticastPlayMontage(const FString& MontagePath, float Rate, FName Section, float MoveCancelAfter);
 	UFUNCTION(NetMulticast, Unreliable) void MulticastPlayFallbackAnim(const FString& SequencePath, float Rate, float BlendOut);
 	/** Mannequin sequence path -> a sequence playable on this mesh's skeleton (retargeted copy under <mesh>/Anims/Retargeted/), cached. */
 	UAnimSequenceBase* ResolveFallbackSequence(const TCHAR* SequencePath);
@@ -131,6 +132,11 @@ protected:
 	 *  AssetYawOffset aligns the asset's forward axis with UE +X (-90 for mannequin/+Y meshes like Kachi, 0 for +X robot meshes).
 	 *  Fallback mannequin meshes always use -90. */
 	void SetupVisual(const TCHAR* MeshPath, const TCHAR* AnimClassPath, float TargetHeightCm, const FLinearColor& Tint, const TCHAR* FallbackMeshPath = nullptr, float AssetYawOffset = -90.f);
+	/** Keeps ACharacter::BaseTranslationOffset / BaseRotationOffset synced with MeshRelLocation/MeshRelRotation so
+	 *  Online/LAN Exponential network smoothing never snaps the skeletal mesh up (+HalfHeight) or sideways (+90 deg). */
+	void SyncMeshBaseOffset();
+	/** Updates TeamRing relative location & radius scale cleanly for both hollow SM_KW_HoloRing and Cylinder fallback. */
+	void UpdateTeamRingTransform(float CapsuleHalfHeight);
 	virtual void ApplyTint(const FLinearColor& Tint);
 	virtual void OnStunChanged(bool bStunned) {}
 	void EnableRagdoll();
@@ -162,13 +168,14 @@ protected:
 	UFUNCTION() virtual void OnRep_Pooled();
 	UFUNCTION() void OnRep_Vitals();
 	void SyncReplicatedVitals();
-	UAnimMontage* PlayUnitMontageLocal(UAnimMontage* Montage, float Rate, FName Section);
+	UAnimMontage* PlayUnitMontageLocal(UAnimMontage* Montage, float Rate, FName Section, float MoveCancelAfter = -1.f);
 	UAnimMontage* PlayFallbackAnimLocal(const TCHAR* SequencePath, float Rate, float BlendOut);
 
 	/** Regen ticks while alive (heroes only by default). */
 	bool bRegenEnabled = false;
 	float RingRadiusCm = 70.f;
 	bool bShowRing = true;
+	bool bTeamRingUsesHoloMesh = false;
 
 	bool bDirectMove = false;
 	FVector DirectMoveDest = FVector::ZeroVector;
@@ -179,6 +186,10 @@ protected:
 	bool bForcedMoveIsDash = false;
 	TWeakObjectPtr<AKWUnitBase> FacingTarget;
 	float FacingTrackRemaining = 0.f;
+	/** Last montage played with a move-cancel time (local on every machine); null = nothing to cut. */
+	TWeakObjectPtr<UAnimMontage> MoveCancelMontage;
+	/** World time from which moving cuts MoveCancelMontage (0 = disabled). */
+	double MoveCancelAt = 0.0;
 
 	UPROPERTY() TObjectPtr<UNiagaraComponent> StunVfx;
 	UPROPERTY() TObjectPtr<UNiagaraComponent> ShieldVfx;

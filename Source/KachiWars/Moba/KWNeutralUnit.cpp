@@ -230,11 +230,7 @@ void AKWNeutralUnit::SetupNeutralVisual(float HeightCm, const FLinearColor& Tint
 	RingRadiusCm = CapsuleRadius * 1.5f;
 	// SKM_GpuMonster is authored facing +X (AssetYawOffset = 0; fallback mannequin stays -90).
 	SetupVisual(MonsterMesh, MonsterAnim, HeightCm, Tint, MonsterFallback, 0.f);
-	if (TeamRing)
-	{
-		TeamRing->SetRelativeLocation(FVector(0, 0, -CapsuleHalfHeight + 3.f));
-		TeamRing->SetRelativeScale3D(FVector(RingRadiusCm / 50.f, RingRadiusCm / 50.f, 0.015f));
-	}
+	UpdateTeamRingTransform(CapsuleHalfHeight);
 	ApplyTint(Tint);
 }
 
@@ -368,11 +364,7 @@ void AKWNeutralUnit::ApplyCustomMeshVisual()
 		SkMesh->SetComponentTickEnabled(false);
 	}
 
-	if (TeamRing)
-	{
-		TeamRing->SetRelativeLocation(FVector(0.f, 0.f, -CapHH + 3.f));
-		TeamRing->SetRelativeScale3D(FVector(RingRadiusCm / 50.f, RingRadiusCm / 50.f, 0.015f));
-	}
+	UpdateTeamRingTransform(CapHH);
 
 	// Dynamically load Blu 3D StaticMesh on both Server & Clients
 	UStaticMesh* LoadedMesh = nullptr;
@@ -1203,11 +1195,7 @@ void AKWWorldBoss::SetupBossVisual(FName InBossId)
 		SetupVisual(MonsterMesh, MonsterAnim, HeightCm, Tint, MonsterFallback, 0.f);
 	}
 
-	if (TeamRing)
-	{
-		TeamRing->SetRelativeLocation(FVector(0.f, 0.f, -CapHH + 3.f));
-		TeamRing->SetRelativeScale3D(FVector(RingRadiusCm / 50.f, RingRadiusCm / 50.f, 0.015f));
-	}
+	UpdateTeamRingTransform(CapHH);
 	ApplyTint(Tint * (1.f + 0.18f * FMath::Min(UpgradeTier, 4)));
 
 	ReleaseUpgradeAura();

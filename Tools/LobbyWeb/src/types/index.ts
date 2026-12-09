@@ -131,7 +131,14 @@ export interface CustomRoom {
   dedicated?: boolean;
   requireAuthToken?: boolean;
   pingMs?: number;
+  /** Room is password-locked; the list leaves connectEndpoint/wsRelayUrl blank and join-token needs the password. */
+  hasPassword?: boolean;
 }
+
+/** Outcome of a custom room join attempt, so the password dialog can show the server's error. */
+export type CustomRoomJoinResult =
+  | { ok: true }
+  | { ok: false; error: string; code?: string; httpStatus?: number };
 
 export interface ChampSelectPlayer {
   playerId: string;
@@ -173,6 +180,8 @@ export interface MatchHandoffPayload {
   killLimit?: number;
   fillBots?: boolean;
   spectator?: boolean;
+  /** Room pass for password-locked custom rooms (from join-token); the game forwards it to the server. */
+  roomPass?: string;
 }
 
 export interface StoreItem {

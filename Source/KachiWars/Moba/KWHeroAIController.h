@@ -88,6 +88,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|AI") void IssueMove(FVector Destination);
 	UFUNCTION(BlueprintCallable, Category = "KW|AI") void IssueAttack(AKWUnitBase* Target);
 	UFUNCTION(BlueprintCallable, Category = "KW|AI") void IssueStop();
+	/** Drops a Move order (stops walking) but keeps an Attack order chasing its target (Flash Step / Guard / Blink). */
+	void ClearMoveOrder();
+	/** Player heroes (brain off) stand still after casting a skill: clears move and attack orders. Bots: no-op. */
+	void StopAfterSkillCast();
 	EKWOrder GetOrder() const { return Order; }
 	AKWUnitBase* GetOrderTarget() const { return OrderTarget.Get(); }
 
@@ -121,7 +125,7 @@ protected:
 	AKWGoalZone* FindBestScorableEnemyGoal(const AKWHeroCharacter* Hero, const AKWArenaDirector* Director, bool& bOutWeakened) const;
 	bool TryUseSkills(AKWUnitBase* Target, bool bHeroTarget);
 	bool TrySupportSkills();
-	void MoveTowards(const FVector& Dest, float Acceptance);
+	void MoveTowards(const FVector& Dest, float Acceptance, bool bStopOnOverlap = true);
 	AKWHeroCharacter* PickHeroTarget(float RadiusCm) const;
 	/** True when Location is inside the enemy base deck of MyTeam (bots never fight in there). */
 	bool IsInEnemyBase(uint8 MyTeam, const FVector& Location) const;
@@ -145,6 +149,8 @@ protected:
 	FVector OrderLocation = FVector::ZeroVector;
 	TWeakObjectPtr<AKWUnitBase> OrderTarget;
 	FVector LastMoveDest = FVector(BIG_NUMBER);
+	/** Nav-projected (and Skybridge-clamped) point of the last MoveToLocation / direct move (a click inside a wall ends here). */
+	FVector LastNavDest = FVector(BIG_NUMBER);
 	double LastMoveTime = -10.0;
 	bool bBrainEnabled = false;
 	bool bRetreating = false;

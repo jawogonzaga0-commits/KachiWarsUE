@@ -201,6 +201,10 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 	MenuOnlineRoomEndpoints.Reset();
 	MenuOnlineRoomNames.Reset();
 	MenuOnlineRoomRelays.Reset();
+	MenuOnlineRoomIds.Reset();
+	MenuOnlineRoomLocked.Reset();
+	MenuOnlineHostPassRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	MenuOnlineHostPassShowRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	MenuLanHostRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	MenuLanRefreshRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	MenuLanIpRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
@@ -930,7 +934,7 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 		{
 			for (const FKWOnlineRoomInfo& Rm : Online->GetRooms())
 			{
-				if (Rm.bIsDedicated && Rm.IsCompatibleBuild() && Rm.Phase.Equals(TEXT("LOBBY"), ESearchCase::IgnoreCase) && Rm.PlayerCount < Rm.MaxPlayers)
+				if (Rm.bIsDedicated && !Rm.bHasPassword && Rm.IsCompatibleBuild() && Rm.Phase.Equals(TEXT("LOBBY"), ESearchCase::IgnoreCase) && Rm.PlayerCount < Rm.MaxPlayers)
 				{
 					bHasOpenDedicatedRoom = true;
 					break;
@@ -955,18 +959,64 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 		D.L = BaseL + 2;
 		D.Text(bConnecting ? TEXT("CREATING CUSTOM LOBBY...") : TEXT("HOST CUSTOM LOBBY"),
 			BtnX + 42.f, CurY + 6.f, Font(TEXT("Black"), 9.8f), White);
-		const FString HostSubText = bWasmNeedsDedicated
-			? TEXT("Needs Dedicated Server  \u00B7  Play LOCAL SOLO or Join Room")
-			: (bHasOpenDedicatedRoom && Online && !Online->IsServerDedicatedCapable()
-				? FString::Printf(TEXT("Claim Dedicated Room  \u00B7  %dv%d  \u00B7  %s"), MenuTeamSize, MenuTeamSize, MapDisplayShort)
-				: FString::Printf(TEXT("Custom %dv%d  \u00B7  First to %d  \u00B7  %s  \u00B7  Public Room"),
-					MenuTeamSize, MenuTeamSize, MenuKillLimit, MapDisplayShort));
+		const bool bHostPassSet = !OnlineHostPassInput.IsEmpty();
+		const bool bHostPassErr = !OnlineHostPassError.IsEmpty() && (Now() - OnlineHostPassErrorTime) < 6.0;
+		const FString HostSubText = bHostPassErr
+			? OnlineHostPassError
+			: (bWasmNeedsDedicated
+				? FString(TEXT("Needs Dedicated Server  \u00B7  Play LOCAL SOLO or Join Room"))
+				: (bHasOpenDedicatedRoom && !bHostPassSet && Online && !Online->IsServerDedicatedCapable()
+					? FString::Printf(TEXT("Claim Dedicated Room  \u00B7  %dv%d  \u00B7  %s"), MenuTeamSize, MenuTeamSize, MapDisplayShort)
+					: FString::Printf(TEXT("Custom %dv%d  \u00B7  First to %d  \u00B7  %s  \u00B7  %s"),
+						MenuTeamSize, MenuTeamSize, MenuKillLimit, MapDisplayShort, bHostPassSet ? TEXT("Locked Room") : TEXT("Public Room"))));
 		D.Text(HostSubText,
-			BtnX + 42.f, CurY + 24.f, Font(TEXT("Medium"), 6.8f), bWasmNeedsDedicated ? Gold : PurpBright);
+			BtnX + 42.f, CurY + 24.f, Font(TEXT("Medium"), 6.8f), bHostPassErr ? Hex(TEXT("FF6B70")) : (bWasmNeedsDedicated ? Gold : PurpBright));
 		D.TextV(TEXT("\u25B6"), BtnX + BtnW - 16.f, CurY + HostH * 0.5f, Font(TEXT("Black"), 10.f), bHostHov ? Cyan : PurpBright, EAlign::Right);
 
+		// 2b. Optional HOST CUSTOM LOBBY password (masked; SHOW/HIDE chip; letters, digits and - _ . ! @, max 24)
+		CurY += HostH + 5.f;
+		const float PassRowH = 26.f;
+		const float PassShowW = 48.f;
+		const float PassLabelW = 112.f;
+		const float PassBoxX = BtnX + PassLabelW;
+		const float PassBoxW = BtnW - PassLabelW - PassShowW - 6.f;
+		MenuOnlineHostPassRect = FBox2f(FVector2f(PassBoxX, CurY), FVector2f(PassBoxX + PassBoxW, CurY + PassRowH));
+		MenuOnlineHostPassShowRect = FBox2f(FVector2f(BtnX + BtnW - PassShowW, CurY), FVector2f(BtnX + BtnW, CurY + PassRowH));
+		const bool bPassBoxHov = MenuOnlineHostPassRect.IsInside(MouseRef);
+		const bool bPassShowHov = MenuOnlineHostPassShowRect.IsInside(MouseRef);
+		D.L = BaseL + 1;
+		D.Chamfer(PassBoxX, CurY, PassBoxW, PassRowH, 5.f, 2.f, 5.f, 2.f,
+			bOnlineHostPassFocused ? Hex(TEXT("0B2840"), 0.96f) : (bPassBoxHov ? Hex(TEXT("0A1F31"), 0.94f) : Hex(TEXT("05121D"), 0.92f)));
+		D.ChamferStroke(PassBoxX, CurY, PassBoxW, PassRowH, 5.f, 2.f, 5.f, 2.f,
+			bHostPassErr ? Hex(TEXT("FF5A5F")) : (bOnlineHostPassFocused ? Cyan : (bHostPassSet ? WithA(Gold, 0.85f) : Hex(TEXT("22618A"), 0.75f))),
+			bOnlineHostPassFocused ? 1.6f : 1.1f);
+		D.Chamfer(MenuOnlineHostPassShowRect.Min.X, CurY, PassShowW, PassRowH, 4.f, 2.f, 4.f, 2.f,
+			bPassShowHov ? WithA(Purp, 0.65f) : Hex(TEXT("0D263A"), 0.92f));
+		D.ChamferStroke(MenuOnlineHostPassShowRect.Min.X, CurY, PassShowW, PassRowH, 4.f, 2.f, 4.f, 2.f,
+			bPassShowHov ? Cyan : WithA(Purp, 0.75f), 1.f);
+		D.L = BaseL + 2;
+		D.TextV(bHostPassSet ? TEXT("LOCKED LOBBY") : TEXT("PASSWORD"), BtnX + 2.f, CurY + 8.f, Font(TEXT("Black"), 6.6f), bHostPassSet ? Gold : Hex(TEXT("8FB3CC")));
+		D.TextV(TEXT("(optional)"), BtnX + 2.f, CurY + 19.f, Font(TEXT("Medium"), 6.1f), Hex(TEXT("5C768A")));
+		{
+			const bool bPassCaret = bOnlineHostPassFocused && FMath::Fmod((float)Now() * 2.2f, 2.f) < 1.f;
+			FString PassShown;
+			if (!bHostPassSet && !bOnlineHostPassFocused)
+			{
+				PassShown = TEXT("Empty = open room");
+			}
+			else
+			{
+				PassShown = bOnlineHostPassVisible ? OnlineHostPassInput : FString::ChrN(OnlineHostPassInput.Len(), TEXT('*'));
+				if (bPassCaret) { PassShown += TEXT("|"); }
+			}
+			D.TextV(PassShown, PassBoxX + 8.f, CurY + PassRowH * 0.5f, Font(TEXT("Bold"), 7.6f),
+				(!bHostPassSet && !bOnlineHostPassFocused) ? Hex(TEXT("5C768A")) : White);
+		}
+		D.TextV(bOnlineHostPassVisible ? TEXT("HIDE") : TEXT("SHOW"), MenuOnlineHostPassShowRect.GetCenter().X, MenuOnlineHostPassShowRect.GetCenter().Y,
+			Font(TEXT("Black"), 6.6f), bPassShowHov ? White : Silver, EAlign::Center);
+
 		// 3. Game Server Endpoint + Live Ping & Dedicated/Lobby Capability Card
-		CurY += HostH + 7.f;
+		CurY += PassRowH + 7.f;
 		const float SrvCardH = 66.f;
 		const bool bPinging = Online && Online->IsPinging();
 		const bool bReachable = Online && Online->IsServerReachable();
@@ -1225,6 +1275,8 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 				const FString RmTitle = !Rm.RoomName.IsEmpty() ? Rm.RoomName : (!Rm.HostName.IsEmpty() ? Rm.HostName : Rm.RoomId);
 				MenuOnlineRoomNames.Add(RmTitle);
 				MenuOnlineRoomRelays.Add(Rm.WsRelayUrl);
+				MenuOnlineRoomIds.Add(Rm.RoomId);
+				MenuOnlineRoomLocked.Add(Rm.bHasPassword);
 
 				const bool bWatchHov = WatchR.IsInside(MouseRef);
 				const bool bRowHov = RowR.IsInside(MouseRef) && !bWatchHov;
@@ -1238,10 +1290,20 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 					bWasmPcOnly
 						? ((bRowHov || bWatchHov) ? Hex(TEXT("F59E0B"), 0.72f) : Hex(TEXT("475569"), 0.55f))
 						: (bWatchHov ? PurpBright : (bRowHov ? Cyan : Hex(TEXT("22618A"), 0.65f))), 1.1f);
+				// LOCKED marker (password-locked custom room) in front of the title
+				const bool bRmLocked = Rm.bHasPassword;
+				const float LockW = 40.f;
+				const float TitleX = RowR.Min.X + 8.f + (bRmLocked ? LockW + 5.f : 0.f);
+				if (bRmLocked)
+				{
+					D.Chamfer(RowR.Min.X + 8.f, RowY + 4.f, LockW, 13.f, 3.f, 1.f, 3.f, 1.f, WithA(Gold, 0.24f));
+					D.ChamferStroke(RowR.Min.X + 8.f, RowY + 4.f, LockW, 13.f, 3.f, 1.f, 3.f, 1.f, WithA(Gold, 0.9f), 0.9f);
+				}
 				// DEDICATED / HOSTED / PC LAN micro-tag pill
-				const FString DisplayTitle = RmTitle.Len() > 16 ? (RmTitle.Left(15) + TEXT("..")) : RmTitle;
+				const int32 TitleMaxChars = bRmLocked ? 12 : 16;
+				const FString DisplayTitle = RmTitle.Len() > TitleMaxChars ? (RmTitle.Left(TitleMaxChars - 1) + TEXT("..")) : RmTitle;
 				const FSlateFontInfo TitleRowF = Font(TEXT("Black"), 7.7f);
-				const float TagX = RowR.Min.X + 8.f + D.Measure(DisplayTitle, TitleRowF).X + 6.f;
+				const float TagX = TitleX + D.Measure(DisplayTitle, TitleRowF).X + 6.f;
 				const TCHAR* HostTag = Rm.bIsDedicated ? TEXT("DEDICATED") : (bWasmPcOnly ? TEXT("PC LAN") : TEXT("HOSTED"));
 				const float TagW = Rm.bIsDedicated ? 54.f : (bWasmPcOnly ? 40.f : 42.f);
 				const FLinearColor TagCol = Rm.bIsDedicated ? Cyan : (bWasmPcOnly ? Hex(TEXT("F59E0B")) : Gold);
@@ -1262,7 +1324,11 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 						: (!bCompat ? Hex(TEXT("7F1D1D"), 0.9f) : (bRowHov ? Emerald : Hex(TEXT("1D8FE1"), 0.92f))));
 
 				D.L = BaseL + 2;
-				D.Text(DisplayTitle, RowR.Min.X + 8.f, RowY + 4.f, TitleRowF, bWasmPcOnly ? Silver : White);
+				if (bRmLocked)
+				{
+					D.TextV(TEXT("LOCKED"), RowR.Min.X + 8.f + LockW * 0.5f, RowY + 10.5f, Font(TEXT("Black"), 5.5f), Gold, EAlign::Center);
+				}
+				D.Text(DisplayTitle, TitleX, RowY + 4.f, TitleRowF, bWasmPcOnly ? Silver : White);
 				if (TagX + TagW < Wx - 6.f)
 				{
 					D.TextV(HostTag, TagX + TagW * 0.5f, RowY + 10.5f, Font(TEXT("Black"), 5.5f), TagCol, EAlign::Center);
@@ -2030,6 +2096,115 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 			PaintHeroClassStatusTooltip(D, Sel, HoverClassRect, true);
 		}
 	}
+	D.L = BaseL;
+}
+
+// ------------------------------------------------------------------------------------------ locked-room password prompt
+
+void AKWHUD::PaintRoomPassPrompt(FKWDraw& D)
+{
+	const int32 BaseL = D.L;
+	const UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this);
+	const bool bPending = Online && Online->IsRoomJoinPending();
+	// The join-token answer started the travel: the prompt has done its job
+	if (!bPending && Online && Online->bIsConnecting)
+	{
+		CloseRoomPassPrompt();
+		return;
+	}
+
+	const FLinearColor Purp = Hex(TEXT("A855F7"));
+	const FLinearColor PurpBright = Hex(TEXT("D8B4FE"));
+
+	D.L = BaseL;
+	D.Rect(0.f, 0.f, D.Size.X, D.Size.Y, FLinearColor(0.01f, 0.03f, 0.06f, 0.62f));
+
+	const float W = 400.f, H = 214.f;
+	const float X = D.Size.X * 0.5f - W * 0.5f;
+	const float Y = D.Size.Y * 0.5f - H * 0.5f;
+	RoomPassPanelRect = FBox2f(FVector2f(X, Y), FVector2f(X + W, Y + H));
+
+	D.L = BaseL + 1;
+	DrawPanel(D, X, Y, W, H, 14.f, Purp, true);
+	D.Rect(X, Y + 14.f, 4.f, H - 28.f, Gold);
+
+	D.L = BaseL + 2;
+	D.Text(TEXT("PASSWORD REQUIRED"), X + 24.f, Y + 16.f, Font(TEXT("Black"), 14.f), White);
+	FString RoomLbl = RoomPassPromptRoomName.IsEmpty() ? RoomPassPromptRoomId : RoomPassPromptRoomName;
+	if (RoomLbl.Len() > 34) { RoomLbl = RoomLbl.Left(32) + TEXT(".."); }
+	D.Text(FString::Printf(TEXT("%s  \u00B7  %s"), bRoomPassPromptSpectate ? TEXT("WATCH LOCKED ROOM") : TEXT("JOIN LOCKED ROOM"), *RoomLbl),
+		X + 24.f, Y + 42.f, Font(TEXT("Bold"), 7.6f), PurpBright);
+
+	// Password input + SHOW/HIDE chip
+	const float ShowW = 52.f;
+	const float BoxX = X + 24.f, BoxY = Y + 66.f, BoxH = 34.f;
+	const float BoxW = W - 48.f - ShowW - 6.f;
+	RoomPassInputRect = FBox2f(FVector2f(BoxX, BoxY), FVector2f(BoxX + BoxW, BoxY + BoxH));
+	RoomPassShowRect = FBox2f(FVector2f(BoxX + BoxW + 6.f, BoxY), FVector2f(X + W - 24.f, BoxY + BoxH));
+	const bool bShowHov = RoomPassShowRect.IsInside(MouseRef);
+	const FString ShownError = !RoomPassPromptLocalError.IsEmpty() ? RoomPassPromptLocalError : (Online ? Online->GetRoomJoinError() : FString());
+	D.L = BaseL + 1;
+	D.Chamfer(BoxX, BoxY, BoxW, BoxH, 5.f, 2.f, 5.f, 2.f, Hex(TEXT("0B2840"), 0.96f));
+	D.ChamferStroke(BoxX, BoxY, BoxW, BoxH, 5.f, 2.f, 5.f, 2.f, !ShownError.IsEmpty() ? Hex(TEXT("FF5A5F")) : Cyan, 1.6f);
+	D.Chamfer(RoomPassShowRect.Min.X, BoxY, ShowW, BoxH, 4.f, 2.f, 4.f, 2.f, bShowHov ? WithA(Purp, 0.65f) : Hex(TEXT("0D263A"), 0.92f));
+	D.ChamferStroke(RoomPassShowRect.Min.X, BoxY, ShowW, BoxH, 4.f, 2.f, 4.f, 2.f, bShowHov ? Cyan : WithA(Purp, 0.75f), 1.f);
+	D.L = BaseL + 2;
+	{
+		const bool bCaret = !bPending && FMath::Fmod((float)Now() * 2.2f, 2.f) < 1.f;
+		const bool bPlaceholder = RoomPassPromptInput.IsEmpty();
+		FString Shown;
+		if (bPlaceholder)
+		{
+			Shown = TEXT("Enter room password");
+		}
+		else
+		{
+			Shown = bRoomPassPromptVisible ? RoomPassPromptInput : FString::ChrN(RoomPassPromptInput.Len(), TEXT('*'));
+			if (bCaret) { Shown += TEXT("|"); }
+		}
+		D.TextV(Shown, BoxX + 10.f, BoxY + BoxH * 0.5f, Font(TEXT("Bold"), 8.6f), bPlaceholder ? Hex(TEXT("5C768A")) : White);
+	}
+	D.TextV(bRoomPassPromptVisible ? TEXT("HIDE") : TEXT("SHOW"), RoomPassShowRect.GetCenter().X, RoomPassShowRect.GetCenter().Y,
+		Font(TEXT("Black"), 7.f), bShowHov ? White : Silver, EAlign::Center);
+
+	// Status line: error (wrong password / rate limit / server), checking, or the character rule
+	if (bPending)
+	{
+		D.TextV(TEXT("Checking password..."), X + 24.f, Y + 116.f, Font(TEXT("Bold"), 7.4f), Gold);
+	}
+	else if (!ShownError.IsEmpty())
+	{
+		FString ErrShown = ShownError;
+		if (ErrShown.Len() > 64) { ErrShown = ErrShown.Left(62) + TEXT(".."); }
+		D.TextV(ErrShown, X + 24.f, Y + 116.f, Font(TEXT("Bold"), 7.4f), Hex(TEXT("FF6B70")));
+	}
+	else
+	{
+		D.TextV(TEXT("4-24 letters, digits or - _ . ! @  \u00B7  Enter to join, Esc to cancel"), X + 24.f, Y + 116.f, Font(TEXT("Medium"), 6.8f), Hex(TEXT("8FB3CC")));
+	}
+
+	// JOIN / CANCEL buttons
+	const float BtnGap = 10.f;
+	const float BtnH = 38.f;
+	const float BtnY = Y + H - BtnH - 22.f;
+	const float BtnW = (W - 48.f - BtnGap) * 0.5f;
+	RoomPassJoinRect = FBox2f(FVector2f(X + 24.f, BtnY), FVector2f(X + 24.f + BtnW, BtnY + BtnH));
+	RoomPassCancelRect = FBox2f(FVector2f(X + 24.f + BtnW + BtnGap, BtnY), FVector2f(X + W - 24.f, BtnY + BtnH));
+	const bool bJoinHov = !bPending && RoomPassJoinRect.IsInside(MouseRef);
+	const bool bCancelHov = RoomPassCancelRect.IsInside(MouseRef);
+	D.L = BaseL + 1;
+	D.ChamferGradV(RoomPassJoinRect.Min.X, BtnY, BtnW, BtnH, 8.f, 3.f, 8.f, 3.f,
+		bPending ? Hex(TEXT("334155"), 0.9f) : (bJoinHov ? Hex(TEXT("34D399")) : Hex(TEXT("10B981"))),
+		bPending ? Hex(TEXT("1E293B"), 0.9f) : (bJoinHov ? Hex(TEXT("059669")) : Hex(TEXT("047857"))));
+	D.ChamferStroke(RoomPassJoinRect.Min.X, BtnY, BtnW, BtnH, 8.f, 3.f, 8.f, 3.f, bJoinHov ? White : WithA(Emerald, 0.9f), 1.2f);
+	D.Chamfer(RoomPassCancelRect.Min.X, BtnY, BtnW, BtnH, 8.f, 3.f, 8.f, 3.f, bCancelHov ? WithA(KWUI::Red, 0.36f) : Hex(TEXT("0D263A"), 0.88f));
+	D.ChamferStroke(RoomPassCancelRect.Min.X, BtnY, BtnW, BtnH, 8.f, 3.f, 8.f, 3.f, bCancelHov ? Hex(TEXT("FF5A5F")) : Hex(TEXT("22618A"), 0.62f), 1.2f);
+	D.L = BaseL + 2;
+	D.TextV(bPending ? TEXT("CHECKING...") : (bRoomPassPromptSpectate ? TEXT("WATCH") : TEXT("JOIN")),
+		RoomPassJoinRect.GetCenter().X, RoomPassJoinRect.GetCenter().Y, Font(TEXT("Black"), 10.f), White, EAlign::Center);
+	D.TextV(TEXT("CANCEL"), RoomPassCancelRect.GetCenter().X, RoomPassCancelRect.GetCenter().Y,
+		Font(TEXT("Black"), 10.f), bCancelHov ? White : Light, EAlign::Center);
+
 	D.L = BaseL;
 }
 

@@ -33,6 +33,8 @@ struct KACHIWARS_API FKWOnlineRoomInfo
 	UPROPERTY(BlueprintReadOnly) int32 ProtocolVersion = 3;
 	UPROPERTY(BlueprintReadOnly) bool bIsDedicated = true;
 	UPROPERTY(BlueprintReadOnly) bool bFillBots = true;
+	/** Password-locked custom room: the list blanks ConnectEndpoint / WsRelayUrl, join via POST /api/rooms/:id/join-token. */
+	UPROPERTY(BlueprintReadOnly) bool bHasPassword = false;
 
 	bool IsCompatibleBuild() const { return ProtocolVersion == 3; }
 };
@@ -117,14 +119,42 @@ public:
 	FString GetMatchmakingStatusText() const { return MatchmakingStatusText; }
 
 	// ---- Host / Join / Spectate ----
+	/** RoomPassword: optional Host Custom Lobby password (empty = open room, else 4-24 chars, see IsValidRoomPassword). */
 	UFUNCTION(BlueprintCallable, Category = "KW|Online")
-	void HostOnlineMatch(UObject* WorldContext, FName ClassId, int32 KillLimit, int32 TeamSize, int32 PreferredTeam = -1, bool bFillBots = true, const FString& MapShortName = TEXT("L_Arena"));
+	void HostOnlineMatch(UObject* WorldContext, FName ClassId, int32 KillLimit, int32 TeamSize, int32 PreferredTeam = -1, bool bFillBots = true, const FString& MapShortName = TEXT("L_Arena"), const FString& RoomPassword = TEXT(""));
 
 	UFUNCTION(BlueprintCallable, Category = "KW|Online")
 	bool JoinOnlineMatch(APlayerController* PC, const FString& EndpointOrRoomId, FName ClassId, int32 PreferredTeam = -1, const FString& RoomName = TEXT(""), const FString& WsRelayUrl = TEXT(""), const FString& MatchToken = TEXT(""), const FString& RawHeroId = TEXT(""));
 
 	UFUNCTION(BlueprintCallable, Category = "KW|Online")
 	bool SpectateOnlineMatch(APlayerController* PC, const FString& EndpointOrRoomId, const FString& RoomName = TEXT(""), const FString& WsRelayUrl = TEXT(""));
+
+	// ---- Password-Locked Custom Rooms ----
+	static constexpr int32 RoomPasswordMinLen = 4;
+	static constexpr int32 RoomPasswordMaxLen = 24;
+	/** Letters, digits and - _ . ! @ (same rule as the lobby server). */
+	static bool IsAllowedRoomPasswordChar(TCHAR Ch);
+	/** Empty (open room) or 4-24 allowed characters. */
+	static bool IsValidRoomPassword(const FString& Password);
+
+	/**
+	 * Joins (or spectates, PreferredTeam == 2) a password-locked room: POST /api/rooms/:roomId/join-token with the
+	 * password, then travels with the returned endpoint / relay / match token and ?KWRoomPass=. Progress and errors
+	 * are exposed through IsRoomJoinPending() / GetRoomJoinError() for the HUD password prompt.
+	 */
+	void JoinLockedRoom(APlayerController* PC, const FString& RoomId, const FString& RoomName, FName ClassId, int32 PreferredTeam, const FString& Password);
+	/** Drops an in-flight join-token request (password prompt CANCEL / Esc) so it cannot start a travel later. */
+	void CancelLockedRoomJoin();
+	bool IsRoomJoinPending() const { return bRoomJoinPending; }
+	const FString& GetRoomJoinError() const { return RoomJoinError; }
+	void ClearRoomJoinError() { RoomJoinError.Reset(); }
+
+	/** Password of the listen room this client is hosting (empty = open). Cleared when hosting stops. */
+	const FString& GetHostedRoomPassword() const { return HostedRoomPassword; }
+	bool IsHostingListenRoom() const { return bHostingListenRoom; }
+
+	/** Room password sent as ?KWRoomPass= on the next JoinOnlineMatch travel (consumed and cleared by it). */
+	FString PendingRoomPass;
 
 	// ---- Out-of-Game Web Lobby (App A) <-> UE 5.9 Wasm Arena (App B) Handoff ----
 	UFUNCTION(BlueprintCallable, Category = "KW|Online")
@@ -298,6 +328,8 @@ private:
 	FString LastWsRelayUrl;
 	FString LastMatchToken;
 	FString LastRawHeroId;
+	/** Room password of the last joined room (re-sent as ?KWRoomPass= on RECONNECT). Never logged. */
+	FString LastRoomPass;
 	/** The reconnect session came from the server's /api/matchmaking/active (so the server can also end it). */
 	bool bReconnectSessionFromServer = false;
 	bool bReconnectFoundNotice = false;
@@ -331,6 +363,16 @@ private:
 	bool bActiveDedicated = false;
 	FTSTicker::FDelegateHandle HeartbeatTicker;
 
+	// Password-Locked Custom Rooms (never logged)
+	/** Listen host: password typed into HOST CUSTOM LOBBY (sent on create / register / heartbeat). */
+	FString HostedRoomPassword;
+	/** Dedicated server: -KWRoomPass=<pw> from the command line (read once in Initialize). */
+	FString DedicatedRoomPassword;
+	/** Password advertised in register / heartbeat bodies for the active room (empty = open room). */
+	FString GetAdvertisedRoomPassword() const;
+	bool bRoomJoinPending = false;
+	FString RoomJoinError;
+
 	// In-Flight HTTP Requests (unified Win64 FHttpModule + Wasm browser fetch() handles)
 	FKWHttpRequestHandle PingRequest;
 	FKWHttpRequestHandle RoomsRequest;
@@ -338,6 +380,7 @@ private:
 	FKWHttpRequestHandle HeartbeatRequest;
 	FKWHttpRequestHandle MatchmakingRequest;
 	FKWHttpRequestHandle ActiveMatchRequest;
+	FKWHttpRequestHandle RoomJoinRequest;
 	TArray<FKWPendingWasmHttpRequest> PendingWasmRequests;
 	FTSTicker::FDelegateHandle WasmHttpTickerHandle;
 

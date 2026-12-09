@@ -182,6 +182,7 @@ void AKWHeroAIController::OnHeroRespawned()
 	ClaimedCamp = INDEX_NONE;
 	ThreeLaneWpIdx = 0;
 	LastMoveDest = FVector(BIG_NUMBER);
+	LastNavDest = FVector(BIG_NUMBER);
 	NextShopTime = 0.0;
 }
 
@@ -190,6 +191,8 @@ void AKWHeroAIController::IssueMove(FVector Destination)
 	Order = EKWOrder::Move;
 	OrderLocation = Destination;
 	OrderTarget = nullptr;
+	// Forget the previous projected goal so a hero standing on it does not finish the new order at once.
+	LastNavDest = FVector(BIG_NUMBER);
 	if (AKWHeroCharacter* Hero = GetHero())
 	{
 		Hero->CancelRecall();
@@ -223,13 +226,39 @@ void AKWHeroAIController::IssueStop()
 	OrderTarget = nullptr;
 	StopMovement();
 	LastMoveDest = FVector(BIG_NUMBER);
+	LastNavDest = FVector(BIG_NUMBER);
 	if (AKWHeroCharacter* Hero = GetHero())
 	{
 		Hero->ClearDirectMove();
 	}
 }
 
-void AKWHeroAIController::MoveTowards(const FVector& Dest, float Acceptance)
+void AKWHeroAIController::ClearMoveOrder()
+{
+	if (Order != EKWOrder::Move)
+	{
+		return;
+	}
+	Order = EKWOrder::None;
+	StopMovement();
+	LastMoveDest = FVector(BIG_NUMBER);
+	LastNavDest = FVector(BIG_NUMBER);
+	if (AKWHeroCharacter* Hero = GetHero())
+	{
+		Hero->ClearDirectMove();
+	}
+}
+
+void AKWHeroAIController::StopAfterSkillCast()
+{
+	// Old web game: casting clears both the move and the attack order, the player's hero stands still afterwards.
+	if (!bBrainEnabled)
+	{
+		IssueStop();
+	}
+}
+
+void AKWHeroAIController::MoveTowards(const FVector& Dest, float Acceptance, bool bStopOnOverlap)
 {
 	AKWHeroCharacter* Hero = GetHero();
 	if (!Hero)
@@ -263,7 +292,8 @@ void AKWHeroAIController::MoveTowards(const FVector& Dest, float Acceptance)
 			NavDest = Projected.Location;
 		}
 	}
-	const EPathFollowingRequestResult::Type R = MoveToLocation(NavDest, Acceptance, true, true, true, false, nullptr, true);
+	LastNavDest = NavDest;
+	const EPathFollowingRequestResult::Type R = MoveToLocation(NavDest, Acceptance, bStopOnOverlap, true, true, false, nullptr, true);
 	if (R == EPathFollowingRequestResult::Failed)
 	{
 		Hero->SetDirectMoveTarget(NavDest, Acceptance);
@@ -271,6 +301,19 @@ void AKWHeroAIController::MoveTowards(const FVector& Dest, float Acceptance)
 	else
 	{
 		Hero->ClearDirectMove();
+		// Unreachable goal (other side of a wall, blocker island): the follower stops at the partial path end, so the
+		// player's Move order finishes there instead of re-pathing every 0.1 s.
+		const UPathFollowingComponent* PFC = GetPathFollowingComponent();
+		FNavPathSharedPtr FollowedPath;
+		if (PFC)
+		{
+			FollowedPath = PFC->GetPath();
+		}
+		if (R == EPathFollowingRequestResult::RequestSuccessful && FollowedPath.IsValid() && FollowedPath->IsPartial()
+			&& FollowedPath->GetPathPoints().Num() > 0)
+		{
+			LastNavDest = FollowedPath->GetPathPoints().Last().Location;
+		}
 	}
 }
 
@@ -284,13 +327,30 @@ void AKWHeroAIController::UpdateOrder()
 	switch (Order)
 	{
 	case EKWOrder::Move:
-		if (FVector::Dist2D(Hero->GetActorLocation(), OrderLocation) <= 60.f)
+		if (bBrainEnabled)
 		{
+			// Bots: unchanged (the brain re-issues its goals every think).
+			if (FVector::Dist2D(Hero->GetActorLocation(), OrderLocation) <= 60.f)
+			{
+				Order = EKWOrder::None;
+			}
+			else
+			{
+				MoveTowards(OrderLocation, 40.f);
+			}
+		}
+		else if (FVector::Dist2D(Hero->GetActorLocation(), OrderLocation) <= 60.f
+			|| (GetMoveStatus() == EPathFollowingStatus::Idle && !Hero->HasDirectMoveTarget()
+				&& FVector::Dist2D(Hero->GetActorLocation(), LastNavDest) <= 60.f))
+		{
+			// Player hero (old game: stops 0.22 m from the click): done at the click or at its nav-projected point (click
+			// inside a wall), so the order clears and the idle auto-attack below takes over.
 			Order = EKWOrder::None;
 		}
 		else
 		{
-			MoveTowards(OrderLocation, 40.f);
+			// No overlap stop: UE would count the goal reached at acceptance + ~1.1 x capsule radius (~93 cm).
+			MoveTowards(OrderLocation, 22.f, false);
 		}
 		break;
 	case EKWOrder::Attack:
@@ -319,7 +379,11 @@ void AKWHeroAIController::UpdateOrder()
 				break;
 			}
 		}
-		if (Edge <= Range)
+		// Old game measured attack range centre-to-centre (Kachi 3.4 m); edge-to-edge made melee heroes punch the air ~0.9 m
+		// short. Keep a small edge floor so big targets (boss, structures) stay hittable.
+		const float RadiiCm = Hero->GetUnitRadius() + T->GetUnitRadius() + 30.f;
+		const float CentreRange = FMath::Max(Range, RadiiCm);
+		if (FVector::Dist2D(Hero->GetActorLocation(), T->GetActorLocation()) <= CentreRange)
 		{
 			if (GetMoveStatus() != EPathFollowingStatus::Idle || Hero->HasDirectMoveTarget())
 			{
@@ -332,7 +396,9 @@ void AKWHeroAIController::UpdateOrder()
 		}
 		else
 		{
-			MoveTowards(T->GetActorLocation(), FMath::Max(40.f, (Range + Hero->GetUnitRadius() + T->GetUnitRadius()) * 0.85f));
+			// No overlap stop: with it UE stops at 0.85 x range + ~53 cm, which is outside CentreRange for ranges < ~3.5 m
+			// (Kachi / Viper) and the order would idle short of the target forever.
+			MoveTowards(T->GetActorLocation(), FMath::Max(40.f, CentreRange * 0.85f), false);
 		}
 		break;
 	}
@@ -344,7 +410,8 @@ void AKWHeroAIController::UpdateOrder()
 			{
 				const AKWFogOfWarManager* Fow = AKWFogOfWarManager::Get(this);
 				Scratch.Reset();
-				Events->QueryEnemies(Hero->GetTeam(), Hero->GetActorLocation(), Hero->GetAttackRangeCm() + Hero->GetUnitRadius() + 60.f, Scratch, false);
+				// Old game: range + 0.35 m centre distance.
+				Events->QueryEnemies(Hero->GetTeam(), Hero->GetActorLocation(), FMath::Max(Hero->GetAttackRangeCm() + 35.f, Hero->GetUnitRadius() + 90.f), Scratch, false);
 				AKWUnitBase* BestVisible = nullptr;
 				float BestDistSq = BIG_NUMBER;
 				for (AKWUnitBase* Cand : Scratch)

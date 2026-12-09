@@ -19,6 +19,7 @@
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequenceBase.h"
 #include "Animation/Skeleton.h"
+#include "Misc/App.h"
 #include "Misc/PackageName.h"
 #include "NiagaraComponent.h"
 #include "Net/UnrealNetwork.h"
@@ -71,6 +72,7 @@ AKWUnitBase::AKWUnitBase()
 
 	GetCapsuleComponent()->SetGenerateOverlapEvents(false);
 
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> HoloRingMesh(TEXT("/Game/KachiWars/Environment/Meshes/SM_KW_HoloRing.SM_KW_HoloRing"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	TeamRing = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("TeamRing"));
 	TeamRing->SetupAttachment(GetCapsuleComponent());
@@ -78,8 +80,14 @@ AKWUnitBase::AKWUnitBase()
 	TeamRing->SetCastShadow(false);
 	TeamRing->SetCanEverAffectNavigation(false);
 	TeamRing->SetGenerateOverlapEvents(false);
-	if (CylinderMesh.Succeeded())
+	if (HoloRingMesh.Succeeded())
 	{
+		bTeamRingUsesHoloMesh = true;
+		TeamRing->SetStaticMesh(HoloRingMesh.Object);
+	}
+	else if (CylinderMesh.Succeeded())
+	{
+		bTeamRingUsesHoloMesh = false;
 		TeamRing->SetStaticMesh(CylinderMesh.Object);
 	}
 }
@@ -165,6 +173,19 @@ void AKWUnitBase::OnRep_Dead()
 void AKWUnitBase::OnRep_Pooled()
 {
 	SetActorHiddenInGame(bPooled);
+	if (USkeletalMeshComponent* SkMesh = GetMesh())
+	{
+		SkMesh->SetComponentTickEnabled(!bPooled);
+	}
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		Move->SetComponentTickEnabled(!bPooled);
+	}
+	if (!bPooled)
+	{
+		ResetMeshAfterRagdoll();
+		SyncMeshBaseOffset();
+	}
 	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 	{
 		if (bPooled)
@@ -206,15 +227,44 @@ void AKWUnitBase::BeginPlay()
 	{
 		OnRep_Vitals();
 	}
-	// Ring under the feet, team coloured (emissive so it reads from the RTS camera).
+	// On headless dedicated servers (-nullrhi), keep lightweight pose tick active so AnimMontage Hit/Fire notifies fire on exact frame.
+	if (HasAuthority() && (IsRunningDedicatedServer() || !FApp::CanEverRender()))
+	{
+		if (USkeletalMeshComponent* SkMesh = GetMesh())
+		{
+			SkMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPose;
+		}
+	}
+	// Hollow cyber ring under the feet (SM_KW_HoloRing + M_KW_Holo), cleanly readable without blinding solid floor discs.
 	if (TeamRing && TeamRing->GetStaticMesh())
 	{
 		const float HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-		TeamRing->SetRelativeLocation(FVector(0, 0, -HalfHeight + 3.f));
-		TeamRing->SetRelativeScale3D(FVector(RingRadiusCm / 50.f, RingRadiusCm / 50.f, 0.015f));
-		if (UMaterialInterface* RingMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/EmissiveMeshMaterial.EmissiveMeshMaterial")))
+		UpdateTeamRingTransform(HalfHeight);
+		UMaterialInterface* RingMat = nullptr;
+		if (bTeamRingUsesHoloMesh)
+		{
+			const FString HoloPath(TEXT("/Game/KachiWars/Environment/Materials/M_KW_Holo.M_KW_Holo"));
+			if (FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(HoloPath)))
+			{
+				RingMat = LoadObject<UMaterialInterface>(nullptr, *HoloPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+			}
+		}
+		if (!RingMat)
+		{
+			RingMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/EmissiveMeshMaterial.EmissiveMeshMaterial"));
+		}
+		if (RingMat)
 		{
 			RingMid = TeamRing->CreateDynamicMaterialInstance(0, RingMat);
+			if (RingMid && bTeamRingUsesHoloMesh)
+			{
+				RingMid->SetScalarParameterValue(TEXT("Opacity"), 0.62f);
+				RingMid->SetScalarParameterValue(TEXT("Intensity"), 1.85f);
+				RingMid->SetScalarParameterValue(TEXT("ScanAmount"), 0.f);
+				RingMid->SetScalarParameterValue(TEXT("FresnelAmount"), 0.f);
+				RingMid->SetScalarParameterValue(TEXT("PulseAmp"), 0.08f);
+				RingMid->SetScalarParameterValue(TEXT("PulseSpeed"), 2.0f);
+			}
 		}
 	}
 	ApplyTint(KWTeam::Color(TeamId));
@@ -457,8 +507,18 @@ void AKWUnitBase::SetStealthGrassRingActive(bool bConcealed)
 	if (RingMid)
 	{
 		const FLinearColor C = bStealthGrassRing ? KWColors::Hex(TEXT("10B981")) : KWTeam::Color(TeamId);
-		RingMid->SetVectorParameterValue(TEXT("Color"), C * (bStealthGrassRing ? 2.4f : 1.6f));
-		RingMid->SetVectorParameterValue(TEXT("EmissiveColor"), C * (bStealthGrassRing ? 2.4f : 1.6f));
+		if (bTeamRingUsesHoloMesh)
+		{
+			RingMid->SetVectorParameterValue(TEXT("Color"), C);
+			RingMid->SetVectorParameterValue(TEXT("EmissiveColor"), C);
+			RingMid->SetScalarParameterValue(TEXT("Opacity"), bStealthGrassRing ? 0.78f : 0.62f);
+			RingMid->SetScalarParameterValue(TEXT("Intensity"), bStealthGrassRing ? 2.6f : 1.85f);
+		}
+		else
+		{
+			RingMid->SetVectorParameterValue(TEXT("Color"), C * (bStealthGrassRing ? 1.8f : 1.15f));
+			RingMid->SetVectorParameterValue(TEXT("EmissiveColor"), C * (bStealthGrassRing ? 1.8f : 1.15f));
+		}
 	}
 }
 
@@ -554,7 +614,7 @@ void AKWUnitBase::ClearFacingTarget()
 	FacingTrackRemaining = 0.f;
 }
 
-UAnimMontage* AKWUnitBase::PlayUnitMontageLocal(UAnimMontage* Montage, float Rate, FName Section)
+UAnimMontage* AKWUnitBase::PlayUnitMontageLocal(UAnimMontage* Montage, float Rate, FName Section, float MoveCancelAfter)
 {
 	UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
 	if (!Anim || !Montage || bRagdoll)
@@ -569,24 +629,44 @@ UAnimMontage* AKWUnitBase::PlayUnitMontageLocal(UAnimMontage* Montage, float Rat
 	{
 		Anim->Montage_JumpToSection(Section, Montage);
 	}
+	// Every new montage replaces the pending cut (a stun / death montage played afterwards is never cut).
+	MoveCancelMontage = MoveCancelAfter >= 0.f ? Montage : nullptr;
+	MoveCancelAt = MoveCancelAfter >= 0.f ? GetWorld()->GetTimeSeconds() + MoveCancelAfter : 0.0;
 	return Montage;
 }
 
-UAnimMontage* AKWUnitBase::PlayUnitMontage(UAnimMontage* Montage, float Rate, FName Section)
+UAnimMontage* AKWUnitBase::PlayUnitMontage(UAnimMontage* Montage, float Rate, FName Section, float MoveCancelAfter)
 {
-	UAnimMontage* Res = PlayUnitMontageLocal(Montage, Rate, Section);
+	UAnimMontage* Res = PlayUnitMontageLocal(Montage, Rate, Section, MoveCancelAfter);
 	if (HasAuthority() && GetNetMode() != NM_Standalone && Montage)
 	{
-		MulticastPlayMontage(Montage, Rate, Section);
+		MulticastPlayMontage(Montage->GetPathName(), Rate, Section, MoveCancelAfter);
+	}
+	// On headless dedicated servers (-nullrhi), still report Montage so ability logic doesn't fall back to duplicate mannequin clips.
+	if (!Res && Montage && HasAuthority() && (IsRunningDedicatedServer() || !FApp::CanEverRender()))
+	{
+		return Montage;
 	}
 	return Res;
 }
 
-void AKWUnitBase::MulticastPlayMontage_Implementation(UAnimMontage* Montage, float Rate, FName Section)
+void AKWUnitBase::MulticastPlayMontage_Implementation(const FString& MontagePath, float Rate, FName Section, float MoveCancelAfter)
 {
-	if (!HasAuthority())
+	if (!HasAuthority() && !MontagePath.IsEmpty())
 	{
-		PlayUnitMontageLocal(Montage, Rate, Section);
+		UAnimMontage* Montage = nullptr;
+		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		{
+			Montage = Cast<UAnimMontage>(Events->LoadSoft(MontagePath, UAnimMontage::StaticClass()));
+		}
+		if (!Montage)
+		{
+			Montage = LoadObject<UAnimMontage>(nullptr, *MontagePath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		}
+		if (Montage)
+		{
+			PlayUnitMontageLocal(Montage, Rate, Section, MoveCancelAfter);
+		}
 	}
 }
 
@@ -704,8 +784,12 @@ void AKWUnitBase::SetupVisual(const TCHAR* MeshPath, const TCHAR* AnimClassPath,
 	MeshRelScale = FVector(Scale);
 	MeshRelLocation = FVector(0.f, 0.f, -HalfHeight - MinZ * Scale);
 	MeshRelRotation = FRotator(0.f, bUsingFallbackMesh ? -90.f : AssetYawOffset, 0.f);
-	SkMesh->SetRelativeLocationAndRotation(MeshRelLocation, MeshRelRotation);
 	SkMesh->SetRelativeScale3D(MeshRelScale);
+	SyncMeshBaseOffset();
+	if (HasAuthority() && (IsRunningDedicatedServer() || !FApp::CanEverRender()))
+	{
+		SkMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPose;
+	}
 	UE_LOG(LogKachiWars, Log, TEXT("KW: %s visual %s (anim %s) height %.0f cm -> scale %.3f%s"), *GetName(), *SkelAsset->GetName(),
 		AnimClass ? *AnimClass->GetName() : TEXT("none"), MeshHeight, Scale, bUsingFallbackMesh ? TEXT(" [fallback]") : TEXT(""));
 
@@ -731,6 +815,45 @@ void AKWUnitBase::SetupVisual(const TCHAR* MeshPath, const TCHAR* AnimClassPath,
 	ApplyTint(Tint);
 }
 
+void AKWUnitBase::SyncMeshBaseOffset()
+{
+	if (USkeletalMeshComponent* SkMesh = GetMesh())
+	{
+		SkMesh->SetRelativeLocationAndRotation(MeshRelLocation, MeshRelRotation);
+	}
+	// Critical for Online/LAN ROLE_SimulatedProxy clients: UCharacterMovementComponent::SmoothClientPosition_UpdateVisuals
+	// computes mesh placement from BaseTranslationOffset / BaseRotationOffset. Without updating these after SetupVisual(),
+	// remote clients snap the mesh back to (0,0,0) / Yaw=0 (floating +HalfHeight above the ring and rotated +90 deg sideways!).
+	CacheInitialMeshOffset(MeshRelLocation, MeshRelRotation);
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		if (FNetworkPredictionData_Client_Character* ClientData = Move->GetPredictionData_Client_Character())
+		{
+			ClientData->MeshTranslationOffset = FVector::ZeroVector;
+			ClientData->MeshRotationOffset = FQuat::Identity;
+		}
+	}
+}
+
+void AKWUnitBase::UpdateTeamRingTransform(float CapsuleHalfHeight)
+{
+	if (!TeamRing || !TeamRing->GetStaticMesh())
+	{
+		return;
+	}
+	TeamRing->SetRelativeLocation(FVector(0.f, 0.f, -CapsuleHalfHeight + 3.f));
+	if (bTeamRingUsesHoloMesh)
+	{
+		// SM_KW_HoloRing has exact outer radius 100 cm.
+		TeamRing->SetRelativeScale3D(FVector(RingRadiusCm / 100.f, RingRadiusCm / 100.f, 1.f));
+	}
+	else
+	{
+		// Fallback BasicShapes Cylinder has radius 50 cm.
+		TeamRing->SetRelativeScale3D(FVector(RingRadiusCm / 50.f, RingRadiusCm / 50.f, 0.015f));
+	}
+}
+
 void AKWUnitBase::ApplyTint(const FLinearColor& Tint)
 {
 	for (UMaterialInstanceDynamic* Mid : TintMids)
@@ -743,7 +866,17 @@ void AKWUnitBase::ApplyTint(const FLinearColor& Tint)
 	}
 	if (RingMid)
 	{
-		RingMid->SetVectorParameterValue(TEXT("Color"), KWTeam::Color(TeamId) * 2.5f);
+		const FLinearColor RingCol = bStealthGrassRing ? KWColors::Hex(TEXT("10B981")) : KWTeam::Color(TeamId);
+		if (bTeamRingUsesHoloMesh)
+		{
+			RingMid->SetVectorParameterValue(TEXT("Color"), RingCol);
+			RingMid->SetScalarParameterValue(TEXT("Opacity"), bStealthGrassRing ? 0.78f : 0.62f);
+			RingMid->SetScalarParameterValue(TEXT("Intensity"), bStealthGrassRing ? 2.6f : 1.85f);
+		}
+		else
+		{
+			RingMid->SetVectorParameterValue(TEXT("Color"), RingCol * 1.15f);
+		}
 	}
 }
 
@@ -776,8 +909,8 @@ void AKWUnitBase::ResetMeshAfterRagdoll()
 	SkMesh->SetAllBodiesSimulatePhysics(false);
 	SkMesh->SetCollisionProfileName(TEXT("NoCollision"));
 	SkMesh->AttachToComponent(GetCapsuleComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-	SkMesh->SetRelativeLocationAndRotation(MeshRelLocation, MeshRelRotation);
 	SkMesh->SetRelativeScale3D(MeshRelScale);
+	SyncMeshBaseOffset();
 	// Re-enable ponytail bodies if present
 	static const FName Ponytail(TEXT("ponytail_01"));
 	if (SkMesh->GetBoneIndex(Ponytail) != INDEX_NONE && SkMesh->GetBodyInstance(Ponytail))
@@ -835,15 +968,20 @@ void AKWUnitBase::Tick(float DeltaSeconds)
 		ForcedMoveRemaining -= Step;
 		FHitResult Hit;
 		UCharacterMovementComponent* Move = GetCharacterMovement();
+		Move->Velocity = ForcedMoveVelocity;
 		const FVector Delta = ForcedMoveVelocity * Step;
 		Move->SafeMoveUpdatedComponent(Delta, GetActorQuat(), true, Hit);
 		if (Hit.IsValidBlockingHit())
 		{
 			static_cast<UMovementComponent*>(Move)->SlideAlongSurface(Delta, 1.f - Hit.Time, Hit.Normal, Hit, true);
 		}
-		if (ForcedMoveRemaining <= 0.f && bForcedMoveIsDash)
+		if (ForcedMoveRemaining <= 0.f)
 		{
-			AbilitySystem->SetLooseGameplayTagCount(KWTags::State_Dashing, 0);
+			Move->Velocity = FVector::ZeroVector;
+			if (bForcedMoveIsDash)
+			{
+				AbilitySystem->SetLooseGameplayTagCount(KWTags::State_Dashing, 0);
+			}
 		}
 	}
 	if (bDirectMove)

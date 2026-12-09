@@ -27,6 +27,7 @@ TEAM_SIZE="${TEAM_SIZE:-4}"
 KILL_LIMIT="${KILL_LIMIT:-50}"
 FILL_BOTS="${FILL_BOTS:-1}"
 KW_AUTH_SECRET="${KW_AUTH_SECRET:-}"
+KW_ROOM_PASS="${KW_ROOM_PASS:-}"
 KW_MATCH_ID="${KW_MATCH_ID:-}"
 KW_EXTRA_ARGS="${KW_EXTRA_ARGS:-}"
 
@@ -153,6 +154,11 @@ fi
 
 if [[ -n "${KW_AUTH_SECRET}" ]]; then
   ARGS+=("-KWAuthSecret=${KW_AUTH_SECRET}")
+fi
+
+# Password-locked Host Custom Lobby rooms: PreLogin rejects joins without a matching ?KWRoomPass=
+if [[ -n "${KW_ROOM_PASS}" ]]; then
+  ARGS+=("-KWRoomPass=${KW_ROOM_PASS}")
 fi
 
 if [[ -n "${KW_EXTRA_ARGS}" ]]; then

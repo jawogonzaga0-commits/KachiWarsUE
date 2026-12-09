@@ -25,6 +25,8 @@ AKWStructureBase::AKWStructureBase()
 	GetCharacterMovement()->GravityScale = 0.f;
 	GetCharacterMovement()->DefaultLandMovementMode = MOVE_None;
 	GetCapsuleComponent()->SetCollisionProfileName(TEXT("Pawn"));
+	// Heroes ignore the Pawn channel (units pass through each other); as WorldDynamic the core still blocks them.
+	GetCapsuleComponent()->SetCollisionObjectType(ECC_WorldDynamic);
 	if (TeamRing)
 	{
 		TeamRing->SetVisibility(false);

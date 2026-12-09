@@ -9,6 +9,7 @@
 #include "AbilitySystemComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 
 FBox2D UKWCombat::ArenaBounds(FVector2D(-5400.f, -3800.f), FVector2D(5400.f, 3800.f));
 
@@ -127,6 +128,15 @@ bool UKWCombat::CheckWallSlam(const AKWUnitBase* Target, const FVector& Dir2D, f
 	const FVector Start = Target->GetActorLocation() + FVector(0, 0, 40.f);
 	const FVector End = Start + Dir * DistCm;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(KWWallSlam), false, Target);
+	// Structure capsules are WorldDynamic (so the core blocks heroes) but never were walls: towers / hidden cores do not even
+	// block units. Pillar meshes (BlockAll) still count.
+	if (World)
+	{
+		for (TActorIterator<AKWStructureBase> It(World); It; ++It)
+		{
+			Params.AddIgnoredComponent(It->GetCapsuleComponent());
+		}
+	}
 	FCollisionObjectQueryParams Objects;
 	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
 	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);

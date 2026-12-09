@@ -5,6 +5,7 @@
 #include "KWAttributeSet.h"
 #include "KWAudioSubsystem.h"
 #include "KWBossDropItem.h"
+#include "KWCombat.h"
 #include "KWDefenseTower.h"
 #include "KWEnergyOrb.h"
 #include "KWEventsSubsystem.h"
@@ -32,11 +33,98 @@
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/PackageName.h"
 #include "Net/UnrealNetwork.h"
 
 namespace
 {
 	const TCHAR* KachiMontageFolder = TEXT("/Game/KachiWars/Characters/Kachi/Montages");
+
+	void ConfigureHeroClassRing(UStaticMeshComponent* Ring, TObjectPtr<UMaterialInstanceDynamic>& RingMid, float Half, float OuterRadiusCm, const FLinearColor& ClassColor, bool bHoloMesh)
+	{
+		if (!Ring)
+		{
+			return;
+		}
+		const float R = OuterRadiusCm * 0.74f;
+		Ring->SetRelativeLocation(FVector(0.f, 0.f, -Half + 4.5f));
+		if (bHoloMesh)
+		{
+			Ring->SetRelativeScale3D(FVector(R / 100.f, R / 100.f, 1.f));
+		}
+		else
+		{
+			Ring->SetRelativeScale3D(FVector(R / 50.f, R / 50.f, 0.012f));
+		}
+		if (!RingMid)
+		{
+			UMaterialInterface* RingMat = nullptr;
+			if (bHoloMesh)
+			{
+				const FString HoloPath(TEXT("/Game/KachiWars/Environment/Materials/M_KW_Holo.M_KW_Holo"));
+				if (FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(HoloPath)))
+				{
+					RingMat = LoadObject<UMaterialInterface>(nullptr, *HoloPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+				}
+			}
+			if (!RingMat)
+			{
+				RingMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/EmissiveMeshMaterial.EmissiveMeshMaterial"));
+			}
+			if (RingMat)
+			{
+				RingMid = Ring->CreateDynamicMaterialInstance(0, RingMat);
+			}
+		}
+		if (RingMid)
+		{
+			if (bHoloMesh)
+			{
+				RingMid->SetVectorParameterValue(TEXT("Color"), ClassColor);
+				RingMid->SetScalarParameterValue(TEXT("Opacity"), 0.45f);
+				RingMid->SetScalarParameterValue(TEXT("Intensity"), 1.55f);
+				RingMid->SetScalarParameterValue(TEXT("ScanAmount"), 0.f);
+				RingMid->SetScalarParameterValue(TEXT("FresnelAmount"), 0.f);
+				RingMid->SetScalarParameterValue(TEXT("PulseAmp"), 0.08f);
+				RingMid->SetScalarParameterValue(TEXT("PulseSpeed"), 2.0f);
+			}
+			else
+			{
+				RingMid->SetVectorParameterValue(TEXT("Color"), ClassColor * 1.15f);
+			}
+		}
+	}
+
+	void PreloadKachiMontages(const UObject* WorldContext, bool bGunHero)
+	{
+		UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(WorldContext);
+		if (!Events)
+		{
+			return;
+		}
+		static const FName CommonMontages[] = {
+			TEXT("AM_Kachi_BasicAttack"),
+			TEXT("AM_Kachi_FastestFist"),
+			TEXT("AM_Kachi_WindCyclone"),
+			TEXT("AM_Kachi_OneHandSmash"),
+			TEXT("AM_Kachi_MeteorStrike"),
+			TEXT("AM_Kachi_FlashStep"),
+			TEXT("AM_Kachi_Parry"),
+			TEXT("AM_Kachi_Recall"),
+			TEXT("AM_Kachi_Stun"),
+			TEXT("AM_Kachi_Death"),
+		};
+		for (const FName& Name : CommonMontages)
+		{
+			Events->GetMontage(KachiMontageFolder, Name);
+		}
+		if (bGunHero)
+		{
+			Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_GunAttack"));
+			Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_GunSkill"));
+			Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_GunUlt"));
+		}
+	}
 }
 
 AKWHeroCharacter::AKWHeroCharacter()
@@ -65,6 +153,8 @@ AKWHeroCharacter::AKWHeroCharacter()
 	}
 	AIControllerClass = AKWHeroAIController::StaticClass();
 	GetCapsuleComponent()->InitCapsuleSize(48.f, 133.f);
+	// Old game: units pass through each other (no body blocking). World / wall channels keep the Pawn profile's Block.
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 	GetCharacterMovement()->bUseRVOAvoidance = false;
 	CooldownEnd.Init(0.0, (int32)EKWSkillSlot::MAX);
 	CooldownTotal.Init(0.f, (int32)EKWSkillSlot::MAX);
@@ -265,26 +355,11 @@ void AKWHeroCharacter::ApplyClientClassVisuals()
 	const float Radius = FMath::Clamp(HeightCm * 0.18f, 34.f, 60.f);
 	GetCapsuleComponent()->SetCapsuleSize(Radius, Half);
 	SetupVisual(TEXT("/Game/KachiWars/Characters/Kachi/SKM_Kachi.SKM_Kachi"), GetHeroAnimClassPath(), HeightCm, KWTeam::Color(TeamId));
-	if (TeamRing)
-	{
-		TeamRing->SetRelativeLocation(FVector(0, 0, -Half + 3.f));
-	}
-	if (ClassRing)
-	{
-		const float R = RingRadiusCm * 0.62f;
-		ClassRing->SetRelativeLocation(FVector(0, 0, -Half + 4.5f));
-		ClassRing->SetRelativeScale3D(FVector(R / 50.f, R / 50.f, 0.012f));
-		if (UMaterialInterface* RingMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/EmissiveMeshMaterial.EmissiveMeshMaterial")))
-		{
-			ClassRingMid = ClassRing->CreateDynamicMaterialInstance(0, RingMat);
-			if (ClassRingMid)
-			{
-				ClassRingMid->SetVectorParameterValue(TEXT("Color"), ClassDef.Color * 1.6f);
-			}
-		}
-	}
+	UpdateTeamRingTransform(Half);
+	ConfigureHeroClassRing(ClassRing, ClassRingMid, Half, RingRadiusCm, ClassDef.Color, bTeamRingUsesHoloMesh);
 	ApplyTint(KWTeam::Color(TeamId));
 	ClassEquipment = UKWClassEquipmentComponent::EquipClass(this, ClassDef.Id, KWTeam::Color(TeamId));
+	PreloadKachiMontages(this, IsGunHero());
 }
 
 void AKWHeroCharacter::InitHero(FName ClassId, uint8 InTeam, bool bInPlayerHero)
@@ -304,25 +379,8 @@ void AKWHeroCharacter::InitHero(FName ClassId, uint8 InTeam, bool bInPlayerHero)
 	GetCapsuleComponent()->SetCapsuleSize(Radius, Half);
 	SetActorLocation(Loc + FVector(0, 0, Half - 133.f));
 	SetupVisual(TEXT("/Game/KachiWars/Characters/Kachi/SKM_Kachi.SKM_Kachi"), GetHeroAnimClassPath(), HeightCm, KWTeam::Color(TeamId));
-	if (TeamRing)
-	{
-		TeamRing->SetRelativeLocation(FVector(0, 0, -Half + 3.f));
-	}
-	if (ClassRing)
-	{
-		// Class-form colour disc inside the team ring (slightly higher so it draws on top).
-		const float R = RingRadiusCm * 0.62f;
-		ClassRing->SetRelativeLocation(FVector(0, 0, -Half + 4.5f));
-		ClassRing->SetRelativeScale3D(FVector(R / 50.f, R / 50.f, 0.012f));
-		if (UMaterialInterface* RingMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/EmissiveMeshMaterial.EmissiveMeshMaterial")))
-		{
-			ClassRingMid = ClassRing->CreateDynamicMaterialInstance(0, RingMat);
-			if (ClassRingMid)
-			{
-				ClassRingMid->SetVectorParameterValue(TEXT("Color"), ClassDef.Color * 1.6f);
-			}
-		}
-	}
+	UpdateTeamRingTransform(Half);
+	ConfigureHeroClassRing(ClassRing, ClassRingMid, Half, RingRadiusCm, ClassDef.Color, bTeamRingUsesHoloMesh);
 
 	GrantAbilities();
 	Level = 1;
@@ -376,24 +434,18 @@ void AKWHeroCharacter::SwapPreviewClass(FName ClassId)
 		}
 		if (Skel->GetSkeletalMeshAsset())
 		{
-			const float MeshH = FMath::Max(1.f, Skel->GetSkeletalMeshAsset()->GetBounds().BoxExtent.Z * 2.f);
+			const FBoxSphereBounds B = Skel->GetSkeletalMeshAsset()->GetBounds();
+			const float MeshH = FMath::Max(1.f, B.BoxExtent.Z * 2.f);
+			const float MinZ = B.Origin.Z - B.BoxExtent.Z;
 			const float Scale = HeightCm / MeshH;
-			Skel->SetRelativeScale3D(FVector(Scale));
-			Skel->SetRelativeLocation(FVector(0.f, 0.f, -Half));
+			MeshRelScale = FVector(Scale);
+			MeshRelLocation = FVector(0.f, 0.f, -Half - MinZ * Scale);
+			Skel->SetRelativeScale3D(MeshRelScale);
+			SyncMeshBaseOffset();
 		}
 	}
-	if (TeamRing)
-	{
-		TeamRing->SetRelativeLocation(FVector(0.f, 0.f, -Half + 3.f));
-	}
-	if (ClassRing)
-	{
-		ClassRing->SetRelativeLocation(FVector(0.f, 0.f, -Half + 4.5f));
-		if (ClassRingMid)
-		{
-			ClassRingMid->SetVectorParameterValue(TEXT("Color"), ClassDef.Color * 1.6f);
-		}
-	}
+	UpdateTeamRingTransform(Half);
+	ConfigureHeroClassRing(ClassRing, ClassRingMid, Half, RingRadiusCm, ClassDef.Color, bTeamRingUsesHoloMesh);
 	ClassEquipment = UKWClassEquipmentComponent::EquipClass(this, ClassDef.Id, KWTeam::Color(TeamId));
 	if (HasAuthority())
 	{
@@ -674,7 +726,8 @@ bool AKWHeroCharacter::CastSlot(EKWSkillSlot Slot, FVector TargetLocation, AKWUn
 
 bool AKWHeroCharacter::TryBasicAttack(AKWUnitBase* Target)
 {
-	if (!Target || !Target->IsTargetable() || bDead || AbilityHandles.Num() == 0 || !IsBasicAttackReady() || IsBusy())
+	if (!Target || !Target->IsTargetable() || bDead || AbilityHandles.Num() == 0 || !IsBasicAttackReady() || IsBusy()
+		|| GetWorld()->GetTimeSeconds() < SkillAnimLockUntil)
 	{
 		return false;
 	}
@@ -948,7 +1001,9 @@ void AKWHeroCharacter::BeginRecall(float Seconds)
 	{
 		if (UAnimMontage* M = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Recall")))
 		{
-			PlayUnitMontage(M);
+			// Looping: moving cuts it on every machine (CancelRecall's Montage_Stop is server-local). 0.2 s grace so the
+			// braking velocity of a recall started mid-walk (and its late replication on clients) does not cut it at once.
+			PlayUnitMontage(M, 1.f, NAME_None, 0.2f);
 		}
 		RecallVfx = Events->SpawnVfxAttached(TEXT("NS_Recall_Loop"), GetRootComponent(), KWTeam::Color(TeamId), 1.f, GetUnitRadius() * 2.f);
 	}
@@ -1074,6 +1129,47 @@ void AKWHeroCharacter::ApplyRune(FName RuneId)
 	RecomputeStats();
 }
 
+bool AKWHeroCharacter::ResolveGroundedBlinkDest(const FVector& WantedCenter, FVector& OutCenter) const
+{
+	UWorld* World = GetWorld();
+	UNavigationSystemV1* Nav = World ? FNavigationSystem::GetCurrent<UNavigationSystemV1>(World) : nullptr;
+	if (!Nav)
+	{
+		return false;
+	}
+	const float Half = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const float Radius = GetCapsuleComponent()->GetScaledCapsuleRadius();
+	const FVector FromFeet = GetActorLocation() - FVector(0.f, 0.f, Half);
+	// Query at feet height with a small vertical extent: hidden blocker tops (>= 320 cm above the floor) carry their own
+	// nav islands, and a tall extent from the capsule centre used to land heroes on top of walls.
+	FNavLocation StartNav;
+	if (!Nav->ProjectPointToNavigation(FromFeet, StartNav, FVector(60.f, 60.f, 150.f)))
+	{
+		return false;
+	}
+	// Walk the connected navmesh toward the target and stop at the first edge (blocker footprint) instead of hopping across.
+	FVector WantFeet(WantedCenter.X, WantedCenter.Y, StartNav.Location.Z);
+	if (UKWCombat::ArenaBounds.bIsValid)
+	{
+		WantFeet.X = FMath::Clamp(WantFeet.X, UKWCombat::ArenaBounds.Min.X + 80.0, UKWCombat::ArenaBounds.Max.X - 80.0);
+		WantFeet.Y = FMath::Clamp(WantFeet.Y, UKWCombat::ArenaBounds.Min.Y + 80.0, UKWCombat::ArenaBounds.Max.Y - 80.0);
+	}
+	FVector EndFeet = WantFeet;
+	if (UNavigationSystemV1::NavigationRaycast(World, StartNav.Location, WantFeet, EndFeet, nullptr, GetController()))
+	{
+		// Nav edges sit AgentRadius from the blocker but the capsule is wider; back off so the hero does not overlap it.
+		const FVector Back = (StartNav.Location - EndFeet).GetSafeNormal2D();
+		EndFeet += Back * FMath::Min(Radius, static_cast<float>(FVector::Dist2D(StartNav.Location, EndFeet)));
+	}
+	FNavLocation EndNav;
+	if (!Nav->ProjectPointToNavigation(EndFeet, EndNav, FVector(60.f, 60.f, 250.f)))
+	{
+		return false;
+	}
+	OutCenter = EndNav.Location + FVector(0.f, 0.f, Half);
+	return FVector::DistSquared2D(OutCenter, GetActorLocation()) > FMath::Square(30.f);
+}
+
 bool AKWHeroCharacter::BlinkTo(const FVector& Target, float MaxDistCm)
 {
 	if (bDead || IsStunned() || bIsJumpingFromPad)
@@ -1086,22 +1182,16 @@ bool AKWHeroCharacter::BlinkTo(const FVector& Target, float MaxDistCm)
 	float Dist = Dir.Size();
 	Dir = Dist > 10.f ? Dir / Dist : GetActorForwardVector().GetSafeNormal2D();
 	Dist = FMath::Clamp(Dist, 100.f, MaxDistCm);
-	FVector Dest = From + Dir * Dist;
+	FVector Dest;
 	const float Half = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-	if (UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()))
+	if (!ResolveGroundedBlinkDest(From + Dir * Dist, Dest))
 	{
-		FNavLocation Out;
-		if (Nav->ProjectPointToNavigation(Dest, Out, FVector(300.f, 300.f, 500.f)))
-		{
-			Dest = Out.Location + FVector(0, 0, Half);
-		}
-		else
-		{
-			return false;
-		}
+		return false;
 	}
 	CancelRecall();
 	if (AController* C = GetController()) { C->StopMovement(); }
+	// Old game: a blink drops the move order but keeps chasing an attack target.
+	if (AKWHeroAIController* HC = GetHeroController()) { HC->ClearMoveOrder(); }
 	FaceLocation(Dest);
 	TeleportTo(Dest, GetActorRotation(), false, false);
 	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
@@ -1159,6 +1249,7 @@ void AKWHeroCharacter::OnStunChanged(bool bStunned)
 {
 	if (bStunned)
 	{
+		SkillAnimLockUntil = 0.0;
 		CancelRecall();
 		if (bIsScoring)
 		{
@@ -1392,6 +1483,25 @@ void AKWHeroCharacter::UpdateBuffs(float Dt)
 void AKWHeroCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	// Old game: an attack / skill clip owns the body only for a short lock; after it, moving replaces it with run / idle
+	// (all montages are full body on DefaultSlot). Runs on every machine: montages are local, the cut time came with the multicast.
+	if (MoveCancelMontage.IsValid() && GetWorld()->GetTimeSeconds() >= MoveCancelAt)
+	{
+		UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+		UAnimMontage* M = MoveCancelMontage.Get();
+		if (!Anim || !Anim->Montage_IsPlaying(M))
+		{
+			MoveCancelMontage = nullptr;
+			MoveCancelAt = 0.0;
+		}
+		else if (GetVelocity().SizeSquared2D() > FMath::Square(120.f))
+		{
+			Anim->Montage_Stop(0.12f, M);
+			MoveCancelMontage = nullptr;
+			MoveCancelAt = 0.0;
+			SkillAnimLockUntil = 0.0; // the skill clip is gone, so basic attacks may play again
+		}
+	}
 	if (!HasAuthority())
 	{
 		return;
@@ -1410,6 +1520,28 @@ void AKWHeroCharacter::Tick(float DeltaSeconds)
 	}
 	UpdateBuffs(DeltaSeconds);
 	UpdateUniteSystems(DeltaSeconds);
+	// Safety net: hidden BlockAll nav cutters (engine Cube/Cylinder from a04 blocker()) get walkable nav islands on top.
+	// A hero standing on one is dropped back to the floor below.
+	const UCharacterMovementComponent* Move = GetCharacterMovement();
+	const UStaticMeshComponent* FloorSM = (Move && !bIsJumpingFromPad && Move->IsMovingOnGround())
+		? Cast<UStaticMeshComponent>(Move->CurrentFloor.HitResult.GetComponent()) : nullptr;
+	if (FloorSM && FloorSM->GetOwner() && FloorSM->GetOwner()->IsHidden() && FloorSM->GetStaticMesh()
+		&& FloorSM->GetStaticMesh()->GetPathName().StartsWith(TEXT("/Engine/BasicShapes/")))
+	{
+		const float Half = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		const FVector Feet = GetActorLocation() - FVector(0.f, 0.f, Half);
+		// Blockers stand on the floor: query nav at the blocker's base (no trace, so overlapping neighbours are never hit).
+		const FBox B = FloorSM->Bounds.GetBox();
+		const float Reach = FMath::Max(400.f, static_cast<float>(B.GetExtent().Size2D()) + 100.f);
+		UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+		FNavLocation Ground;
+		if (Nav && Nav->ProjectPointToNavigation(FVector(Feet.X, Feet.Y, B.Min.Z), Ground, FVector(Reach, Reach, 100.f)))
+		{
+			if (AKWHeroAIController* HC = GetHeroController()) { HC->IssueStop(); }
+			TeleportTo(Ground.Location + FVector(0.f, 0.f, Half), GetActorRotation(), false, false);
+			ForceNetUpdate();
+		}
+	}
 }
 
 // =====================================================================================================================

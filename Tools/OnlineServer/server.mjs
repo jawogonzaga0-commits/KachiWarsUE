@@ -9,7 +9,7 @@
  *   3. Accounts, Profiles, Friends, Cosmetics Store & Match History (/api/auth/*, /api/profile*, /api/friends/*, /api/store*)
  *   4. Real-Time LoL Lobby WebSocket Hub (/kachiwar/ws-lobby & /ws-lobby) — Presence, Chat, Champ Select, Match Handoff
  *   5. League-of-Legends Matchmaking + Interactive Champ Select + HMAC-SHA256 Match Token Signer (/api/matchmaking/*)
- *   6. Pluggable Dedicated Server Orchestrator (none | endpoint | process | docker | agones) + Room Registry (/api/rooms*)
+ *   6. Pluggable Dedicated Server Orchestrator (none | endpoint | process | docker | agones | webhook) + Room Registry (/api/rooms*)
  *   7. Built-in RFC-6455 WebSocket-to-UDP Binary Relay (/kachiwar/udp, /udp, /kachiwar/ws-relay, /ws-relay)
  *   8. Embedded Kachi Arena 16-Hero Three.js Client & 20-Tick Authoritative Engine (/kachiwar/arena/, /arena/, /kachiwar/arena/ws, /arena/ws)
  */
@@ -121,11 +121,26 @@ const AGONES_NAMESPACE = (process.env.AGONES_NAMESPACE || 'kachiwars').trim();
 const AGONES_FLEET = (process.env.AGONES_FLEET || 'kachiwars-arena-fleet').trim();
 const AGONES_AUTH_TOKEN = (process.env.AGONES_AUTH_TOKEN || '').trim();
 
+// Webhook orchestrator: a host-side "spawner agent" starts / stops one match-host container per room over
+// signed HTTP (the lobby container has no Docker socket). The secret is never logged or sent in clear.
+const DEDICATED_WEBHOOK_URL = (process.env.DEDICATED_WEBHOOK_URL || '').trim().replace(/\/+$/, '');
+const DEDICATED_WEBHOOK_SECRET = (process.env.DEDICATED_WEBHOOK_SECRET || '').trim();
+const DEDICATED_WEBHOOK_SECRET_MIN_LEN = 32;
+const DEDICATED_WEBHOOK_TIMEOUT_MS = clampInt(process.env.DEDICATED_WEBHOOK_TIMEOUT_MS, 20_000, 1_000, 120_000);
+const DEDICATED_WEBHOOK_RECONCILE_MS = clampInt(
+  process.env.DEDICATED_WEBHOOK_RECONCILE_MS,
+  60_000,
+  1_000,
+  3_600_000
+);
+
 function resolveOrchestratorMode() {
   const raw = (process.env.ORCHESTRATOR_MODE || '').trim().toLowerCase();
   if (raw === 'process' || raw === 'spawn') return 'process';
   if (raw === 'docker') return 'docker';
   if (raw === 'agones') return 'agones';
+  // Only when set explicitly (never auto-selected from other env vars)
+  if (raw === 'webhook') return 'webhook';
   if (raw === 'endpoint') return 'endpoint';
   if (raw === 'none') return 'none';
   if (AGONES_ALLOCATOR_URL) return 'agones';
@@ -135,6 +150,32 @@ function resolveOrchestratorMode() {
 }
 
 const ORCHESTRATOR_MODE = resolveOrchestratorMode();
+
+function getWebhookConfigError() {
+  if (!DEDICATED_WEBHOOK_URL) return 'DEDICATED_WEBHOOK_URL is not set';
+  let parsed;
+  try {
+    parsed = new URL(DEDICATED_WEBHOOK_URL);
+  } catch {
+    return 'DEDICATED_WEBHOOK_URL is not a valid URL';
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return 'DEDICATED_WEBHOOK_URL must start with http:// or https://';
+  }
+  if (DEDICATED_WEBHOOK_SECRET.length < DEDICATED_WEBHOOK_SECRET_MIN_LEN) {
+    return `DEDICATED_WEBHOOK_SECRET is missing or shorter than ${DEDICATED_WEBHOOK_SECRET_MIN_LEN} characters`;
+  }
+  return '';
+}
+
+// Misconfigured webhook mode: log once, keep running, just not dedicated-capable (no crash)
+const WEBHOOK_CONFIG_ERROR = ORCHESTRATOR_MODE === 'webhook' ? getWebhookConfigError() : '';
+const WEBHOOK_READY = ORCHESTRATOR_MODE === 'webhook' && !WEBHOOK_CONFIG_ERROR;
+if (ORCHESTRATOR_MODE === 'webhook' && WEBHOOK_CONFIG_ERROR) {
+  console.error(
+    `[orchestrator:webhook] ERROR: ${WEBHOOK_CONFIG_ERROR}. Dedicated server hosting is disabled until this is fixed.`
+  );
+}
 
 // WebSocket relay & timeouts
 const WS_RELAY_TARGET_HOST_ENV = (process.env.WS_RELAY_TARGET_HOST || '').trim();
@@ -156,6 +197,13 @@ const DEDICATED_BOOT_GRACE_MS = clampInt(
   10_000,
   300_000
 );
+// Webhook mode only: release (delete room + stop its match host) a hosted room that has had no players and no
+// slot reservations for this long. Without it the match host keeps heartbeating after a match and holds its
+// slot until the agent's MAX_MATCH_MINUTES reaper. The 1 s minimum exists for tests; use minutes in production.
+// DEDICATED_IDLE_RELEASE_MS covers a room nobody has entered yet (the host may still be loading the game);
+// DEDICATED_EMPTY_CLOSE_MS covers a room that had players and is empty again (everyone left).
+const DEDICATED_IDLE_RELEASE_MS = clampInt(process.env.DEDICATED_IDLE_RELEASE_MS, 180_000, 1_000, 7_200_000);
+const DEDICATED_EMPTY_CLOSE_MS = clampInt(process.env.DEDICATED_EMPTY_CLOSE_MS, 60_000, 1_000, 7_200_000);
 const MATCHMAKING_AUTO_START_SEC = clampInt(process.env.MATCHMAKING_AUTO_START_SEC, 6, 1, 300);
 const MATCHMAKING_CHAMP_POP_MS = clampInt(process.env.MATCHMAKING_CHAMP_POP_MS, 1500, 100, 15_000);
 const CHAMP_SELECT_DURATION_MS = clampInt(process.env.CHAMP_SELECT_DURATION_MS, 30_000, 5_000, 120_000);
@@ -547,6 +595,98 @@ function verifyPasswordPbkdf2(password, storedHash) {
   } catch {
     return false;
   }
+}
+
+// ----------------------------------------------------------------------------
+// Room passwords ("Host Custom Lobby"): only the pbkdf2 hash is kept on the room (room._passwordHash).
+// Same "salt:hex" format as hashPasswordPbkdf2, but computed off the event loop (rooms re-send the
+// password on register / heartbeat, and join-token checks it).
+// ----------------------------------------------------------------------------
+const ROOM_PASSWORD_RE = /^[A-Za-z0-9_.!@-]{4,24}$/;
+const ROOM_PASSWORD_ERROR = 'Room password must be 4-24 letters, numbers or - _ . ! @';
+const ROOM_PASSWORD_FAIL_WINDOW_MS = 60_000;
+const ROOM_PASSWORD_MAX_FAILS = 5;
+// `${clientIp}|${roomId}` -> timestamps of wrong tries within the window
+const roomPasswordFailures = new Map();
+let roomPasswordFailuresSweptAt = 0;
+
+function pbkdf2HexAsync(password, salt) {
+  return new Promise((resolve, reject) => {
+    crypto.pbkdf2(String(password), salt, 100_000, 32, 'sha256', (err, key) =>
+      err ? reject(err) : resolve(key.toString('hex'))
+    );
+  });
+}
+
+async function hashRoomPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  return `${salt}:${await pbkdf2HexAsync(password, salt)}`;
+}
+
+async function verifyRoomPassword(password, storedHash) {
+  if (typeof password !== 'string' || !password) return false;
+  if (typeof storedHash !== 'string' || !storedHash.includes(':')) return false;
+  const [salt, expectedHex] = storedHash.split(':');
+  if (!salt || !expectedHex) return false;
+  try {
+    return timingSafeStringEqual(await pbkdf2HexAsync(password, salt), expectedHex);
+  } catch {
+    return false;
+  }
+}
+
+// Read the optional `password` field of a room request body.
+// present=false: key absent (keep whatever the room has); password '' = open room; ok=false = invalid.
+function readRoomPasswordField(body) {
+  if (!body || typeof body !== 'object' || !Object.prototype.hasOwnProperty.call(body, 'password')) {
+    return { present: false, ok: true, password: '' };
+  }
+  const raw = body.password;
+  if (raw === undefined || raw === null || raw === '') return { present: true, ok: true, password: '' };
+  if (typeof raw !== 'string' || !ROOM_PASSWORD_RE.test(raw)) return { present: true, ok: false, password: '' };
+  return { present: true, ok: true, password: raw };
+}
+
+// Lock for a register / heartbeat. Those routes are unauthenticated (anyone can read a roomId from the list),
+// so the lock of an EXISTING room is fixed: it can never be cleared, changed or added there. A new room
+// (lobby restarted / room pruned) takes the sent password. proved=true when the caller re-sent the current
+// password (the real host always does); only then may a register move the room's endpoint. The reply is the
+// same either way (no password-guessing oracle), and these replies never reveal a locked room's endpoint.
+async function resolveRoomPasswordForUpdate(field, existingRoom) {
+  if (!existingRoom) {
+    return { hash: field.password ? await hashRoomPassword(field.password) : null, proved: false };
+  }
+  const current =
+    typeof existingRoom._passwordHash === 'string' && existingRoom._passwordHash ? existingRoom._passwordHash : null;
+  if (!current) return { hash: null, proved: false };
+  const proved = Boolean(field.password) && (await verifyRoomPassword(field.password, current));
+  return { hash: current, proved };
+}
+
+function sweepRoomPasswordFailures(now) {
+  if (now - roomPasswordFailuresSweptAt < 10_000) return;
+  roomPasswordFailuresSweptAt = now;
+  for (const [key, list] of roomPasswordFailures) {
+    const fresh = list.filter((t) => now - t < ROOM_PASSWORD_FAIL_WINDOW_MS);
+    if (fresh.length) roomPasswordFailures.set(key, fresh);
+    else roomPasswordFailures.delete(key);
+  }
+}
+
+function roomPasswordFailureCount(key, now) {
+  sweepRoomPasswordFailures(now);
+  const list = roomPasswordFailures.get(key);
+  if (!list) return 0;
+  const fresh = list.filter((t) => now - t < ROOM_PASSWORD_FAIL_WINDOW_MS);
+  if (fresh.length) roomPasswordFailures.set(key, fresh);
+  else roomPasswordFailures.delete(key);
+  return fresh.length;
+}
+
+function recordRoomPasswordFailure(key, now) {
+  const list = roomPasswordFailures.get(key) || [];
+  list.push(now);
+  roomPasswordFailures.set(key, list);
 }
 
 function signSessionJwt(user) {
@@ -1030,6 +1170,7 @@ function getDedicatedMode() {
   if (ORCHESTRATOR_MODE === 'process' && DEDICATED_SERVER_BIN) return 'spawn';
   if (ORCHESTRATOR_MODE === 'docker' && DEDICATED_DOCKER_IMAGE) return 'docker';
   if (ORCHESTRATOR_MODE === 'agones' && AGONES_ALLOCATOR_URL) return 'agones';
+  if (WEBHOOK_READY) return 'webhook';
   if (DEFAULT_DEDICATED_ENDPOINT) return 'endpoint';
   return 'none';
 }
@@ -1038,20 +1179,29 @@ function isDedicatedCapable() {
   if (ORCHESTRATOR_MODE === 'process' && Boolean(DEDICATED_SERVER_BIN)) return true;
   if (ORCHESTRATOR_MODE === 'docker' && Boolean(DEDICATED_DOCKER_IMAGE)) return true;
   if (ORCHESTRATOR_MODE === 'agones' && Boolean(AGONES_ALLOCATOR_URL)) return true;
+  if (WEBHOOK_READY) return true;
   if (Boolean(DEFAULT_DEDICATED_ENDPOINT)) return true;
   return false;
 }
 
-function serializeRoom(room, req) {
-  const wsRelayUrl = room._relayTarget
-    ? buildWsRelayUrl(req, room._relayTarget)
-    : room.wsRelayUrl || '';
+// Public view of a room. A password-locked room hides how to reach it (connectEndpoint / wsRelayUrl are "")
+// unless reveal=true: only for the room's creator (POST /api/rooms reply), a successful
+// join-token, and players already in that room's match. room._passwordHash is never serialized.
+function serializeRoom(room, req, { reveal = false } = {}) {
+  const hasPassword = Boolean(room._passwordHash);
+  const hidden = hasPassword && !reveal;
+  const wsRelayUrl = hidden
+    ? ''
+    : room._relayTarget
+      ? buildWsRelayUrl(req, room._relayTarget)
+      : room.wsRelayUrl || '';
   return {
     roomId: room.roomId,
     roomName: room.roomName,
     hostName: room.hostName,
-    connectEndpoint: room.connectEndpoint,
+    connectEndpoint: hidden ? '' : room.connectEndpoint,
     wsRelayUrl,
+    hasPassword,
     mapName: room.mapName,
     teamSize: room.teamSize,
     killLimit: room.killLimit,
@@ -1070,7 +1220,7 @@ function serializeRoom(room, req) {
 }
 
 // ============================================================================
-// Pluggable Dedicated Server Orchestrator (none | endpoint | process | docker | agones)
+// Pluggable Dedicated Server Orchestrator (none | endpoint | process | docker | agones | webhook)
 // ============================================================================
 
 function killChildProcess(proc, roomId) {
@@ -1112,6 +1262,7 @@ function cleanupRoomResources(room, roomId) {
   if (room._spawnedPort) reservedPorts.delete(room._spawnedPort);
   if (room._proc) killChildProcess(room._proc, roomId);
   if (room._dockerContainerName) stopDockerContainer(room._dockerContainerName);
+  if (room._webhookMatchId) stopWebhookMatch(room._webhookMatchId);
 }
 
 function pruneStaleRooms() {
@@ -1129,8 +1280,31 @@ function pruneStaleRooms() {
       console.log(`[rooms] Pruning stale room ${roomId} (${room.roomName})`);
       rooms.delete(roomId);
       cleanupRoomResources(room, roomId);
+      continue;
+    }
+
+    if (WEBHOOK_READY && room._webhookMatchId && isWebhookRoomIdle(room, now)) {
+      console.log(
+        `[orchestrator:webhook] Releasing idle room ${roomId} match=${room._webhookMatchId} (no players for ${Math.round((now - room._lastOccupiedAt) / 1000)} s)`
+      );
+      rooms.delete(roomId);
+      cleanupRoomResources(room, roomId);
     }
   }
+}
+
+// Webhook rooms: playerCount 0 and no live slot reservations for DEDICATED_EMPTY_CLOSE_MS once a player has been
+// in the room, else DEDICATED_IDLE_RELEASE_MS (the caller has already skipped rooms still in their boot grace).
+// Occupied rooms refresh _lastOccupiedAt here as well.
+function isWebhookRoomIdle(room, now) {
+  if (!Number.isFinite(room._lastOccupiedAt)) room._lastOccupiedAt = now;
+  if ((Number(room.playerCount) || 0) > 0) room._hadPlayers = true;
+  if ((Number(room.playerCount) || 0) > 0 || roomReservedSlots(room) > 0) {
+    room._lastOccupiedAt = now;
+    return false;
+  }
+  const limit = room._hadPlayers ? DEDICATED_EMPTY_CLOSE_MS : DEDICATED_IDLE_RELEASE_MS;
+  return now - room._lastOccupiedAt > limit;
 }
 
 function probeUdpPortFree(port) {
@@ -1173,6 +1347,7 @@ function spawnDedicatedServerProcess({
   fillBots,
   connectEndpoint,
   requireAuthToken = false,
+  roomPassword = '',
 }) {
   const mapPath = resolveUeMapPath(mapName);
   const safeRoomName = sanitizeCliToken(roomName, 48) || roomId;
@@ -1194,6 +1369,8 @@ function spawnDedicatedServerProcess({
     `-KWMatchId=${safeMatchId}`,
     `-KWAuthSecret=${KW_AUTH_SECRET}`,
     ...(requireAuthToken ? ['-KWRequireAuthToken=1'] : []),
+    // Validated by ROOM_PASSWORD_RE (no spaces / quotes). Never logged: the spawn log below prints no args.
+    ...(roomPassword ? [`-KWRoomPass=${roomPassword}`] : []),
     `-KWRoomId=${roomId}`,
     `-KWRoomName=${safeRoomName}`,
     `-KWPublicEndpoint=${connectEndpoint}`,
@@ -1201,7 +1378,7 @@ function spawnDedicatedServerProcess({
   ];
 
   console.log(
-    `[orchestrator:process] Spawning room=${roomId} match=${safeMatchId} port=${port}: ${DEDICATED_SERVER_BIN}`
+    `[orchestrator:process] Spawning room=${roomId} match=${safeMatchId} port=${port}${roomPassword ? ' (password-locked)' : ''}: ${DEDICATED_SERVER_BIN}`
   );
 
   const isWinBatch = process.platform === 'win32' && /\.(bat|cmd)$/i.test(DEDICATED_SERVER_BIN);
@@ -1262,6 +1439,7 @@ function spawnDedicatedDockerContainer({
   killLimit,
   fillBots,
   requireAuthToken = false,
+  roomPassword = '',
 }) {
   return new Promise((resolve) => {
     const safeMatchId = sanitizeRoomId(matchId || roomId) || generateMatchId();
@@ -1288,6 +1466,9 @@ function spawnDedicatedDockerContainer({
       '-e',
       `KW_AUTH_SECRET=${KW_AUTH_SECRET}`,
       ...(requireAuthToken ? ['-e', 'KW_EXTRA_ARGS=-KWRequireAuthToken=1'] : []),
+      // The container entrypoint turns KW_ROOM_PASS into -KWRoomPass. Passed as "-e KW_ROOM_PASS" (value taken
+      // from the docker CLI's own env below) so the plaintext never shows up on a command line or in a log.
+      ...(roomPassword ? ['-e', 'KW_ROOM_PASS'] : []),
       '-e',
       `KW_ONLINE_API=${internalApiUrl}`,
       '-e',
@@ -1300,7 +1481,7 @@ function spawnDedicatedDockerContainer({
     ];
 
     console.log(
-      `[orchestrator:docker] Launching ${containerName} (port=${port}, image=${DEDICATED_DOCKER_IMAGE})`
+      `[orchestrator:docker] Launching ${containerName} (port=${port}, image=${DEDICATED_DOCKER_IMAGE}${roomPassword ? ', password-locked' : ''})`
     );
 
     let stdout = '';
@@ -1308,6 +1489,7 @@ function spawnDedicatedDockerContainer({
     const child = spawn('docker', dockerArgs, {
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
+      ...(roomPassword ? { env: { ...process.env, KW_ROOM_PASS: roomPassword } } : {}),
     });
 
     child.stdout.on('data', (chunk) => {
@@ -1403,6 +1585,271 @@ async function allocateAgonesGameServer({ matchId, mapName }) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Webhook orchestrator client (spawner agent on the host, signed HTTP)
+// Every request except GET /healthz carries X-KW-Timestamp (unix seconds) and
+// X-KW-Signature = hex HMAC-SHA256(secret, `${timestamp}.${METHOD}.${pathWithQuery}.${rawBody}`)
+// (METHOD upper-case, path as sent incl. any URL base path, rawBody "" for GET / DELETE).
+// Never log: the secret, signatures, or the roomPass in the POST body.
+// ---------------------------------------------------------------------------
+
+const WEBHOOK_UNREACHABLE_ERROR = 'Match host service is not reachable. Try again shortly.';
+const WEBHOOK_BUSY_ERROR = 'All match hosts are busy. Try again in a few minutes.';
+// Match ids with a POST /v1/matches in flight (the reconcile loop must not treat them as orphans)
+const webhookPendingMatchIds = new Set();
+// DELETEs still running (shutdown waits for them, bounded by its exit timer)
+const webhookPendingDeletes = new Set();
+// Orphan match id -> first time the reconcile loop saw it without a room (fallback age when startedAt is unusable)
+const webhookOrphanFirstSeen = new Map();
+
+function describeFetchError(err) {
+  if (!err) return 'unknown error';
+  if (err.name === 'AbortError' || err.name === 'TimeoutError') return `timeout after ${DEDICATED_WEBHOOK_TIMEOUT_MS} ms`;
+  const code = err.cause && (err.cause.code || err.cause.name);
+  return sanitizeSingleLine(String(code || err.message || err.name || 'network error'), 120);
+}
+
+async function callDedicatedWebhook(method, apiPath, bodyObj) {
+  const rawBody = bodyObj === undefined ? '' : JSON.stringify(bodyObj);
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const verb = String(method).toUpperCase();
+  // Sign the path exactly as it goes on the wire (incl. any base path of DEDICATED_WEBHOOK_URL), so the agent
+  // can bind the signature to method + path and a captured GET cannot be replayed as a DELETE.
+  let target;
+  try {
+    target = new URL(`${DEDICATED_WEBHOOK_URL}${apiPath}`);
+  } catch {
+    return { reachable: false, status: 0, data: null, error: 'invalid webhook URL' };
+  }
+  const pathWithQuery = `${target.pathname}${target.search}`;
+  const signature = crypto
+    .createHmac('sha256', DEDICATED_WEBHOOK_SECRET)
+    .update(`${timestamp}.${verb}.${pathWithQuery}.${rawBody}`)
+    .digest('hex');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), DEDICATED_WEBHOOK_TIMEOUT_MS);
+  timer.unref();
+  try {
+    const headers = {
+      'X-KW-Timestamp': timestamp,
+      'X-KW-Signature': signature,
+      Accept: 'application/json',
+    };
+    if (rawBody) headers['Content-Type'] = 'application/json';
+    const resp = await fetch(target, {
+      method: verb,
+      headers,
+      body: rawBody || undefined,
+      signal: controller.signal,
+    });
+    const text = await resp.text();
+    let data = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = null;
+    }
+    return { reachable: true, status: resp.status, data };
+  } catch (err) {
+    return { reachable: false, status: 0, data: null, error: describeFetchError(err) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function webhookReplyError(data) {
+  return data && typeof data.error === 'string' ? sanitizeSingleLine(data.error, 200) : '';
+}
+
+async function startWebhookMatch({
+  matchId,
+  roomId,
+  roomName,
+  mapName,
+  teamSize,
+  killLimit,
+  fillBots,
+  requireAuthToken = false,
+  roomPassword = '',
+}) {
+  // The match / auth secret is NOT sent (the agent has its own copy); roomPass only travels in this body.
+  const payload = {
+    matchId,
+    roomId,
+    roomName,
+    mapPath: resolveUeMapPath(mapName),
+    teamSize,
+    killLimit,
+    fillBots: Boolean(fillBots),
+    requireAuthToken: Boolean(requireAuthToken),
+    roomPass: roomPassword || '',
+  };
+  console.log(
+    `[orchestrator:webhook] Requesting match host room=${roomId} match=${matchId}${roomPassword ? ' (password-locked)' : ''}`
+  );
+  webhookPendingMatchIds.add(matchId);
+  let res;
+  try {
+    res = await callDedicatedWebhook('POST', '/v1/matches', payload);
+  } finally {
+    webhookPendingMatchIds.delete(matchId);
+  }
+
+  if (!res.reachable) {
+    console.error(`[orchestrator:webhook] Match host service unreachable for match=${matchId} (${res.error})`);
+    // A timed-out POST may still be queued / running on the agent: cancel it (idempotent, runs after the start
+    // in the agent's lock) so no unowned match host boots and self-registers as a room nobody created.
+    stopWebhookMatch(matchId);
+    return { ok: false, statusCode: 503, error: WEBHOOK_UNREACHABLE_ERROR };
+  }
+  const data = res.data;
+  if (res.status >= 500 && res.status !== 503) stopWebhookMatch(matchId); // e.g. docker run timed out but went on
+  if (res.status === 503) {
+    const error = webhookReplyError(data) || WEBHOOK_BUSY_ERROR;
+    console.warn(`[orchestrator:webhook] No free match host for match=${matchId}: ${error}`);
+    return { ok: false, statusCode: 503, error };
+  }
+  if ((res.status !== 201 && res.status !== 200) || !data || data.ok !== true) {
+    const error = webhookReplyError(data) || `Match host service error (HTTP ${res.status}).`;
+    console.error(`[orchestrator:webhook] Start failed for match=${matchId}: HTTP ${res.status} ${error}`);
+    return { ok: false, statusCode: 503, error };
+  }
+
+  const relayHost = typeof data.relayHost === 'string' ? data.relayHost.trim() : '';
+  const relayPort = Number(data.relayPort);
+  if (
+    !relayHost ||
+    relayHost.length > 253 ||
+    !/^[A-Za-z0-9.-]+$/.test(relayHost) ||
+    !Number.isInteger(relayPort) ||
+    relayPort < 1 ||
+    relayPort > 65535
+  ) {
+    console.error(`[orchestrator:webhook] Start reply for match=${matchId} has no valid relayHost / relayPort`);
+    const agentMatchId = sanitizeRoomId(data.matchId) || matchId;
+    stopWebhookMatch(agentMatchId);
+    return { ok: false, statusCode: 503, error: 'Match host service sent an invalid reply. Try again shortly.' };
+  }
+  const parsedPublic = parseHostPort(typeof data.publicEndpoint === 'string' ? data.publicEndpoint : '', relayPort);
+  const relayTarget = `${relayHost}:${relayPort}`;
+  const connectEndpoint = parsedPublic ? `${parsedPublic.host}:${parsedPublic.port}` : relayTarget;
+  const containerName = sanitizeSingleLine(typeof data.containerName === 'string' ? data.containerName : '', 128);
+
+  // Allow the WS-to-UDP relay to reach this match host (same as Agones allocations)
+  ALLOWED_RELAY_HOSTS.add(relayHost.toLowerCase());
+  ALLOWED_RELAY_PORTS.add(relayPort);
+
+  console.log(
+    `[orchestrator:webhook] Match host started match=${matchId} container=${containerName || '?'} relay=${relayTarget}`
+  );
+  return {
+    ok: true,
+    matchId: sanitizeRoomId(data.matchId) || matchId,
+    containerName,
+    relayTarget,
+    connectEndpoint,
+  };
+}
+
+// Fire-and-forget DELETE (idempotent on the agent). Errors are logged briefly, never thrown.
+function stopWebhookMatch(matchId) {
+  const safeMatchId = sanitizeRoomId(matchId);
+  if (!safeMatchId || !WEBHOOK_READY) return null;
+  console.log(`[orchestrator:webhook] Stopping match host match=${safeMatchId}`);
+  const p = callDedicatedWebhook('DELETE', `/v1/matches/${encodeURIComponent(safeMatchId)}`)
+    .then((res) => {
+      if (!res.reachable) {
+        console.warn(`[orchestrator:webhook] Stop match=${safeMatchId} failed (${res.error}); the reconcile loop retries`);
+      } else if (res.status < 200 || res.status >= 300) {
+        console.warn(`[orchestrator:webhook] Stop match=${safeMatchId} answered HTTP ${res.status}`);
+      }
+    })
+    .catch(() => {})
+    .finally(() => webhookPendingDeletes.delete(p));
+  webhookPendingDeletes.add(p);
+  return p;
+}
+
+function parseWebhookStartedAt(raw) {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+    return raw < 1e12 ? raw * 1000 : raw; // unix seconds or ms
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    if (/^\d+(\.\d+)?$/.test(raw.trim())) return parseWebhookStartedAt(Number(raw.trim()));
+    const t = Date.parse(raw);
+    if (Number.isFinite(t)) return t;
+  }
+  return null;
+}
+
+// Stops match hosts the agent runs that no live room uses (orphans after a lobby restart / failed DELETE)
+let webhookReconcileRunning = false;
+async function reconcileWebhookMatches() {
+  if (!WEBHOOK_READY || webhookReconcileRunning) return;
+  webhookReconcileRunning = true;
+  try {
+    const res = await callDedicatedWebhook('GET', '/v1/matches');
+    if (!res.reachable) {
+      console.warn(`[orchestrator:webhook] Reconcile: match host service unreachable (${res.error})`);
+      return;
+    }
+    if (res.status !== 200 || !res.data || !Array.isArray(res.data.matches)) {
+      console.warn(`[orchestrator:webhook] Reconcile: unexpected reply HTTP ${res.status}`);
+      return;
+    }
+    pruneStaleRooms();
+    const live = new Set(webhookPendingMatchIds);
+    const roomsByMatch = new Map();
+    for (const room of rooms.values()) {
+      for (const id of [room._webhookMatchId, room.matchId, room.roomId]) {
+        if (!id) continue;
+        live.add(id);
+        if (!roomsByMatch.has(id)) roomsByMatch.set(id, room);
+      }
+    }
+    const now = Date.now();
+    const seen = new Set();
+    for (const m of res.data.matches) {
+      const matchId = sanitizeRoomId(m && m.matchId);
+      if (!matchId) continue;
+      seen.add(matchId);
+      if (live.has(matchId)) {
+        webhookOrphanFirstSeen.delete(matchId);
+        // A dedi that re-registered after a lobby restart: adopt it so its room's cleanup stops the host
+        const room = roomsByMatch.get(matchId);
+        if (room && room.isDedicated && !room._webhookMatchId) {
+          room._webhookMatchId = matchId;
+          room._lastOccupiedAt = now; // the idle-release clock starts at adoption
+          // After a lobby restart the in-memory relay allowlist no longer has this host, so the heartbeat-created
+          // room got no relay target. Restore it, only for the container name the agent itself reports.
+          const host = typeof m.containerName === 'string' ? m.containerName.trim().toLowerCase() : '';
+          const ep = parseHostPort(room.connectEndpoint, 0);
+          if (!room._relayTarget && host && /^[a-z0-9.-]{1,253}$/.test(host) && ep && ep.port > 0 && ep.host.toLowerCase() === host) {
+            ALLOWED_RELAY_HOSTS.add(host);
+            ALLOWED_RELAY_PORTS.add(ep.port);
+            room._relayTarget = `${host}:${ep.port}`;
+          }
+        }
+        continue;
+      }
+      if (!webhookOrphanFirstSeen.has(matchId)) webhookOrphanFirstSeen.set(matchId, now);
+      const startedAt = parseWebhookStartedAt(m.startedAt);
+      const ageMs = now - (startedAt !== null ? startedAt : webhookOrphanFirstSeen.get(matchId));
+      if (ageMs < DEDICATED_BOOT_GRACE_MS) continue;
+      console.log(`[orchestrator:webhook] Reconcile: stopping orphan match host match=${matchId}`);
+      webhookOrphanFirstSeen.delete(matchId);
+      stopWebhookMatch(matchId);
+    }
+    for (const id of Array.from(webhookOrphanFirstSeen.keys())) {
+      if (!seen.has(id)) webhookOrphanFirstSeen.delete(id);
+    }
+  } catch (err) {
+    console.warn(`[orchestrator:webhook] Reconcile failed: ${describeFetchError(err)}`);
+  } finally {
+    webhookReconcileRunning = false;
+  }
+}
+
 async function createDedicatedRoom({
   req,
   matchId,
@@ -1416,8 +1863,12 @@ async function createDedicatedRoom({
   hostClassId,
   protocolVersion,
   requireAuthToken = false,
+  // Host Custom Lobby password: plaintext only travels to the spawned server; the room keeps the hash.
+  roomPassword = '',
+  passwordHash = null,
 }) {
   const now = Date.now();
+  const lockHash = roomPassword && passwordHash ? passwordHash : null;
   const safeHostName = sanitizeSingleLine(hostName || 'Dedicated Server', 32) || 'Dedicated Server';
   const safeRoomName =
     sanitizeSingleLine(roomName || `${safeHostName}'s Arena`, 48) || `${safeHostName}'s Arena`;
@@ -1460,6 +1911,7 @@ async function createDedicatedRoom({
         fillBots: safeFillBots,
         connectEndpoint,
         requireAuthToken,
+        roomPassword: lockHash ? roomPassword : '',
       });
     } catch (err) {
       reservedPorts.delete(port);
@@ -1495,6 +1947,7 @@ async function createDedicatedRoom({
       _spawnedPort: port,
       _bootGraceUntil: now + DEDICATED_BOOT_GRACE_MS,
       _relayTarget: relayTarget,
+      _passwordHash: lockHash,
     };
     rooms.set(roomId, room);
     return { ok: true, room };
@@ -1526,6 +1979,7 @@ async function createDedicatedRoom({
       killLimit: safeKillLimit,
       fillBots: safeFillBots,
       requireAuthToken,
+      roomPassword: lockHash ? roomPassword : '',
     });
     if (!launch.ok) {
       reservedPorts.delete(port);
@@ -1557,6 +2011,7 @@ async function createDedicatedRoom({
       _spawnedPort: port,
       _bootGraceUntil: now + DEDICATED_BOOT_GRACE_MS,
       _relayTarget: relayTarget,
+      _passwordHash: lockHash,
     };
     rooms.set(roomId, room);
     return { ok: true, room };
@@ -1564,6 +2019,9 @@ async function createDedicatedRoom({
 
   // Mode 3: ORCHESTRATOR_MODE === 'agones' (Kubernetes Agones GameServerAllocation)
   if (ORCHESTRATOR_MODE === 'agones' && AGONES_ALLOCATOR_URL) {
+    // Room password: an Agones allocation picks an already-running fleet server and only carries labels /
+    // annotations (readable cluster-wide), so the plaintext is NOT sent there. Locked Agones rooms are gated
+    // by the lobby only (hidden endpoint + join-token check); in-game -KWRoomPass needs a fleet-side hook.
     const alloc = await allocateAgonesGameServer({
       matchId: effectiveMatchId,
       mapName: safeMapName,
@@ -1601,6 +2059,63 @@ async function createDedicatedRoom({
       _spawnedPort: null,
       _bootGraceUntil: now + DEDICATED_BOOT_GRACE_MS,
       _relayTarget: relayTarget,
+      _passwordHash: lockHash,
+    };
+    rooms.set(roomId, room);
+    return { ok: true, room };
+  }
+
+  // Mode 3b: ORCHESTRATOR_MODE === 'webhook' (spawner agent on the host starts one match-host container)
+  if (WEBHOOK_READY) {
+    // roomId = matchId: the match host gets KW_MATCH_ID (its entrypoint uses KW_ROOM_ID or else KW_MATCH_ID as
+    // -KWRoomId), so its self-registration (/api/rooms/register + heartbeats) lands on this pre-created room.
+    const roomId = rooms.has(effectiveMatchId) ? generateRoomId() : effectiveMatchId;
+    const launch = await startWebhookMatch({
+      matchId: effectiveMatchId,
+      roomId,
+      roomName: safeRoomName,
+      mapName: safeMapName,
+      teamSize: safeTeamSize,
+      killLimit: safeKillLimit,
+      fillBots: safeFillBots,
+      requireAuthToken,
+      roomPassword: lockHash ? roomPassword : '',
+    });
+    if (!launch.ok) {
+      return { ok: false, statusCode: launch.statusCode || 503, error: launch.error };
+    }
+
+    const relayTarget = launch.relayTarget;
+    const wsRelayUrl = buildWsRelayUrl(req, relayTarget);
+    const room = {
+      roomId,
+      matchId: effectiveMatchId,
+      orchestrator: 'webhook',
+      roomName: safeRoomName,
+      hostName: safeHostName,
+      connectEndpoint: launch.connectEndpoint,
+      wsRelayUrl,
+      mapName: safeMapName,
+      teamSize: safeTeamSize,
+      killLimit: safeKillLimit,
+      playerCount: 0,
+      maxPlayers: safeMaxPlayers,
+      phase: 'LOBBY',
+      hostClassId: safeHostClassId,
+      protocolVersion: safeProtocol,
+      isDedicated: true,
+      fillBots: safeFillBots,
+      requireAuthToken: Boolean(requireAuthToken),
+      updatedAt: Date.now(),
+      _proc: null,
+      _dockerContainerName: null,
+      _webhookMatchId: launch.matchId,
+      _webhookContainerName: launch.containerName,
+      _spawnedPort: null,
+      _bootGraceUntil: Date.now() + DEDICATED_BOOT_GRACE_MS,
+      _lastOccupiedAt: Date.now(), // idle-release clock (see isWebhookRoomIdle)
+      _relayTarget: relayTarget,
+      _passwordHash: lockHash,
     };
     rooms.set(roomId, room);
     return { ok: true, room };
@@ -1608,6 +2123,15 @@ async function createDedicatedRoom({
 
   // Mode 4: Pre-running Default Dedicated Endpoint (ORCHESTRATOR_MODE = 'none' | 'endpoint')
   if (DEFAULT_DEDICATED_ENDPOINT) {
+    // The single shared server never receives -KWRoomPass and its room is never released, so a lock here would
+    // stick to the shared server for every later host. Refuse password rooms in this mode instead.
+    if (lockHash) {
+      return {
+        ok: false,
+        statusCode: 400,
+        error: 'Password rooms are not available on this server yet. Host without a password.',
+      };
+    }
     let existingRoom = null;
     for (const r of rooms.values()) {
       if (r.isDedicated && r.connectEndpoint === DEFAULT_DEDICATED_ENDPOINT) {
@@ -1615,6 +2139,17 @@ async function createDedicatedRoom({
         break;
       }
     }
+    // The single shared server is someone's password-locked custom lobby: never reuse it for another
+    // room / matchmaking (that would hand its endpoint out or drop the lock).
+    if (existingRoom && existingRoom._passwordHash) {
+      return {
+        ok: false,
+        statusCode: 409,
+        error: 'The dedicated server is in use by a password-protected room.',
+      };
+    }
+    // Room password: this server is already running, so the plaintext cannot be passed to it (no -KWRoomPass);
+    // a locked room here is gated by the lobby only (hidden endpoint + join-token check).
 
     const roomId = existingRoom ? existingRoom.roomId : generateRoomId();
     const relayTarget = computeRelayTargetForEndpoint(DEFAULT_DEDICATED_ENDPOINT, false);
@@ -1645,6 +2180,7 @@ async function createDedicatedRoom({
       _spawnedPort: null,
       _bootGraceUntil: 0,
       _relayTarget: relayTarget,
+      _passwordHash: lockHash,
       _reservations: existingRoom ? existingRoom._reservations : undefined,
     };
     rooms.set(roomId, room);
@@ -1780,6 +2316,7 @@ function reserveRoomSlot(room, playerId) {
   if (!room || !playerId) return;
   if (!room._reservations) room._reservations = new Map();
   room._reservations.set(playerId, Date.now() + ROOM_RESERVATION_TTL_MS);
+  room._lastOccupiedAt = Date.now(); // a player is on the way: restart the webhook idle-release clock
 }
 
 function releaseRoomReservations(room, count) {
@@ -1797,6 +2334,8 @@ function getEntryProtocolVersion(entry) {
 // Rooms owned by an active champ-select match are token-gated for that match's players only.
 function roomAcceptsQueueEntry(room, { protocolVersion = PROTOCOL_VERSION, requireDedicated = false } = {}) {
   if (!room) return false;
+  // Password-locked custom lobbies are join-by-password only: never auto-picked by matchmaking / quickplay.
+  if (room._passwordHash) return false;
   if (Number(room.protocolVersion) !== Number(protocolVersion)) return false;
   if (requireDedicated && (!room.isDedicated || !room._relayTarget)) return false;
   if (room.matchId && activeMatches.has(room.matchId)) return false;
@@ -2076,7 +2615,8 @@ function buildReconnectHandoff({ rec, me, room }, req) {
     playerId: me.playerId,
     playerName: me.playerName,
     relayHost: getEffectiveRelayHost(req),
-    wsRelayUrl: serializeRoom(room, req).wsRelayUrl,
+    // The player is already in this room's match, so the endpoint is not hidden from them
+    wsRelayUrl: serializeRoom(room, req, { reveal: true }).wsRelayUrl,
     dedicatedAvailable: Boolean(room.isDedicated),
     practiceFallback: false,
     teamSize: rec.teamSize,
@@ -2365,7 +2905,7 @@ async function finalizeChampSelectMatch(session, req) {
       if (alloc.ok && alloc.room) {
         allocatedRoom = alloc.room;
         connectEndpoint = alloc.room.connectEndpoint;
-        wsRelayUrl = serializeRoom(alloc.room, effectiveReq).wsRelayUrl;
+        wsRelayUrl = serializeRoom(alloc.room, effectiveReq, { reveal: true }).wsRelayUrl;
         dedicatedAvailable = true;
       } else {
         console.warn(
@@ -2839,6 +3379,14 @@ const pruneInterval = setInterval(() => {
 }, 2_000);
 pruneInterval.unref();
 
+// Webhook mode: stop match hosts no live room uses (every 60 s by default)
+const webhookReconcileInterval = WEBHOOK_READY
+  ? setInterval(() => {
+      reconcileWebhookMatches().catch(() => {});
+    }, DEDICATED_WEBHOOK_RECONCILE_MS)
+  : null;
+if (webhookReconcileInterval) webhookReconcileInterval.unref();
+
 // ============================================================================
 // HTTP Helpers
 // ============================================================================
@@ -2953,6 +3501,7 @@ async function handleApiRequest(req, res, urlObj) {
       dedicatedCapable: isDedicatedCapable(),
       dedicatedMode: getDedicatedMode(),
       orchestratorMode: ORCHESTRATOR_MODE,
+      ...(ORCHESTRATOR_MODE === 'webhook' ? { orchestratorConfigError: WEBHOOK_CONFIG_ERROR || null } : {}),
       lobbyReady: isLobbyReady(),
       wasmReady: isWasmReady(),
       arenaAvailable: isArenaAvailable(),
@@ -3916,6 +4465,13 @@ async function handleApiRequest(req, res, urlObj) {
       return;
     }
 
+    // Host Custom Lobby password (plaintext stays in this handler only, for the dedicated spawn call)
+    const passwordField = readRoomPasswordField(body);
+    if (!passwordField.ok) {
+      sendJson(res, 400, { ok: false, error: ROOM_PASSWORD_ERROR });
+      return;
+    }
+
     pruneStaleRooms();
     pruneMatchmaking();
 
@@ -3933,6 +4489,8 @@ async function handleApiRequest(req, res, urlObj) {
     const now = Date.now();
 
     if (isDedicatedCapable()) {
+      const roomPassword = passwordField.password;
+      const passwordHash = roomPassword ? await hashRoomPassword(roomPassword) : null;
       const alloc = await createDedicatedRoom({
         req,
         roomName,
@@ -3944,6 +4502,8 @@ async function handleApiRequest(req, res, urlObj) {
         fillBots,
         hostClassId,
         protocolVersion,
+        roomPassword,
+        passwordHash,
       });
       if (!alloc.ok) {
         sendJson(res, alloc.statusCode || 503, { ok: false, error: alloc.error });
@@ -3953,19 +4513,27 @@ async function handleApiRequest(req, res, urlObj) {
       const room = alloc.room;
       matchQueuedPlayersToRoom(room, hostPlayerId);
 
+      // Reply to the room's own creator: full endpoint even when locked
+      const hostView = serializeRoom(room, req, { reveal: true });
       sendJson(res, 201, {
         ok: true,
         mode: 'dedicated',
         roomId: room.roomId,
         connectEndpoint: room.connectEndpoint,
-        wsRelayUrl: serializeRoom(room, req).wsRelayUrl,
-        room: serializeRoom(room, req),
+        wsRelayUrl: hostView.wsRelayUrl,
+        room: hostView,
       });
       return;
     }
 
     // Listen Host / Custom Registry Fallback
     const roomId = sanitizeRoomId(body.roomId) || generateRoomId();
+    const passwordHash = passwordField.password ? await hashRoomPassword(passwordField.password) : null;
+    // Never overwrite a password-locked room through create (same answer with or without its password)
+    if (rooms.get(roomId) && rooms.get(roomId)._passwordHash) {
+      sendJson(res, 409, { ok: false, error: 'This room id is already in use.', roomId });
+      return;
+    }
     const clientPort = clampInt(body.port, DEDICATED_PORT_MIN, 1, 65535);
     const parsedClientEndpoint = parseHostPort(body.connectEndpoint, clientPort);
     const connectEndpoint = parsedClientEndpoint
@@ -3998,6 +4566,7 @@ async function handleApiRequest(req, res, urlObj) {
       _spawnedPort: null,
       _bootGraceUntil: 0,
       _relayTarget: relayTarget,
+      _passwordHash: passwordHash,
     };
     rooms.set(roomId, room);
     matchQueuedPlayersToRoom(room, hostPlayerId);
@@ -4008,7 +4577,7 @@ async function handleApiRequest(req, res, urlObj) {
       roomId,
       connectEndpoint,
       wsRelayUrl,
-      room: serializeRoom(room, req),
+      room: serializeRoom(room, req, { reveal: true }),
     });
     return;
   }
@@ -4022,16 +4591,35 @@ async function handleApiRequest(req, res, urlObj) {
       return;
     }
 
+    const passwordField = readRoomPasswordField(body);
+    if (!passwordField.ok) {
+      sendJson(res, 400, { ok: false, error: ROOM_PASSWORD_ERROR });
+      return;
+    }
+
     pruneStaleRooms();
 
     const roomId = sanitizeRoomId(body.roomId) || generateRoomId();
+    // An existing room keeps its lock (see resolveRoomPasswordForUpdate); a new room takes the sent password
+    const existingBefore = rooms.get(roomId);
+    const passwordUpdate = await resolveRoomPasswordForUpdate(passwordField, existingBefore);
+    const passwordHash = passwordUpdate.hash;
     const existing = rooms.get(roomId);
+    if (existing !== existingBefore) {
+      sendJson(res, 409, { ok: false, error: 'The room changed. Try again.', roomId });
+      return;
+    }
+    // A locked room's endpoint only moves when the caller re-sent its password (stops redirecting its players)
+    const keepLockedEndpoint = Boolean(existing && existing._passwordHash && !passwordUpdate.proved);
+    // A webhook match host registering into its pre-created room: the agent's relay / public endpoint is
+    // authoritative (the server inside the container does not know its host-side address)
+    const keepEndpoint = keepLockedEndpoint || Boolean(existing && existing._webhookMatchId);
     const now = Date.now();
     const teamSize = clampInt(body.teamSize, existing ? existing.teamSize : 4, 1, 5);
     const killLimit = clampInt(body.killLimit, existing ? existing.killLimit : 50, 5, 500);
     const maxPlayers = clampInt(body.maxPlayers, teamSize * 2, 2, 10);
     const serverPort = clampInt(body.port, DEDICATED_PORT_MIN, 1, 65535);
-    const parsedEndpoint = parseHostPort(body.connectEndpoint, serverPort);
+    const parsedEndpoint = keepEndpoint ? null : parseHostPort(body.connectEndpoint, serverPort);
     const connectEndpoint = parsedEndpoint
       ? `${parsedEndpoint.host}:${parsedEndpoint.port}`
       : existing
@@ -4042,8 +4630,10 @@ async function handleApiRequest(req, res, urlObj) {
     const isLocalHost =
       normalizeRemoteIp(req) === '127.0.0.1' ||
       (parsedEndpoint && parsedEndpoint.host.toLowerCase() === getEffectivePublicHost(req).toLowerCase());
-    const relayTarget = computeRelayTargetForEndpoint(connectEndpoint, isDedicated && isLocalHost);
-    const wsRelayUrl = buildWsRelayUrl(req, relayTarget);
+    const relayTarget = keepEndpoint
+      ? existing._relayTarget
+      : computeRelayTargetForEndpoint(connectEndpoint, isDedicated && isLocalHost);
+    const wsRelayUrl = keepEndpoint ? existing.wsRelayUrl : buildWsRelayUrl(req, relayTarget);
 
     const room = {
       roomId,
@@ -4074,23 +4664,34 @@ async function handleApiRequest(req, res, urlObj) {
       updatedAt: now,
       _proc: existing ? existing._proc : null,
       _dockerContainerName: existing ? existing._dockerContainerName : null,
+      _webhookMatchId: existing ? existing._webhookMatchId || null : null,
+      _webhookContainerName: existing ? existing._webhookContainerName || '' : '',
       _spawnedPort: existing ? existing._spawnedPort : null,
       _bootGraceUntil: 0,
       _relayTarget: relayTarget,
       // Keep matchmaking slot reservations across re-registration; arrived players release theirs
       _reservations: existing ? existing._reservations : undefined,
+      _lastOccupiedAt: existing && Number.isFinite(existing._lastOccupiedAt) ? existing._lastOccupiedAt : now,
+      _hadPlayers: existing ? Boolean(existing._hadPlayers) : false,
+      _passwordHash: passwordHash,
     };
+    if (room.playerCount > 0) {
+      room._lastOccupiedAt = now;
+      room._hadPlayers = true;
+    }
     if (existing) releaseRoomReservations(room, room.playerCount - (Number(existing.playerCount) || 0));
 
     rooms.set(roomId, room);
     pruneMatchmaking();
     matchQueuedPlayersToRoom(room);
+    // Unauthenticated route: a locked room's endpoint / relay stay blank here too (the host already knows them)
+    const registerView = serializeRoom(room, req);
     sendJson(res, 200, {
       ok: true,
       roomId,
-      connectEndpoint,
-      wsRelayUrl,
-      room: serializeRoom(room, req),
+      connectEndpoint: registerView.connectEndpoint,
+      wsRelayUrl: registerView.wsRelayUrl,
+      room: registerView,
     });
     return;
   }
@@ -4110,6 +4711,16 @@ async function handleApiRequest(req, res, urlObj) {
       sendJson(res, err.statusCode || 400, { ok: false, error: err.message });
       return;
     }
+
+    // Room password: only a heartbeat that re-creates a missing room (lobby restarted) sets the lock; an existing
+    // room keeps its own lock (unauthenticated route, see resolveRoomPasswordForUpdate)
+    const passwordField = readRoomPasswordField(body);
+    if (!passwordField.ok) {
+      sendJson(res, 400, { ok: false, error: ROOM_PASSWORD_ERROR });
+      return;
+    }
+    const passwordHash =
+      !rooms.get(roomId) && passwordField.password ? await hashRoomPassword(passwordField.password) : null;
 
     // Reconnect bookkeeping: note matches that went live / hosts that fell back to their lobby (one beat behind)
     sweepReconnectRecords();
@@ -4154,7 +4765,9 @@ async function handleApiRequest(req, res, urlObj) {
           _dockerContainerName: null,
           _spawnedPort: null,
           _bootGraceUntil: 0,
+          _lastOccupiedAt: now,
           _relayTarget: relayTarget,
+          _passwordHash: passwordHash,
         };
         rooms.set(roomId, room);
       } else {
@@ -4196,6 +4809,10 @@ async function handleApiRequest(req, res, urlObj) {
       }
       room._bootGraceUntil = 0;
       room.updatedAt = now;
+      if ((Number(room.playerCount) || 0) > 0) {
+        room._lastOccupiedAt = now;
+        room._hadPlayers = true;
+      }
     }
 
     pruneMatchmaking();
@@ -4205,6 +4822,7 @@ async function handleApiRequest(req, res, urlObj) {
       ok: true,
       roomId,
       updatedAt: room.updatedAt,
+      // Unauthenticated route: a locked room's endpoint / relay stay blank (the host already knows them)
       room: serializeRoom(room, req),
     });
     return;
@@ -4246,6 +4864,36 @@ async function handleApiRequest(req, res, urlObj) {
     if (!playerId) {
       sendJson(res, 400, { ok: false, error: 'playerId is required' });
       return;
+    }
+
+    // Password-locked room: check BEFORE any slot is reserved or token signed
+    let roomPass = '';
+    if (room._passwordHash) {
+      const failKey = `${normalizeRemoteIp(req)}|${room.roomId}`;
+      const nowMs = Date.now();
+      if (roomPasswordFailureCount(failKey, nowMs) >= ROOM_PASSWORD_MAX_FAILS) {
+        sendJson(res, 429, {
+          ok: false,
+          error: 'Too many wrong tries. Wait a minute and try again.',
+          code: 'ROOM_PASSWORD_RATE',
+        });
+        return;
+      }
+      const given = typeof body.password === 'string' ? body.password : '';
+      const lockHash = room._passwordHash;
+      if (!given || !(await verifyRoomPassword(given, lockHash))) {
+        // An empty try (client did not know the room is locked) does not count toward the limit
+        if (given) recordRoomPasswordFailure(failKey, nowMs);
+        sendJson(res, 403, { ok: false, error: 'Wrong room password.', code: 'ROOM_PASSWORD' });
+        return;
+      }
+      // The room may have been removed / re-locked while the hash was being checked
+      const current = rooms.get(roomId);
+      if (current !== room || room._passwordHash !== lockHash) {
+        sendJson(res, 409, { ok: false, error: 'The room changed. Refresh and try again.', roomId });
+        return;
+      }
+      roomPass = given;
     }
 
     const spectator = Boolean(body.spectator);
@@ -4296,7 +4944,8 @@ async function handleApiRequest(req, res, urlObj) {
       });
     }
 
-    const serialized = serializeRoom(room, req);
+    // Open room, or the caller just proved the password: full endpoint / relay
+    const serialized = serializeRoom(room, req, { reveal: true });
     sendJson(res, 200, {
       ok: true,
       matchId: signMatchId,
@@ -4314,6 +4963,9 @@ async function handleApiRequest(req, res, urlObj) {
       fillBots: room.fillBots,
       dedicatedAvailable: Boolean(room.isDedicated),
       spectator,
+      hasPassword: Boolean(room._passwordHash),
+      // Echo of the password this caller sent, so the client can forward it to the game (-KWRoomPass)
+      roomPass,
     });
     return;
   }
@@ -5607,6 +6259,12 @@ server.listen(PORT, HOST, () => {
   console.log(` Root Health API  : http://127.0.0.1:${PORT}/api/health`);
   console.log(` Legacy Wasm URL  : http://127.0.0.1:${PORT}/play/ (wasmReady=${isWasmReady()})`);
   console.log(` Orchestrator     : ${ORCHESTRATOR_MODE} (dedicatedCapable=${isDedicatedCapable()}, ports ${DEDICATED_PORT_MIN}-${DEDICATED_PORT_MAX})`);
+  if (WEBHOOK_READY) {
+    // Origin only (no path / credentials); the secret is never printed
+    console.log(` Webhook Agent    : ${new URL(DEDICATED_WEBHOOK_URL).origin} (timeout ${DEDICATED_WEBHOOK_TIMEOUT_MS} ms, reconcile every ${DEDICATED_WEBHOOK_RECONCILE_MS} ms, idle release after ${DEDICATED_IDLE_RELEASE_MS} ms, empty close after ${DEDICATED_EMPTY_CLOSE_MS} ms)`);
+  } else if (ORCHESTRATOR_MODE === 'webhook') {
+    console.log(` Webhook Agent    : NOT CONFIGURED (${WEBHOOK_CONFIG_ERROR})`);
+  }
   console.log(` Data Store       : ${STORE_FILE_PATH}`);
   console.log(` Lobby Dist Dir   : ${getEffectiveLobbyDistDir()}`);
   console.log(` Wasm Dist Dir    : ${WASM_DIST_DIR}`);
@@ -5628,6 +6286,7 @@ server.listen(PORT, HOST, () => {
 function shutdown(signal) {
   console.log(`\n[server] Received ${signal}, shutting down cleanly...`);
   clearInterval(pruneInterval);
+  if (webhookReconcileInterval) clearInterval(webhookReconcileInterval);
 
   shutdownArenaBridge();
 
@@ -5655,7 +6314,8 @@ function shutdown(signal) {
   saveStoreToDisk();
 
   server.close(() => {
-    process.exit(0);
+    // Let webhook DELETEs started above finish (the 3 s timer below still bounds the exit)
+    Promise.allSettled(Array.from(webhookPendingDeletes)).then(() => process.exit(0));
   });
   setTimeout(() => process.exit(0), 3000).unref();
 }

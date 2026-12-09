@@ -210,6 +210,10 @@ protected:
 	FString ActiveMatchReportId;
 	FString OnlineAuthSecret;
 	bool bRequireAuthToken = false;
+	/** Dedicated server room password (-KWRoomPass=<pw>, read once in InitGame). Never logged. */
+	FString RequiredRoomPassCmdLine;
+	/** Password PreLogin requires: dedicated -KWRoomPass, else the listen host's HOST CUSTOM LOBBY password (empty = open). */
+	FString GetRequiredRoomPassword() const;
 	FString OnlineRoomName;
 	FString OnlinePublicEndpoint;
 	TMap<FString, FKWVerifiedPlayerInfo> VerifiedPlayersByPlayerId;

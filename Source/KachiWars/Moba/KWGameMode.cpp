@@ -38,6 +38,7 @@
 #include "HAL/PlatformMisc.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/App.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/CommandLine.h"
 #include "Misc/DateTime.h"
 #include "Misc/Guid.h"
@@ -121,6 +122,22 @@ void FKWArenaMarkers::GetPrefixed(const FString& Prefix, TArray<FVector>& Out) c
 
 namespace
 {
+	/** Case-sensitive room password compare that does not stop at the first differing character. */
+	bool RoomPasswordsMatch(const FString& Supplied, const FString& Required)
+	{
+		const int32 LenS = Supplied.Len();
+		const int32 LenR = Required.Len();
+		uint32 Diff = static_cast<uint32>(LenS ^ LenR);
+		const int32 MaxLen = FMath::Max(LenS, LenR);
+		for (int32 I = 0; I < MaxLen; ++I)
+		{
+			const uint32 CS = I < LenS ? static_cast<uint32>(Supplied[I]) : 0u;
+			const uint32 CR = I < LenR ? static_cast<uint32>(Required[I]) : 0u;
+			Diff |= (CS ^ CR);
+		}
+		return Diff == 0u && LenR > 0;
+	}
+
 	bool ReadOption(const FString& Options, const TCHAR* Key, FString& Out)
 	{
 		// URL option ?Key=Value or command line -Key=Value / -Key
@@ -182,6 +199,27 @@ namespace
 bool AKWGameMode::IsAuthoritativeDedicatedMode() const
 {
 	return IsRunningDedicatedServer() || FParse::Param(FCommandLine::Get(), TEXT("KWDedicatedServer")) || bDedicatedLobbyOption;
+}
+
+FString AKWGameMode::GetRequiredRoomPassword() const
+{
+	// Dedicated server: -KWRoomPass=<pw> (read once in InitGame)
+	if (!RequiredRoomPassCmdLine.IsEmpty())
+	{
+		return RequiredRoomPassCmdLine;
+	}
+	// Listen host: the HOST CUSTOM LOBBY password kept by the online subsystem while hosting
+	if (GetNetMode() == NM_ListenServer)
+	{
+		if (const UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this))
+		{
+			if (Online->IsHostingListenRoom())
+			{
+				return Online->GetHostedRoomPassword();
+			}
+		}
+	}
+	return FString();
 }
 
 FString AKWGameMode::GetMapPathForIndex(int32 MapIndex)
@@ -272,6 +310,16 @@ void AKWGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 		const FString Low = V.TrimStartAndEnd().ToLower();
 		bRequireAuthToken = (Low != TEXT("0") && Low != TEXT("false") && Low != TEXT("off") && Low != TEXT("no"));
 	}
+	// Password-locked Host Custom Lobby (dedicated server): -KWRoomPass=<pw> from the command line only (never the
+	// map URL, never logged). PreLogin rejects joins whose ?KWRoomPass= does not match.
+	RequiredRoomPassCmdLine.Reset();
+	{
+		FString CliRoomPass;
+		if (FParse::Value(FCommandLine::Get(), TEXT("KWRoomPass="), CliRoomPass))
+		{
+			RequiredRoomPassCmdLine = CliRoomPass.TrimStartAndEnd();
+		}
+	}
 	if (ReadOption(Options, TEXT("KWRoomName"), V) && !V.TrimStartAndEnd().IsEmpty())
 	{
 		OnlineRoomName = V.TrimStartAndEnd();
@@ -332,6 +380,44 @@ void AKWGameMode::PreLogin(const FString& Options, const FString& Address, const
 	{
 		return;
 	}
+
+	// Password-locked rooms: dedicated -KWRoomPass, or the listen host's HOST CUSTOM LOBBY password.
+	// Remote joins always carry a remote Address; the listen host's own local player never goes through here.
+	const FString RequiredRoomPass = GetRequiredRoomPassword();
+	bool bRoomPassNeedsToken = false;
+	if (!RequiredRoomPass.IsEmpty() && !Address.IsEmpty())
+	{
+		// Read the URL option directly (ReadOption would fall back to this server's own command line)
+		const FString SuppliedRoomPass = UGameplayStatics::ParseOption(Options, TEXT("KWRoomPass")).TrimStartAndEnd();
+		if (!RoomPasswordsMatch(SuppliedRoomPass, RequiredRoomPass))
+		{
+			// A signed KWToken for this match also proves the right to join: the lobby only signs one after its room
+			// password check (join-token) or for a player already in this room's match (RECONNECT after a client
+			// restart no longer knows the pass). It is verified below; any failure there is the password error.
+			// Only on a server pinned to one -KWMatchId: a reusable host would also accept tokens of other matches.
+			bool bHasMatchToken = false;
+			if (IsAuthoritativeDedicatedMode() && !OnlineAuthSecret.IsEmpty() && !OnlineMatchId.IsEmpty()
+				&& !UGameplayStatics::ParseOption(Options, TEXT("KWToken")).TrimStartAndEnd().IsEmpty())
+			{
+				bHasMatchToken = true;
+			}
+			if (!bHasMatchToken)
+			{
+				ErrorMessage = TEXT("Wrong room password.");
+				UE_LOG(LogKachiWars, Warning, TEXT("KWAuth: rejected connection from %s (room password %s)"),
+					*Address, SuppliedRoomPass.IsEmpty() ? TEXT("missing") : TEXT("mismatch"));
+				return;
+			}
+			bRoomPassNeedsToken = true;
+		}
+	}
+	ON_SCOPE_EXIT
+	{
+		if (bRoomPassNeedsToken && !ErrorMessage.IsEmpty())
+		{
+			ErrorMessage = TEXT("Wrong room password.");
+		}
+	};
 
 	if (!IsAuthoritativeDedicatedMode() || OnlineAuthSecret.IsEmpty())
 	{

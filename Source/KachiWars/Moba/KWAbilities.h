@@ -41,8 +41,10 @@ protected:
 	/** Damage frame. */
 	virtual void OnHit(AKWHeroCharacter* Hero) {}
 
-	/** Play AM_Kachi_<MontageName> (section optional) or the fallback mannequin sequence; arms the Hit trigger. */
-	void PlayAction(AKWHeroCharacter* Hero, FName MontageName, FName Section, const TCHAR* FallbackSequence, float Rate);
+	/** Play AM_Kachi_<MontageName> (section optional) or the fallback mannequin sequence; arms the Hit trigger.
+	 *  MoveLock >= 0: moving cuts the montage after max(MoveLock, hit time + MoveLockAfterHit) s (old game clip lock); < 0 = never. */
+	void PlayAction(AKWHeroCharacter* Hero, FName MontageName, FName Section, const TCHAR* FallbackSequence, float Rate,
+		float MoveLock = -1.f, float MoveLockAfterHit = 0.f);
 	void FinishAfter(float Seconds);
 	void FinishNow();
 	void TriggerHit();
@@ -65,7 +67,7 @@ protected:
 	bool bHitDone = false;
 };
 
-/** Basic attack: melee alternates punch/kick (kick x1.08), ranged classes fire a pooled bolt. Damage = ATK x U(0.95,1.05). */
+/** Basic attack: melee combo jab/cross/kick (A3 kick x1.08), ranged classes fire a pooled bolt. Damage = ATK x U(0.95,1.05). */
 UCLASS()
 class KACHIWARS_API UKWAbility_BasicAttack : public UKWGameplayAbility
 {

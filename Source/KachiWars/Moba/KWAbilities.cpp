@@ -6,6 +6,7 @@
 #include "KWEventsSubsystem.h"
 #include "KWGameState.h"
 #include "KWGameplayTags.h"
+#include "KWHeroAIController.h"
 #include "KWHeroCharacter.h"
 #include "KWProjectile.h"
 #include "AbilitySystemComponent.h"
@@ -14,6 +15,7 @@
 #include "Animation/AnimNotifies/AnimNotify.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "NavigationSystem.h"
 #include "TimerManager.h"
 #include "Engine/World.h"
@@ -26,6 +28,30 @@ namespace
 	const TCHAR* AnimAttack3 = TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_03.MM_Attack_03");
 	const TCHAR* AnimCharged = TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_ChargedAttack.MM_ChargedAttack");
 	const TCHAR* AnimDash = TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jump/MM_Dash.MM_Dash");
+
+	/** Time (relative to Section start) of the first "Hit"/"Release" notify in Section, < 0 if none. Lets the hit land on time
+	 *  where the mesh does not tick (dedicated server / off-screen: OnlyTickPoseWhenRendered) and the notify never fires. */
+	float FindHitNotifyTime(const UAnimMontage* M, FName Section)
+	{
+		float SecStart = 0.f;
+		float SecEnd = M->GetPlayLength();
+		const int32 SecIdx = Section.IsNone() ? 0 : M->GetSectionIndex(Section);
+		if (SecIdx != INDEX_NONE && M->CompositeSections.IsValidIndex(SecIdx))
+		{
+			M->GetSectionStartAndEndTime(SecIdx, SecStart, SecEnd);
+		}
+		float Best = -1.f;
+		for (const FAnimNotifyEvent& N : M->Notifies)
+		{
+			const FString Name = N.Notify ? N.Notify->GetNotifyName() : N.NotifyName.ToString();
+			const float T = N.GetTriggerTime();
+			if ((Name == TEXT("Hit") || Name == TEXT("Release")) && T >= SecStart && T < SecEnd && (Best < 0.f || T - SecStart < Best))
+			{
+				Best = T - SecStart;
+			}
+		}
+		return Best;
+	}
 }
 
 // =====================================================================================================================
@@ -133,12 +159,21 @@ const TCHAR* UKWGameplayAbility::FallbackForArchetype(FName Archetype)
 	return AnimAttack3;
 }
 
-void UKWGameplayAbility::PlayAction(AKWHeroCharacter* Hero, FName MontageName, FName Section, const TCHAR* FallbackSequence, float Rate)
+void UKWGameplayAbility::PlayAction(AKWHeroCharacter* Hero, FName MontageName, FName Section, const TCHAR* FallbackSequence, float Rate,
+	float MoveLock, float MoveLockAfterHit)
 {
 	UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(Hero);
 	UAnimMontage* M = Events ? Events->GetMontage(KachiMontages, MontageName) : nullptr;
 	float Delay = FallbackHitDelay;
-	if (M && Hero->PlayUnitMontage(M, Rate, Section))
+	float MontageDelay = 0.f;
+	if (M)
+	{
+		const float HitT = FindHitNotifyTime(M, Section);
+		MontageDelay = (HitT >= 0.f ? HitT : SafetyHitDelay) / FMath::Max(0.2f, Rate);
+	}
+	// Never cut before the hit (or a dash started on it) has played out.
+	const float MoveCancelAfter = MoveLock >= 0.f ? FMath::Max(MoveLock, MontageDelay + MoveLockAfterHit) : -1.f;
+	if (M && Hero->PlayUnitMontage(M, Rate, Section, MoveCancelAfter))
 	{
 		ActiveMontage = M;
 		if (UAnimInstance* Anim = Hero->GetMesh()->GetAnimInstance())
@@ -146,7 +181,7 @@ void UKWGameplayAbility::PlayAction(AKWHeroCharacter* Hero, FName MontageName, F
 			Anim->OnPlayMontageNotifyBegin.AddUniqueDynamic(this, &UKWGameplayAbility::HandleMontageNotify);
 			BoundAnim = Anim;
 		}
-		Delay = SafetyHitDelay / FMath::Max(0.2f, Rate);
+		Delay = MontageDelay;
 	}
 	else if (FallbackSequence)
 	{
@@ -225,12 +260,15 @@ bool UKWAbility_BasicAttack::BeginAction(AKWHeroCharacter* Hero)
 	const bool bGun = Hero->IsGunHero();
 	const bool bRanged = Hero->GetAttackRangeCm() >= 600.f;
 	const int32 Combo = Hero->BasicComboIndex++;
-	bKick = !bRanged && (Combo % 2 == 1);
+	bKick = !bRanged && (Combo % 3 == 2); // A3 = roundhouse kick
 	static const FName Sections[] = { TEXT("A1"), TEXT("A2"), TEXT("A3") };
 	FallbackHitDelay = FMath::Clamp((bGun ? 0.11f : 0.25f) / Rate, 0.08f, 0.25f);
 	SafetyHitDelay = 0.6f;
+	// Old game clip lock: min(0.42, 0.34 / (1 + attack-speed bonus)); 1 + bonus = AttackCD / interval (RecomputeStats).
+	const float AsMul = Hero->GetClassDef().AttackCD / FMath::Max(0.2f, Interval);
+	const float MoveLock = FMath::Min(0.42f, 0.34f / FMath::Max(0.1f, AsMul));
 	PlayAction(Hero, bGun ? TEXT("AM_Kachi_GunAttack") : TEXT("AM_Kachi_BasicAttack"), Sections[Combo % 3],
-		bKick ? AnimAttack2 : AnimAttack1, Rate * (bGun ? 1.15f : 1.25f));
+		bKick ? AnimAttack2 : AnimAttack1, Rate * (bGun ? 1.15f : 1.25f), MoveLock);
 	return true;
 }
 
@@ -308,6 +346,13 @@ bool UKWAbility_Skill::BeginAction(AKWHeroCharacter* Hero)
 {
 	Def = Hero->GetSkillDef(Slot);
 	CastRank = FMath::Max(1, Hero->GetSkillRank(Slot));
+	// Root the caster for the wind-up: path following keeps running while busy (UpdateOrder is skipped) and
+	// bOrientRotationToMovement would turn the hero away from the target mid-montage. Bots resume their order after the
+	// cast; player heroes stand still (old game: resuming the old walk turned the hero round right after the cast).
+	if (AController* C = Hero->GetController()) { C->StopMovement(); }
+	if (AKWHeroAIController* HC = Hero->GetHeroController()) { HC->StopAfterSkillCast(); }
+	Hero->ClearDirectMove();
+	Hero->GetCharacterMovement()->StopMovementImmediately();
 	CastOrigin = Hero->GetActorLocation();
 	FVector Target = Hero->PendingTargetLocation;
 	if (AKWUnitBase* U = Hero->PendingTargetUnit.Get())
@@ -376,7 +421,18 @@ bool UKWAbility_Skill::BeginAction(AKWHeroCharacter* Hero)
 	{
 		FallbackHitDelay = Def.Shape == EKWSkillShape::SkyStrike ? 0.3f : 0.25f;
 	}
-	PlayAction(Hero, MontageToPlay, NAME_None, FallbackForArchetype(Def.AnimArchetype), MontageRate);
+	// Old game clip lock: 0.56 s (Q/W/E/D), 0.88 s (R/F); a dash started on the hit plays out first.
+	const float MoveLock = (Slot == EKWSkillSlot::R || Slot == EKWSkillSlot::F) ? 0.88f : 0.56f;
+	float DashAfterHit = 0.f;
+	if (Def.Shape == EKWSkillShape::DashCorridor) DashAfterHit = 0.16f;
+	else if (Def.Shape == EKWSkillShape::GroundCircle && Def.DashDist > 0.f) DashAfterHit = 0.18f;
+	else if (Def.Shape == EKWSkillShape::SkyStrike) DashAfterHit = 0.36f;
+	PlayAction(Hero, MontageToPlay, NAME_None, FallbackForArchetype(Def.AnimArchetype), MontageRate, MoveLock, DashAfterHit);
+	if (const UAnimMontage* M = ActiveMontage.Get())
+	{
+		Hero->SkillAnimLockUntil = Hero->GetWorld()->GetTimeSeconds()
+			+ FMath::Max(0.f, M->GetPlayLength() - M->GetDefaultBlendOutTime()) / FMath::Max(0.2f, MontageRate);
+	}
 	return true;
 }
 
@@ -610,21 +666,20 @@ bool UKWAbility_FlashStep::BeginAction(AKWHeroCharacter* Hero)
 {
 	const FVector From = Hero->GetActorLocation();
 	FVector Dir = (Hero->PendingTargetLocation - From) * FVector(1, 1, 0);
-	float Dist = Dir.Size();
-	Dir = Dist > 10.f ? Dir / Dist : Hero->GetActorForwardVector().GetSafeNormal2D();
-	Dist = Dist > 10.f ? FMath::Min(Dist, KW_M(6.2f)) : KW_M(6.2f);
-	FVector Dest = From + Dir * Dist;
-	if (UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(Hero->GetWorld()))
+	const float CursorDist = Dir.Size();
+	Dir = CursorDist > 10.f ? Dir / CursorDist : Hero->GetActorForwardVector().GetSafeNormal2D();
+	// Old game: always the full 6.2 m in the cursor direction (walls / blockers still stop it in ResolveGroundedBlinkDest).
+	FVector Dest;
+	if (!Hero->ResolveGroundedBlinkDest(From + Dir * KW_M(6.2f), Dest))
 	{
-		FNavLocation Out;
-		if (Nav->ProjectPointToNavigation(Dest, Out, FVector(200.f, 200.f, 400.f)))
-		{
-			Dest = Out.Location + FVector(0, 0, Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-		}
+		Hero->StartCooldown(Slot, 0.f);   // CommitAbility already started the cooldown; refund it when nothing happens
+		return false;   // never teleport to an unchecked point (inside a wall or onto a hidden blocker top)
 	}
-	Dest.Z = FMath::Max(Dest.Z, From.Z - 50.f);
 	Hero->CancelRecall();
+	Hero->SkillAnimLockUntil = 0.0;
 	if (AController* C = Hero->GetController()) { C->StopMovement(); }
+	// Old game: Flash Step drops the move order but keeps chasing an attack target.
+	if (AKWHeroAIController* HC = Hero->GetHeroController()) { HC->ClearMoveOrder(); }
 	Hero->FaceLocation(Dest);
 	Hero->TeleportTo(Dest, Hero->GetActorRotation(), false, false);
 	Hero->SetIFrames(0.20f);
@@ -672,6 +727,12 @@ UKWAbility_Guard::UKWAbility_Guard()
 bool UKWAbility_Guard::BeginAction(AKWHeroCharacter* Hero)
 {
 	Hero->BeginGuard();
+	Hero->SkillAnimLockUntil = 0.0;
+	// Old game: guarding stops the walk and drops the move order (an attack order is kept).
+	if (AKWHeroAIController* HC = Hero->GetHeroController()) { HC->ClearMoveOrder(); }
+	if (AController* C = Hero->GetController()) { C->StopMovement(); }
+	Hero->ClearDirectMove();
+	Hero->GetCharacterMovement()->StopMovementImmediately();
 	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(Hero))
 	{
 		if (UAnimMontage* M = Events->GetMontage(KachiMontages, TEXT("AM_Kachi_Parry")))

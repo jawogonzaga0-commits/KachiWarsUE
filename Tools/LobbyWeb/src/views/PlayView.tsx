@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Bot,
   Compass,
@@ -6,6 +6,7 @@ import {
   DoorOpen,
   Eye,
   Flame,
+  Lock,
   Play,
   Radio,
   RefreshCw,
@@ -32,6 +33,7 @@ import type {
   ArenaPickMode,
   ArenaStatus,
   CustomRoom,
+  CustomRoomJoinResult,
   MatchConfig,
   PlayEngineMode,
   ServerHealth,
@@ -60,7 +62,7 @@ interface PlayViewProps {
   rooms: CustomRoom[];
   roomsLoading: boolean;
   onRefreshRooms: () => void;
-  onJoinRoom: (room: CustomRoom, spectator: boolean) => void;
+  onJoinRoom: (room: CustomRoom, spectator: boolean, password?: string) => Promise<CustomRoomJoinResult>;
   onOpenChampions: () => void;
   health: ServerHealth | null;
 }
@@ -70,6 +72,139 @@ function formatTimer(sec: number): string {
   const s = sec % 60;
   return `${m}:${s < 10 ? '0' : ''}${s}`;
 }
+
+const ROOM_PASSWORD_MAX_LENGTH = 24;
+
+interface RoomPasswordDialogProps {
+  room: CustomRoom;
+  spectator: boolean;
+  onSubmit: (password: string) => Promise<CustomRoomJoinResult>;
+  onClose: () => void;
+}
+
+/** Asks for a locked room's password. The password only lives in this component's state. */
+const RoomPasswordDialog: React.FC<RoomPasswordDialogProps> = ({ room, spectator, onSubmit, onClose }) => {
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    inputRef.current?.focus();
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      // Esc cancels, but not while a join request is in flight (it may still launch the game).
+      if (ev.key === 'Escape' && !busy) {
+        ev.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose, busy]);
+
+  const handleSubmit = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    if (busy || !password) return;
+    setBusy(true);
+    setError(null);
+    let result: CustomRoomJoinResult;
+    try {
+      result = await onSubmit(password);
+    } catch {
+      result = { ok: false, error: 'Could not join the room. Try again.' };
+    }
+    if (!mountedRef.current) return;
+    setBusy(false);
+    if (result.ok) {
+      setPassword('');
+      onClose();
+      return;
+    }
+    setError(result.error || 'Could not join the room. Try again.');
+    if (result.code === 'ROOM_PASSWORD') {
+      setPassword('');
+    }
+    window.setTimeout(() => inputRef.current?.focus(), 0);
+  };
+
+  return (
+    <div
+      className="kw-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="kw-room-pass-title"
+      onMouseDown={(ev) => {
+        if (ev.target === ev.currentTarget && !busy) onClose();
+      }}
+    >
+      <div className="kw-ready-modal" style={{ maxWidth: 380, padding: '24px 22px', textAlign: 'left' }}>
+        <h2
+          id="kw-room-pass-title"
+          className="kw-section-title"
+          style={{ margin: '0 0 6px', display: 'flex', alignItems: 'center', gap: 8 }}
+        >
+          <Lock size={16} color="var(--gold)" /> Password Required
+        </h2>
+        <div
+          style={{
+            fontSize: 12.5,
+            color: 'var(--text-secondary)',
+            marginBottom: 14,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {spectator ? 'Watch' : 'Join'} <strong style={{ color: '#fff' }}>{room.roomName}</strong>
+        </div>
+
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {error && (
+            <div className="kw-error-banner" role="alert">
+              {error}
+            </div>
+          )}
+          <div className="kw-field">
+            <label htmlFor="kw-room-password">Room Password</label>
+            <input
+              id="kw-room-password"
+              ref={inputRef}
+              className="kw-input"
+              type="password"
+              autoComplete="off"
+              placeholder="Enter room password"
+              maxLength={ROOM_PASSWORD_MAX_LENGTH}
+              value={password}
+              onChange={(e) => setPassword(e.target.value.slice(0, ROOM_PASSWORD_MAX_LENGTH))}
+              disabled={busy}
+            />
+          </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              type="submit"
+              className="kw-btn kw-btn-primary kw-btn-sm"
+              style={{ flex: 1 }}
+              disabled={busy || !password}
+            >
+              {spectator ? <Eye size={12} /> : <Swords size={12} />} {busy ? 'Joining...' : 'Join'}
+            </button>
+            <button type="button" className="kw-btn kw-btn-sm" onClick={onClose} disabled={busy}>
+              <X size={12} /> Cancel
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
 
 const TEAM_SIZES = [1, 2, 3, 4, 5];
 const KILL_LIMITS = [15, 30, 50, 100];
@@ -107,6 +242,17 @@ export const PlayView: React.FC<PlayViewProps> = ({
   health,
 }) => {
   const [arenaConfig, setArenaConfig] = useState<ArenaConfig>(DEFAULT_ARENA_CONFIG);
+  // Locked room waiting for its password (null = dialog closed).
+  const [passwordPrompt, setPasswordPrompt] = useState<{ room: CustomRoom; spectator: boolean } | null>(null);
+  const closePasswordPrompt = useCallback(() => setPasswordPrompt(null), []);
+
+  const handleRoomClick = (room: CustomRoom, spectator: boolean) => {
+    if (room.hasPassword) {
+      setPasswordPrompt({ room, spectator });
+      return;
+    }
+    void onJoinRoom(room, spectator);
+  };
   const arenaPanelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -257,9 +403,16 @@ export const PlayView: React.FC<PlayViewProps> = ({
                 <div style={{ fontWeight: 700, fontSize: 13.5, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {room.roomName}
                 </div>
-                <span className="kw-tag agi">
-                  {room.players}/{room.maxPlayers}
-                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                  {room.hasPassword && (
+                    <span className="kw-tag arena-gold" title="This room needs a password">
+                      <Lock size={10} /> Password
+                    </span>
+                  )}
+                  <span className="kw-tag agi">
+                    {room.players}/{room.maxPlayers}
+                  </span>
+                </div>
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--text-secondary)' }}>
@@ -277,14 +430,14 @@ export const PlayView: React.FC<PlayViewProps> = ({
                   type="button"
                   className="kw-btn kw-btn-primary kw-btn-sm"
                   style={{ flex: 1 }}
-                  onClick={() => onJoinRoom(room, false)}
+                  onClick={() => handleRoomClick(room, false)}
                 >
-                  <Swords size={12} /> Join
+                  {room.hasPassword ? <Lock size={12} /> : <Swords size={12} />} Join
                 </button>
                 <button
                   type="button"
                   className="kw-btn kw-btn-sm"
-                  onClick={() => onJoinRoom(room, true)}
+                  onClick={() => handleRoomClick(room, true)}
                 >
                   <Eye size={12} /> Watch
                 </button>
@@ -794,6 +947,16 @@ export const PlayView: React.FC<PlayViewProps> = ({
           )}
         </div>
       </div>
+
+      {passwordPrompt && (
+        <RoomPasswordDialog
+          key={`${passwordPrompt.room.roomId}_${passwordPrompt.spectator ? 'watch' : 'join'}`}
+          room={passwordPrompt.room}
+          spectator={passwordPrompt.spectator}
+          onSubmit={(password) => onJoinRoom(passwordPrompt.room, passwordPrompt.spectator, password)}
+          onClose={closePasswordPrompt}
+        />
+      )}
     </div>
   );
 };

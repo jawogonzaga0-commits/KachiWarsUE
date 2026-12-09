@@ -77,6 +77,7 @@ KW_ONLINE_API="${KW_ONLINE_API:-}"
 KW_ROOM_ID="${KW_ROOM_ID:-}"
 KW_MATCH_ID="${KW_MATCH_ID:-}"
 KW_AUTH_SECRET="${KW_AUTH_SECRET:-}"
+KW_ROOM_PASS="${KW_ROOM_PASS:-}"
 KW_REQUIRE_AUTH_TOKEN="${KW_REQUIRE_AUTH_TOKEN:-}"
 KW_PUBLIC_ENDPOINT="${KW_PUBLIC_ENDPOINT:-}"
 KW_TEAM_SIZE="${KW_TEAM_SIZE:-4}"
@@ -184,6 +185,11 @@ fi
 
 if [[ -n "${KW_AUTH_SECRET}" ]]; then
   ARGS+=("-KWAuthSecret=${KW_AUTH_SECRET}")
+fi
+
+# Password-locked Host Custom Lobby rooms: PreLogin rejects joins without a matching ?KWRoomPass=
+if [[ -n "${KW_ROOM_PASS}" ]]; then
+  ARGS+=("-KWRoomPass=${KW_ROOM_PASS}")
 fi
 
 # PreLogin HMAC token gate: auto-enabled whenever KW_AUTH_SECRET is provided at runtime.

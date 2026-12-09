@@ -497,12 +497,22 @@ void AKWHUD::Tick(float DeltaSeconds)
 			if (MenuModeTab != 2 || Online->bIsConnecting)
 			{
 				bOnlineServerFocused = false;
+				bOnlineHostPassFocused = false;
+			}
+			if (MenuModeTab != 2 && bRoomPassPromptOpen)
+			{
+				CloseRoomPassPrompt();
 			}
 		}
 		else
 		{
 			bOnlineMenuNotified = false;
 			bOnlineServerFocused = false;
+			bOnlineHostPassFocused = false;
+			if (bRoomPassPromptOpen)
+			{
+				CloseRoomPassPrompt();
+			}
 		}
 	}
 	const AKWGameState* GS = GetKWGameState();
@@ -609,6 +619,11 @@ void AKWHUD::Tick(float DeltaSeconds)
 				bHeroSearchFocused = false;
 				bLanIpFocused = false;
 				bOnlineServerFocused = false;
+				bOnlineHostPassFocused = false;
+				if (bRoomPassPromptOpen)
+				{
+					CloseRoomPassPrompt();
+				}
 			}
 			else if (IsMatchChatOpen() && bEsc)
 			{
@@ -1444,20 +1459,59 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 		{
 			UKWLanSubsystem* Lan = UKWLanSubsystem::Get(this);
 			UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this);
+			// Locked-room password prompt is modal over the ONLINE tab
+			if (MenuModeTab == 2 && bRoomPassPromptOpen)
+			{
+				if (RoomPassJoinRect.GetSize().X > 1.f && RoomPassJoinRect.IsInside(P))
+				{
+					SubmitRoomPassPrompt();
+				}
+				else if (RoomPassCancelRect.GetSize().X > 1.f && RoomPassCancelRect.IsInside(P))
+				{
+					if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+					CloseRoomPassPrompt();
+				}
+				else if (RoomPassShowRect.GetSize().X > 1.f && RoomPassShowRect.IsInside(P))
+				{
+					bRoomPassPromptVisible = !bRoomPassPromptVisible;
+				}
+				else if (RoomPassPanelRect.GetSize().X > 1.f && !RoomPassPanelRect.IsInside(P) && !(Online && Online->IsRoomJoinPending()))
+				{
+					CloseRoomPassPrompt();
+				}
+				return true;
+			}
 			if (MenuModeTab == 1 && MenuLanIpRect.IsInside(P))
 			{
 				bLanIpFocused = true;
 				bOnlineServerFocused = false;
+				bOnlineHostPassFocused = false;
 				return true;
 			}
 			if (MenuModeTab == 2 && MenuOnlineServerRect.GetSize().X > 1.f && MenuOnlineServerRect.IsInside(P))
 			{
 				bOnlineServerFocused = true;
 				bLanIpFocused = false;
+				bOnlineHostPassFocused = false;
+				return true;
+			}
+			if (MenuModeTab == 2 && MenuOnlineHostPassRect.GetSize().X > 1.f && MenuOnlineHostPassRect.IsInside(P))
+			{
+				bOnlineHostPassFocused = true;
+				bOnlineServerFocused = false;
+				bLanIpFocused = false;
+				OnlineHostPassError.Reset();
+				return true;
+			}
+			if (MenuModeTab == 2 && MenuOnlineHostPassShowRect.GetSize().X > 1.f && MenuOnlineHostPassShowRect.IsInside(P))
+			{
+				bOnlineHostPassVisible = !bOnlineHostPassVisible;
+				if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
 				return true;
 			}
 			bLanIpFocused = false;
 			bOnlineServerFocused = false;
+			bOnlineHostPassFocused = false;
 
 #if !(defined(PLATFORM_WASM) && PLATFORM_WASM)
 			// Top-Right GitHub OTA Auto-Update HUD card buttons
@@ -1731,6 +1785,17 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 				}
 				if (MenuOnlineHostRect.GetSize().X > 1.f && MenuOnlineHostRect.IsInside(P) && Online)
 				{
+					// Optional room password: empty = open room, otherwise 4-24 allowed characters (typing already filters them)
+					if (!UKWOnlineSubsystem::IsValidRoomPassword(OnlineHostPassInput))
+					{
+						if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+						OnlineHostPassError = TEXT("Password must be 4-24 characters.");
+						OnlineHostPassErrorTime = Now();
+						bOnlineHostPassFocused = true;
+						Online->SetStatus(OnlineHostPassError, true);
+						return true;
+					}
+					OnlineHostPassError.Reset();
 					if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("hero_lock_in")); }
 					if (Online->IsInMatchmakingQueue())
 					{
@@ -1745,7 +1810,7 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 					bMenuForced = false;
 					const int32 PrefTeam = MenuLanPreferredTeam == 2 ? -1 : MenuLanPreferredTeam;
 					const FString MapShort = KWOnlineMapShortForIndex(MenuMapIndex);
-					Online->HostOnlineMatch(this, MenuSelectedClass, MenuKillLimit, MenuTeamSize, PrefTeam, MenuFillBots, MapShort);
+					Online->HostOnlineMatch(this, MenuSelectedClass, MenuKillLimit, MenuTeamSize, PrefTeam, MenuFillBots, MapShort, OnlineHostPassInput);
 					return true;
 				}
 				if (MenuOnlinePingRect.GetSize().X > 1.f && MenuOnlinePingRect.IsInside(P) && Online)
@@ -1788,12 +1853,18 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 					if (MenuOnlineWatchRects[I].IsInside(P) && MenuOnlineRoomEndpoints.IsValidIndex(I) && Online)
 					{
 						if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("lobby_join")); }
+						const FString RoomName = MenuOnlineRoomNames.IsValidIndex(I) ? MenuOnlineRoomNames[I] : FString();
+						if (MenuOnlineRoomLocked.IsValidIndex(I) && MenuOnlineRoomLocked[I] && MenuOnlineRoomIds.IsValidIndex(I))
+						{
+							// Locked room: ask for the password first (join-token returns the endpoint)
+							OpenRoomPassPrompt(MenuOnlineRoomIds[I], RoomName, true);
+							return true;
+						}
 						if (Online->IsInMatchmakingQueue())
 						{
 							Online->CancelMatchmakingQueue();
 						}
 						bMenuForced = false;
-						const FString RoomName = MenuOnlineRoomNames.IsValidIndex(I) ? MenuOnlineRoomNames[I] : FString();
 						const FString RelayUrl = MenuOnlineRoomRelays.IsValidIndex(I) ? MenuOnlineRoomRelays[I] : FString();
 						Online->SpectateOnlineMatch(GetOwningPlayerController(), MenuOnlineRoomEndpoints[I], RoomName, RelayUrl);
 						return true;
@@ -1804,12 +1875,18 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 					if (MenuOnlineRoomRects[I].IsInside(P) && MenuOnlineRoomEndpoints.IsValidIndex(I) && Online)
 					{
 						if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("lobby_join")); }
+						const FString RoomName = MenuOnlineRoomNames.IsValidIndex(I) ? MenuOnlineRoomNames[I] : FString();
+						if (MenuOnlineRoomLocked.IsValidIndex(I) && MenuOnlineRoomLocked[I] && MenuOnlineRoomIds.IsValidIndex(I))
+						{
+							// Locked room: ask for the password first (join-token returns the endpoint)
+							OpenRoomPassPrompt(MenuOnlineRoomIds[I], RoomName, MenuLanPreferredTeam == 2);
+							return true;
+						}
 						if (Online->IsInMatchmakingQueue())
 						{
 							Online->CancelMatchmakingQueue();
 						}
 						bMenuForced = false;
-						const FString RoomName = MenuOnlineRoomNames.IsValidIndex(I) ? MenuOnlineRoomNames[I] : FString();
 						const FString RelayUrl = MenuOnlineRoomRelays.IsValidIndex(I) ? MenuOnlineRoomRelays[I] : FString();
 						if (MenuLanPreferredTeam == 2)
 						{
@@ -2657,6 +2734,33 @@ bool AKWHUD::HandleKeyChar(TCHAR Ch)
 		}
 		return false;
 	}
+	if (IsInMainMenu() && MenuModeTab == 2 && bRoomPassPromptOpen)
+	{
+		// Modal prompt: swallow every typed char; only room-password characters are kept (max 24)
+		if (UKWOnlineSubsystem::IsAllowedRoomPasswordChar(Ch) && RoomPassPromptInput.Len() < UKWOnlineSubsystem::RoomPasswordMaxLen)
+		{
+			RoomPassPromptInput.AppendChar(Ch);
+			RoomPassPromptLocalError.Reset();
+			if (UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this))
+			{
+				if (!Online->IsRoomJoinPending())
+				{
+					Online->ClearRoomJoinError();
+				}
+			}
+		}
+		return true;
+	}
+	if (IsInMainMenu() && MenuModeTab == 2 && bOnlineHostPassFocused)
+	{
+		if (UKWOnlineSubsystem::IsAllowedRoomPasswordChar(Ch) && OnlineHostPassInput.Len() < UKWOnlineSubsystem::RoomPasswordMaxLen)
+		{
+			OnlineHostPassInput.AppendChar(Ch);
+			OnlineHostPassError.Reset();
+			return true;
+		}
+		return false;
+	}
 	if (IsInMainMenu() && MenuModeTab == 2 && bOnlineServerFocused)
 	{
 		const bool bUrlChar = (Ch >= TEXT('0') && Ch <= TEXT('9'))
@@ -2805,6 +2909,66 @@ bool AKWHUD::HandleKeyDown(const FKey& Key)
 		}
 		return false;
 	}
+	if (IsInMainMenu() && MenuModeTab == 2 && (bRoomPassPromptOpen || bOnlineHostPassFocused))
+	{
+		// Room password typing (locked-room prompt has priority over the HOST CUSTOM LOBBY password box)
+		FString& PassInput = bRoomPassPromptOpen ? RoomPassPromptInput : OnlineHostPassInput;
+		const APlayerController* PC = GetOwningPlayerController();
+		const bool bCtrl = PC && (PC->IsInputKeyDown(EKeys::LeftControl) || PC->IsInputKeyDown(EKeys::RightControl));
+		if (Key == EKeys::BackSpace)
+		{
+			if (bCtrl)
+			{
+				PassInput.Reset();
+			}
+			else if (PassInput.Len() > 0)
+			{
+				PassInput.LeftChopInline(1);
+			}
+			return true;
+		}
+#if !UE_SERVER
+		if (bCtrl && Key == EKeys::V)
+		{
+			FString Clip;
+			FPlatformApplicationMisc::ClipboardPaste(Clip);
+			for (TCHAR C : Clip)
+			{
+				if (UKWOnlineSubsystem::IsAllowedRoomPasswordChar(C) && PassInput.Len() < UKWOnlineSubsystem::RoomPasswordMaxLen)
+				{
+					PassInput.AppendChar(C);
+				}
+			}
+			return true;
+		}
+#endif
+		if (Key == EKeys::Enter || Key == EKeys::Virtual_Accept)
+		{
+			if (bRoomPassPromptOpen)
+			{
+				SubmitRoomPassPrompt();
+			}
+			else
+			{
+				bOnlineHostPassFocused = false;
+			}
+			return true;
+		}
+		if (Key == EKeys::Escape)
+		{
+			if (bRoomPassPromptOpen)
+			{
+				CloseRoomPassPrompt();
+			}
+			else
+			{
+				bOnlineHostPassFocused = false;
+			}
+			return true;
+		}
+		// The modal prompt consumes every other key; the host box lets them through like the URL box
+		return bRoomPassPromptOpen;
+	}
 	if (IsInMainMenu() && MenuModeTab == 2 && bOnlineServerFocused)
 	{
 		const APlayerController* PC = GetOwningPlayerController();
@@ -2909,6 +3073,73 @@ bool AKWHUD::HandleKeyDown(const FKey& Key)
 	return false;
 }
 
+void AKWHUD::OpenRoomPassPrompt(const FString& RoomId, const FString& RoomName, bool bSpectate)
+{
+	UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this);
+	if (!Online || RoomId.IsEmpty())
+	{
+		return;
+	}
+	if (Online->bIsConnecting)
+	{
+		Online->SetStatus(TEXT("Already creating or joining an online match..."));
+		return;
+	}
+	Online->CancelLockedRoomJoin();
+	bRoomPassPromptOpen = true;
+	bRoomPassPromptSpectate = bSpectate;
+	bRoomPassPromptVisible = false;
+	RoomPassPromptRoomId = RoomId;
+	RoomPassPromptRoomName = RoomName;
+	RoomPassPromptInput.Reset();
+	RoomPassPromptLocalError.Reset();
+	bOnlineServerFocused = false;
+	bOnlineHostPassFocused = false;
+	bLanIpFocused = false;
+}
+
+void AKWHUD::CloseRoomPassPrompt()
+{
+	if (UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this))
+	{
+		Online->CancelLockedRoomJoin();
+	}
+	bRoomPassPromptOpen = false;
+	bRoomPassPromptVisible = false;
+	RoomPassPromptRoomId.Reset();
+	RoomPassPromptRoomName.Reset();
+	RoomPassPromptInput.Reset();
+	RoomPassPromptLocalError.Reset();
+	RoomPassPanelRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	RoomPassInputRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	RoomPassShowRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	RoomPassJoinRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	RoomPassCancelRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+}
+
+void AKWHUD::SubmitRoomPassPrompt()
+{
+	UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this);
+	if (!bRoomPassPromptOpen || !Online || Online->IsRoomJoinPending())
+	{
+		return;
+	}
+	if (RoomPassPromptInput.IsEmpty() || !UKWOnlineSubsystem::IsValidRoomPassword(RoomPassPromptInput))
+	{
+		RoomPassPromptLocalError = TEXT("Password must be 4-24 characters.");
+		return;
+	}
+	RoomPassPromptLocalError.Reset();
+	if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("lobby_join")); }
+	if (Online->IsInMatchmakingQueue())
+	{
+		Online->CancelMatchmakingQueue();
+	}
+	bMenuForced = false;
+	Online->JoinLockedRoom(GetOwningPlayerController(), RoomPassPromptRoomId, RoomPassPromptRoomName, MenuSelectedClass,
+		bRoomPassPromptSpectate ? 2 : MenuLanPreferredTeam, RoomPassPromptInput);
+}
+
 // -------------------------------------------------------------------------------------------------------------- paint
 
 void AKWHUD::PaintHud(FKWDraw& D)
@@ -2972,6 +3203,11 @@ void AKWHUD::PaintHud(FKWDraw& D)
 		{
 			D.L = 10;
 			PaintControlsOverlay(D);
+		}
+		else if (bRoomPassPromptOpen && MenuModeTab == 2)
+		{
+			D.L = 10;
+			PaintRoomPassPrompt(D);
 		}
 		return;
 	}

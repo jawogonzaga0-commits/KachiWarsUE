@@ -1,0 +1,51 @@
+# /etc/systemd/system/kachiwars-spawner.service
+# Kachi Wars spawner agent: starts/stops kachiwars-dedi-N match-host containers
+# on request of the lobby (HMAC-signed HTTP). See README.md in this folder.
+[Unit]
+Description=Kachi Wars match-host spawner agent
+Documentation=file:///opt/kachiwars-spawner/README.md
+After=network-online.target docker.service
+Wants=network-online.target docker.service
+# AGENT_HOST is the kachiwars-web_default bridge gateway; until that network
+# exists the bind fails and systemd keeps retrying (no start-rate limit).
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=simso
+Group=simso
+EnvironmentFile=/etc/kachiwars-spawner/agent.env
+# Portable Node (nodejs.org tarball) linked at /opt/kachiwars-spawner/node; the host has no system node.
+ExecStart=/opt/kachiwars-spawner/node/bin/node /opt/kachiwars-spawner/agent.mjs
+Restart=always
+RestartSec=5
+UMask=0077
+
+# --- Hardening -------------------------------------------------------------
+# NoNewPrivileges MUST NOT be set: the agent runs `sudo -n docker`, and sudo is
+# setuid-root; with no_new_privs the kernel ignores the setuid bit and sudo fails.
+# For the same reason do NOT add options that imply NoNewPrivileges=yes for a
+# service with User= set: SystemCallFilter=, SystemCallArchitectures=,
+# RestrictAddressFamilies=, RestrictNamespaces=, RestrictSUIDSGID=,
+# PrivateDevices=, ProtectKernelTunables=, ProtectKernelModules=,
+# ProtectKernelLogs=, ProtectClock=, ProtectHostname=, MemoryDenyWriteExecute=,
+# RestrictRealtime=, LockPersonality=.
+#
+# ProtectSystem=full: /usr, /boot, /efi and /etc are read-only. sudo only needs
+# to read /etc/sudoers and write its timestamp under /run (writable), docker CLI
+# needs no writes there, so this is safe.
+ProtectSystem=full
+#
+# PrivateTmp=yes: the agent writes the per-run 0600 env file under /tmp, which
+# is this service's private /tmp. `sudo docker` is a child process and inherits
+# the same mount namespace (sudo does not change namespaces), so the docker CLI
+# (running as root) sees the same file. The CLI parses --env-file itself and
+# sends the variables to dockerd over the API, so dockerd never has to open
+# the file from the host's real /tmp.
+PrivateTmp=yes
+#
+# ProtectHome is intentionally not set: `sudo docker` runs as root and the
+# docker CLI reads its config from /root/.docker.
+
+[Install]
+WantedBy=multi-user.target

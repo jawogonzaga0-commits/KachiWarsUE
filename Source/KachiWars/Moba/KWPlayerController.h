@@ -63,7 +63,8 @@ public:
 	void RequestMoveTo(const FVector& Destination);
 	void RequestMoveToHeld(const FVector& Destination);
 	void RequestAttackTarget(AKWUnitBase* Target);
-	void RequestFaceLocation(const FVector& Location);
+	/** LMB on the ground: basic attack toward the point (old web game basicAttack(point)), else face it when standing still. */
+	void RequestFaceLocation(const FVector& Location, bool bHeroesOnly = false);
 	void RequestCastSlot(EKWSkillSlot Slot, const FVector& TargetLocation, AKWUnitBase* TargetUnit = nullptr);
 	void RequestLevelUpSkill(EKWSkillSlot Slot);
 	void RequestBuyItem(FName ItemId);
@@ -77,7 +78,7 @@ public:
 	UFUNCTION(Server, Reliable) void ServerMoveTo(FVector Destination);
 	UFUNCTION(Server, Unreliable) void ServerMoveToHeld(FVector Destination);
 	UFUNCTION(Server, Reliable) void ServerAttackTarget(AKWUnitBase* Target);
-	UFUNCTION(Server, Unreliable) void ServerFaceLocation(FVector Location);
+	UFUNCTION(Server, Reliable) void ServerFaceLocation(FVector Location, bool bHeroesOnly);
 	UFUNCTION(Server, Reliable) void ServerCastSlot(EKWSkillSlot Slot, FVector TargetLocation, AKWUnitBase* TargetUnit);
 	UFUNCTION(Server, Reliable) void ServerLevelUpSkill(EKWSkillSlot Slot);
 	UFUNCTION(Server, Reliable) void ServerBuyItem(FName ItemId);

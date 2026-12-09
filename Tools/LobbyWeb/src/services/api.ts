@@ -130,12 +130,15 @@ export function normalizeUser(raw: Record<string, unknown>): UserProfile {
 export class ApiError extends Error {
   readonly httpStatus: number;
   readonly data: Record<string, unknown>;
+  /** Machine-readable error code from the reply body (e.g. ROOM_PASSWORD), when the server sent one. */
+  readonly code?: string;
 
   constructor(message: string, httpStatus: number, data: Record<string, unknown>) {
     super(message);
     this.name = 'ApiError';
     this.httpStatus = httpStatus;
     this.data = data;
+    this.code = typeof data.code === 'string' ? data.code : undefined;
   }
 }
 
@@ -329,6 +332,7 @@ export async function fetchRooms(): Promise<CustomRoom[]> {
       dedicated: Boolean(r.isDedicated ?? r.dedicated ?? true),
       requireAuthToken: Boolean(r.requireAuthToken ?? false),
       pingMs: typeof r.pingMs === 'number' ? r.pingMs : undefined,
+      hasPassword: r.hasPassword === true,
     };
   });
 }
@@ -350,8 +354,14 @@ export interface CustomRoomJoinTokenResponse {
   fillBots?: boolean;
   dedicatedAvailable?: boolean;
   spectator?: boolean;
+  /** Pass for password-locked rooms; goes into the game launch payload as roomPass. */
+  roomPass?: string;
 }
 
+/**
+ * Asks the lobby for a signed join token. For password-locked rooms pass `password`.
+ * Errors are thrown as ApiError: 403 code ROOM_PASSWORD (wrong password), 429 code ROOM_PASSWORD_RATE (too many tries).
+ */
 export async function requestRoomJoinToken(
   token: string | null,
   roomId: string,
@@ -360,6 +370,7 @@ export async function requestRoomJoinToken(
     playerName: string;
     heroId: string;
     spectator?: boolean;
+    password?: string;
   }
 ): Promise<CustomRoomJoinTokenResponse> {
   return apiRequest<CustomRoomJoinTokenResponse>(
@@ -372,6 +383,8 @@ export async function requestRoomJoinToken(
         playerName: params.playerName,
         heroId: normalizeHeroId(params.heroId),
         spectator: Boolean(params.spectator),
+        // Only locked rooms send a password; open rooms keep the old body.
+        ...(params.password !== undefined ? { password: params.password } : {}),
       },
       timeoutMs: 6000,
     }

@@ -135,6 +135,8 @@ public:
 	FVector PendingTargetLocation = FVector::ZeroVector;
 	TWeakObjectPtr<AKWUnitBase> PendingTargetUnit;
 	int32 BasicComboIndex = 0;
+	/** World time until which a skill montage owns the body (basic attacks wait instead of cutting it). */
+	double SkillAnimLockUntil = 0.0;
 	void GrantOverdrive(float Seconds);
 	void Awaken(float Seconds, float StatPct = 0.25f);
 	void StartLimitBreak(float Seconds);
@@ -154,6 +156,8 @@ public:
 	void ApplyRune(FName RuneId);
 	/** Instant blink toward Target (max MaxDistCm), projected on the nav mesh; NS_FlashStep. */
 	bool BlinkTo(const FVector& Target, float MaxDistCm);
+	/** Blink/flash destination on the navmesh connected to the hero's floor: never onto nav islands on top of hidden blockers, never across walls. Returns capsule-centre location. */
+	bool ResolveGroundedBlinkDest(const FVector& WantedCenter, FVector& OutCenter) const;
 	/** Heal Total HP spread over Seconds (healing potion). */
 	void AddHealOverTime(float Total, float Seconds);
 	/** Teleport pads (AKWArenaDirector): instant move + 45 s cooldown. */

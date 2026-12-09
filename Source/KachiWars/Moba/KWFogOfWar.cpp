@@ -1713,6 +1713,12 @@ void AKWFogOfWarManager::UploadFogTexture()
 
 	const AKWGameState* GS = GetWorld() ? GetWorld()->GetGameState<AKWGameState>() : nullptr;
 	const bool bTropicalSoftFog = GS && GS->IsUniteMode();
+	const FString MapName = GetWorld() ? GetWorld()->GetMapName() : FString();
+	const bool bClassicOctagonMask = !bTropicalSoftFog
+		&& !MapName.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase)
+		&& !MapName.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase)
+		&& !MapName.Contains(TEXT("Tropical"), ESearchCase::IgnoreCase)
+		&& ReplicatedPits.Num() == 0;
 	const FVector2D BoundsSpan = ArenaMax - ArenaMin;
 
 	constexpr float ShroudNorm = (float)VisExplored / 255.f; // ~0.4706
@@ -1739,13 +1745,13 @@ void AKWFogOfWarManager::UploadFogTexture()
 			) * (1.f / 16.f);
 
 			const float VisNorm = FMath::Clamp(SmoothVis / 255.f, 0.f, 1.f);
+			const float WorldX = (float)(ArenaMin.X + (((double)GX + 0.5) / (double)N) * BoundsSpan.X);
 			float FogOpacity = 0.f;
 			if (bTropicalSoftFog)
 			{
 				// Tropical Unite Arena: soft sunny Pokémon UNITE coastal mist inside the stadium oval,
 				// keeping the turquoise ocean, waterfalls, beach cove, sailboats, and PC Worth pit logo vibrant
 				// while enemies & wild camps remain strictly concealed by FoW and Tall Grass.
-				const float WorldX = (float)(ArenaMin.X + (((double)GX + 0.5) / (double)N) * BoundsSpan.X);
 				const float OvalR2 = FMath::Square(WorldX / 6650.f) + FMath::Square(WorldY / 4250.f);
 				const float OvalMask = 1.f - FMath::SmoothStep(0.86f, 1.06f, OvalR2);
 				if (VisNorm <= ShroudNorm)
@@ -1760,16 +1766,31 @@ void AKWFogOfWarManager::UploadFogTexture()
 			}
 			else
 			{
+				float ArenaMask = 1.f;
+				if (bClassicOctagonMask)
+				{
+					// Classic Coliseum (L_Arena) exact 12-vertex stepped octagon + NE/SW Boss Alcoves:
+					// keeps full Dota-dark FoW inside the crimson perimeter walls while eliminating the pitch-black
+					// rectangular FoW slab bleeding outside the walls onto the clean studio backdrop floor.
+					const float Ax = FMath::Abs(WorldX);
+					const float Ay = FMath::Abs(WorldY);
+					const float DOct = FMath::Max3(Ax - 3570.f, Ay - 3570.f, (Ax + Ay - 5040.f) * 0.70710678f);
+					const float DBase = FMath::Max(Ax - 5250.f, Ay - 1470.f);
+					const float DAlcNE = FMath::Sqrt(FMath::Square(WorldX - 2520.f) + FMath::Square(WorldY + 2520.f)) - 860.f;
+					const float DAlcSW = FMath::Sqrt(FMath::Square(WorldX + 2520.f) + FMath::Square(WorldY - 2520.f)) - 860.f;
+					const float DArena = FMath::Min(FMath::Min(DOct, DBase), FMath::Min(DAlcNE, DAlcSW));
+					ArenaMask = 1.f - FMath::SmoothStep(35.f, 145.f, DArena);
+				}
 				if (VisNorm <= ShroudNorm)
 				{
 					// Dota 2 / LoL heavy dark Fog of War: Unexplored (248 = 97% pitch-dark) -> Explored Shroud (204 = 80% deep shadow)
-					FogOpacity = FMath::Lerp(248.f, 204.f, VisNorm * InvShroudNorm);
+					FogOpacity = FMath::Lerp(248.f, 204.f, VisNorm * InvShroudNorm) * ArenaMask;
 				}
 				else
 				{
 					// Explored Shroud (204) -> Currently Visible (0) with crisp vision-circle edge
 					const float EdgeT = FMath::Pow(FMath::Clamp((VisNorm - ShroudNorm) * InvVisSpan, 0.f, 1.f), 0.85f);
-					FogOpacity = FMath::Lerp(204.f, 0.f, EdgeT);
+					FogOpacity = FMath::Lerp(204.f, 0.f, EdgeT) * ArenaMask;
 				}
 			}
 

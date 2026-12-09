@@ -26,6 +26,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "HttpModule.h"
+#include "GenericPlatform/GenericPlatformHttp.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
 #include "Dom/JsonObject.h"
@@ -828,6 +829,8 @@ namespace
 		OutInfo.ProtocolVersion = ReadJsonInt(Obj, TEXT("protocolVersion"), DefaultProtocolVersion);
 		OutInfo.bIsDedicated = ReadJsonBool(Obj, TEXT("isDedicated"), true);
 		OutInfo.bFillBots = ReadJsonBool(Obj, TEXT("fillBots"), true);
+		const bool bLocked = ReadJsonBool(Obj, TEXT("hasPassword"), false);
+		OutInfo.bHasPassword = bLocked;
 
 		if (OutInfo.RoomName.IsEmpty())
 		{
@@ -967,6 +970,22 @@ void UKWOnlineSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	LocalPlayerName.ReplaceInline(TEXT("\n"), TEXT(""));
 	LocalPlayerName.ReplaceInline(TEXT("\r"), TEXT(""));
 
+	// Dedicated server room password (-KWRoomPass=<pw>, forwarded from KW_ROOM_PASS by the dedicated entrypoints).
+	// Advertised in register / heartbeat so the lobby lists the room as locked. Never logged.
+	FString CliPw;
+	if (FParse::Value(FCommandLine::Get(), TEXT("KWRoomPass="), CliPw))
+	{
+		CliPw.TrimStartAndEndInline();
+		if (IsValidRoomPassword(CliPw))
+		{
+			DedicatedRoomPassword = CliPw;
+		}
+		else
+		{
+			UE_LOG(LogKachiWars, Warning, TEXT("KWONLINE: -KWRoomPass ignored for room listing (must be 4-24 letters, digits or - _ . ! @)"));
+		}
+	}
+
 	if (GEngine)
 	{
 		NetworkFailureHandle = GEngine->OnNetworkFailure().AddUObject(this, &UKWOnlineSubsystem::HandleNetworkFailure);
@@ -997,6 +1016,8 @@ void UKWOnlineSubsystem::Deinitialize()
 	CancelPendingMenuRequests();
 	CancelHttpRequest(HostRequest);
 	CancelHttpRequest(HeartbeatRequest);
+	CancelHttpRequest(RoomJoinRequest);
+	bRoomJoinPending = false;
 	StopRoomHeartbeat();
 
 	if (WasmHttpTickerHandle.IsValid())
@@ -2197,7 +2218,7 @@ void UKWOnlineSubsystem::HandleMatchmakingResponse(const FString& ResponseBody, 
 	}
 }
 
-void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, int32 KillLimit, int32 TeamSize, int32 PreferredTeam, bool bFillBots, const FString& MapShortName)
+void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, int32 KillLimit, int32 TeamSize, int32 PreferredTeam, bool bFillBots, const FString& MapShortName, const FString& RoomPassword)
 {
 	if (bIsConnecting || bIsCreatingRoom)
 	{
@@ -2205,17 +2226,30 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 		return;
 	}
 
+	const FString CleanPw = RoomPassword.TrimStartAndEnd();
+	if (!IsValidRoomPassword(CleanPw))
+	{
+		SetStatus(TEXT("Password must be 4-24 characters."), true);
+		return;
+	}
+	const bool bWantsPassword = !CleanPw.IsEmpty();
+
 	if (bInMatchmakingQueue)
 	{
 		CancelMatchmakingQueueInternal(false);
 	}
 
+	// A password-locked lobby is never turned into a claim of an existing public Dedicated Server room
 	auto TryClaimOpenDedicatedRoom = [&]() -> bool
 	{
+		if (bWantsPassword)
+		{
+			return false;
+		}
 		const FKWOnlineRoomInfo* BestRoom = nullptr;
 		for (const FKWOnlineRoomInfo& Rm : Rooms)
 		{
-			if (!Rm.bIsDedicated || !Rm.IsCompatibleBuild() || Rm.ConnectEndpoint.IsEmpty())
+			if (!Rm.bIsDedicated || !Rm.IsCompatibleBuild() || Rm.ConnectEndpoint.IsEmpty() || Rm.bHasPassword)
 			{
 				continue;
 			}
@@ -2284,6 +2318,8 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 	PendingPreferredTeam = PreferredTeam;
 	bIsCreatingRoom = true;
 	bIsConnecting = true;
+	// Kept for the listen-host register / heartbeat bodies and the host's PreLogin check; cleared when hosting stops
+	HostedRoomPassword = CleanPw;
 
 	TSharedRef<FJsonObject> BodyObj = MakeShared<FJsonObject>();
 	BodyObj->SetStringField(TEXT("roomName"), DefaultRoomName);
@@ -2295,6 +2331,10 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 	BodyObj->SetStringField(TEXT("classId"), ClassId.ToString());
 	BodyObj->SetStringField(TEXT("playerId"), PersistentPlayerId);
 	BodyObj->SetNumberField(TEXT("protocolVersion"), OnlineProtocolVersion);
+	if (bWantsPassword)
+	{
+		BodyObj->SetStringField(TEXT("password"), CleanPw);
+	}
 
 	SetStatus(FString::Printf(TEXT("Requesting Online Room from %s..."), *ServerApiUrl));
 
@@ -2304,7 +2344,7 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 	const FString Url = FString::Printf(TEXT("%s/api/rooms"), *ServerApiUrl);
 
 	HostRequest = SendJsonHttpRequest(TEXT("POST"), Url, SerializeJsonObject(BodyObj), 12.0f,
-		[WeakThis, WeakWorld, WeakPC, ClassId, ClampedKillLimit, ClampedTeamSize, PreferredTeam, bFillBots, CleanMap, DefaultRoomName]
+		[WeakThis, WeakWorld, WeakPC, ClassId, ClampedKillLimit, ClampedTeamSize, PreferredTeam, bFillBots, CleanMap, DefaultRoomName, CleanPw, bWantsPassword]
 		(bool bSucceeded, int32 Code, const FString& Body)
 		{
 			UKWOnlineSubsystem* Self = WeakThis.Get();
@@ -2318,6 +2358,7 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 			if (!bSucceeded || Code < 200 || Code >= 300)
 			{
 				Self->bIsConnecting = false;
+				Self->HostedRoomPassword.Reset();
 				const FString ServerErr = ExtractJsonErrorMessage(Body);
 				if (Code == 0 || ServerErr.IsEmpty())
 				{
@@ -2339,6 +2380,7 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 			if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid())
 			{
 				Self->bIsConnecting = false;
+				Self->HostedRoomPassword.Reset();
 				Self->SetStatus(FString::Printf(
 					TEXT("Invalid response from %s — verify Server URL points to Tools/OnlineServer/server.mjs"),
 					*Self->ServerApiUrl), true);
@@ -2348,6 +2390,7 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 			if (!ReadJsonBool(Root, TEXT("ok"), true))
 			{
 				Self->bIsConnecting = false;
+				Self->HostedRoomPassword.Reset();
 				const FString Err = ReadJsonString(Root, TEXT("error"), TEXT("Server declined room creation"));
 				Self->SetStatus(Err, true);
 				return;
@@ -2377,10 +2420,18 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 				{
 					PC = WeakWorld->GetFirstPlayerController();
 				}
+				// Not hosting a listen room: the host joins the spawned Dedicated Server like any other player
+				Self->HostedRoomPassword.Reset();
 				if (!PC)
 				{
 					Self->SetStatus(TEXT("Dedicated room ready, but no local PlayerController found to join."), true);
 					return;
+				}
+				if (bWantsPassword)
+				{
+					// The server echoes the room pass (roomPass) when it locked the spawned Dedicated Server; fall back to ours
+					const FString EchoedPass = ReadJsonString(Root, TEXT("roomPass")).TrimStartAndEnd();
+					Self->PendingRoomPass = !EchoedPass.IsEmpty() ? EchoedPass : CleanPw;
 				}
 				Self->JoinOnlineMatch(PC, ConnectEndpoint, ClassId, PreferredTeam, RoomName, WsRelayUrl);
 				return;
@@ -2389,10 +2440,15 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 			// Registry / Listen Server fallback mode
 			// First, if a standalone dedicated server self-registered into Rooms while orchestrator mode is 'none', claim it seamlessly on BOTH desktop and Wasm
 			Self->bServerDedicatedCapable = false;
+			// (never for a password-locked lobby, and never into another player's locked room)
 			const FKWOnlineRoomInfo* OpenDed = nullptr;
 			for (const FKWOnlineRoomInfo& Rm : Self->Rooms)
 			{
-				if (Rm.bIsDedicated && Rm.IsCompatibleBuild() && !Rm.ConnectEndpoint.IsEmpty()
+				if (bWantsPassword)
+				{
+					break;
+				}
+				if (Rm.bIsDedicated && Rm.IsCompatibleBuild() && !Rm.ConnectEndpoint.IsEmpty() && !Rm.bHasPassword
 					&& Rm.Phase.Equals(TEXT("LOBBY"), ESearchCase::IgnoreCase) && Rm.PlayerCount < Rm.MaxPlayers)
 				{
 #if PLATFORM_WASM
@@ -2415,6 +2471,7 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 				if (ClaimPC)
 				{
 					Self->bIsConnecting = false;
+					Self->HostedRoomPassword.Reset();
 					if (!RoomId.IsEmpty())
 					{
 						Self->SendRoomDelete(RoomId);
@@ -2427,6 +2484,7 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 			}
 #if PLATFORM_WASM
 			Self->bIsConnecting = false;
+			Self->HostedRoomPassword.Reset();
 			if (!RoomId.IsEmpty())
 			{
 				Self->SendRoomDelete(RoomId);
@@ -2437,6 +2495,7 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 			if (!World)
 			{
 				Self->bIsConnecting = false;
+				Self->HostedRoomPassword.Reset();
 				return;
 			}
 
@@ -2506,12 +2565,17 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 	{
 		bIsCreatingRoom = false;
 		bIsConnecting = false;
+		HostedRoomPassword.Reset();
 		SetStatus(FString::Printf(TEXT("Failed to send online room request to %s."), *ServerApiUrl), true);
 	}
 }
 
 bool UKWOnlineSubsystem::JoinOnlineMatch(APlayerController* PC, const FString& EndpointOrRoomId, FName ClassId, int32 PreferredTeam, const FString& RoomName, const FString& WsRelayUrl, const FString& MatchToken, const FString& RawHeroId)
 {
+	// The room pass belongs to this one join attempt only: consume it up front so it never leaks into a later travel
+	const FString CleanRoomPass = PendingRoomPass.TrimStartAndEnd();
+	PendingRoomPass.Reset();
+
 	if (!PC)
 	{
 		return false;
@@ -2693,11 +2757,13 @@ bool UKWOnlineSubsystem::JoinOnlineMatch(APlayerController* PC, const FString& E
 	LastWsRelayUrl = ResolvedRelay;
 	LastMatchToken = CleanMatchToken;
 	LastRawHeroId = CleanRawHeroId;
+	LastRoomPass = CleanRoomPass;
 	PendingClassId = ClassId;
 	PendingPreferredTeam = PreferredTeam;
 	bHasActiveReconnectSession = true;
 	bOnlineSessionActive = true;
 	bHostingListenRoom = false;
+	HostedRoomPassword.Reset();
 	bReturnToOnlineTab = false;
 	bIsConnecting = true;
 
@@ -2732,6 +2798,11 @@ bool UKWOnlineSubsystem::JoinOnlineMatch(APlayerController* PC, const FString& E
 	{
 		Url += FString::Printf(TEXT("?KWRelay=%s"), *SanitizeUrlOptionValue(ResolvedRelay));
 	}
+	if (!CleanRoomPass.IsEmpty())
+	{
+		// Checked by AKWGameMode::PreLogin on password-locked rooms (KW logs never print the pass)
+		Url += FString::Printf(TEXT("?KWRoomPass=%s"), *SanitizeUrlOptionValue(CleanRoomPass));
+	}
 
 	SetStatus(FString::Printf(TEXT("%s %s (%s)..."),
 		bSpectate ? TEXT("Spectating") : TEXT("Connecting to"),
@@ -2745,6 +2816,207 @@ bool UKWOnlineSubsystem::JoinOnlineMatch(APlayerController* PC, const FString& E
 bool UKWOnlineSubsystem::SpectateOnlineMatch(APlayerController* PC, const FString& EndpointOrRoomId, const FString& RoomName, const FString& WsRelayUrl)
 {
 	return JoinOnlineMatch(PC, EndpointOrRoomId, PendingClassId, 2, RoomName, WsRelayUrl);
+}
+
+bool UKWOnlineSubsystem::IsAllowedRoomPasswordChar(TCHAR Ch)
+{
+	return (Ch >= TEXT('a') && Ch <= TEXT('z'))
+		|| (Ch >= TEXT('A') && Ch <= TEXT('Z'))
+		|| (Ch >= TEXT('0') && Ch <= TEXT('9'))
+		|| Ch == TEXT('-') || Ch == TEXT('_') || Ch == TEXT('.') || Ch == TEXT('!') || Ch == TEXT('@');
+}
+
+bool UKWOnlineSubsystem::IsValidRoomPassword(const FString& Password)
+{
+	if (Password.IsEmpty())
+	{
+		return true;
+	}
+	if (Password.Len() < RoomPasswordMinLen || Password.Len() > RoomPasswordMaxLen)
+	{
+		return false;
+	}
+	for (const TCHAR Ch : Password)
+	{
+		if (!IsAllowedRoomPasswordChar(Ch))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+FString UKWOnlineSubsystem::GetAdvertisedRoomPassword() const
+{
+	if (bActiveDedicated)
+	{
+		return DedicatedRoomPassword;
+	}
+	return bHostingListenRoom ? HostedRoomPassword : FString();
+}
+
+void UKWOnlineSubsystem::CancelLockedRoomJoin()
+{
+	CancelHttpRequest(RoomJoinRequest);
+	bRoomJoinPending = false;
+	RoomJoinError.Reset();
+}
+
+void UKWOnlineSubsystem::JoinLockedRoom(APlayerController* PC, const FString& RoomId, const FString& RoomName, FName ClassId, int32 PreferredTeam, const FString& Password)
+{
+	if (bRoomJoinPending)
+	{
+		return;
+	}
+	if (bIsConnecting)
+	{
+		RoomJoinError = TEXT("Already creating or joining an online match...");
+		return;
+	}
+	const FString CleanRoomId = RoomId.TrimStartAndEnd();
+	if (!PC || CleanRoomId.IsEmpty())
+	{
+		RoomJoinError = TEXT("This room is no longer available. Refresh the room list.");
+		return;
+	}
+	if (Password.IsEmpty() || !IsValidRoomPassword(Password))
+	{
+		RoomJoinError = TEXT("Password must be 4-24 characters.");
+		return;
+	}
+
+	if (bInMatchmakingQueue)
+	{
+		CancelMatchmakingQueueInternal(false);
+	}
+
+	const bool bSpectate = (PreferredTeam == 2);
+	TSharedRef<FJsonObject> BodyObj = MakeShared<FJsonObject>();
+	BodyObj->SetStringField(TEXT("playerId"), PersistentPlayerId);
+	BodyObj->SetStringField(TEXT("playerName"), LocalPlayerName);
+	BodyObj->SetStringField(TEXT("heroId"), ClassId.ToString());
+	BodyObj->SetStringField(TEXT("password"), Password);
+	if (bSpectate)
+	{
+		BodyObj->SetBoolField(TEXT("spectator"), true);
+	}
+	else if (PreferredTeam == 0 || PreferredTeam == 1)
+	{
+		BodyObj->SetNumberField(TEXT("team"), PreferredTeam);
+	}
+
+	RoomJoinError.Reset();
+	bRoomJoinPending = true;
+	CancelHttpRequest(RoomJoinRequest);
+
+	TWeakObjectPtr<UKWOnlineSubsystem> WeakThis(this);
+	TWeakObjectPtr<APlayerController> WeakPC(PC);
+	const FString Url = FString::Printf(TEXT("%s/api/rooms/%s/join-token"), *ServerApiUrl, *FGenericPlatformHttp::UrlEncode(CleanRoomId));
+
+	RoomJoinRequest = SendJsonHttpRequest(TEXT("POST"), Url, SerializeJsonObject(BodyObj), 8.0f,
+		[WeakThis, WeakPC, CleanRoomId, RoomName, ClassId, PreferredTeam, bSpectate, Password](bool bSucceeded, int32 Code, const FString& Body)
+		{
+			UKWOnlineSubsystem* Self = WeakThis.Get();
+			if (!Self)
+			{
+				return;
+			}
+			Self->RoomJoinRequest.Reset();
+			Self->bRoomJoinPending = false;
+
+			if (!bSucceeded || Code == 0)
+			{
+				Self->RoomJoinError = FString::Printf(TEXT("Online Server unreachable (%s)."), *Self->ServerApiUrl);
+				return;
+			}
+
+			TSharedPtr<FJsonObject> Root;
+			const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Body);
+			const bool bParsed = FJsonSerializer::Deserialize(Reader, Root) && Root.IsValid();
+			const FString ServerErr = bParsed ? ReadJsonString(Root, TEXT("error")).TrimStartAndEnd() : FString();
+			const FString ServerCode = bParsed ? ReadJsonString(Root, TEXT("code")).TrimStartAndEnd() : FString();
+
+			if (Code == 403 || ServerCode.Equals(TEXT("ROOM_PASSWORD"), ESearchCase::IgnoreCase))
+			{
+				Self->RoomJoinError = TEXT("Wrong room password.");
+				return;
+			}
+			if (Code == 429 || ServerCode.Equals(TEXT("ROOM_PASSWORD_RATE"), ESearchCase::IgnoreCase))
+			{
+				Self->RoomJoinError = !ServerErr.IsEmpty() ? ServerErr : FString(TEXT("Too many wrong tries. Wait a minute and try again."));
+				return;
+			}
+			if (Code == 404)
+			{
+				Self->RoomJoinError = TEXT("This room is gone. Refresh the room list.");
+				Self->RefreshRooms();
+				return;
+			}
+			if (Code < 200 || Code >= 300 || !bParsed || !ReadJsonBool(Root, TEXT("ok"), true))
+			{
+				Self->RoomJoinError = !ServerErr.IsEmpty()
+					? ServerErr
+					: FString::Printf(TEXT("Online Server error (%d)."), Code);
+				return;
+			}
+
+			const FString Endpoint = ReadJsonString(Root, TEXT("connectEndpoint")).TrimStartAndEnd();
+			if (Endpoint.IsEmpty() || Endpoint.Equals(TEXT("LOCAL_PRACTICE"), ESearchCase::IgnoreCase))
+			{
+				Self->RoomJoinError = TEXT("This room has no game server address yet. Try again in a moment.");
+				return;
+			}
+			APlayerController* LocalPC = WeakPC.Get();
+			if (!LocalPC && Self->GetGameInstance())
+			{
+				LocalPC = Self->GetGameInstance()->GetFirstLocalPlayerController();
+			}
+			if (!LocalPC)
+			{
+				Self->RoomJoinError = TEXT("No local player found to join the room.");
+				return;
+			}
+
+			const FString JoinRoomName = ReadJsonString(Root, TEXT("roomName"), RoomName).TrimStartAndEnd();
+			const FString Relay = Self->ResolveWsRelayUrl(ReadJsonString(Root, TEXT("wsRelayUrl")));
+			const FString SignedTok = ReadJsonString(Root, TEXT("matchToken")).TrimStartAndEnd();
+			const FString RawHeroId = ReadJsonString(Root, TEXT("heroId")).TrimStartAndEnd();
+			const FString EchoedPass = ReadJsonString(Root, TEXT("roomPass")).TrimStartAndEnd();
+
+			FName JoinClassId = ClassId;
+			int32 JoinTeam = PreferredTeam;
+			FString JoinToken;
+			FString JoinRawHero;
+			if (!bSpectate && !SignedTok.IsEmpty())
+			{
+				// The match token is signed for the server's heroId + team: travel with exactly those
+				JoinToken = SignedTok;
+				JoinRawHero = RawHeroId;
+				if (!RawHeroId.IsEmpty())
+				{
+					JoinClassId = ResolveOnlineHeroClassId(RawHeroId);
+				}
+				const int32 SignedTeam = ParseSessionTeamValue(Root, PreferredTeam);
+				if (SignedTeam == 0 || SignedTeam == 1)
+				{
+					JoinTeam = SignedTeam;
+				}
+			}
+
+			Self->PendingRoomPass = !EchoedPass.IsEmpty() ? EchoedPass : Password;
+			if (!Self->JoinOnlineMatch(LocalPC, Endpoint, JoinClassId, JoinTeam, JoinRoomName.IsEmpty() ? CleanRoomId : JoinRoomName, Relay, JoinToken, JoinRawHero))
+			{
+				Self->RoomJoinError = (Self->bLastStatusIsError && !Self->LastStatusMessage.IsEmpty())
+					? Self->LastStatusMessage
+					: FString(TEXT("Could not join this room."));
+			}
+		});
+
+	if (!RoomJoinRequest.IsValid())
+	{
+		bRoomJoinPending = false;
+		RoomJoinError = FString::Printf(TEXT("Failed to send the join request to %s."), *ServerApiUrl);
+	}
 }
 
 bool UKWOnlineSubsystem::HasReconnectSession() const
@@ -2777,6 +3049,7 @@ bool UKWOnlineSubsystem::JoinFromReconnectSession(APlayerController* PC)
 	const FString Token = LastMatchToken;
 	const FString RawHero = LastRawHeroId;
 	SetStatus(FString::Printf(TEXT("Reconnecting to %s..."), *GetReconnectSummary()));
+	PendingRoomPass = LastRoomPass;
 	return JoinOnlineMatch(PC, Endpoint, PendingClassId, PendingPreferredTeam, RoomName, Relay, Token, RawHero);
 }
 
@@ -2823,6 +3096,7 @@ void UKWOnlineSubsystem::ClearReconnectSession()
 	LastWsRelayUrl.Reset();
 	LastMatchToken.Reset();
 	LastRawHeroId.Reset();
+	LastRoomPass.Reset();
 }
 
 bool UKWOnlineSubsystem::ConsumeReconnectFoundNotice()
@@ -2881,6 +3155,12 @@ bool UKWOnlineSubsystem::ApplyReconnectHandoff(const TSharedPtr<FJsonObject>& Ro
 	const int32 Team = ParseSessionTeamValue(Handoff, PendingPreferredTeam);
 
 	const bool bWasArmed = HasReconnectSession();
+	// Locked rooms: the server may hand the room pass back; keep a known pass when it re-arms the same endpoint
+	const FString HandoffRoomPass = ReadJsonString(Handoff, TEXT("roomPass")).TrimStartAndEnd();
+	if (!HandoffRoomPass.IsEmpty() || !LastOnlineEndpoint.Equals(Endpoint, ESearchCase::IgnoreCase))
+	{
+		LastRoomPass = HandoffRoomPass;
+	}
 	LastOnlineEndpoint = Endpoint;
 	LastOnlineRoomName = RoomName.IsEmpty() ? Endpoint : RoomName;
 	LastWsRelayUrl = Relay;
@@ -3029,6 +3309,8 @@ bool UKWOnlineSubsystem::TryAutoJoinFromWebLobby(APlayerController* PC)
 	const FString SessionPlayerId = ReadJsonString(Root, TEXT("playerId")).TrimStartAndEnd();
 	const FString SessionPlayerName = ReadJsonString(Root, TEXT("playerName")).TrimStartAndEnd();
 	const FString WsRelayUrl = ReadJsonString(Root, TEXT("wsRelayUrl")).TrimStartAndEnd();
+	// Password-locked custom room: the web lobby got roomPass from join-token; forwarded as ?KWRoomPass=
+	const FString SessionRoomPass = ReadJsonString(Root, TEXT("roomPass")).TrimStartAndEnd();
 	const int32 SessionTeamSize = FMath::Clamp(ReadJsonInt(Root, TEXT("teamSize"), 4), 1, 5);
 	const int32 SessionKillLimit = FMath::Max(1, ReadJsonInt(Root, TEXT("killLimit"), 50));
 	const bool bSessionFillBots = ReadJsonBool(Root, TEXT("fillBots"), true);
@@ -3073,6 +3355,7 @@ bool UKWOnlineSubsystem::TryAutoJoinFromWebLobby(APlayerController* PC)
 				0.5f);
 		}
 #endif
+		PendingRoomPass = SessionRoomPass;
 		return JoinOnlineMatch(PC, ConnectEndpoint, ResolvedClassId, TeamInt, DisplayRoom, WsRelayUrl, MatchToken, RawHeroId);
 	}
 
@@ -3253,6 +3536,7 @@ void UKWOnlineSubsystem::MarkMatchEndedCleanly()
 	if (!IsRunningDedicatedServer() && bHostingListenRoom)
 	{
 		bHostingListenRoom = false;
+		HostedRoomPassword.Reset();
 		StopRoomHeartbeat();
 	}
 }
@@ -3269,6 +3553,8 @@ void UKWOnlineSubsystem::NotifyEnteredMainMenu()
 		bHostingListenRoom = false;
 		StopRoomHeartbeat();
 	}
+	// Not hosting anything from the menu: drop any Host Custom Lobby password
+	HostedRoomPassword.Reset();
 
 	// Back at the menu (fresh start, left a match, got dropped): is there a running match to rejoin?
 	QueryActiveMatchFromServer();
@@ -3411,6 +3697,11 @@ void UKWOnlineSubsystem::SendRoomRegister()
 			BodyObj->SetStringField(TEXT("wsRelayUrl"), AdvertisedRelay);
 		}
 	}
+	const FString RegisterRoomPass = GetAdvertisedRoomPassword();
+	if (!RegisterRoomPass.IsEmpty())
+	{
+		BodyObj->SetStringField(TEXT("password"), RegisterRoomPass);
+	}
 
 	CancelHttpRequest(HeartbeatRequest);
 	LastHeartbeatSentTime = FPlatformTime::Seconds();
@@ -3465,6 +3756,12 @@ void UKWOnlineSubsystem::SendRoomHeartbeatOnce()
 		{
 			BodyObj->SetStringField(TEXT("wsRelayUrl"), AdvertisedRelay);
 		}
+	}
+	// Every heartbeat repeats the password so a restarted lobby server re-learns the lock
+	const FString HeartbeatRoomPass = GetAdvertisedRoomPassword();
+	if (!HeartbeatRoomPass.IsEmpty())
+	{
+		BodyObj->SetStringField(TEXT("password"), HeartbeatRoomPass);
 	}
 
 	CancelHttpRequest(HeartbeatRequest);
@@ -3530,6 +3827,15 @@ void UKWOnlineSubsystem::HandleNetworkFailure(UWorld* World, UNetDriver* NetDriv
 		}
 	}
 
+	// PreLogin of a password-locked room (AKWGameMode) rejected the room pass: retrying the same pass is pointless
+	if (ErrorString.Contains(TEXT("Wrong room password"), ESearchCase::IgnoreCase))
+	{
+		bHasActiveReconnectSession = false;
+		LastRoomPass.Reset();
+		SetStatus(TEXT("Wrong room password."), true);
+		return;
+	}
+
 	FString Friendly;
 	switch (FailureType)
 	{
@@ -3577,6 +3883,14 @@ void UKWOnlineSubsystem::HandleTravelFailure(UWorld* World, ETravelFailure::Type
 		{
 			Lan->bReturnToLanTab = false;
 		}
+	}
+
+	if (ErrorString.Contains(TEXT("Wrong room password"), ESearchCase::IgnoreCase))
+	{
+		bHasActiveReconnectSession = false;
+		LastRoomPass.Reset();
+		SetStatus(TEXT("Wrong room password."), true);
+		return;
 	}
 
 	SetStatus(FString::Printf(TEXT("Online travel failed (%s): %s — click RECONNECT to retry."),

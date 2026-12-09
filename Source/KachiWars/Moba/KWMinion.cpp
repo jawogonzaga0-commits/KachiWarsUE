@@ -111,11 +111,7 @@ void AKWMinion::ApplyGpuMonsterVisuals()
 	SetupVisual(TEXT("/Game/KachiWars/Characters/GpuMonster/SKM_GpuMonster.SKM_GpuMonster"),
 		TEXT("/Game/KachiWars/Characters/GpuMonster/ABP_GpuMonster.ABP_GpuMonster_C"), GpuHeight, Tint,
 		TEXT("/Game/Characters/Mannequins/Meshes/SKM_Quinn_Simple.SKM_Quinn_Simple"), 0.f);
-	if (TeamRing)
-	{
-		TeamRing->SetRelativeLocation(FVector(0, 0, -GpuHeight * 0.5f + 3.f));
-		TeamRing->SetRelativeScale3D(FVector(RingRadiusCm / 50.f, RingRadiusCm / 50.f, 0.015f));
-	}
+	UpdateTeamRingTransform(GpuHeight * 0.5f);
 	ApplyTint(Tint);
 }
 

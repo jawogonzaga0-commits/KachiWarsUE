@@ -56,7 +56,7 @@ public:
 	bool HandleMouseWheel(FVector2f RefPos, float Delta);
 	bool HandleKeyChar(TCHAR Ch);
 	bool HandleKeyDown(const FKey& Key);
-	bool WantsKeyboardFocus() const { return (IsInMainMenu() && ((MenuModeTab == 1 && bLanIpFocused) || (MenuModeTab == 2 && bOnlineServerFocused))) || ((IsInRoomLobby() || IsInHeroSelect()) && (bLobbyChatFocused || bHeroSearchFocused)) || IsMatchChatOpen() || (IsOptionsOpen() && OptionsRebindIndex != INDEX_NONE); }
+	bool WantsKeyboardFocus() const { return (IsInMainMenu() && ((MenuModeTab == 1 && bLanIpFocused) || (MenuModeTab == 2 && (bOnlineServerFocused || bOnlineHostPassFocused || bRoomPassPromptOpen)))) || ((IsInRoomLobby() || IsInHeroSelect()) && (bLobbyChatFocused || bHeroSearchFocused)) || IsMatchChatOpen() || (IsOptionsOpen() && OptionsRebindIndex != INDEX_NONE); }
 
 	// ---- panels ----
 	UFUNCTION(BlueprintCallable, Category = "KW|HUD") void ToggleShop();
@@ -110,6 +110,11 @@ protected:
 	void PaintShop(FKWDraw& D);
 	void PaintEndScreen(FKWDraw& D);
 	void PaintMainMenu(FKWDraw& D);
+	/** ONLINE tab: password prompt for JOIN / WATCH on a password-locked room (modal over the main menu). */
+	void PaintRoomPassPrompt(FKWDraw& D);
+	void OpenRoomPassPrompt(const FString& RoomId, const FString& RoomName, bool bSpectate);
+	void CloseRoomPassPrompt();
+	void SubmitRoomPassPrompt();
 	/** Opens Blu's Kachi Arena (KACHI ARENA tab or the KACHI ARENA map): leaves the queue cleanly, then launches. */
 	bool LaunchKachiArenaFromMenu(bool bHost);
 	void PaintRoomLobby(FKWDraw& D);
@@ -303,6 +308,20 @@ protected:
 	bool bLanDiscoveryActive = false;
 	FString OnlineServerInput;
 	bool bOnlineServerFocused = false;
+	// HOST CUSTOM LOBBY optional password (ONLINE tab): masked unless bOnlineHostPassVisible
+	FString OnlineHostPassInput;
+	bool bOnlineHostPassFocused = false;
+	bool bOnlineHostPassVisible = false;
+	FString OnlineHostPassError;
+	double OnlineHostPassErrorTime = -100.0;
+	// Locked-room JOIN / WATCH password prompt
+	bool bRoomPassPromptOpen = false;
+	bool bRoomPassPromptSpectate = false;
+	bool bRoomPassPromptVisible = false;
+	FString RoomPassPromptRoomId;
+	FString RoomPassPromptRoomName;
+	FString RoomPassPromptInput;
+	FString RoomPassPromptLocalError;
 	bool bOnlineMenuNotified = false;
 	// ---- Room Lobby, Hero Selection & Pre-Match Loading/Waiting state ----
 	bool bRoomLobbyForced = false;
@@ -439,6 +458,15 @@ protected:
 	TArray<FString> MenuOnlineRoomEndpoints;
 	TArray<FString> MenuOnlineRoomNames;
 	TArray<FString> MenuOnlineRoomRelays;
+	TArray<FString> MenuOnlineRoomIds;
+	TArray<bool> MenuOnlineRoomLocked;
+	FBox2f MenuOnlineHostPassRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f MenuOnlineHostPassShowRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f RoomPassPanelRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f RoomPassInputRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f RoomPassShowRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f RoomPassJoinRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FBox2f RoomPassCancelRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f MenuPlayRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f MenuSpectateLocalRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f MenuLanHostRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);

@@ -5,6 +5,7 @@ import { SocialSidebar } from './components/SocialSidebar';
 import { TopNav } from './components/TopNav';
 import { FALLBACK_STORE_ITEMS, getHeroById, normalizeHeroId } from './data/heroes';
 import {
+  ApiError,
   abandonActiveMatch,
   acceptMatchApi,
   addFriendRequest,
@@ -46,6 +47,7 @@ import type {
   ChampSelectSession,
   ChatMessage,
   CustomRoom,
+  CustomRoomJoinResult,
   MainTab,
   MatchConfig,
   MatchHandoffPayload,
@@ -755,8 +757,17 @@ export const App: React.FC = () => {
     });
   };
 
-  const handleJoinCustomRoom = async (room: CustomRoom, spectator: boolean) => {
-    if (!user) return;
+  const handleJoinCustomRoom = async (
+    room: CustomRoom,
+    spectator: boolean,
+    password?: string
+  ): Promise<CustomRoomJoinResult> => {
+    if (!user) return { ok: false, error: 'Sign in to join rooms.' };
+    // Locked rooms list a blank connectEndpoint; the endpoint, token and room pass come from join-token.
+    const locked = room.hasPassword === true;
+    if (locked && !room.roomId) {
+      return { ok: false, error: 'This room cannot be joined. Refresh rooms and try again.' };
+    }
     let matchId = room.roomId || `room_${Date.now()}`;
     let matchToken = '';
     let connectEndpoint = room.connectEndpoint || 'LOCAL_PRACTICE';
@@ -766,15 +777,20 @@ export const App: React.FC = () => {
     let teamSize = room.teamSize ?? 5;
     let killLimit = room.killLimit ?? 30;
     let fillBots = true;
+    let roomPass: string | undefined;
 
-    if (room.roomId && room.connectEndpoint) {
+    if (room.roomId && (room.connectEndpoint || locked)) {
       try {
         const res = await requestRoomJoinToken(token, room.roomId, {
           playerId: user.playerId,
           playerName: user.username,
           heroId: favoriteHeroId,
           spectator,
+          ...(locked ? { password: password ?? '' } : {}),
         });
+        if (locked && !res.connectEndpoint) {
+          return { ok: false, error: 'The room did not return a server address. Refresh rooms and try again.' };
+        }
         matchId = res.matchId || matchId;
         matchToken = res.matchToken || '';
         connectEndpoint = res.connectEndpoint || connectEndpoint;
@@ -784,14 +800,35 @@ export const App: React.FC = () => {
         teamSize = res.teamSize ?? teamSize;
         killLimit = res.killLimit ?? killLimit;
         fillBots = res.fillBots ?? fillBots;
+        if (locked) {
+          roomPass = typeof res.roomPass === 'string' ? res.roomPass : password ?? '';
+        }
       } catch (err) {
+        if (locked) {
+          // Keep the password dialog open and show why the join failed there.
+          if (err instanceof ApiError) {
+            if (err.code === 'ROOM_PASSWORD' || (err.httpStatus === 403 && !err.code)) {
+              return { ok: false, error: 'Wrong room password.', code: 'ROOM_PASSWORD', httpStatus: err.httpStatus };
+            }
+            if (err.code === 'ROOM_PASSWORD_RATE' || err.httpStatus === 429) {
+              return {
+                ok: false,
+                error: err.message || 'Too many wrong tries. Wait a minute and try again.',
+                code: err.code ?? 'ROOM_PASSWORD_RATE',
+                httpStatus: err.httpStatus,
+              };
+            }
+            void refreshRooms();
+            return { ok: false, error: err.message, code: err.code, httpStatus: err.httpStatus };
+          }
+          return { ok: false, error: 'Could not reach the lobby server. Try again.' };
+        }
         if (room.dedicated || room.requireAuthToken) {
-          pushToast(
-            err instanceof Error ? err.message : 'Could not obtain a signed room token. Refreshing rooms...',
-            'error'
-          );
+          const message =
+            err instanceof Error ? err.message : 'Could not obtain a signed room token. Refreshing rooms...';
+          pushToast(message, 'error');
           void refreshRooms();
-          return;
+          return { ok: false, error: message };
         }
       }
     }
@@ -811,8 +848,11 @@ export const App: React.FC = () => {
       killLimit,
       fillBots,
       spectator,
+      // Only locked rooms carry a room pass; open rooms keep the old payload.
+      ...(roomPass !== undefined ? { roomPass } : {}),
     };
     triggerMatchHandoff(payload);
+    return { ok: true };
   };
 
   const handleAddFriend = async (username: string) => {
