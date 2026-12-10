@@ -16,6 +16,8 @@ UKWAttributeSet::UKWAttributeSet()
 	InitCritMultiplier(1.75f);
 	InitCooldownReduction(0.f);
 	InitSpellAmp(0.f);
+	InitLifesteal(0.f);
+	InitSpellLifesteal(0.f);
 	InitArmor(0.f);
 	InitMagicResist(0.25f);
 	InitTenacity(0.f);
@@ -59,6 +61,10 @@ void UKWAttributeSet::ClampValue(const FGameplayAttribute& Attribute, float& New
 	else if (Attribute == GetAttackIntervalAttribute())
 	{
 		NewValue = FMath::Max(0.20f, NewValue);
+	}
+	else if (Attribute == GetLifestealAttribute() || Attribute == GetSpellLifestealAttribute())
+	{
+		NewValue = FMath::Clamp(NewValue, 0.f, 0.50f);
 	}
 }
 

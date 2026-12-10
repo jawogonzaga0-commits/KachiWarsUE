@@ -105,6 +105,21 @@ FLinearColor UKWCombat::PopupColor(EKWDamageType Type, bool bCrit)
 	}
 }
 
+float UKWCombat::GetCreepLifestealMultiplier(const AKWUnitBase* Target, bool bIsSpellLifesteal)
+{
+	if (!Target)
+	{
+		return 1.f;
+	}
+	const EKWUnitKind Kind = Target->GetKind();
+	// Dota 2 creep sustain tax: cut basic-attack lifesteal by 40% (0.60x) and spell lifesteal by 80% (0.20x) against creeps/minions.
+	if (Kind == EKWUnitKind::Minion || Kind == EKWUnitKind::Neutral)
+	{
+		return bIsSpellLifesteal ? 0.20f : 0.60f;
+	}
+	return 1.f;
+}
+
 bool UKWCombat::CheckWallSlam(const AKWUnitBase* Target, const FVector& Dir2D, float DistCm, float& OutTravel)
 {
 	AActor* Ignored = nullptr;
@@ -281,6 +296,11 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 	{
 		Amount *= 0.75f;
 	}
+	else if (Spec.Type == EKWDamageType::Siege && Target->GetKind() == EKWUnitKind::Structure)
+	{
+		// Siege creeps deal heavy bonus damage (2.5x) to Defense Towers & Cores to break brawl stalemates.
+		Amount *= 2.5f;
+	}
 	if (SourceHero && Spec.Slot == EKWSkillSlot::F && SourceHero->IsLimitBreakActive())
 	{
 		Amount *= 1.30f;
@@ -359,8 +379,23 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 	}
 	Ev.PopupColor = Ev.bGuarded ? KWColors::Hex(TEXT("94A3B8")) : PopupColor(Spec.Type, Ev.bCrit);
 
-	// 14. Limit Break gains + bookkeeping
+	// 14. Limit Break gains + creep-taxed lifesteal + bookkeeping
 	const float Dealt = Ev.Amount + Ev.ShieldAbsorbed;
+	if (SourceHero && SourceHero->GetAttributes() && Ev.Amount > 0.f && Target->GetKind() != EKWUnitKind::Structure)
+	{
+		const UKWAttributeSet* SA = SourceHero->GetAttributes();
+		const bool bSpellDamage = !Spec.bBasicAttack;
+		const float RawRate = bSpellDamage ? SA->GetSpellLifesteal() : SA->GetLifesteal();
+		if (RawRate > 0.f)
+		{
+			const float CreepMult = GetCreepLifestealMultiplier(Target, bSpellDamage);
+			const float HealAmt = Ev.Amount * RawRate * CreepMult;
+			if (HealAmt >= 1.f)
+			{
+				SourceHero->Heal(HealAmt, SourceHero, false);
+			}
+		}
+	}
 	if (SourceHero)
 	{
 		SourceHero->AddLimitBreakFromDamage(Dealt, true);

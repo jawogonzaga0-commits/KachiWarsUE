@@ -812,13 +812,32 @@ void AKWHUD::PaintWorld(FKWDraw& D)
 			const AKWMinion* Minion = Cast<AKWMinion>(U);
 			const float MScale = Minion ? Minion->GetMinionScale() : 1.f;
 			const int32 EmpowerTier = Minion ? Minion->GetTowerEmpowerTier() : 0;
-			const float W = 46.f * FMath::Lerp(1.f, MScale, 0.60f);
-			const float Hh = EmpowerTier > 0 ? 6.5f : 5.f;
+			const bool bFlag = Minion && Minion->IsFlagbearer();
+			const bool bSiege = Minion && Minion->IsSiegeCreep();
+			const bool bSuperOrMega = Minion && (Minion->GetCreepTier() != EKWCreepTier::Normal || EmpowerTier > 0);
+			const bool bMega = Minion && (Minion->GetCreepTier() == EKWCreepTier::Mega || EmpowerTier >= 2);
+			const float BaseW = bSiege ? 62.f : (bFlag ? 54.f : 46.f);
+			const float W = BaseW * FMath::Lerp(1.f, MScale, 0.55f);
+			const float Hh = (bSiege || bSuperOrMega) ? 6.5f : (bFlag ? 6.f : 5.f);
 			const float X = S.X - W * 0.5f, Y = S.Y - 4.f;
-			D.Rect(X - 1.f, Y - 1.f, W + 2.f, Hh + 2.f, EmpowerTier > 0 ? WithA(Gold, 0.90f) : FLinearColor(0.f, 0.f, 0.f, 0.75f));
+			const FLinearColor BorderCol = bMega ? Hex(TEXT("FFD700"))
+				: (bFlag ? Hex(TEXT("FACC15"))
+				: (bSiege ? Hex(TEXT("F59E0B"))
+				: (bSuperOrMega ? WithA(Gold, 0.90f) : FLinearColor(0.f, 0.f, 0.f, 0.75f))));
+			D.Rect(X - 1.f, Y - 1.f, W + 2.f, Hh + 2.f, BorderCol);
 			D.Rect(X, Y, W, Hh, FLinearColor(0.03f, 0.04f, 0.06f, 0.85f));
 			D.RectGradH(X, Y, W * HpPct, Hh, HpA, HpB);
 			D.Rect(X - 1.f, Y - 1.f, 2.f, Hh + 2.f, TeamC);
+			if (bFlag)
+			{
+				// Crisp gold banner diamond above Flagbearer health bar so players spot the regen-aura & AoE-gold target immediately.
+				D.Diamond(FVector2f(S.X, Y - 5.5f), 3.6f, Hex(TEXT("FACC15")));
+			}
+			else if (bSiege)
+			{
+				// Heavy amber chevron pips above Siege GPU bar.
+				D.Rect(S.X - 6.f, Y - 4.5f, 12.f, 2.5f, Hex(TEXT("F59E0B")));
+			}
 			break;
 		}
 		case EKWUnitKind::Structure:

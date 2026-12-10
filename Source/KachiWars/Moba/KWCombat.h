@@ -35,6 +35,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "KW|Combat") static FLinearColor PopupColor(EKWDamageType Type, bool bCrit);
 	/** Multiplicative CDR: 1 - prod(1 - src), soft cap 45 %. */
 	static float CombineCdr(std::initializer_list<float> Sources);
+	/** Dota 2 creep sustain tax: -40% (0.60x) attack lifesteal and -80% (0.20x) spell lifesteal against creeps/minions. */
+	UFUNCTION(BlueprintPure, Category = "KW|Combat") static float GetCreepLifestealMultiplier(const AKWUnitBase* Target, bool bIsSpellLifesteal);
 
 	/**
 	 * Knockback trajectory test vs pillars / walls (sphere sweep against static geometry) and the arena bounds.

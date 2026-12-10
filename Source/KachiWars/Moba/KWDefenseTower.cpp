@@ -955,6 +955,13 @@ void AKWDefenseTower::Tick(float DeltaSeconds)
 				NextTrueSightScanTime = Now + 0.20;
 			}
 
+			// Dota 2 Backdoor Protection regen: while fortified without AI-controlled enemy lane creeps nearby,
+			// the tower slowly regenerates HP so chip backdooring cannot kill it without a push wave.
+			if (bFortifiedNoMinions && GetHealth() < GetMaxHealth())
+			{
+				Heal(150.f * DeltaSeconds, nullptr, false);
+			}
+
 			AKWUnitBase* Target = AcquireTarget(Now);
 			ReplicatedTarget = Target;
 
@@ -1122,11 +1129,11 @@ void AKWDefenseTower::Die(AKWUnitBase* Killer)
 		if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
 		{
 			int32 SkySizeBonusPct = 0;
-			if (GM->IsSkybridgeMap())
+			if (AKWWaveManager* WM = GM->GetWaveManager())
 			{
-				if (AKWWaveManager* WM = GM->GetWaveManager())
+				WM->NotifyEnemyTowerDestroyed(DestroyingTeam, TowerTier, LaneId);
+				if (GM->IsSkybridgeMap())
 				{
-					WM->NotifyEnemyTowerDestroyed(DestroyingTeam, TowerTier);
 					SkySizeBonusPct = FMath::RoundToInt((WM->GetSkybridgeMinionScale(DestroyingTeam) - 1.f) * 100.f);
 				}
 			}

@@ -4712,6 +4712,31 @@ void AKWGameMode::HandleUnitKilled(AKWUnitBase* Victim, AKWUnitBase* Killer)
 			Ally->AddGold(BaseGold * (bNear ? 0.25f : 0.12f));
 		}
 	}
+	// Flagbearer payoff: grants its bonus gold bounty to every enemy hero within 12 m on death!
+	if (const AKWMinion* DeadMinion = Cast<AKWMinion>(Victim); DeadMinion && DeadMinion->IsFlagbearer())
+	{
+		const float AuraGold = DeadMinion->GetFlagbearerAuraGoldBounty();
+		const uint8 EnemyTeam = (DeadMinion->GetTeam() == KWTeam::Red) ? KWTeam::Blue : KWTeam::Red;
+		if (AuraGold > 0.f && Killer && Killer->GetTeam() == EnemyTeam)
+		{
+			int32 Recipients = 0;
+			for (AKWHeroCharacter* EnemyHero : Heroes)
+			{
+				if (EnemyHero && EnemyHero->GetTeam() == EnemyTeam && EnemyHero->IsTargetable()
+					&& EnemyHero->DistanceTo2D(DeadMinion) <= AKWMinion::FlagbearerAuraRadiusCm)
+				{
+					EnemyHero->AddGold(AuraGold);
+					++Recipients;
+				}
+			}
+			if (Recipients > 0 && Events)
+			{
+				Events->SpawnVfx(TEXT("NS_LevelUp"), DeadMinion->GetFeetLocation(), FRotator::ZeroRotator, KWColors::Hex(TEXT("FACC15")), 0.85f, 110.f);
+				UE_LOG(LogKachiWars, Log, TEXT("KWFlagbearer: %s slain -> +%.0fg AoE bounty awarded to %d nearby %s hero(es)"),
+					*DeadMinion->GetDisplayName().ToString(), AuraGold, Recipients, *KWTeam::Name(EnemyTeam));
+			}
+		}
+	}
 	// Pokémon UNITE Wild Monster & Objective death drops + team rewards
 	if (AKWGameState* UniteGS = GetGameState<AKWGameState>(); UniteGS && UniteGS->IsUniteMode())
 	{

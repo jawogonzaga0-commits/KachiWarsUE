@@ -56,6 +56,12 @@ public:
 	/** fraction, INT x 0.15 % */
 	UPROPERTY(BlueprintReadOnly, Category = "Offense") FGameplayAttributeData SpellAmp;
 	ATTRIBUTE_ACCESSORS_BASIC(UKWAttributeSet, SpellAmp)
+	/** basic-attack lifesteal fraction 0..0.50 (taxed -40% against lane creeps) */
+	UPROPERTY(BlueprintReadOnly, Category = "Offense") FGameplayAttributeData Lifesteal;
+	ATTRIBUTE_ACCESSORS_BASIC(UKWAttributeSet, Lifesteal)
+	/** spell lifesteal fraction 0..0.50 (taxed -80% against lane creeps) */
+	UPROPERTY(BlueprintReadOnly, Category = "Offense") FGameplayAttributeData SpellLifesteal;
+	ATTRIBUTE_ACCESSORS_BASIC(UKWAttributeSet, SpellLifesteal)
 
 	UPROPERTY(BlueprintReadOnly, Category = "Defense") FGameplayAttributeData Armor;
 	ATTRIBUTE_ACCESSORS_BASIC(UKWAttributeSet, Armor)

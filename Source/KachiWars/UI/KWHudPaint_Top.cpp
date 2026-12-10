@@ -1031,10 +1031,12 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 			switch (U->GetKind())
 			{
 			case EKWUnitKind::Minion:
-				if (const AKWMinion* Minion = Cast<AKWMinion>(U); Minion && Minion->GetTowerEmpowerTier() > 0)
+				if (const AKWMinion* Minion = Cast<AKWMinion>(U); Minion && (Minion->IsSiegeCreep() || Minion->IsFlagbearer() || Minion->GetCreepTier() != EKWCreepTier::Normal || Minion->GetTowerEmpowerTier() > 0))
 				{
-					D.Disc(P, 3.3f, TC, 8);
-					D.Ring(P, 3.2f, 4.1f, WithA(Gold, 0.9f), 10);
+					const float Rad = Minion->IsSiegeCreep() ? 3.6f : 3.1f;
+					const FLinearColor Rim = Minion->IsSiegeCreep() ? Hex(TEXT("F59E0B")) : WithA(Gold, 0.92f);
+					D.Disc(P, Rad, TC, 8);
+					D.Ring(P, Rad - 0.1f, Rad + 0.9f, Rim, 10);
 				}
 				else
 				{
@@ -1907,6 +1909,8 @@ namespace
 		if (IdLower == TEXT("boss_slain"))  return TEXT("* WORLD BOSS VANQUISHED *");
 		if (IdLower == TEXT("runes"))       return TEXT("* POWER RUNES *");
 		if (IdLower == TEXT("tower_destroyed")) return TEXT("* DEFENSE TOWER SHATTERED *");
+		if (IdLower == TEXT("super_creeps"))    return TEXT("* BARRACKS FALLEN \u00B7 SUPER CREEPS *");
+		if (IdLower == TEXT("mega_creeps"))     return TEXT("* ALL BARRACKS FALLEN \u00B7 MEGA CREEPS *");
 		if (IdLower == TEXT("aegis_claimed"))   return TEXT("* BOSS DROP CLAIMED *");
 		if (IdLower == TEXT("final_stretch"))   return TEXT("* FINAL 2 MINUTES \u00B7 2X SCORES *");
 		if (IdLower == TEXT("goal_broken"))     return TEXT("* GOAL ZONE DESTROYED *");
