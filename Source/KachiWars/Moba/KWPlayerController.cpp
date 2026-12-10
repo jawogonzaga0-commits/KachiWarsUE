@@ -69,11 +69,23 @@ namespace KWBrowserViewportPrivate
 				Canvas.addEventListener("mouseenter", function() { SetInside(true); }, { passive: true });
 				Canvas.addEventListener("mousemove", function() { SetInside(true); }, { passive: true });
 				Canvas.addEventListener("mousedown", function() { SetInside(true); }, { passive: true });
-				Canvas.addEventListener("pointerleave", function() { SetInside(false); }, { passive: true });
-				Canvas.addEventListener("mouseleave", function() { SetInside(false); }, { passive: true });
+				Canvas.addEventListener("pointerleave", function() {
+					if (typeof document !== "undefined" && document.pointerLockElement === Canvas) { SetInside(true); return; }
+					SetInside(false);
+				}, { passive: true });
+				Canvas.addEventListener("mouseleave", function() {
+					if (typeof document !== "undefined" && document.pointerLockElement === Canvas) { SetInside(true); return; }
+					SetInside(false);
+				}, { passive: true });
 			}
 			if (typeof document !== "undefined") {
-				document.addEventListener("mouseleave", function() { SetInside(false); }, { passive: true });
+				document.addEventListener("pointerlockchange", function() {
+					if (Canvas && document.pointerLockElement === Canvas) { SetInside(true); }
+				}, { passive: true });
+				document.addEventListener("mouseleave", function() {
+					if (Canvas && document.pointerLockElement === Canvas) { SetInside(true); return; }
+					SetInside(false);
+				}, { passive: true });
 				document.addEventListener("visibilitychange", function() {
 					if (document.visibilityState === "hidden") { SetInside(false); }
 				}, { passive: true });
@@ -83,6 +95,39 @@ namespace KWBrowserViewportPrivate
 			}
 		} catch (e) {}
 	});
+
+	EM_JS(void, WasmKW_SyncMouseLockAllowed, (int bAllowed), {
+		try {
+			var Root = (typeof window !== "undefined") ? window : globalThis;
+			Root.__kwMouseLockEnabled = !!bAllowed;
+			if (typeof Root.__kwSetMouseLockAllowed === "function") {
+				Root.__kwSetMouseLockAllowed(!!bAllowed);
+			} else if (!bAllowed && typeof document !== "undefined" && document.pointerLockElement && document.exitPointerLock) {
+				document.exitPointerLock();
+			}
+		} catch (e) {}
+	});
+
+	static std::atomic<int32> GLastSyncedLockAllowed{ -1 };
+
+	static void SyncBrowserMouseLockAllowed(bool bAllowed)
+	{
+		const int32 Flag = bAllowed ? 1 : 0;
+		if (GLastSyncedLockAllowed.exchange(Flag, std::memory_order_acq_rel) == Flag)
+		{
+			return;
+		}
+		if (emscripten_is_main_runtime_thread())
+		{
+			WasmKW_SyncMouseLockAllowed(static_cast<int>(Flag));
+		}
+		else
+		{
+			emscripten_proxy_async(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
+				[](void* Arg) { WasmKW_SyncMouseLockAllowed(static_cast<int>(reinterpret_cast<intptr_t>(Arg))); },
+				reinterpret_cast<void*>(static_cast<intptr_t>(Flag)));
+		}
+	}
 
 	static bool IsBrowserPointerInside()
 	{
@@ -1529,6 +1574,11 @@ void AKWPlayerController::UpdateMouseLockMode(bool bForce)
 	{
 		return;
 	}
+#if PLATFORM_WASM
+	// In browsers, keep mouse confinement allowed across menus/lobby/match whenever the Lock Mouse setting is enabled
+	// (pressing Escape releases browser pointer lock back to browser controls; clicking back inside the game re-confines it).
+	KWBrowserViewportPrivate::SyncBrowserMouseLockAllowed(!bAutoPlayView && GetSettings().bLockMouseToViewport);
+#endif
 	const bool bWantLock = !bAutoPlayView && GetSettings().bLockMouseToViewport && !IsGameplayInputBlocked();
 	if (!bForce && bMouseLockInitialized && bWantLock == bMouseLockedApplied)
 	{

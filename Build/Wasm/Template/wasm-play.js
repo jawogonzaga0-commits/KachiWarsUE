@@ -1691,5 +1691,228 @@ document.addEventListener('fullscreenchange', () => {
     }
     window.addEventListener('ue-first-canvas-frame', () => scheduleViewportSync(120), { once: true });
     window.addEventListener('ue-ready', () => scheduleViewportSync(180), { once: true });
+
+    // 5. Browser confined cursor with always-visible tactical pointer:
+    //    Locks the mouse strictly inside the game canvas (so MOBA edge-panning and rapid clicks never escape into
+    //    browser chrome/tabs/other monitors) while keeping a zero-latency crisp virtual cursor always visible.
+    //    Pressing Escape exits browser pointer lock and seamlessly restores the OS cursor for browser controls;
+    //    clicking back inside the game canvas re-confines it. Registered here (before wasm-loader.js / Emscripten)
+    //    so capture-phase coordinate rewriting runs ahead of Emscripten's window mouseup & #canvas mouse listeners.
+    const isTouchOnly = appleTouch || /Android/i.test(ua) ||
+      (window.matchMedia && window.matchMedia('(pointer: coarse)').matches && !window.matchMedia('(any-pointer: fine)').matches);
+    const isHarnessMode = typeof harness !== 'undefined' && !!harness;
+    if (canvas && typeof canvas.requestPointerLock === 'function' && !isTouchOnly && !isHarnessMode && !window.__kwConfinedCursorInstalled) {
+      window.__kwConfinedCursorInstalled = true;
+      let lockAllowed = window.__kwMouseLockEnabled !== false;
+      let locked = false;
+      let lockedAt = 0;
+      let vx = Math.round(cssW * 0.5);
+      let vy = Math.round(cssH * 0.5);
+
+      const vcursor = document.createElement('div');
+      vcursor.id = 'kw-vcursor';
+      vcursor.setAttribute('aria-hidden', 'true');
+      vcursor.style.cssText =
+        'position:fixed;left:0;top:0;width:26px;height:26px;pointer-events:none;z-index:2147483647;' +
+        'display:none;will-change:transform;filter:drop-shadow(0 1px 2px rgba(0,0,0,0.85)) drop-shadow(0 0 4px rgba(0,229,255,0.45));';
+      vcursor.style.display = 'none';
+      vcursor.innerHTML =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 26 26">' +
+        '<path d="M1.5 1.5 L1.5 21.5 L6.8 16.4 L10.7 24.2 L14.1 22.5 L10.2 14.8 L17.8 14.8 Z" ' +
+        'fill="#F8FDFF" stroke="#071A29" stroke-width="2.1" stroke-linejoin="round"/>' +
+        '<path d="M3.1 4.2 L3.1 17.6 L6.8 14.1 L13.8 14.1 Z" fill="#FFFFFF"/>' +
+        '<path d="M1.8 2.2 L16.2 14.3" stroke="#00E5FF" stroke-width="0.9" stroke-linecap="round" opacity="0.75"/>' +
+        '</svg>';
+      if (document.body) {
+        document.body.appendChild(vcursor);
+      } else {
+        document.addEventListener('DOMContentLoaded', () => {
+          if (document.body && !vcursor.parentNode) document.body.appendChild(vcursor);
+        }, { once: true });
+      }
+
+      const isOverlayModalOpen = () => {
+        const ign = document.getElementById('kw-ign');
+        if (ign) {
+          const st = window.getComputedStyle ? window.getComputedStyle(ign) : ign.style;
+          if (st && st.display && st.display !== 'none') return true;
+        }
+        const err = document.getElementById('error');
+        if (err) {
+          const st = window.getComputedStyle ? window.getComputedStyle(err) : err.style;
+          if (st && st.display && st.display !== 'none') return true;
+        }
+        return false;
+      };
+
+      const isGameActiveForLock = () => {
+        if (!lockAllowed || window.__kwMouseLockEnabled === false) return false;
+        if (isOverlayModalOpen()) return false;
+        const cov = $('cover');
+        if (cov && !cov.hidden && !cov.classList.contains('lifting') && !cov.classList.contains('click')) return false;
+        return true;
+      };
+
+      const clampAndRenderCursor = (nx, ny) => {
+        const rect = canvas.getBoundingClientRect();
+        const maxX = Math.max(0, rect.width - 1);
+        const maxY = Math.max(0, rect.height - 1);
+        vx = Math.max(0, Math.min(maxX, nx));
+        vy = Math.max(0, Math.min(maxY, ny));
+        vcursor.style.transform =
+          'translate3d(' + Math.round(rect.left + vx - 1) + 'px,' + Math.round(rect.top + vy - 1) + 'px,0)';
+        return rect;
+      };
+
+      const patchLockedMouseEvent = (e, rect) => {
+        const rx = Math.round(vx);
+        const ry = Math.round(vy);
+        const cx = (rect.left | 0) + rx;
+        const cy = (rect.top | 0) + ry;
+        const props = {
+          clientX: cx,
+          clientY: cy,
+          pageX: cx + (window.scrollX || 0),
+          pageY: cy + (window.scrollY || 0),
+          offsetX: rx,
+          offsetY: ry,
+        };
+        for (const key in props) {
+          try {
+            Object.defineProperty(e, key, { value: props[key], configurable: true });
+          } catch (err) { /* read-only in exotic engines */ }
+        }
+      };
+
+      const requestGameLock = () => {
+        if (locked || document.pointerLockElement === canvas || !isGameActiveForLock()) return;
+        try {
+          const p = canvas.requestPointerLock();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch (err) {}
+      };
+
+      const ensureVisibleOsCursor = () => {
+        if (!locked && canvas && canvas.style && canvas.style.cursor === 'none') {
+          canvas.style.cursor = 'default';
+        }
+      };
+
+      window.__kwSetMouseLockAllowed = (allowed) => {
+        lockAllowed = !!allowed;
+        window.__kwMouseLockEnabled = lockAllowed;
+        if (!lockAllowed && document.pointerLockElement === canvas && document.exitPointerLock) {
+          try { document.exitPointerLock(); } catch (err) {}
+        }
+      };
+
+      document.addEventListener('pointerlockchange', () => {
+        const nowLocked = document.pointerLockElement === canvas;
+        locked = nowLocked;
+        window.__kwPointerLocked = nowLocked;
+        if (nowLocked) {
+          lockedAt = performance.now();
+          window.__kwPointerInsideCanvas = true;
+          clampAndRenderCursor(vx, vy);
+          vcursor.style.display = 'block';
+        } else {
+          vcursor.style.display = 'none';
+          ensureVisibleOsCursor();
+        }
+      });
+
+      document.addEventListener('pointerlockerror', () => {
+        locked = document.pointerLockElement === canvas;
+        window.__kwPointerLocked = locked;
+        if (!locked) {
+          vcursor.style.display = 'none';
+          ensureVisibleOsCursor();
+        }
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        if (locked && document.pointerLockElement === canvas) {
+          let dx = Number(e.movementX) || 0;
+          let dy = Number(e.movementY) || 0;
+          // Ignore single-frame browser lock-entry baseline jumps (>250 px within first 80 ms)
+          if ((performance.now() - lockedAt) < 80 && (Math.abs(dx) > 250 || Math.abs(dy) > 250)) {
+            dx = 0;
+            dy = 0;
+          }
+          const rect = clampAndRenderCursor(vx + dx, vy + dy);
+          patchLockedMouseEvent(e, rect);
+        } else {
+          const rect = canvas.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            vx = Math.max(0, Math.min(rect.width - 1, e.clientX - rect.left));
+            vy = Math.max(0, Math.min(rect.height - 1, e.clientY - rect.top));
+          }
+          ensureVisibleOsCursor();
+        }
+      }, true);
+
+      window.addEventListener('mousedown', (e) => {
+        if (locked && document.pointerLockElement === canvas) {
+          const rect = clampAndRenderCursor(vx, vy);
+          patchLockedMouseEvent(e, rect);
+          return;
+        }
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          vx = Math.max(0, Math.min(rect.width - 1, e.clientX - rect.left));
+          vy = Math.max(0, Math.min(rect.height - 1, e.clientY - rect.top));
+        }
+        const cov = $('cover');
+        const clickingReadyCover = !!(cov && !cov.hidden && cov.classList.contains('click') && cov.contains(e.target));
+        const clickingCanvas = (e.target === canvas) && (!cov || cov.hidden || cov.classList.contains('lifting'));
+        if ((clickingCanvas || clickingReadyCover) && (e.button === 0 || e.button === 1 || e.button === 2)) {
+          requestGameLock();
+        }
+      }, true);
+
+      window.addEventListener('click', (e) => {
+        if (locked || document.pointerLockElement === canvas) return;
+        const cov = $('cover');
+        const clickingCanvas = (e.target === canvas) && (!cov || cov.hidden || cov.classList.contains('lifting'));
+        if (clickingCanvas && e.button === 0) {
+          requestGameLock();
+        }
+      }, true);
+
+      window.addEventListener('mouseup', (e) => {
+        if (locked && document.pointerLockElement === canvas) {
+          const rect = clampAndRenderCursor(vx, vy);
+          patchLockedMouseEvent(e, rect);
+        }
+      }, true);
+
+      window.addEventListener('wheel', (e) => {
+        if (locked && document.pointerLockElement === canvas) {
+          const rect = clampAndRenderCursor(vx, vy);
+          patchLockedMouseEvent(e, rect);
+        }
+      }, { capture: true, passive: false });
+
+      window.addEventListener('resize', () => {
+        if (locked) clampAndRenderCursor(vx, vy);
+      }, { passive: true });
+
+      // If an external site modal (e.g. PC Worth IGN picker #kw-ign) opens, release pointer lock immediately;
+      // and whenever unlocked, ensure the OS cursor is never hidden on #canvas.
+      if (typeof MutationObserver === 'function' && document.body) {
+        new MutationObserver((mutations) => {
+          let relevant = false;
+          for (let i = 0; i < mutations.length; i++) {
+            if (mutations[i].target !== vcursor) { relevant = true; break; }
+          }
+          if (!relevant) return;
+          if (locked && isOverlayModalOpen() && document.exitPointerLock) {
+            try { document.exitPointerLock(); } catch (err) {}
+          } else if (!locked) {
+            ensureVisibleOsCursor();
+          }
+        }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'hidden'] });
+      }
+    }
   } catch (e) { /* keep boot resilient */ }
 })();
