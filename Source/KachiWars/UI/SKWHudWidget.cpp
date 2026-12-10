@@ -11,7 +11,12 @@ void SKWHudWidget::Construct(const FArguments& InArgs, AKWHUD* InHud)
 
 float SKWHudWidget::RefScale(const FGeometry& G)
 {
-	return FMath::Max(0.05f, (float)G.GetLocalSize().Y / 1080.f);
+	const FVector2D Sz = G.GetLocalSize();
+	// Fit inside BOTH the 1920-wide and 1080-tall HUD design frame:
+	// - 16:9 and ultrawide (>= 16:9): identical to Sz.Y / 1080 (RefSize.Y == 1080, RefSize.X >= 1920).
+	// - 16:10 MacBooks (1440x900, 1512x982, 1728x1117) and narrower browser windows (< 16:9):
+	//   guarantees RefSize.X >= 1920 so bottom console, inventory, hero dock, scoreboard, and hero select never clip or overlap.
+	return FMath::Max(0.05f, FMath::Min((float)Sz.X / 1920.f, (float)Sz.Y / 1080.f));
 }
 
 FVector2f SKWHudWidget::ToRef(const FGeometry& G, const FVector2D& ScreenPos)

@@ -19,7 +19,7 @@ import * as THREE from 'three';
 import { HEROES } from '@kachi/shared/src/heroes.js';
 import { Net } from './net.js';
 import { showResume, hideResume, saveSession, loadSession, clearSession } from './resume.js';
-import { createScene, CameraRig, animateProps } from './render/scene.js';
+import { createScene, CameraRig, animateProps, safePixelRatio } from './render/scene.js';
 import { Units, androidPrewarmObjs } from './render/units.js';
 import { timeDomePrewarm } from './render/vfx/android-fx.js';
 import { droneWarmObj, rackWarmObj } from './render/vfx/drone.js';
@@ -153,7 +153,7 @@ function initGfx() {
   gfx.hud.onBuyback = () => net.send({ t: 'buyback' });
   gfx.hud.onLevelSkill = (slot) => net.send({ t: 'levelSkill', slot });
   gfx.hud.onTeleport = (mode, targetId) => net.send(mode === 'ally' ? { t: 'teleport', mode, targetId } : { t: 'teleport', mode });
-  gfx.modes = new ModesHud($('#hud'), net, (on) => { gfx.perf = on; renderer.setPixelRatio(on ? 0.75 : Math.min(1.5, devicePixelRatio)); renderer.setSize(innerWidth, innerHeight, false); });
+  gfx.modes = new ModesHud($('#hud'), net, (on) => { gfx.perf = on; renderer.setPixelRatio(on ? Math.min(0.75, safePixelRatio(1.5)) : safePixelRatio(1.5)); renderer.setSize(innerWidth, innerHeight, false); });
   const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), ndc = new THREE.Vector2(), hit = new THREE.Vector3();
   const groundAt = (cx, cy) => {
     ndc.set((cx / innerWidth) * 2 - 1, -(cy / innerHeight) * 2 + 1);

@@ -160,9 +160,9 @@
 /* Colours and the cover's look are custom properties, so a project restyles the page here (the project settings fill them) */
 :root{--bg:#101010;--panel:#1c1c1c;--text:#ddd;--muted:#999;--accent:#f0b429;--bad:#e5534b;--line:#333;
   --pill:#1b2130cc;--paint:#f0b429;--done:#8cc152;--cover-top:#26292d;--cover-bottom:#17191b;--title:#e9e6df}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px system-ui,sans-serif;overflow:hidden}
+html,body{margin:0;width:100%;height:100%;height:100dvh;background:var(--bg);color:var(--text);font:14px system-ui,sans-serif;overflow:hidden;overscroll-behavior:none;-webkit-text-size-adjust:100%}
 /* touch-action: the game gets every touch; without it Safari scrolls, and zooms on a two-finger press (both virtual joysticks) */
-canvas{width:100%;height:100%;display:block;outline:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+canvas{width:100%;height:100%;max-width:100%;max-height:100%;display:block;box-sizing:border-box;outline:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #status{display:none}
 /* The cover: a size container, so the art and the loader scale with the window (cqw/cqh) */
 #cover{position:fixed;inset:0;z-index:5;overflow:hidden;container-type:size;background:var(--cover-bottom);transition:opacity .5s}

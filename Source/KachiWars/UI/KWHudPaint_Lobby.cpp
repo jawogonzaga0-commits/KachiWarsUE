@@ -164,8 +164,10 @@ void AKWHUD::PaintRoomLobby(FKWDraw& D)
 	D.L = BaseL;
 	D.RectGradV(0.f, 0.f, D.Size.X, D.Size.Y, FLinearColor(0.01f, 0.025f, 0.05f, 0.74f), FLinearColor(0.005f, 0.015f, 0.03f, 0.86f));
 
-	// Clean Centered Glass Shell
-	const float PX = 140.f, PY = 42.f, PW = D.Size.X - 280.f, PH = D.Size.Y - 84.f;
+	// Clean Centered Glass Shell (caps vertical stretch on 16:10 MacBooks / taller browser viewports)
+	const float PX = 140.f, PW = D.Size.X - 280.f;
+	const float PH = FMath::Min(D.Size.Y - 84.f, 1020.f);
+	const float PY = FMath::RoundToFloat((D.Size.Y - PH) * 0.5f);
 	D.L = BaseL + 1;
 	DrawPanel(D, PX, PY, PW, PH, 16.f, Cyan, true);
 	D.Rect(PX, PY + 16.f, 4.f, PH - 32.f, KWUI::Red);

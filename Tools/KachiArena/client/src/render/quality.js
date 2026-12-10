@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { safePixelRatio } from './scene.js';
 // Quality governor: Auto steps down only rarely-noticed settings (pixel ratio, shadow map, bloom resolution, VFX cap)
 // when FPS stays low, and steps back up when there is headroom. High = full quality, Medium = fixed level 2.
 const LEVELS = [
@@ -23,7 +24,7 @@ export class Quality {
     if (i === this.level) return;
     this.level = i; const L = LEVELS[i], r = this.renderer;
     globalThis.__kaFxCap = L.fx;
-    r.setPixelRatio(Math.min(L.pr, devicePixelRatio));
+    r.setPixelRatio(safePixelRatio(L.pr));
     r.setSize(innerWidth, innerHeight, false);
     this.composer?.setSize(innerWidth, innerHeight);
     this.bloom?.setSize(innerWidth * L.bloom * 2, innerHeight * L.bloom * 2);

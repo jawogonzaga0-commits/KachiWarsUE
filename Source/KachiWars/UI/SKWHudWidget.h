@@ -28,7 +28,7 @@ public:
 	virtual FReply OnKeyChar(const FGeometry& MyGeometry, const FCharacterEvent& InCharacterEvent) override;
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
-	/** Reference-space scale: physical Slate units per HUD unit (HUD is authored for a 1080-unit-tall canvas). */
+	/** Reference-space scale: physical Slate units per HUD unit (fits both 1920 width and 1080 height so 16:10 MacBooks and narrower browser windows never clip horizontally). */
 	static float RefScale(const FGeometry& G);
 	static FVector2f ToRef(const FGeometry& G, const FVector2D& ScreenPos);
 

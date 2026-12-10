@@ -28,6 +28,82 @@
 #include "UnrealClient.h"
 #include "Widgets/SViewport.h"
 
+#if !defined(PLATFORM_WASM)
+#define PLATFORM_WASM 0
+#endif
+
+#if PLATFORM_WASM
+#include <atomic>
+#include <emscripten.h>
+#include <emscripten/em_js.h>
+#include <emscripten/proxying.h>
+#include <emscripten/threading.h>
+
+namespace KWBrowserViewportPrivate
+{
+	static std::atomic<int32> GPointerInsideCanvas{ 1 };
+	static std::atomic<bool> GWatcherInstalled{ false };
+
+	// Main-thread DOM pointer-bounds tracker: on macOS / desktop browsers, EMouseLockMode::LockAlways cannot trap
+	// the visible OS cursor inside a windowed tab, and leaving the canvas would otherwise keep the last edge pixel
+	// stuck and runaway-pan the camera. Updated lock-free into shared Wasm memory.
+	EM_JS(void, WasmKW_WatchCanvasPointer, (double FlagAddr), {
+		try {
+			var Root = (typeof window !== "undefined") ? window : globalThis;
+			if (Root.__kwPointerWatchBound) { return; }
+			Root.__kwPointerWatchBound = true;
+			var Idx = Math.floor(Number(FlagAddr) / 4);
+			var SetInside = function(V) {
+				try {
+					Root.__kwPointerInsideCanvas = !!V;
+					if (typeof Atomics !== "undefined" && typeof HEAP32 !== "undefined") {
+						Atomics.store(HEAP32, Idx, V ? 1 : 0);
+					}
+				} catch (e) {}
+			};
+			SetInside(true);
+			var Canvas = (typeof Module !== "undefined" && Module["canvas"]) || (typeof document !== "undefined" && document.getElementById("canvas"));
+			if (Canvas) {
+				Canvas.addEventListener("pointerenter", function() { SetInside(true); }, { passive: true });
+				Canvas.addEventListener("mouseenter", function() { SetInside(true); }, { passive: true });
+				Canvas.addEventListener("mousemove", function() { SetInside(true); }, { passive: true });
+				Canvas.addEventListener("mousedown", function() { SetInside(true); }, { passive: true });
+				Canvas.addEventListener("pointerleave", function() { SetInside(false); }, { passive: true });
+				Canvas.addEventListener("mouseleave", function() { SetInside(false); }, { passive: true });
+			}
+			if (typeof document !== "undefined") {
+				document.addEventListener("mouseleave", function() { SetInside(false); }, { passive: true });
+				document.addEventListener("visibilitychange", function() {
+					if (document.visibilityState === "hidden") { SetInside(false); }
+				}, { passive: true });
+			}
+			if (typeof window !== "undefined") {
+				window.addEventListener("blur", function() { SetInside(false); }, { passive: true });
+			}
+		} catch (e) {}
+	});
+
+	static bool IsBrowserPointerInside()
+	{
+		if (!GWatcherInstalled.exchange(true, std::memory_order_acq_rel))
+		{
+			const double Addr = static_cast<double>(reinterpret_cast<uintptr_t>(&GPointerInsideCanvas));
+			if (emscripten_is_main_runtime_thread())
+			{
+				WasmKW_WatchCanvasPointer(Addr);
+			}
+			else
+			{
+				emscripten_proxy_async(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
+					[](void* Arg) { WasmKW_WatchCanvasPointer(static_cast<double>(reinterpret_cast<uintptr_t>(Arg))); },
+					static_cast<void*>(&GPointerInsideCanvas));
+			}
+		}
+		return GPointerInsideCanvas.load(std::memory_order_relaxed) != 0;
+	}
+}
+#endif
+
 AKWPlayerController::AKWPlayerController()
 {
 	bShowMouseCursor = true;
@@ -2353,7 +2429,12 @@ void AKWPlayerController::PlayerTick(float DeltaTime)
 	// Dota 2 viewport-border edge pan (works smoothly in both windowed and fullscreen when foreground)
 	const AKWHUD* Hud = Cast<AKWHUD>(GetHUD());
 	const bool bHudBusy = Hud && (Hud->IsMinimapDragging() || Hud->IsOptionsOpen() || Hud->IsPauseMenuOpen() || Hud->IsInMainMenu() || Hud->IsEndScreenVisible() || Hud->IsMatchChatOpen());
-	if (bEdgePanEnabled && S.bEdgePanEnabled && MouseSpeedCm > 0.f && !bMmbDown && !bCamHoldFollow && !bHudBusy)
+#if PLATFORM_WASM
+	const bool bPointerInViewport = KWBrowserViewportPrivate::IsBrowserPointerInside();
+#else
+	const bool bPointerInViewport = true;
+#endif
+	if (bEdgePanEnabled && S.bEdgePanEnabled && MouseSpeedCm > 0.f && !bMmbDown && !bCamHoldFollow && !bHudBusy && bPointerInViewport)
 	{
 		ULocalPlayer* LP = GetLocalPlayer();
 		UGameViewportClient* GVC = LP ? LP->ViewportClient : nullptr;

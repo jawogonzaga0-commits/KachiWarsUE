@@ -10,10 +10,23 @@ export const TEAM_COLOR = { A: 0xd7262e, B: 0x2f5bd6 };
 
 let world = null, sun = null, cam = null, clock = 0;
 
+export function safePixelRatio(maxPr = 1.5) {
+  const ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
+  const isMac = /Macintosh|Mac OS X/i.test(ua) && !(typeof navigator !== 'undefined' && navigator.maxTouchPoints > 1);
+  const dpr = (typeof devicePixelRatio === 'number' && devicePixelRatio > 0) ? devicePixelRatio : 1;
+  const w = Math.max(1, innerWidth || 1280);
+  const h = Math.max(1, innerHeight || 720);
+  let cap = Math.min(maxPr, dpr);
+  if (isMac && dpr >= 1.5) cap = Math.min(cap, 1.0);
+  // Keep WebGL + bloom backing buffer within a crisp 1920x1200 viewport pixel budget on Retina / 4K / 5K Macs
+  const fit = Math.min(1920 / w, 1200 / h, Math.sqrt((1920 * 1200) / (w * h)));
+  return Math.max(0.5, Math.min(cap, fit));
+}
+
 // Dusk/night modern city arena. World coords 0..MAP on X and Z.
 export function createScene(canvasParent) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(1.5, devicePixelRatio));
+  renderer.setPixelRatio(safePixelRatio(1.5));
   renderer.setSize(innerWidth, innerHeight);
   // Perf: skip synchronous getProgramInfoLog checks in production (they stalled every first-use shader 50-200 ms).
   renderer.debug.checkShaderErrors = !!import.meta.env.DEV;
@@ -61,12 +74,19 @@ export function createScene(canvasParent) {
   composer.addPass(new OutputPass());
   const post = { render: () => composer.render() };
 
-  addEventListener('resize', () => {
-    renderer.setSize(innerWidth, innerHeight);
-    composer.setSize(innerWidth, innerHeight);
-    camera.aspect = innerWidth / innerHeight;
+  const syncSize = () => {
+    const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);
+    renderer.setPixelRatio(safePixelRatio(1.5));
+    renderer.setSize(w, h);
+    composer.setSize(w, h);
+    bloom.setSize(Math.max(1, Math.round(w / 2)), Math.max(1, Math.round(h / 2)));
+    camera.aspect = Math.min(2.25, Math.max(1.25, w / h));
     camera.updateProjectionMatrix();
-  });
+  };
+  addEventListener('resize', syncSize);
+  window.visualViewport?.addEventListener('resize', syncSize);
+  document.addEventListener('fullscreenchange', () => setTimeout(syncSize, 120));
+  document.addEventListener('webkitfullscreenchange', () => setTimeout(syncSize, 120));
   return { renderer, scene, camera, post, composer, bloom, sun };
 }
 
@@ -91,8 +111,17 @@ export class CameraRig {
     this.follow = true;
     this.keys = {};
     this.mouse = { x: innerWidth / 2, y: innerHeight / 2 };
-    dom.addEventListener('wheel', (e) => { this.dist = Math.min(66, Math.max(18, this.dist + Math.sign(e.deltaY) * 3)); }, { passive: true });
-    addEventListener('mousemove', (e) => { this.mouse.x = e.clientX; this.mouse.y = e.clientY; });
+    this.mouseIn = true;
+    dom.addEventListener('wheel', (e) => {
+      if (e.ctrlKey) { if (e.cancelable) e.preventDefault(); return; }
+      this.dist = Math.min(66, Math.max(18, this.dist + Math.sign(e.deltaY) * 3));
+    }, { passive: false });
+    for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) {
+      document.addEventListener(ev, (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+    }
+    addEventListener('mousemove', (e) => { this.mouseIn = true; this.mouse.x = e.clientX; this.mouse.y = e.clientY; });
+    document.addEventListener('mouseleave', () => { this.mouseIn = false; });
+    addEventListener('blur', () => { this.mouseIn = false; this.keys = {}; });
     addEventListener('keydown', (e) => { this.keys[e.key] = true; if (e.code === 'Space' || e.key === 'F1') { if (e.key === 'F1') e.preventDefault(); this.follow = true; } });
     addEventListener('ka-focus-hero', () => { this.follow = true; });
     addEventListener('keyup', (e) => { this.keys[e.key] = false; });
@@ -100,10 +129,10 @@ export class CameraRig {
   update(dt, heroPos) {
     const sp = 40 * dt, m = 12;
     let dx = 0, dz = 0;
-    if (this.keys.ArrowLeft || this.mouse.x < m) dx -= sp;
-    if (this.keys.ArrowRight || this.mouse.x > innerWidth - m) dx += sp;
-    if (this.keys.ArrowUp || this.mouse.y < m) dz -= sp;
-    if (this.keys.ArrowDown || this.mouse.y > innerHeight - m) dz += sp;
+    if (this.keys.ArrowLeft || (this.mouseIn && this.mouse.x < m)) dx -= sp;
+    if (this.keys.ArrowRight || (this.mouseIn && this.mouse.x > innerWidth - m)) dx += sp;
+    if (this.keys.ArrowUp || (this.mouseIn && this.mouse.y < m)) dz -= sp;
+    if (this.keys.ArrowDown || (this.mouseIn && this.mouse.y > innerHeight - m)) dz += sp;
     if (dx || dz) { this.follow = false; this.target.x += dx; this.target.z += dz; }
     else if (this.follow && heroPos) this.target.lerp(new THREE.Vector3(heroPos.x, 0, heroPos.z), Math.min(1, dt * 8));
     this.target.x = Math.min(MAP, Math.max(0, this.target.x));

@@ -185,13 +185,15 @@ void AKWCameraPawn::Tick(float DeltaSeconds)
 		Zoom += (TargetZoom - Zoom) * (1.f - FMath::Exp(-9.5f * Dt));
 	}
 	// three.js FOV 45 is vertical; Unreal's camera FOV is horizontal -> convert with the live aspect ratio.
+	// Clamp aspect cleanly so narrow/tall (16:10 / split-screen Mac browser) or ultra-short browser windows
+	// never collapse vision or introduce extreme fisheye past arena edges.
 	if (GEngine && GEngine->GameViewport)
 	{
 		FVector2D Size;
 		GEngine->GameViewport->GetViewportSize(Size);
 		if (Size.Y > 1.f)
 		{
-			const float Aspect = Size.X / Size.Y;
+			const float Aspect = FMath::Clamp((float)(Size.X / Size.Y), 1.33f, 2.25f);
 			Camera->SetFieldOfView(FMath::RadiansToDegrees(2.f * FMath::Atan(FMath::Tan(FMath::DegreesToRadians(VerticalFov * 0.5f)) * Aspect)));
 		}
 	}

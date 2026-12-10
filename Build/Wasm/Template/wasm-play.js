@@ -1584,3 +1584,112 @@ $('log').addEventListener('click', async () => {
 document.addEventListener('fullscreenchange', () => {
   if (!document.fullscreenElement && navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock();
 });
+
+// Kachi Wars Mac & desktop browser viewport guard + hard WebGPU backbuffer limit:
+// Runs in wasm-play.js (before wasm-loader.js reads ue-max-dpr and sizes #canvas) so it works
+// automatically even on hosts like www.pcworth.com/kachiwar/ that preserve a custom index.html.
+(() => {
+  try {
+    const ua = navigator.userAgent || '';
+    const appleTouch = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    const isMacDesktop = !appleTouch && (/Macintosh|Mac OS X/i.test(ua) || (navigator.userAgentData && navigator.userAgentData.platform === 'macOS'));
+    const canvas = $('canvas');
+
+    // 1. Lock browser viewport & disable macOS trackpad elastic overscroll / back-swipe navigation
+    if (document.head && !$('kw-viewport-guard')) {
+      const style = document.createElement('style');
+      style.id = 'kw-viewport-guard';
+      style.textContent =
+        'html,body{overscroll-behavior:none;-webkit-text-size-adjust:100%}' +
+        'html.kw-vp-lock,html.kw-vp-lock body{width:100%;height:100%;height:100dvh;max-width:100vw;max-height:100dvh;overflow:hidden;margin:0}' +
+        'canvas#canvas{display:block;max-width:100%;max-height:100%;box-sizing:border-box;touch-action:none}';
+      document.head.appendChild(style);
+    }
+    if (canvas && canvas.parentElement === document.body && document.documentElement.classList) {
+      document.documentElement.classList.add('kw-vp-lock');
+    }
+
+    // 2. Block macOS trackpad pinch-to-zoom (Safari gesture* and Chrome/Firefox ctrl+wheel)
+    for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) {
+      document.addEventListener(ev, (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+    }
+    window.addEventListener('wheel', (e) => {
+      if (e.ctrlKey && e.cancelable) e.preventDefault();
+    }, { passive: false, capture: true });
+
+    // 3. Enforce a safe WebGPU backbuffer viewport pixel limit BEFORE wasm-loader.js computes canvas.width/height
+    //    and Module.canvasScale (so mouse/HUD hit-testing remains 100% pixel-aligned with GCanvasScale).
+    //    Prevents Mac Retina (14"/16" MacBook Pro, 4K/5K Studio Display) from over-allocating 5-target GBuffer surfaces.
+    let dprMeta = document.querySelector('meta[name="ue-max-dpr"]');
+    const configuredMaxDpr = dprMeta && Number.isFinite(Number(dprMeta.content)) && Number(dprMeta.content) > 0
+      ? Number(dprMeta.content) : 1;
+    const deviceDpr = window.devicePixelRatio || 1;
+    const cssW = Math.max(1, (canvas && canvas.clientWidth) || window.innerWidth || 1280);
+    const cssH = Math.max(1, (canvas && canvas.clientHeight) || window.innerHeight || 720);
+    // Include available display dimensions on macOS so booting windowed then entering macOS fullscreen stays inside budget
+    const maxW = isMacDesktop ? Math.max(cssW, (window.screen && window.screen.availWidth) || cssW) : cssW;
+    const maxH = isMacDesktop ? Math.max(cssH, (window.screen && window.screen.availHeight) || cssH) : cssH;
+    const MAX_VP_W = 1920;
+    const MAX_VP_H = 1200;
+    const MAX_VP_PIXELS = MAX_VP_W * MAX_VP_H; // 2,304,000 px (~1080p/16:10 budget)
+
+    let limitDpr = configuredMaxDpr;
+    if (isMacDesktop && deviceDpr >= 1.5) limitDpr = Math.min(limitDpr, 1.0);
+    const fitW = MAX_VP_W / maxW;
+    const fitH = MAX_VP_H / maxH;
+    const fitArea = Math.sqrt(MAX_VP_PIXELS / Math.max(1, maxW * maxH));
+    const maxSafeDpr = Math.max(0.5, Math.min(fitW, fitH, fitArea));
+    let effectiveMaxDpr = Math.min(limitDpr, maxSafeDpr);
+    const queryDpr = query.get('dpr');
+    if (queryDpr && Number.isFinite(Number(queryDpr)) && Number(queryDpr) > 0) {
+      effectiveMaxDpr = Math.max(0.5, Math.min(2.0, Number(queryDpr)));
+    }
+    effectiveMaxDpr = Math.round(effectiveMaxDpr * 1000) / 1000;
+    if (effectiveMaxDpr !== configuredMaxDpr || !dprMeta) {
+      if (!dprMeta && document.head) {
+        dprMeta = document.createElement('meta');
+        dprMeta.name = 'ue-max-dpr';
+        document.head.appendChild(dprMeta);
+      }
+      if (dprMeta) dprMeta.setAttribute('content', String(effectiveMaxDpr));
+      console.log('PAGE VIEWPORT_LIMIT mac=' + (isMacDesktop ? 1 : 0) + ' css=' + cssW + 'x' + cssH +
+        ' max=' + maxW + 'x' + maxH + ' dpr=' + deviceDpr + ' ue-max-dpr=' + configuredMaxDpr + '->' + effectiveMaxDpr);
+    }
+
+    // 4. Keep UE 5.9 WasmApplication's canvas/viewport synced through macOS fullscreen transitions,
+    //    Safari/Chrome toolbar toggles, container resizes, and visualViewport changes.
+    let resizeRaf = 0;
+    let dispatchingResize = false;
+    const syncViewportResize = () => {
+      if (!canvas || dispatchingResize) return;
+      const cw = canvas.clientWidth, ch = canvas.clientHeight;
+      if (cw <= 0 || ch <= 0) return;
+      const scale = (window.Module && typeof Module.canvasScale === 'number' && Module.canvasScale > 0)
+        ? Module.canvasScale : Math.min(window.devicePixelRatio || 1, effectiveMaxDpr);
+      const wantW = Math.max(1, Math.round(cw * scale));
+      const wantH = Math.max(1, Math.round(ch * scale));
+      if (canvas.width === wantW && canvas.height === wantH) return;
+      dispatchingResize = true;
+      try { window.dispatchEvent(new Event('resize')); } finally { dispatchingResize = false; }
+    };
+    const scheduleViewportSync = (settleMs) => {
+      if (resizeRaf) cancelAnimationFrame(resizeRaf);
+      resizeRaf = requestAnimationFrame(() => {
+        resizeRaf = 0;
+        syncViewportResize();
+        if (settleMs > 0) setTimeout(syncViewportResize, settleMs);
+      });
+    };
+    if (canvas && typeof ResizeObserver === 'function') {
+      new ResizeObserver(() => scheduleViewportSync(0)).observe(canvas);
+    }
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', () => scheduleViewportSync(60));
+    }
+    for (const fsEv of ['fullscreenchange', 'webkitfullscreenchange']) {
+      document.addEventListener(fsEv, () => scheduleViewportSync(200));
+    }
+    window.addEventListener('ue-first-canvas-frame', () => scheduleViewportSync(120), { once: true });
+    window.addEventListener('ue-ready', () => scheduleViewportSync(180), { once: true });
+  } catch (e) { /* keep boot resilient */ }
+})();
