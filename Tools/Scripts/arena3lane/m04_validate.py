@@ -1,20 +1,29 @@
 """3-Lane Arena Step 4: Validate /Game/KachiWars/Maps/L_Arena_3Lane.
 
 Checks:
-  1. All required gameplay marker tags exist with zero duplicates at exact coordinates.
-  2. KW.Foliage actors exist.
-  3. NavMeshBoundsVolume covers [-8200, +8200] and full vertical span.
-  4. Rebuilds Recast NavMesh and verifies full multi-elevation NavMesh paths from Red Fountain (Z=+120) to:
-     - Blue Fountain (Z=+120)
-     - All 3 lanes (Top, Mid, Bot waypoints)
-     - Both sunken River Boss Containment Pits (Z=-180)
-     - Both Power Rune Shrines (Z=-180)
-     - Both high-ground Secret Shops (Z=+220)
-     - All 8 High-Tech Jungle Neutral Camps (Z=0 and Z=+220)
-  5. Verifies obstacles (Cores, Perimeter Walls) are non-walkable.
-  6. Saves the level with baked NavMesh.
+  1. All required gameplay marker tags (FKWArenaMarkers) exist with zero duplicates at exact coordinates.
+  2. KW.Foliage stealth grass bushes present (>= 20) and 100% opaque (zero M_KW3L_HoloFoliage / translucent overdraw).
+  3. WebGPU performance & lighting budgets:
+       - Total level actors <= 350
+       - Total lights <= 4 (1 DirectionalLight + 1 static SkyLight; ZERO PointLight / SpotLight / RectLight)
+       - SkyLight real_time_capture == False
+       - ZERO SkyAtmosphere haze
+       - ZERO Volumetric Fog (enable_volumetric_fog == False)
+       - Unbound PostProcessVolume with Lumen GI & Lumen Reflections disabled (NONE)
+       - ZERO translucent materials on placed arena meshes / foliage / bridges
+       - ZERO legacy bloat actors (OrbitalRing, SkyTower, CyberTree, ShieldFoliage)
+  4. NavMeshBoundsVolume covers [-8200, +8200] and full vertical span.
+  5. Rebuilds Recast NavMesh and verifies full multi-elevation NavMesh paths from Red Fountain (Z=+120) to:
+       - Blue Fountain (Z=+120)
+       - All 3 lanes (Top, Mid, Bot waypoints)
+       - Both sunken River Boss Pits (NW Amphitheater NorthTitan & SE Dragon SouthWarlord, Z=-180)
+       - Both Power Rune Shrines (Z=-180)
+       - Both high-ground Secret Shops (Z=+220)
+       - All 8 Jungle Neutral Camps (Z=0 and Z=+220)
+  6. Verifies Cores (KW.Core.Red, KW.Core.Blue) are solid non-walkable obstacles.
+  7. Saves the level with baked NavMesh.
 
-Run: .\Tools\kw_run.ps1 py "C:/Users/My PC/Documents/Unreal Projects/KachiWarsUE/Tools/Scripts/arena3lane/m04_validate.py"
+Run: .\\Tools\\kw_run.ps1 py "C:/Users/My PC/Documents/Unreal Projects/KachiWarsUE/Tools/Scripts/arena3lane/m04_validate.py"
 """
 import math
 import os
@@ -41,6 +50,15 @@ def check(cond, what):
         fails.append(what)
 
 
+def getp(obj, names, default=None):
+    for n_ in (names if isinstance(names, (list, tuple)) else [names]):
+        try:
+            return obj.get_editor_property(n_)
+        except Exception:
+            pass
+    return default
+
+
 check(ok, 'load ' + MAP3L)
 actors = eas.get_all_level_actors()
 tags = {}
@@ -48,6 +66,9 @@ for a in actors:
     for t in a.tags:
         tags.setdefault(str(t), []).append(a)
 
+# ------------------------------------------------------------------------------
+# 1. Gameplay Marker Parity (FKWArenaMarkers)
+# ------------------------------------------------------------------------------
 expected = get_all_markers()
 req_names = [t for t, _, _ in expected]
 missing = [r for r in req_names if r not in tags]
@@ -61,24 +82,122 @@ for tag, (ex, ey, ez), _ in expected:
         if abs(loc.x - ex) > 1.0 or abs(loc.y - ey) > 1.0 or abs(loc.z - ez) > 1.0:
             check(False, f'marker {tag} at ({loc.x:.0f},{loc.y:.0f},{loc.z:.0f}) != ({ex},{ey},{ez})')
 
-foliage_count = len(tags.get('KW.Foliage', []))
-check(foliage_count >= 20, f'KW.Foliage energy-shield bushes present ({foliage_count})')
+foliage_actors = tags.get('KW.Foliage', [])
+check(len(foliage_actors) >= 20, f'KW.Foliage stealth grass bushes present ({len(foliage_actors)})')
 
+
+def _river_bank_half_width(u_val):
+    for (u1, v1), (u2, v2) in zip(RIVER_BANK_UV[:-1], RIVER_BANK_UV[1:]):
+        if u1 <= u_val <= u2:
+            t = (u_val - u1) / max(1e-6, u2 - u1)
+            return v1 + t * (v2 - v1)
+    return 620.0
+
+
+river_foliage_bad = []
+for fa in foliage_actors:
+    floc = fa.get_actor_location()
+    fu, fv = xy_to_uv(floc.x, floc.y)
+    v_bank = _river_bank_half_width(fu)
+    if floc.z < -10.0 or abs(fv) < v_bank + 150.0:
+        river_foliage_bad.append(f'{fa.get_actor_label()}@({floc.x:.0f},{floc.y:.0f},{floc.z:.0f})')
+check(not river_foliage_bad, f'ZERO KW.Foliage bushes submerged/floating in river ({river_foliage_bad[:5]})')
+
+# ------------------------------------------------------------------------------
+# 2. WebGPU Performance, Lighting & Material Budget Assertions
+# ------------------------------------------------------------------------------
+check(len(actors) <= 350, f'WebGPU actor budget <= 350 (actual: {len(actors)})')
+
+dir_lights = [a for a in actors if isinstance(a, unreal.DirectionalLight)]
+sky_lights = [a for a in actors if isinstance(a, unreal.SkyLight)]
+point_lights = [a for a in actors if isinstance(a, unreal.PointLight)]
+spot_lights = [a for a in actors if isinstance(a, unreal.SpotLight)]
+rect_lights = [a for a in actors if isinstance(a, unreal.RectLight)]
+total_lights = len(dir_lights) + len(sky_lights) + len(point_lights) + len(spot_lights) + len(rect_lights)
+
+check(total_lights <= 4, f'WebGPU light budget <= 4 (total={total_lights}: dir={len(dir_lights)}, sky={len(sky_lights)}, point={len(point_lights)}, spot={len(spot_lights)}, rect={len(rect_lights)})')
+check(len(dir_lights) >= 1 and len(sky_lights) == 1, f'studio DirectionalLight ({len(dir_lights)}) + single SkyLight ({len(sky_lights)}) present')
+check(len(point_lights) == 0 and len(spot_lights) == 0 and len(rect_lights) == 0,
+      f'ZERO local dynamic Point/Spot/Rect lights (point={len(point_lights)}, spot={len(spot_lights)}, rect={len(rect_lights)})')
+
+if sky_lights:
+    rtc = getp(sky_lights[0].light_component, 'real_time_capture', False)
+    check(not rtc, f'SkyLight real_time_capture disabled for WebGPU (real_time_capture={rtc})')
+
+sky_atmos = [a for a in actors if isinstance(a, unreal.SkyAtmosphere)]
+check(len(sky_atmos) == 0, f'ZERO SkyAtmosphere haze in minimalist obsidian diorama (found {len(sky_atmos)})')
+
+fogs = [a for a in actors if isinstance(a, unreal.ExponentialHeightFog)]
+for fg in fogs:
+    fc = fg.get_component_by_class(unreal.ExponentialHeightFogComponent)
+    vol = getp(fc, ['enable_volumetric_fog', 'volumetric_fog', 'b_enable_volumetric_fog'], False)
+    check(not vol, f'ExponentialHeightFog {fg.get_actor_label()} has volumetric fog disabled (vol={vol})')
+
+ppv = [a for a in actors if isinstance(a, unreal.PostProcessVolume)]
+check(len(ppv) == 1 and ppv[0].get_editor_property('unbound'), 'unbound PostProcessVolume present')
+if ppv:
+    pps = ppv[0].settings
+    gi_method = getp(pps, 'dynamic_global_illumination_method', None)
+    refl_method = getp(pps, 'reflection_method', None)
+    check(gi_method == unreal.DynamicGlobalIlluminationMethod.NONE
+          and refl_method == unreal.ReflectionMethod.NONE,
+          f'PostProcessVolume disables Lumen GI & Reflections for WebGPU (gi={gi_method}, refl={refl_method})')
+
+check(any(isinstance(a, unreal.PlayerStart) for a in actors), 'PlayerStart present')
+
+# Audit all StaticMeshComponents (including InstancedStaticMeshComponents) for translucent / legacy HoloFoliage materials
+translucent_hits = []
+holo_foliage_hits = []
+legacy_bloat = []
+ism_count = 0
+ism_total_instances = 0
+for a in actors:
+    lbl = a.get_actor_label()
+    if any(bad in lbl for bad in ('Orbital', 'SkyTower', 'CyberTree', 'ShieldFoliage')):
+        legacy_bloat.append(lbl)
+    comps = a.get_components_by_class(unreal.StaticMeshComponent) or []
+    for c in comps:
+        if isinstance(c, unreal.InstancedStaticMeshComponent):
+            ism_count += 1
+            try:
+                ism_total_instances += int(c.get_instance_count())
+            except Exception:
+                pass
+        mats = c.get_materials() or []
+        for mat in mats:
+            if mat is None:
+                continue
+            mname = mat.get_name()
+            if 'HoloFoliage' in mname:
+                holo_foliage_hits.append(f'{lbl}:{mname}')
+            try:
+                base = mat.get_base_material()
+                if base is not None:
+                    bname = base.get_name()
+                    if 'HoloFoliage' in bname:
+                        holo_foliage_hits.append(f'{lbl}:{bname}')
+                    if bname != 'M_FogOfWar':
+                        bm = getp(base, 'blend_mode', None)
+                        if bm == unreal.BlendMode.BLEND_TRANSLUCENT:
+                            translucent_hits.append(f'{lbl}:{mname}({bname})')
+            except Exception:
+                pass
+
+check(not holo_foliage_hits, f'ZERO legacy M_KW3L_HoloFoliage references ({holo_foliage_hits[:5]})')
+check(not translucent_hits, f'ZERO translucent overdraw materials on level meshes ({translucent_hits[:5]})')
+check(not legacy_bloat, f'ZERO legacy Orbital/SkyTower/CyberTree/ShieldFoliage bloat ({legacy_bloat[:5]})')
+log('WEBGPU_STATS', f'actors={len(actors)}', f'lights={total_lights}',
+    f'ism_comps={ism_count}', f'ism_instances={ism_total_instances}', f'foliage={len(foliage_actors)}')
+
+# ------------------------------------------------------------------------------
+# 3. NavMeshBoundsVolume & Multi-Elevation Recast Path Validation
+# ------------------------------------------------------------------------------
 navvols = [a for a in actors if isinstance(a, unreal.NavMeshBoundsVolume)]
 check(len(navvols) == 1, 'one NavMeshBoundsVolume')
 if navvols:
     o, e = navvols[0].get_actor_bounds(False)
     check(e.x >= 8000 and e.y >= 8000 and o.z - e.z <= -300 and o.z + e.z >= 1400,
           f'nav bounds cover full 3-lane arena + elevations (origin {o.z:.0f}, extent {e.x:.0f}x{e.y:.0f}x{e.z:.0f})')
-
-ppv = [a for a in actors if isinstance(a, unreal.PostProcessVolume)]
-check(len(ppv) == 1 and ppv[0].get_editor_property('unbound'), 'unbound PostProcessVolume')
-check(any(isinstance(a, unreal.PlayerStart) for a in actors), 'PlayerStart present')
-check(any(isinstance(a, unreal.DirectionalLight) for a in actors)
-      and any(isinstance(a, unreal.SkyAtmosphere) for a in actors)
-      and any(isinstance(a, unreal.SkyLight) for a in actors)
-      and any(isinstance(a, unreal.ExponentialHeightFog) for a in actors),
-      'DirectionalLight + SkyAtmosphere + SkyLight + ExponentialHeightFog present')
 
 # Rebuild Navigation & run multi-elevation path checks
 unreal.SystemLibrary.execute_console_command(world, 'RebuildNavigation')

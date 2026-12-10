@@ -1,10 +1,16 @@
-"""3-Lane Arena Step 1: Author new 3-lane PBR, wet-reflective, Radiant/Dire, plasma-coolant,
-energy-bridge, holographic foliage, flickering black-market sign, orbital sky, and FogOfWar materials
-under /Game/KachiWars/Arena3Lane/Materials/.
+"""3-Lane Arena Step 1: Author ultra-lightweight, 0-texture WebGPU-optimized minimalist obsidian
+diorama master materials, FogOfWar decal material, and all 38 Material Instances under
+/Game/KachiWars/Arena3Lane/Materials/.
 
-Reuses existing textures from /Game/KachiWars/Environment/Textures and pairs seamlessly with
-existing /Game/KachiWars/Environment/Materials/Instances/MI_KW_*.
-Run: .\Tools\kw_run.ps1 py "C:/Users/My PC/Documents/Unreal Projects/KachiWarsUE/Tools/Scripts/arena3lane/m01_materials.py"
+Master Materials (5 Opaque 0-texture WebGPU-friendly + 1 Deferred Decal FogOfWar):
+  - M_KW3L_ObsidianStone  (Opaque DefaultLit, 0 textures, subtle world-XYZ micro-stone + chamfer lift)
+  - M_KW3L_BlueprintVoid  (Opaque DefaultLit, 0 textures, deep charcoal void + thin procedural world-XY grid)
+  - M_KW3L_MinimalRiver   (Opaque DefaultLit, 0 textures, serene teal-aqua channel shimmer + calm emissive)
+  - M_KW3L_MinimalGlow    (Opaque Unlit,      0 textures, crisp flat emissive w/ optional subtle pulse/flow)
+  - M_KW3L_MinimalBrush   (Opaque DefaultLit, 0 textures, matte dark slate-teal bush w/ subtle rim lightness)
+  - M_FogOfWar            (Deferred Decal,    FogTexture parameter matching AKWFogOfWarManager PF_B8G8R8A8)
+
+Run: .\\Tools\\kw_run.ps1 py "C:/Users/My PC/Documents/Unreal Projects/KachiWarsUE/Tools/Scripts/arena3lane/m01_materials.py"
 """
 import os
 import sys
@@ -15,14 +21,13 @@ from kw3l_common import *
 
 mel = unreal.MaterialEditingLibrary
 MP = unreal.MaterialProperty
-GLOW = 6.0
 
 ensure_dir(A3L)
 ensure_dir(MAT3L)
 
 
 class G:
-    """Material-graph builder (proven UE 5.8 API)."""
+    """Material-graph builder (proven UE 5.9 API, 100% WebGPU-safe expressions)."""
 
     def __init__(self, path, **props):
         name = path.rsplit('/', 1)[1]
@@ -51,15 +56,6 @@ class G:
         p = self.e('VectorParameter', parameter_name=name, default_value=default, group=group)
         return self.mask(p, 'rgb')
 
-    def tex(self, name, texpath, uv=None, normal=False, out='RGB'):
-        t = self.e('TextureSampleParameter2D', parameter_name=name, group='Textures')
-        t.set_editor_property('texture', unreal.load_asset(texpath))
-        if normal:
-            t.set_editor_property('sampler_type', unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
-        if uv is not None:
-            self.c(uv, t, 'UVs')
-        return (t, out)
-
     def mask(self, src, chans):
         m = self.e('ComponentMask', r='r' in chans, g='g' in chans, b='b' in chans, a='a' in chans)
         self.c(src, m, 'Input')
@@ -69,7 +65,7 @@ class G:
         return self.e('Constant', r=float(v))
 
     def const3(self, r, g, b):
-        return self.e('Constant3Vector', constant=unreal.LinearColor(r, g, b, 1.0))
+        return self.e('Constant3Vector', constant=unreal.LinearColor(float(r), float(g), float(b), 1.0))
 
     def c(self, src, dst, inp):
         se, so = src if isinstance(src, tuple) else (src, '')
@@ -118,6 +114,16 @@ class G:
         self.c(exp, ex, 'Exponent')
         return ex
 
+    def clamp(self, src, lo=0.0, hi=1.0):
+        ex = self.e('Clamp', min_default=float(lo), max_default=float(hi))
+        self.c(src, ex, 'Input')
+        return ex
+
+    def sine(self, src, period=1.0):
+        ex = self.e('Sine', period=float(period))
+        self.c(src, ex, 'Input')
+        return ex
+
     def out(self, src, prop):
         if isinstance(src, tuple):
             ok = mel.connect_material_property(src[0], src[1], prop)
@@ -140,163 +146,243 @@ class G:
         return self.m
 
 
-def world_xy(g, tile_param):
+# ==============================================================================
+# 1. M_KW3L_ObsidianStone — 0-texture matte dark-obsidian/slate stone (Opaque DefaultLit)
+# ==============================================================================
+def build_obsidian_stone():
+    """Minimalist matte obsidian/slate surface with 0 texture samples.
+    Pure-math 2-octave world-XYZ stone tonal/roughness modulation + subtle upward chamfer lift.
+    Zero wet puddles, zero mirror glare, zero noisy tech pips.
+    """
+    g = G(MAT3L + '/M_KW3L_ObsidianStone',
+          blend_mode=unreal.BlendMode.BLEND_OPAQUE,
+          shading_model=unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
+
     wp = g.e('WorldPosition')
-    return g.div(g.mask(wp, 'rg'), tile_param)
+    wx = g.mask(wp, 'r')
+    wy = g.mask(wp, 'g')
+    wz = g.mask(wp, 'b')
 
+    # Broad slate tonal drift (~1400 cm) + fine mineral micro-grain (~280 cm, including Z for cliffs)
+    s1a = g.sine(g.div(g.add(wx, g.mul(wy, g.const(0.73))), g.const(1400.0)))
+    s1b = g.sine(g.div(g.sub(wy, g.mul(wx, g.const(0.61))), g.const(1180.0)))
+    oct1 = g.mul(s1a, s1b)
 
-def build_wet_alloy():
-    """World-aligned cyber tech floor with wet puddle specular/roughness variation for Lumen reflections."""
-    g = G(MAT3L + '/M_KW3L_WetAlloy')
-    tile = g.scalar('TileSize', 900.0, 'Tiling')
-    uv = world_xy(g, tile)
-    alb = g.tex('BaseColorTex', ENV_TEX + '/T_KW_TechFloor_D', uv)
-    nrm = g.tex('NormalTex', ENV_TEX + '/T_KW_TechFloor_N', uv, normal=True)
+    s2a = g.sine(g.div(g.add(wx, g.mul(wz, g.const(1.35))), g.const(310.0)))
+    s2b = g.sine(g.div(g.sub(wy, g.mul(wz, g.const(1.15))), g.const(260.0)))
+    oct2 = g.mul(s2a, s2b)
 
-    # Large-scale wet puddle mask from rotated/scaled plaza texture
-    puddle_uv = g.mul(uv, g.scalar('PuddleScale', 0.173, 'Wet'))
-    puddle_tex = g.tex('PuddleTex', ENV_TEX + '/T_KW_TechPlaza_D', puddle_uv)
-    puddle_lum = g.mask(g.un('Desaturation', puddle_tex), 'r')
-    # Smoothly sharpen puddle mask around 0.25 -> 0..1 wetness
-    wet_raw = g.un('Saturate', g.mul(g.sub(puddle_lum, g.scalar('PuddleThreshold', 0.14, 'Wet')), g.scalar('PuddleContrast', 5.0, 'Wet')))
-    wet = g.mul(wet_raw, g.scalar('Wetness', 0.85, 'Wet'))
+    # Combined stone variation in [-1, +1]
+    stone_var = g.add(g.mul(oct1, g.const(0.65)), g.mul(oct2, g.const(0.35)))
 
-    tint = g.vec('Tint', col('wetRoad'))
-    bright = g.scalar('Brightness', 1.1)
-    # Wet puddles slightly darken albedo while becoming mirror-smooth
-    albedo_wet_mul = g.lerp(g.const(1.0), g.const(0.68), wet)
-    g.out(g.mul(g.mul(alb, tint), g.mul(bright, albedo_wet_mul)), MP.MP_BASE_COLOR)
+    # Subtle upward-normal chamfer readability lift (caps/bevels catch crisp cool slate light)
+    vn = g.e('VertexNormalWS')
+    up = g.un('Saturate', g.mask(vn, 'b'))
+    slope_mul = g.add(g.const(1.0), g.mul(g.sub(up, g.const(0.5)), g.scalar('SlopeContrast', 0.24, 'Surface')))
 
-    flat = g.const3(0, 0, 1)
-    # Wet puddles flatten normal slightly for crisp reflections
-    n_strength = g.mul(g.scalar('NormalStrength', 0.85), g.lerp(g.const(1.0), g.const(0.35), wet))
-    g.out(g.lerp(flat, nrm, n_strength), MP.MP_NORMAL)
+    albedo_var = g.add(g.const(1.0), g.mul(stone_var, g.scalar('AlbedoVariation', 0.055, 'Surface')))
+    base_col = g.vec('BaseColor', col('laneRoad'), 'Color')
+    g.out(g.mul(base_col, g.mul(albedo_var, slope_mul)), MP.MP_BASE_COLOR)
 
-    rough = g.lerp(g.scalar('DryRoughness', 0.42, 'Wet'), g.scalar('WetRoughness', 0.08, 'Wet'), wet)
-    g.out(rough, MP.MP_ROUGHNESS)
-    g.out(g.scalar('Metallic', 0.45), MP.MP_METALLIC)
-    g.out(g.lerp(g.const(0.5), g.const(0.85), wet), MP.MP_SPECULAR)
+    rough_raw = g.add(g.scalar('Roughness', 0.66, 'Surface'),
+                      g.mul(stone_var, g.scalar('RoughnessVariation', 0.06, 'Surface')))
+    g.out(g.clamp(rough_raw, 0.35, 0.95), MP.MP_ROUGHNESS)
+    g.out(g.scalar('Metallic', 0.14, 'Surface'), MP.MP_METALLIC)
+    g.out(g.scalar('Specular', 0.40, 'Surface'), MP.MP_SPECULAR)
 
-    # Subtle glowing tech pips tinted by EmissiveColor
-    pip = g.op('Max', g.sub(alb, g.scalar('PipThreshold', 0.26, 'Glow')), g.const(0.0))
-    em_col = g.vec('EmissiveTint', col('cyan'), 'Glow')
-    g.out(g.mul(g.mul(pip, em_col), g.scalar('PipGlow', 18.0, 'Glow')), MP.MP_EMISSIVE_COLOR)
-    return g.done()
-
-
-def build_plasma_river():
-    """Sunken glowing cyan/teal plasma-coolant liquid canal with scrolling caustics & wet reflections."""
-    g = G(MAT3L + '/M_KW3L_PlasmaRiver')
-    wp = g.e('WorldPosition')
-    xy = g.mask(wp, 'rg')
-    t = g.e('Time')
-
-    # Flow along the NW -> SE diagonal (+1, +1)
-    uv1 = g.add(g.div(xy, g.const(850.0)), g.mul(t, g.e('Constant2Vector', r=-0.12, g=-0.12)))
-    uv2 = g.add(g.div(xy, g.const(520.0)), g.mul(t, g.e('Constant2Vector', r=-0.19, g=-0.07)))
-    s1 = g.tex('FlowTexA', ENV_TEX + '/T_KW_TechPlaza_D', uv1)
-    s2 = g.tex('FlowTexB', ENV_TEX + '/T_KW_TechFloor_D', uv2)
-    n1 = g.tex('FlowNormA', ENV_TEX + '/T_KW_TechPlaza_N', uv1, normal=True)
-
-    l1 = g.mask(g.un('Desaturation', s1), 'r')
-    l2 = g.mask(g.un('Desaturation', s2), 'r')
-    caustic = g.power(g.un('Saturate', g.mul(g.add(l1, l2), g.const(2.2))), g.const(2.4))
-
-    deep_col = g.vec('DeepColor', lin('#03222E'))
-    mid_col = g.vec('MidColor', col('teal'))
-    hot_col = g.vec('HotColor', col('plasmaCore'))
-
-    base_c = g.lerp(deep_col, mid_col, g.un('Saturate', g.mul(l1, g.const(2.5))))
-    g.out(base_c, MP.MP_BASE_COLOR)
-    g.out(g.lerp(g.const3(0, 0, 1), n1, g.const(0.35)), MP.MP_NORMAL)
-    g.out(g.const(0.06), MP.MP_ROUGHNESS)
-    g.out(g.const(0.15), MP.MP_METALLIC)
-    g.out(g.const(0.9), MP.MP_SPECULAR)
-
-    # Pulse + caustic emissive veins
-    s = g.e('Sine', period=1.0)
-    g.c(g.mul(t, g.const(0.45)), s, 'Input')
-    pulse = g.add(g.const(0.9), g.mul(s, g.const(0.15)))
-    em_base = g.lerp(g.mul(mid_col, g.const(0.45)), hot_col, caustic)
-    g.out(g.mul(g.mul(em_base, g.scalar('EmissiveIntensity', 1.45 * GLOW)), pulse), MP.MP_EMISSIVE_COLOR)
-    return g.done()
-
-
-def build_energy_bridge():
-    """Translucent glowing hexagonal/grid energy bridge & river walkway deck."""
-    g = G(MAT3L + '/M_KW3L_EnergyBridge',
-          blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT,
-          shading_model=unreal.MaterialShadingModel.MSM_UNLIT,
-          two_sided=True)
-    wp = g.e('WorldPosition')
-    xy = g.mask(wp, 'rg')
-    t = g.e('Time')
-    uv = g.div(xy, g.scalar('GridScale', 240.0))
-    grid_tex = g.tex('GridTex', ENV_TEX + '/T_KW_TechFloor_D', uv)
-    grid_l = g.mask(g.un('Desaturation', grid_tex), 'r')
-
-    # Crisp edge scan sweep along diagonal
-    sweep = g.un('Frac', g.sub(g.div(g.add(g.mask(wp, 'r'), g.mask(wp, 'g')), g.const(1800.0)), g.mul(t, g.const(0.35))))
-    sweep_band = g.power(sweep, g.const(7.0))
-
-    fres = g.e('Fresnel')
-    g.c(g.const(2.2), fres, 'ExponentIn')
-
-    colr = g.vec('Color', col('cyan'))
-    em_mask = g.add(g.add(g.const(0.35), g.mul(grid_l, g.const(2.6))), g.add(g.mul(sweep_band, g.const(1.8)), g.mul(fres, g.const(1.2))))
-    g.out(g.mul(g.mul(colr, g.scalar('Intensity', 1.35 * GLOW)), em_mask), MP.MP_EMISSIVE_COLOR)
-
-    opac_base = g.scalar('Opacity', 0.34)
-    opac = g.un('Saturate', g.add(opac_base, g.mul(grid_l, g.const(0.45))))
-    g.out(opac, MP.MP_OPACITY)
-    return g.done()
-
-
-def build_holo_foliage():
-    """Glowing translucent energy-shield cyber-foliage canopy & juke-bush material."""
-    g = G(MAT3L + '/M_KW3L_HoloFoliage',
-          blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT,
-          shading_model=unreal.MaterialShadingModel.MSM_UNLIT,
-          two_sided=True)
-    wp = g.e('WorldPosition')
-    t = g.e('Time')
-    fres = g.e('Fresnel')
-    g.c(g.const(2.4), fres, 'ExponentIn')
-
-    # Animated vertical energy scanlines
-    scan = g.un('Frac', g.sub(g.div(g.mask(wp, 'b'), g.const(26.0)), g.mul(t, g.const(0.65))))
-    scan_hi = g.power(scan, g.const(5.0))
-
-    c_main = g.vec('PrimaryColor', col('emerald'))
-    c_rim = g.vec('RimColor', col('cyan'))
-    mixed = g.lerp(c_main, c_rim, fres)
-    em = g.mul(mixed, g.mul(g.scalar('Intensity', 1.3 * GLOW), g.add(g.const(0.45), g.add(g.mul(fres, g.const(1.4)), g.mul(scan_hi, g.const(0.7))))))
+    em = g.mul(g.vec('EmissiveColor', unreal.LinearColor(0.0, 0.0, 0.0, 1.0), 'Emissive'),
+               g.scalar('EmissiveStrength', 0.0, 'Emissive'))
     g.out(em, MP.MP_EMISSIVE_COLOR)
-    g.out(g.un('Saturate', g.add(g.scalar('Opacity', 0.28), g.mul(fres, g.const(0.45)))), MP.MP_OPACITY)
     return g.done()
 
 
-def build_flicker_sign():
-    """Flickering black-market holographic neon sign for Secret Shop alcoves."""
-    g = G(MAT3L + '/M_KW3L_FlickerSign',
-          blend_mode=unreal.BlendMode.BLEND_ADDITIVE,
-          shading_model=unreal.MaterialShadingModel.MSM_UNLIT,
-          two_sided=True)
-    t = g.e('Time')
+# ==============================================================================
+# 2. M_KW3L_BlueprintVoid — 0-texture deep charcoal diorama table + thin procedural grid
+# ==============================================================================
+def build_blueprint_void():
+    """Ultra-lightweight 0-texture blueprint table backdrop outside the diorama silhouette.
+    Opaque DefaultLit with subtle EmissiveLift so the diorama casts a soft grounding shadow onto
+    the table while the fine world-XY grid (#141C26 over #0B0F15) stays crisp everywhere.
+    """
+    g = G(MAT3L + '/M_KW3L_BlueprintVoid',
+          blend_mode=unreal.BlendMode.BLEND_OPAQUE,
+          shading_model=unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
+
     wp = g.e('WorldPosition')
-    s1 = g.e('Sine', period=1.0)
-    g.c(g.mul(t, g.const(7.3)), s1, 'Input')
-    s2 = g.e('Sine', period=1.0)
-    g.c(g.mul(t, g.const(19.1)), s2, 'Input')
-    # Subtle cyber glitch dip without ever going completely dark
-    flicker = g.add(g.const(0.78), g.mul(g.mul(s1, s2), g.const(0.26)))
-    scan = g.un('Frac', g.sub(g.div(g.mask(wp, 'b'), g.const(14.0)), g.mul(t, g.const(1.5))))
-    scan_l = g.add(g.const(0.65), g.mul(g.power(scan, g.const(4.0)), g.const(0.85)))
-    colr = g.vec('Color', col('magenta'))
-    g.out(g.mul(g.mul(colr, g.scalar('Intensity', 2.2 * GLOW)), g.mul(flicker, scan_l)), MP.MP_EMISSIVE_COLOR)
+    xy = g.mask(wp, 'rg')
+    wx = g.mask(wp, 'r')
+    wy = g.mask(wp, 'g')
+
+    grid_uv = g.div(xy, g.scalar('GridSize', 900.0, 'Grid'))
+    f = g.un('Frac', grid_uv)
+    fx = g.mask(f, 'r')
+    fy = g.mask(f, 'g')
+
+    # Distance to nearest X or Y grid line in [0, 0.5] using only Abs & Max (100% WebGPU-safe)
+    cx = g.un('Abs', g.sub(fx, g.const(0.5)))
+    cy = g.un('Abs', g.sub(fy, g.const(0.5)))
+    d_line = g.sub(g.const(0.5), g.op('Max', cx, cy))
+
+    line_w = g.scalar('LineWidth', 0.012, 'Grid')
+    line_soft = g.scalar('LineSoftness', 0.016, 'Grid')
+    line_mask = g.un('OneMinus', g.un('Saturate', g.div(g.sub(d_line, line_w), line_soft)))
+
+    bg_col = g.vec('BgColor', col('voidBg'), 'Color')
+    grid_col = g.vec('GridColor', col('voidGrid'), 'Color')
+    table_col = g.lerp(bg_col, grid_col, line_mask)
+
+    # Subtle radial vignette darkening toward outer table edges (matches studio diorama photo)
+    vig_r = g.scalar('VignetteRadius', 15000.0, 'Grid')
+    nx = g.div(wx, vig_r)
+    ny = g.div(wy, vig_r)
+    r2 = g.un('Saturate', g.add(g.mul(nx, nx), g.mul(ny, ny)))
+    vig_str = g.scalar('VignetteStrength', 0.32, 'Grid')
+    vig_mul = g.lerp(g.const(1.0), g.sub(g.const(1.0), vig_str), r2)
+    final_col = g.mul(table_col, vig_mul)
+
+    g.out(final_col, MP.MP_BASE_COLOR)
+    g.out(g.scalar('Roughness', 0.94, 'Surface'), MP.MP_ROUGHNESS)
+    g.out(g.const(0.0), MP.MP_METALLIC)
+    g.out(g.scalar('Specular', 0.04, 'Surface'), MP.MP_SPECULAR)
+    g.out(g.mul(final_col, g.scalar('EmissiveLift', 0.95, 'Grid')), MP.MP_EMISSIVE_COLOR)
     return g.done()
 
 
+# ==============================================================================
+# 3. M_KW3L_MinimalRiver — 0-texture Opaque luminous teal-aqua diagonal river
+# ==============================================================================
+def build_minimal_river():
+    """Opaque DefaultLit diagonal teal-aqua river with ZERO translucent overdraw.
+    Single lightweight animated sine shimmer + channel-center luminous depth gradient so
+    the river glows serenely (#1B6670 -> #4AC9C9/#55D4D2) and cleanly receives bridge/pit shadows.
+    """
+    g = G(MAT3L + '/M_KW3L_MinimalRiver',
+          blend_mode=unreal.BlendMode.BLEND_OPAQUE,
+          shading_model=unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
+
+    wp = g.e('WorldPosition')
+    wx = g.mask(wp, 'r')
+    wy = g.mask(wp, 'g')
+    t = g.e('Time')
+
+    # River flows along NW -> SE diagonal: u = x + y (along river), v = y - x (across river)
+    u = g.add(wx, wy)
+    v = g.sub(wy, wx)
+
+    # Single calm animated sine shimmer wave with subtle cross-channel bend
+    s_cross = g.sine(g.div(v, g.scalar('CrossWaveLength', 820.0, 'River')))
+    wave_phase = g.add(
+        g.sub(g.div(u, g.scalar('WaveLength', 1400.0, 'River')),
+              g.mul(t, g.scalar('FlowSpeed', 0.16, 'River'))),
+        g.mul(s_cross, g.const(0.22))
+    )
+    shimmer = g.un('Saturate', g.add(g.mul(g.sine(wave_phase), g.const(0.5)), g.const(0.5)))
+
+    # Deeper jade-teal near sculpted stone banks, brighter luminous aqua through open river center
+    bank_t = g.un('Saturate', g.div(g.un('Abs', v), g.scalar('BankWidth', 1180.0, 'River')))
+    center = g.un('OneMinus', bank_t)
+
+    fres = g.e('Fresnel')
+    g.c(g.const(2.8), fres, 'ExponentIn')
+
+    deep_col = g.vec('DeepColor', col('riverDeep'), 'Color')
+    mid_col = g.vec('MidColor', col('riverMid'), 'Color')
+    glow_col = g.vec('GlowColor', col('riverGlow'), 'Color')
+    bright_col = g.vec('BrightColor', col('riverBright'), 'Color')
+
+    base_t = g.un('Saturate', g.add(
+        g.add(g.mul(center, g.const(0.58)), g.mul(shimmer, g.const(0.30))),
+        g.mul(fres, g.const(0.14))
+    ))
+    g.out(g.lerp(deep_col, glow_col, base_t), MP.MP_BASE_COLOR)
+
+    r_base = g.scalar('Roughness', 0.20, 'Surface')
+    g.out(g.clamp(g.add(r_base, g.mul(g.un('OneMinus', shimmer), g.const(0.08))), 0.12, 0.50), MP.MP_ROUGHNESS)
+    g.out(g.scalar('Metallic', 0.08, 'Surface'), MP.MP_METALLIC)
+    g.out(g.scalar('Specular', 0.62, 'Surface'), MP.MP_SPECULAR)
+
+    # Calm self-luminous aqua gradient (0.32..0.60 range for serene channel depth, zero flat solid cyan)
+    em_t = g.un('Saturate', g.add(g.mul(center, g.const(0.56)), g.mul(shimmer, g.const(0.44))))
+    em_col = g.lerp(mid_col, bright_col, em_t)
+    em_amt = g.lerp(g.scalar('EmissiveMin', 0.32, 'River'),
+                    g.scalar('EmissiveMax', 0.60, 'River'), em_t)
+    g.out(g.mul(g.mul(em_col, em_amt), g.scalar('EmissiveScale', 1.0, 'River')), MP.MP_EMISSIVE_COLOR)
+    return g.done()
+
+
+# ==============================================================================
+# 4. M_KW3L_MinimalGlow — 0-texture Opaque Unlit crisp circuit traces & spire glow
+# ==============================================================================
+def build_minimal_glow():
+    """Opaque Unlit crisp emissive material for razor-thin lane traces, SW Ice-Cyan / NE Warm Amber
+    base inlays & spires, and subtle Boss/Camp floor runes. Zero lighting cost on WebGPU.
+    """
+    g = G(MAT3L + '/M_KW3L_MinimalGlow',
+          blend_mode=unreal.BlendMode.BLEND_OPAQUE,
+          shading_model=unreal.MaterialShadingModel.MSM_UNLIT)
+
+    c = g.vec('Color', col('iceCyan'), 'Glow')
+    inten = g.scalar('Intensity', 2.8, 'Glow')
+
+    t = g.e('Time')
+    s = g.sine(g.mul(t, g.scalar('PulseSpeed', 0.75, 'Pulse')))
+    pulse = g.add(g.const(1.0), g.mul(s, g.scalar('PulseAmp', 0.04, 'Pulse')))
+
+    # Optional gentle travelling pulse along world diagonal for conduit strips (off by default)
+    wp = g.e('WorldPosition')
+    diag = g.add(g.mask(wp, 'r'), g.mask(wp, 'g'))
+    fr = g.un('Frac', g.sub(
+        g.div(diag, g.scalar('FlowLength', 1400.0, 'Flow')),
+        g.mul(t, g.scalar('FlowSpeed', 0.35, 'Flow'))
+    ))
+    head = g.power(fr, g.const(4.0))
+    flow = g.lerp(g.const(1.0), g.add(g.const(0.74), g.mul(head, g.const(0.85))),
+                  g.scalar('FlowAmount', 0.0, 'Flow'))
+
+    g.out(g.mul(g.mul(g.mul(c, inten), pulse), flow), MP.MP_EMISSIVE_COLOR)
+    return g.done()
+
+
+# ==============================================================================
+# 5. M_KW3L_MinimalBrush — 0-texture Opaque matte dark slate-teal Stealth Grass
+# ==============================================================================
+def build_minimal_brush():
+    """Opaque DefaultLit stealth bush material with ZERO translucent overdraw.
+    Matte dark slate-teal (#1A2B33) with subtle Fresnel + top-normal rim lightness so bushes
+    read distinctly against obsidian rock walls. Honors AKWFogOfWarManager 'Fade' parameter
+    subtly via rim lift while remaining 100% opaque single-pass for WebGPU.
+    """
+    g = G(MAT3L + '/M_KW3L_MinimalBrush',
+          blend_mode=unreal.BlendMode.BLEND_OPAQUE,
+          shading_model=unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
+
+    base_c = g.vec('BaseColor', col('brushDark'), 'Brush')
+    rim_c = g.vec('RimColor', col('brushRim'), 'Brush')
+
+    fres = g.e('Fresnel')
+    g.c(g.scalar('FresnelExp', 2.4, 'Brush'), fres, 'ExponentIn')
+
+    vn = g.e('VertexNormalWS')
+    up = g.un('Saturate', g.mask(vn, 'b'))
+
+    fade = g.scalar('Fade', 1.0, 'Brush')
+    fade_lift = g.mul(g.un('OneMinus', g.un('Saturate', fade)), g.const(0.35))
+
+    rim_mask = g.un('Saturate', g.add(
+        g.add(g.mul(fres, g.scalar('RimStrength', 0.42, 'Brush')), g.mul(up, g.const(0.22))),
+        fade_lift
+    ))
+    g.out(g.lerp(base_c, rim_c, rim_mask), MP.MP_BASE_COLOR)
+    g.out(g.scalar('Roughness', 0.78, 'Surface'), MP.MP_ROUGHNESS)
+    g.out(g.scalar('Metallic', 0.02, 'Surface'), MP.MP_METALLIC)
+    g.out(g.scalar('Specular', 0.28, 'Surface'), MP.MP_SPECULAR)
+    g.out(g.mul(rim_c, g.mul(rim_mask, g.scalar('RimEmissive', 0.10, 'Brush'))), MP.MP_EMISSIVE_COLOR)
+    return g.done()
+
+
+# ==============================================================================
+# 6. M_FogOfWar — Deferred Decal Fog of War overlay (intact contract w/ KWFogOfWar.cpp)
+# ==============================================================================
 def build_fog_of_war():
     """World-aligned Deferred Decal Fog of War overlay material (matches AKWFogOfWarManager PF_B8G8R8A8 layout).
     Projects cleanly onto all terrain elevations (-180 river, 0 lanes, +120 bases, +220 high-ground cliffs).
@@ -307,7 +393,11 @@ def build_fog_of_war():
           blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT)
     tc = g.e('TextureCoordinate')
     tex = g.e('TextureSampleParameter2D', parameter_name='FogTexture', group='FogOfWar')
-    tex.set_editor_property('texture', unreal.load_asset(ENV_TEX + '/T_KW_TechFloor_D'))
+    default_tex = unreal.load_asset(ENV_TEX + '/T_KW_TechFloor_D')
+    if default_tex is None:
+        default_tex = unreal.load_asset('/Engine/EngineResources/DefaultTexture')
+    if default_tex is not None:
+        tex.set_editor_property('texture', default_tex)
     g.c(tc, tex, 'UVs')
     rgb = (tex, 'RGB')
     a = (tex, 'A')
@@ -321,20 +411,19 @@ def build_fog_of_war():
     return g.done()
 
 
-M_WET = build_wet_alloy()
-M_PLASMA = build_plasma_river()
-M_BRIDGE = build_energy_bridge()
-M_FOLIAGE = build_holo_foliage()
-M_FLICKER = build_flicker_sign()
+# ==============================================================================
+# Compile all 6 master materials
+# ==============================================================================
+M_STONE = build_obsidian_stone()
+M_VOID = build_blueprint_void()
+M_RIVER = build_minimal_river()
+M_GLOW = build_minimal_glow()
+M_BRUSH = build_minimal_brush()
 M_FOW = build_fog_of_war()
 
-# Reuse proven existing master materials from /Game/KachiWars/Environment/Materials/
-M_METAL = unreal.load_asset(ENV_MAT + '/M_KW_Metal')
-M_GLOW = unreal.load_asset(ENV_MAT + '/M_KW_Glow')
-M_HOLO = unreal.load_asset(ENV_MAT + '/M_KW_Holo')
 
-
-def mi(name, parent, scalars=None, vectors=None, textures=None):
+def mi(name, parent, scalars=None, vectors=None):
+    """Create or update a MaterialInstanceConstant cleanly (clears any legacy texture overrides)."""
     path = MAT3L + '/' + name
     if eal.does_asset_exist(path):
         inst = unreal.load_asset(path)
@@ -346,133 +435,204 @@ def mi(name, parent, scalars=None, vectors=None, textures=None):
         mel.set_material_instance_scalar_parameter_value(inst, k, float(v))
     for k, v in (vectors or {}).items():
         mel.set_material_instance_vector_parameter_value(inst, k, v)
-    for k, v in (textures or {}).items():
-        mel.set_material_instance_texture_parameter_value(inst, k, unreal.load_asset(v))
     mel.update_material_instance(inst)
     eal.save_asset(path)
     log('mi', path)
     return inst
 
 
-# --- Wet-Reflective Surfaces (Lanes, Jungle, Cliffs)
-mi('MI_KW3L_WetAlloy_Lane', M_WET,
-   {'TileSize': 800, 'DryRoughness': 0.30, 'WetRoughness': 0.06, 'Wetness': 0.92, 'Metallic': 0.60,
-    'Brightness': 1.75, 'PipGlow': 20.0, 'PipThreshold': 0.25},
-   {'Tint': lin('#223244'), 'EmissiveTint': col('cyan')})
+# ==============================================================================
+# A. New Minimalist Obsidian Diorama Material Instances (11)
+# ==============================================================================
+mi('MI_KW3L_VoidGrid', M_VOID,
+   {'GridSize': 900.0, 'LineWidth': 0.012, 'LineSoftness': 0.016,
+    'VignetteRadius': 15000.0, 'VignetteStrength': 0.32,
+    'EmissiveLift': 0.95, 'Roughness': 0.94, 'Specular': 0.04},
+   {'BgColor': col('voidBg'), 'GridColor': col('voidGrid')})
 
-mi('MI_KW3L_WetAlloy_Jungle', M_WET,
-   {'TileSize': 1100, 'DryRoughness': 0.44, 'WetRoughness': 0.11, 'Wetness': 0.72, 'Metallic': 0.35,
-    'Brightness': 1.55, 'PipGlow': 14.0, 'PipThreshold': 0.30},
-   {'Tint': lin('#162A34'), 'EmissiveTint': col('emerald')})
+mi('MI_KW3L_LaneRoad', M_STONE,
+   {'Roughness': 0.62, 'RoughnessVariation': 0.05, 'AlbedoVariation': 0.045,
+    'SlopeContrast': 0.14, 'Metallic': 0.16, 'Specular': 0.44},
+   {'BaseColor': col('laneRoad')})
 
-mi('MI_KW3L_WetAlloy_JungleDire', M_WET,
-   {'TileSize': 1100, 'DryRoughness': 0.44, 'WetRoughness': 0.11, 'Wetness': 0.74, 'Metallic': 0.40,
-    'Brightness': 1.45, 'PipGlow': 16.0, 'PipThreshold': 0.28},
-   {'Tint': lin('#241A2E'), 'EmissiveTint': col('direCrimson')})
+mi('MI_KW3L_JungleFloor', M_STONE,
+   {'Roughness': 0.70, 'RoughnessVariation': 0.06, 'AlbedoVariation': 0.055,
+    'SlopeContrast': 0.14, 'Metallic': 0.10, 'Specular': 0.38},
+   {'BaseColor': col('jungleFloor')})
 
-mi('MI_KW3L_WetAlloy_Cliff', M_WET,
-   {'TileSize': 950, 'DryRoughness': 0.35, 'WetRoughness': 0.09, 'Wetness': 0.80, 'Metallic': 0.52,
-    'Brightness': 1.65, 'PipGlow': 18.0, 'PipThreshold': 0.28},
-   {'Tint': lin('#24384A'), 'EmissiveTint': col('cyan')},
-   {'BaseColorTex': ENV_TEX + '/T_KW_TechPlaza_D', 'NormalTex': ENV_TEX + '/T_KW_TechPlaza_N'})
+mi('MI_KW3L_RockWall', M_STONE,
+   {'Roughness': 0.66, 'RoughnessVariation': 0.07, 'AlbedoVariation': 0.065,
+    'SlopeContrast': 0.28, 'Metallic': 0.14, 'Specular': 0.42},
+   {'BaseColor': col('rockWall')})
 
-# --- Radiant (SW / Red) Citadel: Clean White Titanium, Warm Gold, Bright Cyan
-mi('MI_KW3L_Radiant_Deck', M_WET,
-   {'TileSize': 1050, 'DryRoughness': 0.26, 'WetRoughness': 0.08, 'Wetness': 0.65, 'Metallic': 0.32,
-    'Brightness': 2.1, 'PipGlow': 32.0, 'PipThreshold': 0.35},
-   {'Tint': col('radiantDeck'), 'EmissiveTint': col('radiantCyan')},
-   {'BaseColorTex': ENV_TEX + '/T_KW_TechPlaza_D', 'NormalTex': ENV_TEX + '/T_KW_TechPlaza_N'})
+mi('MI_KW3L_RockCap', M_STONE,
+   {'Roughness': 0.52, 'RoughnessVariation': 0.05, 'AlbedoVariation': 0.050,
+    'SlopeContrast': 0.30, 'Metallic': 0.20, 'Specular': 0.48},
+   {'BaseColor': col('rockCap')})
 
-mi('MI_KW3L_Radiant_White', M_METAL,
-   {'Metallic': 0.28, 'Roughness': 0.24, 'RoughnessVariation': 0.12},
-   {'BaseColor': col('radiantWhite')})
+mi('MI_KW3L_PerimeterFrame', M_STONE,
+   {'Roughness': 0.54, 'RoughnessVariation': 0.04, 'AlbedoVariation': 0.035,
+    'SlopeContrast': 0.28, 'Metallic': 0.22, 'Specular': 0.48},
+   {'BaseColor': col('perimeterFrame')})
 
-mi('MI_KW3L_Radiant_Gold', M_METAL,
-   {'Metallic': 0.92, 'Roughness': 0.22, 'RoughnessVariation': 0.10, 'EmissiveStrength': 0.35},
-   {'BaseColor': col('radiantTrim'), 'EmissiveColor': col('gold')})
+mi('MI_KW3L_PitFloor', M_STONE,
+   {'Roughness': 0.68, 'RoughnessVariation': 0.05, 'AlbedoVariation': 0.050,
+    'SlopeContrast': 0.14, 'Metallic': 0.12, 'Specular': 0.40},
+   {'BaseColor': col('pitFloor')})
+
+mi('MI_KW3L_TraceCyan', M_GLOW,
+   {'Intensity': 2.8, 'PulseAmp': 0.04, 'PulseSpeed': 0.70, 'FlowAmount': 0.0},
+   {'Color': col('iceCyan')})
+
+mi('MI_KW3L_TraceAmber', M_GLOW,
+   {'Intensity': 2.6, 'PulseAmp': 0.04, 'PulseSpeed': 0.70, 'FlowAmount': 0.0},
+   {'Color': col('warmAmber')})
+
+mi('MI_KW3L_TraceRiverTeal', M_GLOW,
+   {'Intensity': 1.15, 'PulseAmp': 0.05, 'PulseSpeed': 0.60, 'FlowAmount': 0.0},
+   {'Color': col('traceRiverTeal')})
+
+mi('MI_KW3L_BrushDark', M_BRUSH,
+   {'Roughness': 0.72, 'Metallic': 0.02, 'Specular': 0.30,
+    'RimStrength': 0.48, 'FresnelExp': 2.2, 'RimEmissive': 0.10, 'Fade': 1.0},
+   {'BaseColor': col('brushDark'), 'RimColor': col('brushRim')})
+
+
+# ==============================================================================
+# B. Backward-Compatible Material Instances (27, reparented to 0-texture minimalist masters)
+# ==============================================================================
+# --- Terrain / Lanes / Jungle / Cliffs (matte obsidian stone, zero wet puddles)
+mi('MI_KW3L_WetAlloy_Lane', M_STONE,
+   {'Roughness': 0.62, 'RoughnessVariation': 0.05, 'AlbedoVariation': 0.045,
+    'SlopeContrast': 0.14, 'Metallic': 0.16, 'Specular': 0.44},
+   {'BaseColor': col('laneRoad')})
+
+mi('MI_KW3L_WetAlloy_Jungle', M_STONE,
+   {'Roughness': 0.70, 'RoughnessVariation': 0.06, 'AlbedoVariation': 0.055,
+    'SlopeContrast': 0.14, 'Metallic': 0.10, 'Specular': 0.38},
+   {'BaseColor': col('jungleFloor')})
+
+mi('MI_KW3L_WetAlloy_JungleDire', M_STONE,
+   {'Roughness': 0.70, 'RoughnessVariation': 0.06, 'AlbedoVariation': 0.055,
+    'SlopeContrast': 0.14, 'Metallic': 0.10, 'Specular': 0.38},
+   {'BaseColor': lin('#2C2832')})
+
+mi('MI_KW3L_WetAlloy_Cliff', M_STONE,
+   {'Roughness': 0.66, 'RoughnessVariation': 0.07, 'AlbedoVariation': 0.065,
+    'SlopeContrast': 0.28, 'Metallic': 0.14, 'Specular': 0.42},
+   {'BaseColor': col('rockWall')})
+
+# --- Radiant (SW / Red spawn) Base: Matte Cool Obsidian + Ice-Cyan (#38D4FF / #64E4FF)
+mi('MI_KW3L_Radiant_Deck', M_STONE,
+   {'Roughness': 0.62, 'RoughnessVariation': 0.04, 'AlbedoVariation': 0.040,
+    'SlopeContrast': 0.18, 'Metallic': 0.16, 'Specular': 0.44},
+   {'BaseColor': col('radiantDeck')})
+
+mi('MI_KW3L_Radiant_White', M_STONE,
+   {'Roughness': 0.58, 'RoughnessVariation': 0.05, 'AlbedoVariation': 0.045,
+    'SlopeContrast': 0.26, 'Metallic': 0.18, 'Specular': 0.46},
+   {'BaseColor': col('radiantBody')})
+
+mi('MI_KW3L_Radiant_Gold', M_STONE,
+   {'Roughness': 0.52, 'RoughnessVariation': 0.04, 'AlbedoVariation': 0.035,
+    'SlopeContrast': 0.30, 'Metallic': 0.22, 'Specular': 0.50},
+   {'BaseColor': col('radiantTrim')})
 
 mi('MI_KW3L_Radiant_Glow', M_GLOW,
-   {'Intensity': 1.75 * GLOW, 'PulseAmp': 0.16, 'PulseSpeed': 1.4},
-   {'Color': col('radiantCyan')})
+   {'Intensity': 3.2, 'PulseAmp': 0.06, 'PulseSpeed': 0.85, 'FlowAmount': 0.0},
+   {'Color': col('iceCyan')})
 
 mi('MI_KW3L_Radiant_TeamGlow', M_GLOW,
-   {'Intensity': 1.35 * GLOW, 'PulseAmp': 0.18, 'PulseSpeed': 1.8},
-   {'Color': col('gold')})
+   {'Intensity': 3.6, 'PulseAmp': 0.07, 'PulseSpeed': 0.95, 'FlowAmount': 0.0},
+   {'Color': col('iceCyanBright')})
 
 mi('MI_KW3L_Radiant_Conduit', M_GLOW,
-   {'Intensity': 1.55 * GLOW, 'PulseAmp': 0.20, 'PulseSpeed': 2.0, 'FlowAmount': 0.75, 'FlowSpeed': 0.55, 'FlowLength': 1200},
-   {'Color': col('radiantCyan')})
+   {'Intensity': 2.8, 'PulseAmp': 0.05, 'PulseSpeed': 0.80,
+    'FlowAmount': 0.35, 'FlowSpeed': 0.35, 'FlowLength': 1400.0},
+   {'Color': col('iceCyan')})
 
-# --- Dire (NE / Blue) Citadel: Dark Volcanic Obsidian, Industrial Steel, Glowing Crimson
-mi('MI_KW3L_Dire_Deck', M_WET,
-   {'TileSize': 1050, 'DryRoughness': 0.32, 'WetRoughness': 0.08, 'Wetness': 0.85, 'Metallic': 0.55,
-    'Brightness': 1.55, 'PipGlow': 34.0, 'PipThreshold': 0.24},
-   {'Tint': lin('#282236'), 'EmissiveTint': col('direCrimson')},
-   {'BaseColorTex': ENV_TEX + '/T_KW_TechBase_D', 'NormalTex': ENV_TEX + '/T_KW_TechBase_N'})
+# --- Dire (NE / Blue spawn) Base: Matte Dark Obsidian + Warm Amber-Orange (#FF7A38 / #FFB067)
+mi('MI_KW3L_Dire_Deck', M_STONE,
+   {'Roughness': 0.62, 'RoughnessVariation': 0.04, 'AlbedoVariation': 0.040,
+    'SlopeContrast': 0.18, 'Metallic': 0.16, 'Specular': 0.44},
+   {'BaseColor': col('direDeck')})
 
-mi('MI_KW3L_Dire_Obsidian', M_METAL,
-   {'Metallic': 0.62, 'Roughness': 0.26, 'RoughnessVariation': 0.18},
-   {'BaseColor': col('direObsidian')})
+mi('MI_KW3L_Dire_Obsidian', M_STONE,
+   {'Roughness': 0.58, 'RoughnessVariation': 0.05, 'AlbedoVariation': 0.045,
+    'SlopeContrast': 0.26, 'Metallic': 0.18, 'Specular': 0.46},
+   {'BaseColor': col('direBody')})
 
-mi('MI_KW3L_Dire_Iron', M_METAL,
-   {'Metallic': 0.78, 'Roughness': 0.38, 'RoughnessVariation': 0.22},
-   {'BaseColor': col('direIron')})
+mi('MI_KW3L_Dire_Iron', M_STONE,
+   {'Roughness': 0.52, 'RoughnessVariation': 0.04, 'AlbedoVariation': 0.035,
+    'SlopeContrast': 0.30, 'Metallic': 0.22, 'Specular': 0.50},
+   {'BaseColor': col('direTrim')})
 
 mi('MI_KW3L_Dire_Glow', M_GLOW,
-   {'Intensity': 1.35 * GLOW, 'PulseAmp': 0.22, 'PulseSpeed': 1.6},
-   {'Color': col('direCrimson')})
+   {'Intensity': 3.0, 'PulseAmp': 0.06, 'PulseSpeed': 0.85, 'FlowAmount': 0.0},
+   {'Color': col('warmAmber')})
 
 mi('MI_KW3L_Dire_TeamGlow', M_GLOW,
-   {'Intensity': 1.65 * GLOW, 'PulseAmp': 0.18, 'PulseSpeed': 1.8},
-   {'Color': col('direBlue')})
+   {'Intensity': 3.4, 'PulseAmp': 0.07, 'PulseSpeed': 0.95, 'FlowAmount': 0.0},
+   {'Color': col('warmAmberBright')})
 
 mi('MI_KW3L_Dire_Conduit', M_GLOW,
-   {'Intensity': 1.35 * GLOW, 'PulseAmp': 0.22, 'PulseSpeed': 2.0, 'FlowAmount': 0.75, 'FlowSpeed': -0.55, 'FlowLength': 1200},
-   {'Color': col('direCrimson')})
+   {'Intensity': 2.6, 'PulseAmp': 0.05, 'PulseSpeed': 0.80,
+    'FlowAmount': 0.35, 'FlowSpeed': -0.35, 'FlowLength': 1400.0},
+   {'Color': col('warmAmber')})
 
-# --- Plasma River, Energy Bridges, Foliage, Signs, Orbital Sky
-mi('MI_KW3L_PlasmaCoolant', M_PLASMA,
-   {'EmissiveIntensity': 0.52 * GLOW},
-   {'DeepColor': lin('#021B28'), 'MidColor': lin('#007B8A'), 'HotColor': col('plasmaCore')})
+# --- River, Bridges, Bushes, Accents (100% Opaque, zero translucent overdraw)
+mi('MI_KW3L_PlasmaCoolant', M_RIVER,
+   {'WaveLength': 1400.0, 'CrossWaveLength': 820.0, 'FlowSpeed': 0.16, 'BankWidth': 1180.0,
+    'Roughness': 0.20, 'Metallic': 0.08, 'Specular': 0.62,
+    'EmissiveMin': 0.32, 'EmissiveMax': 0.60, 'EmissiveScale': 1.0},
+   {'DeepColor': col('riverDeep'), 'MidColor': col('riverMid'),
+    'GlowColor': col('riverGlow'), 'BrightColor': col('riverBright')})
 
-mi('MI_KW3L_EnergyBridge_Cyan', M_BRIDGE,
-   {'GridScale': 190.0, 'Intensity': 0.62 * GLOW, 'Opacity': 0.30},
-   {'Color': col('cyan')})
+mi('MI_KW3L_EnergyBridge_Cyan', M_STONE,
+   {'Roughness': 0.58, 'RoughnessVariation': 0.04, 'AlbedoVariation': 0.040,
+    'SlopeContrast': 0.22, 'Metallic': 0.18, 'Specular': 0.46},
+   {'BaseColor': col('radiantBody')})
 
-mi('MI_KW3L_EnergyDeck_River', M_BRIDGE,
-   {'GridScale': 340.0, 'Intensity': 0.22 * GLOW, 'Opacity': 0.12},
-   {'Color': lin('#00A8B8')})
+mi('MI_KW3L_EnergyDeck_River', M_STONE,
+   {'Roughness': 0.64, 'RoughnessVariation': 0.05, 'AlbedoVariation': 0.045,
+    'SlopeContrast': 0.18, 'Metallic': 0.14, 'Specular': 0.42},
+   {'BaseColor': lin('#2E3B4C')})
 
-mi('MI_KW3L_Foliage_Radiant', M_FOLIAGE,
-   {'Intensity': 0.44 * GLOW, 'Opacity': 0.34},
-   {'PrimaryColor': lin('#00A878'), 'RimColor': col('cyan')})
+mi('MI_KW3L_Foliage_Radiant', M_BRUSH,
+   {'Roughness': 0.72, 'Metallic': 0.02, 'Specular': 0.30,
+    'RimStrength': 0.48, 'FresnelExp': 2.2, 'RimEmissive': 0.10, 'Fade': 1.0},
+   {'BaseColor': col('brushDark'), 'RimColor': col('brushRim')})
 
-mi('MI_KW3L_Foliage_Dire', M_FOLIAGE,
-   {'Intensity': 0.44 * GLOW, 'Opacity': 0.34},
-   {'PrimaryColor': lin('#7C2AE8'), 'RimColor': col('direCrimson')})
+mi('MI_KW3L_Foliage_Dire', M_BRUSH,
+   {'Roughness': 0.72, 'Metallic': 0.02, 'Specular': 0.30,
+    'RimStrength': 0.46, 'FresnelExp': 2.2, 'RimEmissive': 0.09, 'Fade': 1.0},
+   {'BaseColor': lin('#2D3E4A'), 'RimColor': lin('#54707E')})
 
-mi('MI_KW3L_SecretShop_Sign', M_FLICKER,
-   {'Intensity': 2.2 * GLOW},
-   {'Color': col('magenta')})
-
-mi('MI_KW3L_SecretShop_SignCyan', M_FLICKER,
-   {'Intensity': 2.0 * GLOW},
-   {'Color': col('cyan')})
-
-mi('MI_KW3L_Orbital_Metal', M_METAL,
-   {'Metallic': 0.75, 'Roughness': 0.35, 'EmissiveStrength': 0.45},
-   {'BaseColor': lin('#142030'), 'EmissiveColor': lin('#163A5C')})
-
-mi('MI_KW3L_Orbital_Glow', M_GLOW,
-   {'Intensity': 1.4 * GLOW, 'PulseAmp': 0.12, 'PulseSpeed': 0.4},
-   {'Color': col('cyan')})
-
-mi('MI_KW3L_DarkAlloy', M_METAL,
-   {'Metallic': 0.72, 'Roughness': 0.32, 'RoughnessVariation': 0.18},
+mi('MI_KW3L_DarkAlloy', M_STONE,
+   {'Roughness': 0.62, 'RoughnessVariation': 0.05, 'AlbedoVariation': 0.045,
+    'SlopeContrast': 0.22, 'Metallic': 0.18, 'Specular': 0.44},
    {'BaseColor': col('darkAlloy')})
 
-mi('MI_KW3L_TreeBark', M_METAL,
-   {'Metallic': 0.48, 'Roughness': 0.46, 'RoughnessVariation': 0.25},
-   {'BaseColor': lin('#161D26')})
+mi('MI_KW3L_TreeBark', M_STONE,
+   {'Roughness': 0.72, 'RoughnessVariation': 0.06, 'AlbedoVariation': 0.055,
+    'SlopeContrast': 0.20, 'Metallic': 0.08, 'Specular': 0.34},
+   {'BaseColor': lin('#313A49')})
+
+mi('MI_KW3L_SecretShop_Sign', M_GLOW,
+   {'Intensity': 1.8, 'PulseAmp': 0.04, 'PulseSpeed': 0.65, 'FlowAmount': 0.0},
+   {'Color': col('warmAmber')})
+
+mi('MI_KW3L_SecretShop_SignCyan', M_GLOW,
+   {'Intensity': 1.8, 'PulseAmp': 0.04, 'PulseSpeed': 0.65, 'FlowAmount': 0.0},
+   {'Color': col('iceCyan')})
+
+mi('MI_KW3L_Orbital_Metal', M_STONE,
+   {'Roughness': 0.62, 'RoughnessVariation': 0.05, 'AlbedoVariation': 0.040,
+    'SlopeContrast': 0.20, 'Metallic': 0.20, 'Specular': 0.44},
+   {'BaseColor': lin('#384558')})
+
+mi('MI_KW3L_Orbital_Glow', M_GLOW,
+   {'Intensity': 1.8, 'PulseAmp': 0.04, 'PulseSpeed': 0.50, 'FlowAmount': 0.0},
+   {'Color': col('iceCyan')})
 
 log('DONE m01_materials')

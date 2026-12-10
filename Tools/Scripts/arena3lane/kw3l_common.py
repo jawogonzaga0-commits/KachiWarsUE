@@ -1,10 +1,10 @@
-"""Shared constants, coordinates, and helpers for the 3-Lane Cyberpunk MOBA Arena (L_Arena_3Lane).
+"""Shared constants, coordinates, and helpers for the 3-Lane Minimalist Obsidian MOBA Arena (L_Arena_3Lane).
 
 All coordinates are directly in Unreal Engine centimetres (X, Y, Z).
 Arena playable bounds: [-7600, +7600] cm (152 m x 152 m).
 Diagonal River axis: X = Y (from NW (-6800,-6800) to SE (+6800,+6800)), Z = -180 cm.
-Radiant / Red Base (SW): centered around (-5800, +5800, +120).
-Dire / Blue Base (NE): centered around (+5800, -5800, +120).
+Radiant / Red Base (SW, Ice-Cyan Obsidian): centered around (-5800, +5800, +120).
+Dire / Blue Base (NE, Warm Amber-Orange Obsidian): centered around (+5800, -5800, +120).
 High-ground Jungle Plateaus: Z = +220 cm.
 """
 import math
@@ -45,37 +45,67 @@ Z_CLIFF = 220.0
 ARENA_HALF = 7600.0
 NAV_HALF = 8200.0
 
-# 3-Lane Cyberpunk Palette
+# 3-Lane Minimalist Dark-Obsidian Diorama Palette (WebGPU-optimized, ACES-calibrated)
 COLORS = {
-    # Shared wet-alloy & neon accents
-    'wetRoad': '#131C26',
-    'wetJungle': '#0F1A22',
-    'wetCliff': '#182430',
-    'darkAlloy': '#121922',
-    'steelTrim': '#3D5366',
-    'steelLight': '#6E889E',
-    'deepNavy': '#07111C',
-    'cyan': '#00E8FF',
-    'teal': '#00C8B4',
-    'plasmaCore': '#28FFF2',
-    'emerald': '#00FF9D',
-    'gold': '#FFC845',
-    'violet': '#A855F7',
-    'magenta': '#FF2E93',
-    'lavaOrange': '#FF5A1F',
-    'white': '#FFFFFF',
-    # Radiant (SW / Red team): high-tech white-titanium, warm gold, bright cyan
-    'radiantWhite': '#DCE7F2',
-    'radiantDeck': '#C4D7E8',
-    'radiantTrim': '#E8B84B',
-    'radiantCyan': '#18F0FF',
-    'radiantRed': '#E62E3D',
-    # Dire (NE / Blue team): dark volcanic obsidian, industrial steel, glowing crimson
-    'direObsidian': '#0B0D14',
-    'direDeck': '#171A26',
-    'direIron': '#2B2F3D',
-    'direCrimson': '#FF2438',
-    'direBlue': '#1E96FF',
+    # Blueprint void diorama backdrop
+    'voidBg': '#111722',
+    'voidGrid': '#2A3A50',
+
+    # Core matte obsidian & sculpted slate architecture (lifted for ACES toe readability)
+    'laneRoad': '#313D4F',
+    'jungleFloor': '#263040',
+    'rockWall': '#3B485C',
+    'rockCap': '#5A6B84',
+    'perimeterFrame': '#4D5C73',
+    'pitFloor': '#293748',
+    'brushDark': '#2A4856',
+    'brushRim': '#4F8499',
+
+    # SW Base (Radiant / Red spawn): Matte cool obsidian + Ice-Cyan accents
+    'iceCyan': '#38D4FF',
+    'iceCyanBright': '#64E4FF',
+    'radiantDeck': '#2C394C',
+    'radiantBody': '#3E4F66',
+    'radiantWhite': '#3E4F66',     # backward-compat alias -> SW base body
+    'radiantTrim': '#576C88',
+    'radiantCyan': '#38D4FF',
+    'radiantRed': '#38D4FF',       # backward-compat alias -> SW base Ice-Cyan accent
+
+    # NE Base (Dire / Blue spawn): Matte dark charcoal-obsidian + Warm Amber-Orange accents
+    'warmAmber': '#FF7A38',
+    'warmAmberBright': '#FFB067',
+    'direDeck': '#362D2E',
+    'direBody': '#493C3B',
+    'direObsidian': '#493C3B',     # backward-compat alias -> NE base body
+    'direTrim': '#68544C',
+    'direIron': '#68544C',         # backward-compat alias -> NE base trim
+    'direCrimson': '#FF7A38',      # backward-compat alias -> NE base Warm Amber accent
+    'direBlue': '#FFB067',         # backward-compat alias -> NE base bright amber core
+
+    # Luminous Teal-Aqua diagonal river & boss/camp runes
+    'riverDeep': '#144F5A',
+    'riverMid': '#21707B',
+    'riverGlow': '#42BEBF',
+    'riverBright': '#55D4D2',
+    'traceRiverTeal': '#45D0CE',
+
+    # Backward-compatible shared neutral & accent keys (mapped to minimalist obsidian palette)
+    'wetRoad': '#313D4F',
+    'wetJungle': '#263040',
+    'wetCliff': '#3B485C',
+    'darkAlloy': '#323D4E',
+    'steelTrim': '#4D5C73',
+    'steelLight': '#677B96',
+    'deepNavy': '#111722',
+    'cyan': '#38D4FF',
+    'teal': '#21707B',
+    'plasmaCore': '#55D4D2',
+    'emerald': '#45D0CE',
+    'gold': '#FFB067',
+    'violet': '#38D4FF',
+    'magenta': '#FF7A38',
+    'lavaOrange': '#FF7A38',
+    'white': '#E8F2FA',
 }
 
 
