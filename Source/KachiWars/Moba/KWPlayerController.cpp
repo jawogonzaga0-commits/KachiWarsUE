@@ -175,6 +175,10 @@ void AKWPlayerController::HandleHeroRespawn(AKWHeroCharacter* RespawnedHero)
 	}
 	if (GetSettings().bMoveCameraOnRevive)
 	{
+		bAllyKeyDown[0] = false;
+		bAllyKeyDown[1] = false;
+		HeldAllyCameraIndex = INDEX_NONE;
+		HeldAllyTarget.Reset();
 		SelectUnit(RespawnedHero);
 		if (AKWCameraPawn* Cam = GetCameraPawn())
 		{
@@ -215,6 +219,11 @@ void AKWPlayerController::SetSpectatorMode(bool bEnable)
 		Hero = nullptr;
 		bAutoPlayView = false;
 		bSpectatorCamInitialized = false;
+		bF1Down = false;
+		bAllyKeyDown[0] = false;
+		bAllyKeyDown[1] = false;
+		HeldAllyCameraIndex = INDEX_NONE;
+		HeldAllyTarget.Reset();
 		CancelTargeting();
 		ApplySpectatorCameraSetup();
 	}
@@ -287,6 +296,65 @@ TArray<AKWHeroCharacter*> AKWPlayerController::GetAllSpectatableHeroes() const
 		All.Append(GS->GetTeamHeroes(KWTeam::Blue));
 	}
 	return All;
+}
+
+TArray<AKWHeroCharacter*> AKWPlayerController::GetOrderedAllies() const
+{
+	TArray<AKWHeroCharacter*> Allies;
+	AKWHeroCharacter* Me = GetHero();
+	const AKWGameState* GS = GetWorld() ? GetWorld()->GetGameState<AKWGameState>() : nullptr;
+	if (!Me || !GS)
+	{
+		return Allies;
+	}
+	for (AKWHeroCharacter* Candidate : GS->GetTeamHeroes(Me->GetTeam()))
+	{
+		if (IsValid(Candidate) && Candidate != Me)
+		{
+			Allies.Add(Candidate);
+		}
+	}
+	return Allies;
+}
+
+AKWHeroCharacter* AKWPlayerController::GetAllyByIndex(int32 AllyIndex) const
+{
+	if (AllyIndex < 0)
+	{
+		return nullptr;
+	}
+	const TArray<AKWHeroCharacter*> Allies = GetOrderedAllies();
+	return Allies.IsValidIndex(AllyIndex) ? Allies[AllyIndex] : nullptr;
+}
+
+void AKWPlayerController::CenterCameraOnTeamHero(AKWHeroCharacter* TargetHero)
+{
+	if (IsGameplayInputBlocked() || bIsSpectator || !IsValid(TargetHero))
+	{
+		return;
+	}
+	AKWHeroCharacter* Me = GetHero();
+	if (!Me || TargetHero->GetTeam() != Me->GetTeam())
+	{
+		return;
+	}
+	SelectUnit(TargetHero);
+	if (AKWCameraPawn* Cam = GetCameraPawn())
+	{
+		if (TargetHero == Me)
+		{
+			Cam->SetFollowTarget(Me);
+			Cam->SetSoftFollow(true);
+			Cam->CenterOnActor(Me, !GetSettings().bEnableSmoothCamera);
+		}
+		else
+		{
+			Cam->SetLocked(false);
+			Cam->SetSoftFollow(false);
+			Cam->SetFollowTarget(Me);
+			Cam->CenterOnActor(TargetHero, !GetSettings().bEnableSmoothCamera);
+		}
+	}
 }
 
 AKWHeroCharacter* AKWPlayerController::GetSpectatedHero() const
@@ -1192,10 +1260,19 @@ void AKWPlayerController::SetupInputComponent()
 	EIC->BindAction(IA_FlashStep, ETriggerEvent::Started, this, &AKWPlayerController::OnFlashPressed);
 	EIC->BindAction(IA_FlashStep, ETriggerEvent::Completed, this, &AKWPlayerController::OnFlashReleased);
 
-	// F1 (Select / Center Hero): press selects hero and tracks while moving; holding keeps camera locked on hero.
+	// F1 (Select Self): centers & tracks your own champion; holding keeps camera locked on self.
 	IA_CenterHero = MakeAction(TEXT("IA_CenterHero"), Bool);
 	EIC->BindAction(IA_CenterHero, ETriggerEvent::Started, this, &AKWPlayerController::OnCenterHeroPressed);
 	EIC->BindAction(IA_CenterHero, ETriggerEvent::Completed, this, &AKWPlayerController::OnCenterHeroReleased);
+
+	// F2 / F3 (Select Ally 1 / Ally 2): centers camera on the 1st / 2nd teammate in scoreboard/HUD order; holding tracks them.
+	IA_SelectAlly[0] = MakeAction(TEXT("IA_SelectAlly1"), Bool);
+	EIC->BindAction(IA_SelectAlly[0], ETriggerEvent::Started, this, &AKWPlayerController::OnSelectAlly1Pressed);
+	EIC->BindAction(IA_SelectAlly[0], ETriggerEvent::Completed, this, &AKWPlayerController::OnSelectAlly1Released);
+
+	IA_SelectAlly[1] = MakeAction(TEXT("IA_SelectAlly2"), Bool);
+	EIC->BindAction(IA_SelectAlly[1], ETriggerEvent::Started, this, &AKWPlayerController::OnSelectAlly2Pressed);
+	EIC->BindAction(IA_SelectAlly[1], ETriggerEvent::Completed, this, &AKWPlayerController::OnSelectAlly2Released);
 
 	IA_TargetHeroesOnly = MakeAction(TEXT("IA_TargetHeroesOnly"), Bool);
 	EIC->BindAction(IA_TargetHeroesOnly, ETriggerEvent::Started, this, &AKWPlayerController::OnTargetHeroesOnlyPressed);
@@ -1274,6 +1351,8 @@ void AKWPlayerController::RebuildInputMappings()
 	SafeMap(IA_AttackMove, S.AttackMoveKey);
 	SafeMap(IA_CameraLock, S.CameraLockKey);
 	SafeMap(IA_CenterHero, S.CenterHeroKey);
+	SafeMap(IA_SelectAlly[0], S.SelectAlly1Key);
+	SafeMap(IA_SelectAlly[1], S.SelectAlly2Key);
 	SafeMap(IA_TargetHeroesOnly, S.TargetHeroesOnlyKey);
 
 	if (ULocalPlayer* LP = GetLocalPlayer())
@@ -1814,7 +1893,7 @@ void AKWPlayerController::OnFlashReleased()
 	{
 		if (AKWCameraPawn* Cam = GetCameraPawn())
 		{
-			if (!bF1Down)
+			if (!bF1Down && HeldAllyCameraIndex == INDEX_NONE)
 			{
 				Cam->SetHoldFollow(false);
 			}
@@ -1915,6 +1994,8 @@ void AKWPlayerController::OnCenterHeroPressed()
 		return;
 	}
 	bF1Down = true;
+	HeldAllyCameraIndex = INDEX_NONE;
+	HeldAllyTarget.Reset();
 	if (AKWHeroCharacter* H = GetHero())
 	{
 		SelectUnit(H);
@@ -1931,9 +2012,115 @@ void AKWPlayerController::OnCenterHeroPressed()
 void AKWPlayerController::OnCenterHeroReleased()
 {
 	bF1Down = false;
+	if (!bIsSpectator)
+	{
+		for (int32 Idx = 0; Idx < 2; ++Idx)
+		{
+			if (bAllyKeyDown[Idx])
+			{
+				if (AKWHeroCharacter* Ally = GetAllyByIndex(Idx))
+				{
+					HeldAllyCameraIndex = Idx;
+					HeldAllyTarget = Ally;
+					SelectUnit(Ally);
+					if (AKWCameraPawn* Cam = GetCameraPawn())
+					{
+						Cam->SetFollowTarget(Ally);
+						Cam->SetHoldFollow(true);
+						Cam->SetSoftFollow(false);
+						Cam->CenterOnActor(Ally, !GetSettings().bEnableSmoothCamera);
+					}
+					return;
+				}
+			}
+		}
+	}
 	if (AKWCameraPawn* Cam = GetCameraPawn())
 	{
-		if (!bSpaceHoldFollow)
+		if (!bSpaceHoldFollow && HeldAllyCameraIndex == INDEX_NONE)
+		{
+			Cam->SetHoldFollow(false);
+		}
+	}
+}
+
+void AKWPlayerController::OnSelectAllyPressed(int32 AllyIndex)
+{
+	if (IsGameplayInputBlocked() || bIsSpectator || AllyIndex < 0 || AllyIndex >= 2)
+	{
+		return;
+	}
+	bAllyKeyDown[AllyIndex] = true;
+	AKWHeroCharacter* Ally = GetAllyByIndex(AllyIndex);
+	if (!IsValid(Ally))
+	{
+		return;
+	}
+	HeldAllyCameraIndex = AllyIndex;
+	HeldAllyTarget = Ally;
+	SelectUnit(Ally);
+	if (AKWCameraPawn* Cam = GetCameraPawn())
+	{
+		Cam->SetFollowTarget(Ally);
+		Cam->SetHoldFollow(true);
+		Cam->SetSoftFollow(false);
+		Cam->CenterOnActor(Ally, !GetSettings().bEnableSmoothCamera);
+	}
+}
+
+void AKWPlayerController::OnSelectAllyReleased(int32 AllyIndex)
+{
+	if (AllyIndex < 0 || AllyIndex >= 2)
+	{
+		return;
+	}
+	bAllyKeyDown[AllyIndex] = false;
+	if (HeldAllyCameraIndex != AllyIndex)
+	{
+		return;
+	}
+	HeldAllyCameraIndex = INDEX_NONE;
+	HeldAllyTarget.Reset();
+
+	if (!bIsSpectator)
+	{
+		const int32 OtherIdx = 1 - AllyIndex;
+		if (bAllyKeyDown[OtherIdx])
+		{
+			if (AKWHeroCharacter* OtherAlly = GetAllyByIndex(OtherIdx))
+			{
+				HeldAllyCameraIndex = OtherIdx;
+				HeldAllyTarget = OtherAlly;
+				SelectUnit(OtherAlly);
+				if (AKWCameraPawn* Cam = GetCameraPawn())
+				{
+					Cam->SetFollowTarget(OtherAlly);
+					Cam->SetHoldFollow(true);
+					Cam->SetSoftFollow(false);
+					Cam->CenterOnActor(OtherAlly, !GetSettings().bEnableSmoothCamera);
+				}
+				return;
+			}
+		}
+	}
+
+	if (AKWCameraPawn* Cam = GetCameraPawn())
+	{
+		AKWHeroCharacter* H = GetHero();
+		if (H)
+		{
+			Cam->SetFollowTarget(H);
+		}
+		if (bF1Down || bSpaceHoldFollow)
+		{
+			if (H)
+			{
+				SelectUnit(H);
+				Cam->SetHoldFollow(true);
+				Cam->CenterOnActor(H, !GetSettings().bEnableSmoothCamera);
+			}
+		}
+		else
 		{
 			Cam->SetHoldFollow(false);
 		}
@@ -1983,13 +2170,21 @@ void AKWPlayerController::PlayerTick(float DeltaTime)
 		{
 			CancelTargeting();
 		}
-		if (bF1Down || bSpaceDown || bSpaceHoldFollow)
+		if (bF1Down || bSpaceDown || bSpaceHoldFollow || bAllyKeyDown[0] || bAllyKeyDown[1] || HeldAllyCameraIndex != INDEX_NONE)
 		{
 			bF1Down = false;
 			bSpaceDown = false;
 			bSpaceHoldFollow = false;
+			bAllyKeyDown[0] = false;
+			bAllyKeyDown[1] = false;
+			HeldAllyCameraIndex = INDEX_NONE;
+			HeldAllyTarget.Reset();
 			if (Cam)
 			{
+				if (AKWHeroCharacter* Me = GetHero())
+				{
+					Cam->SetFollowTarget(Me);
+				}
 				Cam->SetHoldFollow(false);
 			}
 		}
@@ -2082,6 +2277,8 @@ void AKWPlayerController::PlayerTick(float DeltaTime)
 		if (GetWorld()->GetRealTimeSeconds() - SpacePressTime >= SpaceHoldThreshold)
 		{
 			bSpaceHoldFollow = true;
+			HeldAllyCameraIndex = INDEX_NONE;
+			HeldAllyTarget.Reset();
 			CancelTargeting();
 			if (H)
 			{
@@ -2092,12 +2289,37 @@ void AKWPlayerController::PlayerTick(float DeltaTime)
 			}
 		}
 	}
-	if ((bF1Down || bSpaceHoldFollow) && H)
+	if (!bIsSpectator && HeldAllyCameraIndex != INDEX_NONE)
+	{
+		AKWHeroCharacter* Ally = HeldAllyTarget.IsValid() ? HeldAllyTarget.Get() : GetAllyByIndex(HeldAllyCameraIndex);
+		if (IsValid(Ally))
+		{
+			HeldAllyTarget = Ally;
+			SelectUnit(Ally);
+			Cam->SetFollowTarget(Ally);
+			Cam->SetHoldFollow(true);
+		}
+		else
+		{
+			HeldAllyCameraIndex = INDEX_NONE;
+			HeldAllyTarget.Reset();
+			if (H)
+			{
+				Cam->SetFollowTarget(H);
+			}
+			if (!bF1Down && !bSpaceHoldFollow)
+			{
+				Cam->SetHoldFollow(false);
+			}
+		}
+	}
+	else if ((bF1Down || bSpaceHoldFollow) && H)
 	{
 		SelectUnit(H);
 		Cam->SetFollowTarget(H);
 		Cam->SetHoldFollow(true);
 	}
+	const bool bCamHoldFollow = bF1Down || bSpaceHoldFollow || (!bIsSpectator && HeldAllyCameraIndex != INDEX_NONE);
 
 	const float Zoom = Cam->GetZoom();
 	const float BaseCm = (24.f + Zoom * 0.96f) * 100.f;
@@ -2116,12 +2338,12 @@ void AKWPlayerController::PlayerTick(float DeltaTime)
 		if (IsInputKeyDown(EKeys::S)) EffectivePan.Y -= 1.f;
 		if (EffectivePan.SizeSquared() > 1.f) EffectivePan.Normalize();
 	}
-	if (!EffectivePan.IsNearlyZero() && KeySpeedCm > 0.f && !bF1Down && !bSpaceHoldFollow)
+	if (!EffectivePan.IsNearlyZero() && KeySpeedCm > 0.f && !bCamHoldFollow)
 	{
 		Cam->AddPan(FVector2D(EffectivePan.X, -EffectivePan.Y) * KeySpeedCm * RealDt);
 	}
 	// MMB drag (Options -> Game -> Mouse button drag scroll)
-	if (bMmbDown && S.bMouseDragScroll && !bF1Down && !bSpaceHoldFollow)
+	if (bMmbDown && S.bMouseDragScroll && !bCamHoldFollow)
 	{
 		float DX = 0.f, DY = 0.f;
 		GetInputMouseDelta(DX, DY);
@@ -2131,7 +2353,7 @@ void AKWPlayerController::PlayerTick(float DeltaTime)
 	// Dota 2 viewport-border edge pan (works smoothly in both windowed and fullscreen when foreground)
 	const AKWHUD* Hud = Cast<AKWHUD>(GetHUD());
 	const bool bHudBusy = Hud && (Hud->IsMinimapDragging() || Hud->IsOptionsOpen() || Hud->IsPauseMenuOpen() || Hud->IsInMainMenu() || Hud->IsEndScreenVisible() || Hud->IsMatchChatOpen());
-	if (bEdgePanEnabled && S.bEdgePanEnabled && MouseSpeedCm > 0.f && !bMmbDown && !bF1Down && !bSpaceHoldFollow && !bHudBusy)
+	if (bEdgePanEnabled && S.bEdgePanEnabled && MouseSpeedCm > 0.f && !bMmbDown && !bCamHoldFollow && !bHudBusy)
 	{
 		ULocalPlayer* LP = GetLocalPlayer();
 		UGameViewportClient* GVC = LP ? LP->ViewportClient : nullptr;

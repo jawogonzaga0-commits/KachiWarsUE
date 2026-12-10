@@ -423,8 +423,8 @@ protected:
 	FBox2f OptNormalCastAllRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f OptQcIndicatorRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f OptAdditionalToggleRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
-	// Rebind indices: 0..5 = Q..F, 6 = Flash(Space), 7 = Guard, 8 = Recall, 9..14 = Item1..6, 15 = CenterHero(F1), 16 = CamLock(Y), 17 = AttackMove(A), 18 = Shop(N), 19 = Scoreboard(Tab), 20 = TargetHeroesOnly
-	static constexpr int32 NumRebindSlots = 21;
+	// Rebind indices: 0..5 = Q..F, 6 = Flash(Space), 7 = Guard, 8 = Recall, 9..14 = Item1..6, 15 = SelectSelf(F1), 16 = CamLock(Y), 17 = AttackMove(A), 18 = Shop(N), 19 = Scoreboard(Tab), 20 = TargetHeroesOnly, 21 = SelectAlly1(F2), 22 = SelectAlly2(F3)
+	static constexpr int32 NumRebindSlots = 23;
 	FBox2f OptKeyRects[NumRebindSlots];
 	// Quick cast toggles: 0..5 = Q..F, 6 = Flash, 7..12 = Item1..6
 	static constexpr int32 NumQcToggleSlots = 13;

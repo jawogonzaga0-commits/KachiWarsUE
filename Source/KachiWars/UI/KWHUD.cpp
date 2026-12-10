@@ -2222,6 +2222,25 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 
 	// Spectator broadcast controls (top bar hero portraits + top-left camera toolbar)
 	const bool bSpec = IsSpectating();
+	if (!bSpec && Button == EKeys::LeftMouseButton)
+	{
+		if (AKWPlayerController* KWPC = GetKWController())
+		{
+			const uint8 MyTeam = GetViewerTeam();
+			for (int32 I = 0; I < TopBarHeroRects.Num(); ++I)
+			{
+				if (TopBarHeroRects[I].IsInside(P) && TopBarHeroPtrs.IsValidIndex(I) && TopBarHeroPtrs[I].IsValid())
+				{
+					AKWHeroCharacter* ClickedHero = TopBarHeroPtrs[I].Get();
+					if (ClickedHero && ClickedHero->GetTeam() == MyTeam)
+					{
+						KWPC->CenterCameraOnTeamHero(ClickedHero);
+						return true;
+					}
+				}
+			}
+		}
+	}
 	if (bSpec && Button == EKeys::LeftMouseButton)
 	{
 		if (AKWPlayerController* KWPC = GetKWController())

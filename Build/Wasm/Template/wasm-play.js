@@ -1532,11 +1532,12 @@ setInterval(() => {
   $('hint-sound').hidden = !suspended;
 }, 150);   // 150 ms: at 500 ms the text lagged the game's menu by 0.4-0.9 s
 
-// Tab reaches the game: without a fullscreen keyboard lock the browser's default for Tab moves the focus off the canvas. While
-// the game plays, the page cancels that default; the key still reaches the game's listeners. ?tab=browser leaves Tab alone
+// Tab & F1/F2/F3 reach the game: without a fullscreen keyboard lock the browser's default for Tab moves focus off the canvas,
+// and F1/F3 open browser Help / Find. While the game plays, the page cancels those defaults; the keys still reach the game's listeners.
 window.addEventListener('keydown', (event) => {
-  if (query.get('tab') === 'browser') return;
-  if (lifted && !failed && event.key === 'Tab' && !event.altKey && !event.ctrlKey && !event.metaKey) event.preventDefault();
+  if (!lifted || failed || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.key === 'Tab' && query.get('tab') !== 'browser') event.preventDefault();
+  else if (event.key === 'F1' || event.key === 'F2' || event.key === 'F3') event.preventDefault();
 }, { capture: true });
 
 // The gesture a player's first click gives, for scripted checks (Runtime.evaluate with userGesture)

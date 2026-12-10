@@ -52,6 +52,8 @@ void FKWUserSettingsData::ResetToDefaults()
 	}
 
 	CenterHeroKey = EKeys::F1;
+	SelectAlly1Key = EKeys::F2;
+	SelectAlly2Key = EKeys::F3;
 	CameraLockKey = EKeys::Y;
 	AttackMoveKey = EKeys::A;
 	ShopKey = EKeys::N;
@@ -240,6 +242,8 @@ void UKWSettingsSubsystem::LoadFromDisk()
 	ReadKey(TEXT("GuardKey"), Data.GuardKey);
 	ReadKey(TEXT("RecallKey"), Data.RecallKey);
 	ReadKey(TEXT("CenterHeroKey"), Data.CenterHeroKey);
+	ReadKey(TEXT("SelectAlly1Key"), Data.SelectAlly1Key);
+	ReadKey(TEXT("SelectAlly2Key"), Data.SelectAlly2Key);
 	ReadKey(TEXT("CameraLockKey"), Data.CameraLockKey);
 	ReadKey(TEXT("AttackMoveKey"), Data.AttackMoveKey);
 	ReadKey(TEXT("ShopKey"), Data.ShopKey);
@@ -310,6 +314,8 @@ void UKWSettingsSubsystem::SaveToDisk() const
 	WriteKey(TEXT("GuardKey"), Data.GuardKey);
 	WriteKey(TEXT("RecallKey"), Data.RecallKey);
 	WriteKey(TEXT("CenterHeroKey"), Data.CenterHeroKey);
+	WriteKey(TEXT("SelectAlly1Key"), Data.SelectAlly1Key);
+	WriteKey(TEXT("SelectAlly2Key"), Data.SelectAlly2Key);
 	WriteKey(TEXT("CameraLockKey"), Data.CameraLockKey);
 	WriteKey(TEXT("AttackMoveKey"), Data.AttackMoveKey);
 	WriteKey(TEXT("ShopKey"), Data.ShopKey);

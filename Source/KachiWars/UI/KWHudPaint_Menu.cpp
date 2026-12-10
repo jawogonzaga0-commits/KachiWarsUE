@@ -2459,7 +2459,7 @@ void AKWHUD::PaintControlsOverlay(FKWDraw& D)
 		{ TEXT("1 - 6"), TEXT("Use Active Inventory Items") },
 		{ TEXT("N"), TEXT("Open / Close PC Worth Store") },
 		{ TEXT("TAB"), TEXT("Hold for Match Scoreboard") },
-		{ TEXT("Y / F1"), TEXT("Toggle Camera Lock / Center Hero") },
+		{ TEXT("Y / F1-F3"), TEXT("Camera Lock / Center Self, Ally 1 & 2") },
 		{ TEXT("ESC / F10"), TEXT("Game Menu / Options") },
 	};
 

@@ -3,7 +3,8 @@
 // live from UKWSettingsSubsystem whenever hotkeys or options change:
 //  RMB move / RMB on enemy attack (NS_MoveClick / NS_AttackClick), LMB select/inspect, LMB ground = attack nearest enemy
 //  at the point, Q W E D R F skills at cursor (Ctrl+key = level up skill; per-slot Quick/Normal cast), Alt+F Limit Burst,
-//  Space tap = Flicker/Blink (Flash Step) · hold Space = select & follow hero, F1 = select & follow moving hero,
+//  Space tap = Flicker/Blink (Flash Step) · hold Space = select & follow hero, F1 = select & center self,
+//  F2 / F3 = select & center Ally 1 / Ally 2 in scoreboard/HUD order,
 //  G Guard/Parry, B Recall, 1-6 item slots, Y camera lock, Dota 2 viewport-border edge pan / arrows / MMB-drag pan,
 //  wheel zoom 12-36.
 #pragma once
@@ -52,6 +53,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|Player") void SpectateCenterArena();
 	UFUNCTION(BlueprintCallable, Category = "KW|Player") bool IsSpectatorFollowing() const;
 	TArray<AKWHeroCharacter*> GetAllSpectatableHeroes() const;
+	/** Teammates on the local player's team (excluding self) in the exact scoreboard / top-bar HUD order (0 = Ally 1 / F2, 1 = Ally 2 / F3). */
+	TArray<AKWHeroCharacter*> GetOrderedAllies() const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Player") AKWHeroCharacter* GetAllyByIndex(int32 AllyIndex) const;
+	/** Center camera on your own hero or a teammate (used by F1/F2/F3 and clicking friendly top-bar portraits). */
+	UFUNCTION(BlueprintCallable, Category = "KW|Player") void CenterCameraOnTeamHero(AKWHeroCharacter* TargetHero);
 	UFUNCTION(BlueprintCallable, Category = "KW|Player") AKWUnitBase* GetSelectedUnit() const { return Selected.Get(); }
 	UFUNCTION(BlueprintCallable, Category = "KW|Player") void SelectUnit(AKWUnitBase* Unit);
 	UFUNCTION(BlueprintCallable, Category = "KW|Player") AKWCameraPawn* GetCameraPawn() const;
@@ -218,6 +224,12 @@ protected:
 	void OnToggleLock();
 	void OnCenterHeroPressed();
 	void OnCenterHeroReleased();
+	void OnSelectAllyPressed(int32 AllyIndex);
+	void OnSelectAllyReleased(int32 AllyIndex);
+	void OnSelectAlly1Pressed() { OnSelectAllyPressed(0); }
+	void OnSelectAlly1Released() { OnSelectAllyReleased(0); }
+	void OnSelectAlly2Pressed() { OnSelectAllyPressed(1); }
+	void OnSelectAlly2Released() { OnSelectAllyReleased(1); }
 	void OnTargetHeroesOnlyPressed();
 	void OnTargetHeroesOnlyReleased();
 
@@ -236,6 +248,7 @@ protected:
 	UPROPERTY() TObjectPtr<UInputAction> IA_AttackMove;
 	UPROPERTY() TObjectPtr<UInputAction> IA_CameraLock;
 	UPROPERTY() TObjectPtr<UInputAction> IA_CenterHero;
+	UPROPERTY() TObjectPtr<UInputAction> IA_SelectAlly[2];
 	UPROPERTY() TObjectPtr<UInputAction> IA_TargetHeroesOnly;
 
 	UPROPERTY(ReplicatedUsing = OnRep_ControlledHero) TObjectPtr<AKWHeroCharacter> ReplicatedHero;
@@ -255,6 +268,9 @@ protected:
 	void UpdateTestCameraFollow(float RealDt);
 	bool bMmbDown = false;
 	bool bF1Down = false;
+	bool bAllyKeyDown[2] = { false, false };
+	int32 HeldAllyCameraIndex = INDEX_NONE;
+	TWeakObjectPtr<AKWHeroCharacter> HeldAllyTarget;
 	bool bSpaceDown = false;
 	bool bSpaceHoldFollow = false;
 	double SpacePressTime = 0.0;

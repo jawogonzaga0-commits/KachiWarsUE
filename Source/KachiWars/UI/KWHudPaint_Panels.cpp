@@ -292,6 +292,11 @@ void AKWHUD::PaintScoreboard(FKWDraw& D)
 	const AKWHeroCharacter* HoveredHero = nullptr;
 	FBox2f HoveredHeroRect(FVector2f::ZeroVector, FVector2f::ZeroVector);
 
+	const bool bSpecBoard = IsSpectating();
+	const FKWUserSettingsData& BoardSettings = GetSettingsData();
+	const AKWPlayerController* BoardPC = GetKWController();
+	const TArray<AKWHeroCharacter*> BoardAllies = (!bSpecBoard && BoardPC) ? BoardPC->GetOrderedAllies() : TArray<AKWHeroCharacter*>();
+
 	float Yc = Y + HeaderH;
 	for (int32 Team = 0; Team < 2; ++Team)
 	{
@@ -323,7 +328,7 @@ void AKWHUD::PaintScoreboard(FKWDraw& D)
 				continue;
 			}
 			const bool bMe = H == GetViewHero();
-			const bool bSpec = IsSpectating();
+			const bool bSpec = bSpecBoard;
 			D.L = BaseL;
 			D.Rect(X + 14.f, Yc, W - 28.f, RowH - 4.f,
 				bMe ? (bSpec ? WithA(Cyan, 0.14f) : Hex(TEXT("FFC845"), 0.11f))
@@ -346,6 +351,32 @@ void AKWHUD::PaintScoreboard(FKWDraw& D)
 			{
 				D.L = BaseL + 1;
 				D.ChamferStroke(ColHero, Yc + 4.f, PortS, PortS, 5.f, 5.f, 5.f, 5.f, Cyan, 1.8f);
+			}
+			if (!bSpec && Team == GetViewerTeam())
+			{
+				FString BoardKeyTag;
+				FLinearColor BoardKeyCol = Cyan;
+				if (bMe)
+				{
+					BoardKeyTag = FKWUserSettingsData::KeyShortLabel(BoardSettings.CenterHeroKey);
+					BoardKeyCol = Gold;
+				}
+				else if (BoardAllies.Num() > 0 && H == BoardAllies[0])
+				{
+					BoardKeyTag = FKWUserSettingsData::KeyShortLabel(BoardSettings.SelectAlly1Key);
+				}
+				else if (BoardAllies.Num() > 1 && H == BoardAllies[1])
+				{
+					BoardKeyTag = FKWUserSettingsData::KeyShortLabel(BoardSettings.SelectAlly2Key);
+				}
+				if (!BoardKeyTag.IsEmpty())
+				{
+					const float BoardChipW = BoardKeyTag.Len() > 2 ? 22.f : 16.f;
+					D.L = BaseL + 1;
+					D.Chamfer(ColHero + 1.5f, Yc + 5.5f, BoardChipW, 11.f, 2.f, 2.f, 2.f, 2.f, Hex(TEXT("04101A"), 0.88f));
+					D.L = BaseL + 2;
+					D.TextV(BoardKeyTag, ColHero + 1.5f + BoardChipW * 0.5f, Yc + 11.f, Font(TEXT("Black"), 5.6f), BoardKeyCol, EAlign::Center);
+				}
 			}
 
 			const UKWItemComponent* Items = H->GetItems();

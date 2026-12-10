@@ -1541,9 +1541,13 @@ void AKWHUD::PaintTopBar(FKWDraw& D)
 		NextY = BY + BH + 6.f;
 	}
 
-	// team portrait strips (clickable in Spectator mode to inspect & follow any hero!)
+	// team portrait strips (clickable in Spectator mode for any hero, and in normal play for your own team!)
 	TopBarHeroRects.Reset();
 	TopBarHeroPtrs.Reset();
+	const FKWUserSettingsData& TopSettings = GetSettingsData();
+	const AKWPlayerController* TopPC = GetKWController();
+	const TArray<AKWHeroCharacter*> OrderedAllies = (!bSpec && TopPC) ? TopPC->GetOrderedAllies() : TArray<AKWHeroCharacter*>();
+	const AKWHeroCharacter* ViewHeroPtr = GetViewHero();
 	int32 SpecHotkeyIdx = 0;
 	for (int32 Team = 0; Team < 2; ++Team)
 	{
@@ -1560,8 +1564,9 @@ void AKWHUD::PaintTopBar(FKWDraw& D)
 				TopBarHeroRects.Add(PortR);
 				TopBarHeroPtrs.Add(H);
 			}
-			const bool bPortHov = bSpec && PortR.IsInside(MouseRef);
-			const bool bWatched = H && H == GetViewHero();
+			const bool bClickableTeamPort = bSpec || (H && Team == GetViewerTeam());
+			const bool bPortHov = bClickableTeamPort && PortR.IsInside(MouseRef);
+			const bool bWatched = H && H == ViewHeroPtr;
 			D.L = BaseL;
 			DrawPortrait(D, H, X, Py, S, 6.f);
 			D.L = BaseL + 1;
@@ -1578,14 +1583,41 @@ void AKWHUD::PaintTopBar(FKWDraw& D)
 				D.Chamfer(X, Py, S, S, 6.f, 6.f, 6.f, 6.f, FLinearColor(0.f, 0.f, 0.f, 0.45f));
 			}
 			++SpecHotkeyIdx;
-			D.L = BaseL + 2;
 			if (H)
 			{
 				if (bSpec && SpecHotkeyIdx <= 10)
 				{
+					D.L = BaseL + 2;
 					const FString KeyTag = SpecHotkeyIdx == 10 ? TEXT("0") : FString::FromInt(SpecHotkeyIdx);
 					D.Text(KeyTag, X + 3.f, Py + 1.f, Font(TEXT("Black"), 6.2f, 1.f), bWatched ? Cyan : Light);
 				}
+				else if (!bSpec && Team == GetViewerTeam())
+				{
+					FString CamKeyTag;
+					FLinearColor CamKeyCol = Cyan;
+					if (H == ViewHeroPtr)
+					{
+						CamKeyTag = FKWUserSettingsData::KeyShortLabel(TopSettings.CenterHeroKey);
+						CamKeyCol = Gold;
+					}
+					else if (OrderedAllies.Num() > 0 && H == OrderedAllies[0])
+					{
+						CamKeyTag = FKWUserSettingsData::KeyShortLabel(TopSettings.SelectAlly1Key);
+					}
+					else if (OrderedAllies.Num() > 1 && H == OrderedAllies[1])
+					{
+						CamKeyTag = FKWUserSettingsData::KeyShortLabel(TopSettings.SelectAlly2Key);
+					}
+					if (!CamKeyTag.IsEmpty())
+					{
+						const float CamChipW = CamKeyTag.Len() > 2 ? 22.f : 16.f;
+						D.L = BaseL + 1;
+						D.Chamfer(X + 1.5f, Py + 1.5f, CamChipW, 11.f, 2.f, 2.f, 2.f, 2.f, Hex(TEXT("04101A"), 0.88f));
+						D.L = BaseL + 2;
+						D.TextV(CamKeyTag, X + 1.5f + CamChipW * 0.5f, Py + 7.f, Font(TEXT("Black"), 5.6f), CamKeyCol, EAlign::Center);
+					}
+				}
+				D.L = BaseL + 2;
 				if (H->IsDead())
 				{
 					D.TextV(FString::FromInt(FMath::CeilToInt(H->GetRespawnRemaining())), X + S * 0.5f, Py + S * 0.5f, Font(TEXT("Black"), 13.f, 1.f), White, EAlign::Center);
