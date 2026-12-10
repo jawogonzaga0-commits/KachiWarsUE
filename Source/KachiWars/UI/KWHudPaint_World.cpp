@@ -7,6 +7,7 @@
 #include "KWPublicApi.h"
 #include "KWFogOfWar.h"
 #include "KWDefenseTower.h"
+#include "KWMinion.h"
 #include "KWTeleportPad.h"
 #include "KWGoalZone.h"
 #include "EngineUtils.h"
@@ -808,9 +809,14 @@ void AKWHUD::PaintWorld(FKWDraw& D)
 		}
 		case EKWUnitKind::Minion:
 		{
-			const float W = 46.f, Hh = 5.f;
+			const AKWMinion* Minion = Cast<AKWMinion>(U);
+			const float MScale = Minion ? Minion->GetMinionScale() : 1.f;
+			const int32 EmpowerTier = Minion ? Minion->GetTowerEmpowerTier() : 0;
+			const float W = 46.f * FMath::Lerp(1.f, MScale, 0.60f);
+			const float Hh = EmpowerTier > 0 ? 6.5f : 5.f;
 			const float X = S.X - W * 0.5f, Y = S.Y - 4.f;
-			D.Rect(X - 1.f, Y - 1.f, W + 2.f, Hh + 2.f, FLinearColor(0.f, 0.f, 0.f, 0.75f));
+			D.Rect(X - 1.f, Y - 1.f, W + 2.f, Hh + 2.f, EmpowerTier > 0 ? WithA(Gold, 0.90f) : FLinearColor(0.f, 0.f, 0.f, 0.75f));
+			D.Rect(X, Y, W, Hh, FLinearColor(0.03f, 0.04f, 0.06f, 0.85f));
 			D.RectGradH(X, Y, W * HpPct, Hh, HpA, HpB);
 			D.Rect(X - 1.f, Y - 1.f, 2.f, Hh + 2.f, TeamC);
 			break;

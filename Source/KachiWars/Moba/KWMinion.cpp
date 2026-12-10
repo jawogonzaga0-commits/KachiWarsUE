@@ -3,7 +3,9 @@
 #include "KachiWars.h"
 #include "KWAttributeSet.h"
 #include "KWCombat.h"
+#include "KWDefenseTower.h"
 #include "KWEventsSubsystem.h"
+#include "EngineUtils.h"
 #include "KWGameMode.h"
 #include "KWGameState.h"
 #include "KWHeroCharacter.h"
@@ -58,6 +60,8 @@ void AKWMinion::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AKWMinion, bGpuMonster);
+	DOREPLIFETIME(AKWMinion, RepMinionScale);
+	DOREPLIFETIME(AKWMinion, TowerEmpowerTier);
 }
 
 void AKWMinion::BeginPlay()
@@ -88,6 +92,11 @@ void AKWMinion::BeginPlay()
 			SyncReplicatedVitals();
 		}
 	}
+	if (!FMath::IsNearlyEqual(RepMinionScale, 1.f))
+	{
+		ApplyMinionScale(RepMinionScale, false);
+	}
+	UpdateEmpoweredDisplayName();
 }
 
 void AKWMinion::OnRep_GpuMonster()
@@ -95,6 +104,127 @@ void AKWMinion::OnRep_GpuMonster()
 	if (bGpuMonster)
 	{
 		ApplyGpuMonsterVisuals();
+	}
+	if (!FMath::IsNearlyEqual(RepMinionScale, 1.f))
+	{
+		ApplyMinionScale(RepMinionScale, false);
+	}
+	UpdateEmpoweredDisplayName();
+}
+
+void AKWMinion::OnRep_MinionScale()
+{
+	ApplyMinionScale(RepMinionScale, false);
+}
+
+void AKWMinion::OnRep_TowerEmpowerTier()
+{
+	UpdateEmpoweredDisplayName();
+}
+
+void AKWMinion::UpdateEmpoweredDisplayName()
+{
+	if (bGpuMonster)
+	{
+		if (TowerEmpowerTier >= 2)
+		{
+			DisplayName = NSLOCTEXT("KW", "TitanGpuMonsterMinion", "Titan GPU Monster");
+		}
+		else if (TowerEmpowerTier == 1)
+		{
+			DisplayName = NSLOCTEXT("KW", "SuperGpuMonsterMinion", "Super GPU Monster");
+		}
+		else
+		{
+			DisplayName = NSLOCTEXT("KW", "GpuMonsterMinion", "GPU Monster");
+		}
+	}
+	else
+	{
+		if (TowerEmpowerTier >= 2)
+		{
+			DisplayName = NSLOCTEXT("KW", "TitanRobotMinion", "Titan AI Robot");
+		}
+		else if (TowerEmpowerTier == 1)
+		{
+			DisplayName = NSLOCTEXT("KW", "SuperRobotMinion", "Super AI Robot");
+		}
+		else
+		{
+			DisplayName = NSLOCTEXT("KW", "RobotMinion", "AI Robot Minion");
+		}
+	}
+}
+
+void AKWMinion::ApplyMinionScale(float NewScale, bool bAdjustGroundZ)
+{
+	const float ClampedScale = FMath::Clamp(NewScale, 1.f, 2.f);
+	const float OldScale = FMath::Max(0.1f, GetActorScale3D().Z);
+	SetActorScale3D(FVector(ClampedScale));
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		const float BaseAvoidRadius = bGpuMonster ? 180.f : 140.f;
+		Move->AvoidanceConsiderationRadius = BaseAvoidRadius * ClampedScale;
+	}
+	if (bAdjustGroundZ && !bPooled && !bDead && FMath::Abs(ClampedScale - OldScale) > 0.01f)
+	{
+		const float UnscaledHalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight() : (MinionHeight * 0.5f);
+		const float DeltaZ = (ClampedScale - OldScale) * UnscaledHalfHeight;
+		if (DeltaZ > 0.f)
+		{
+			AddActorWorldOffset(FVector(0.f, 0.f, DeltaZ), false, nullptr, ETeleportType::TeleportPhysics);
+		}
+		if (HasAuthority())
+		{
+			if (UCharacterMovementComponent* Move = GetCharacterMovement())
+			{
+				Move->FindFloor(GetActorLocation(), Move->CurrentFloor, false);
+			}
+		}
+	}
+}
+
+void AKWMinion::SetTowerEmpowerment(int32 InTowerTier, float InScale, bool bPlayGrowVfx)
+{
+	TowerEmpowerTier = FMath::Max(0, InTowerTier);
+	RepMinionScale = FMath::Clamp(InScale, 1.f, 2.f);
+	const bool bLiveUpgrade = !bPooled && !bDead;
+	ApplyMinionScale(RepMinionScale, bLiveUpgrade);
+	UpdateEmpoweredDisplayName();
+
+	if (HasAuthority() && AbilitySystem)
+	{
+		const float BaseHp = bGpuMonster
+			? (760.f + 55.f * FMath::Max(0, ActiveWaveIndex - 1))
+			: 340.f;
+		const float BaseAtk = bGpuMonster ? 48.f : 24.f;
+		const float HpMult = 1.f + 0.35f * (float)TowerEmpowerTier;
+		const float AtkMult = 1.f + 0.30f * (float)TowerEmpowerTier;
+		const float OldMaxHp = FMath::Max(1.f, GetMaxHealth());
+		const float OldHp = GetHealth();
+		const float NewMaxHp = BaseHp * HpMult;
+		const float NewAtk = BaseAtk * AtkMult;
+
+		AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetMaxHealthAttribute(), NewMaxHp);
+		AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetAttackDamageAttribute(), NewAtk);
+		if (bLiveUpgrade)
+		{
+			const float BonusHp = FMath::Max(0.f, NewMaxHp - OldMaxHp);
+			SetHealth(FMath::Clamp(OldHp + BonusHp, 1.f, NewMaxHp));
+		}
+		else
+		{
+			SyncReplicatedVitals();
+		}
+		ForceNetUpdate();
+	}
+
+	if (bPlayGrowVfx && bLiveUpgrade)
+	{
+		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		{
+			Events->SpawnVfx(TEXT("NS_LevelUp"), GetFeetLocation(), FRotator::ZeroRotator, KWTeam::Color(TeamId), GetVfxBodyScale() * 0.9f, 90.f);
+		}
 	}
 }
 
@@ -140,16 +270,19 @@ FVector AKWMinion::GetMouthLocation() const
 	{
 		return SkMesh->GetSocketLocation(MouthBone);
 	}
-	return GetActorLocation() + GetActorForwardVector() * 90.f + FVector(0.f, 0.f, 18.f);
+	return GetActorLocation() + GetActorForwardVector() * (90.f * RepMinionScale) + FVector(0.f, 0.f, 18.f * RepMinionScale);
 }
 
-void AKWMinion::Activate(uint8 InTeam, const FVector& Location, float InLaneY, float InGoalX, int32 WaveIndex)
+void AKWMinion::Activate(uint8 InTeam, const FVector& Location, float InLaneY, float InGoalX, int32 WaveIndex, int32 InTowerEmpowerTier, float InMinionScale)
 {
 	if (HasAuthority())
 	{
 		SetNetDormancy(DORM_Awake);
 	}
 	bPooled = false;
+	ActiveWaveIndex = WaveIndex;
+	TowerEmpowerTier = FMath::Max(0, InTowerEmpowerTier);
+	RepMinionScale = FMath::Clamp(InMinionScale, 1.f, 2.f);
 	LaneY = InLaneY;
 	GoalX = InGoalX;
 	Target = nullptr;
@@ -160,12 +293,22 @@ void AKWMinion::Activate(uint8 InTeam, const FVector& Location, float InLaneY, f
 	GetWorldTimerManager().ClearTimer(HitTimer);
 	GetWorldTimerManager().ClearTimer(LaserTimer);
 	SetTeam(InTeam);
+	ApplyMinionScale(RepMinionScale, false);
+	UpdateEmpoweredDisplayName();
+	const float HpMult = 1.f + 0.35f * (float)TowerEmpowerTier;
+	const float AtkMult = 1.f + 0.30f * (float)TowerEmpowerTier;
 	if (bGpuMonster)
 	{
 		// Spec §5: 760 HP on early waves, +55 per wave after wave 1; bright orange/cyan team accent.
-		const float WaveHP = 760.f + 55.f * FMath::Max(0, WaveIndex - 1);
+		const float WaveHP = (760.f + 55.f * FMath::Max(0, WaveIndex - 1)) * HpMult;
 		AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetMaxHealthAttribute(), WaveHP);
+		AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetAttackDamageAttribute(), 48.f * AtkMult);
 		ApplyTint(InTeam == KWTeam::Red ? KWColors::Hex(TEXT("FF5A1F")) : KWColors::Hex(TEXT("00E5FF")));
+	}
+	else
+	{
+		AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetMaxHealthAttribute(), 340.f * HpMult);
+		AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetAttackDamageAttribute(), 24.f * AtkMult);
 	}
 	ResetVisualPoseAfterRespawn();
 	SetDeadState(false);
@@ -194,6 +337,11 @@ void AKWMinion::Activate(uint8 InTeam, const FVector& Location, float InLaneY, f
 void AKWMinion::ReturnToPool()
 {
 	bPooled = true;
+	ActiveWaveIndex = 0;
+	TowerEmpowerTier = 0;
+	RepMinionScale = 1.f;
+	ApplyMinionScale(1.f, false);
+	UpdateEmpoweredDisplayName();
 	Target = nullptr;
 	PendingHitTarget = nullptr;
 	PendingLaserTarget = nullptr;
@@ -560,6 +708,10 @@ void AKWWaveManager::ConfigureSkybridge(float InRedSpawnX, float InBlueSpawnX, f
 {
 	bThreeLaneMode = false;
 	bSkybridgeMode = true;
+	EnemyTowersDestroyed[0] = 0;
+	EnemyTowersDestroyed[1] = 0;
+	LastAnnouncedKillTier[0] = 0;
+	LastAnnouncedKillTier[1] = 0;
 	// League-style minion timer: the first wave waits after FIGHT (override with -KWMinionDelay=N, 0 = immediate)
 	FirstWaveDelay = SkybridgeFirstWaveDelay;
 	float DelayOverride = 0.f;
@@ -587,7 +739,9 @@ void AKWWaveManager::ConfigureThreeLanes(const TArray<FVector>& TopPts, const TA
 void AKWWaveManager::StartWaves()
 {
 	const double Now = GetWorld()->GetTimeSeconds();
-	const int32 ReservePerTeam = (!bThreeLaneMode && !bSkybridgeMode) ? ClassicMaxActivePerTeam : MaxActivePerTeam;
+	const int32 ReservePerTeam = bSkybridgeMode
+		? SkybridgeMaxActivePerTeam
+		: (!bThreeLaneMode ? ClassicMaxActivePerTeam : MaxActivePerTeam);
 	Pool.Reserve(ReservePerTeam * 2);
 	Active.Reserve(ReservePerTeam * 2);
 	if (FirstWaveDelay > 0.f && WaveCount == 0)
@@ -615,6 +769,45 @@ void AKWWaveManager::StartWaves()
 		GetWorldTimerManager().SetTimer(WaveTimer, this, &AKWWaveManager::SpawnWave, WaveInterval, true);
 	}
 	GetWorldTimerManager().SetTimer(ThinkTimer, this, &AKWWaveManager::ThinkAll, 0.2f, true);
+#if !UE_BUILD_SHIPPING
+	if (bSkybridgeMode)
+	{
+		int32 QaRedKills = 0;
+		int32 QaDestroyBlueTowers = 0;
+		const bool bHasQaKills = FParse::Value(FCommandLine::Get(), TEXT("KWSkyTestRedKills="), QaRedKills) && QaRedKills > 0;
+		const bool bHasQaTowers = FParse::Value(FCommandLine::Get(), TEXT("KWSkyTestDestroyBlueTowers="), QaDestroyBlueTowers) && QaDestroyBlueTowers > 0;
+		if (bHasQaKills || bHasQaTowers)
+		{
+			FTimerHandle QaHandle;
+			GetWorldTimerManager().SetTimer(QaHandle, FTimerDelegate::CreateWeakLambda(this, [this, QaRedKills, QaDestroyBlueTowers]()
+			{
+				UWorld* W = GetWorld();
+				if (!W) return;
+				if (QaRedKills > 0)
+				{
+					if (AKWGameState* QaGS = W->GetGameState<AKWGameState>())
+					{
+						QaGS->RedScore = QaRedKills;
+						NotifyTeamKillCountChanged(KWTeam::Red, QaRedKills);
+					}
+				}
+				if (QaDestroyBlueTowers > 0)
+				{
+					int32 Destroyed = 0;
+					for (TActorIterator<AKWDefenseTower> It(W); It && Destroyed < QaDestroyBlueTowers; ++It)
+					{
+						AKWDefenseTower* T = *It;
+						if (T && !T->IsDead() && T->GetTeam() == KWTeam::Blue)
+						{
+							T->Die(nullptr);
+							++Destroyed;
+						}
+					}
+				}
+			}), 1.0f, false);
+		}
+	}
+#endif
 }
 
 void AKWWaveManager::StopWaves()
@@ -701,6 +894,85 @@ void AKWWaveManager::NotifyMinionPooled(AKWMinion* Minion)
 	}
 }
 
+int32 AKWWaveManager::GetEnemyTowersDestroyed(uint8 Team) const
+{
+	return Team <= KWTeam::Blue ? EnemyTowersDestroyed[Team] : 0;
+}
+
+float AKWWaveManager::GetSkybridgeMinionScale(uint8 Team) const
+{
+	if (!bSkybridgeMode || Team > KWTeam::Blue)
+	{
+		return 1.f;
+	}
+	return FMath::Clamp(1.f + SkybridgeTowerSizeStep * (float)EnemyTowersDestroyed[Team], 1.f, SkybridgeMaxMinionScale);
+}
+
+int32 AKWWaveManager::GetSkybridgeWaveMultiplier(uint8 Team) const
+{
+	if (!bSkybridgeMode || Team > KWTeam::Blue)
+	{
+		return 1;
+	}
+	const AKWGameState* GS = GetWorld() ? GetWorld()->GetGameState<AKWGameState>() : nullptr;
+	const int32 TeamKills = GS ? FMath::Max(0, GS->GetTeamScore(Team)) : 0;
+	const int32 DoubleSteps = FMath::Clamp(TeamKills / SkybridgeKillsPerDouble, 0, SkybridgeMaxDoubleSteps);
+	return 1 << DoubleSteps;
+}
+
+void AKWWaveManager::NotifyTeamKillCountChanged(uint8 Team, int32 NewTeamKills)
+{
+	if (!bSkybridgeMode || Team > KWTeam::Blue || NewTeamKills < SkybridgeKillsPerDouble)
+	{
+		return;
+	}
+	const int32 KillTier = FMath::Min(NewTeamKills / SkybridgeKillsPerDouble, SkybridgeMaxDoubleSteps);
+	if (KillTier <= LastAnnouncedKillTier[Team])
+	{
+		return;
+	}
+	LastAnnouncedKillTier[Team] = KillTier;
+	const int32 Mult = 1 << KillTier;
+	const int32 NextRobots = FMath::Min(SkybridgeMaxRobotsPerWave, SkybridgeBaseRobotsPerWave * Mult);
+	const int32 NextGpus = FMath::Min(SkybridgeMaxGpusPerWave, SkybridgeBaseGpusPerWave * Mult);
+	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
+	{
+		const FText Title = (KillTier >= SkybridgeMaxDoubleSteps)
+			? FText::FromString(FString::Printf(TEXT("%s MAX MINION SURGE!"), *KWTeam::Name(Team).ToUpper()))
+			: FText::FromString(FString::Printf(TEXT("%s MINION WAVE DOUBLED (%dx)!"), *KWTeam::Name(Team).ToUpper(), Mult));
+		const FText Sub = FText::FromString(FString::Printf(
+			TEXT("%d Kills reached — %s now spawns %d Robots + %d GPUs per wave!"),
+			NewTeamKills, *KWTeam::Name(Team), NextRobots, NextGpus));
+		GM->AnnounceObjective(TEXT("sky_minion_surge"), Title, Sub, KWTeam::Color(Team), Team, 8);
+	}
+	UE_LOG(LogKachiWars, Display, TEXT("KWWaves: Skybridge kill surge Team=%s kills=%d tier=%d mult=%dx -> %d robots + %d GPUs/wave"),
+		*KWTeam::Name(Team), NewTeamKills, KillTier, Mult, NextRobots, NextGpus);
+}
+
+void AKWWaveManager::NotifyEnemyTowerDestroyed(uint8 EmpoweringTeam, int32 DestroyedTowerTier)
+{
+	if (!bSkybridgeMode || EmpoweringTeam > KWTeam::Blue)
+	{
+		return;
+	}
+	EnemyTowersDestroyed[EmpoweringTeam]++;
+	const int32 NewTier = EnemyTowersDestroyed[EmpoweringTeam];
+	const float NewScale = GetSkybridgeMinionScale(EmpoweringTeam);
+
+	int32 UpgradedAlive = 0;
+	for (AKWMinion* M : Active)
+	{
+		if (M && !M->IsPooled() && !M->IsDead() && M->GetTeam() == EmpoweringTeam)
+		{
+			M->SetTowerEmpowerment(NewTier, NewScale, /*bPlayGrowVfx=*/true);
+			++UpgradedAlive;
+		}
+	}
+	UE_LOG(LogKachiWars, Display,
+		TEXT("KWWaves: Skybridge enemy T%d tower destroyed -> %s minions empowered (towers=%d scale=%.2fx upgradedAlive=%d)"),
+		DestroyedTowerTier, *KWTeam::Name(EmpoweringTeam), NewTier, NewScale, UpgradedAlive);
+}
+
 void AKWWaveManager::AnnounceMinionsSoon()
 {
 	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
@@ -735,14 +1007,18 @@ void AKWWaveManager::SpawnWave()
 	const int32 Escalation = FMath::FloorToInt((Now - StartTime) / EscalationInterval);
 	const int32 ClassicMinuteTier = FMath::Max(0, FMath::FloorToInt((Now - StartTime) / ClassicEscalationInterval));
 	// Classic Coliseum: heavier minion clashes from Wave 1 (6 robots + 2 GPUs/team), escalating every 1 minute (+2 robots, +1 GPU per minute up to 14 + 6 = 20/team).
-	const int32 Robots = bClassicColiseum
+	const int32 DefaultRobots = bClassicColiseum
 		? FMath::Min(ClassicMaxRobotsPerWave, 6 + ClassicMinuteTier * 2)
 		: FMath::Min(7, 4 + Escalation);
-	const int32 Gpus = bClassicColiseum
+	const int32 DefaultGpus = bClassicColiseum
 		? FMath::Min(ClassicMaxGpusPerWave, 2 + ClassicMinuteTier)
 		: (bInitial ? 1 : FMath::Min(4, 1 + WaveCount + Escalation / 2));
-	const int32 TeamActiveCap = bClassicColiseum ? ClassicMaxActivePerTeam : MaxActivePerTeam;
-	const int32 TeamGpuCap = bClassicColiseum ? ClassicMaxGpuPerTeam : MaxGpuPerTeam;
+	const int32 TeamActiveCap = bSkybridgeMode
+		? SkybridgeMaxActivePerTeam
+		: (bClassicColiseum ? ClassicMaxActivePerTeam : MaxActivePerTeam);
+	const int32 TeamGpuCap = bSkybridgeMode
+		? SkybridgeMaxGpuPerTeam
+		: (bClassicColiseum ? ClassicMaxGpuPerTeam : MaxGpuPerTeam);
 	static const float RowZ[] = { -3.0f, -1.0f, 1.0f, 3.0f, -4.0f, 4.0f, 0.f };
 	static const float GpuRowZ[] = { -2.2f, 2.2f, -3.8f, 3.8f };
 	static const float ClassicGpuRowZ[] = { -2.2f, 2.2f, -3.8f, 3.8f, -0.9f, 0.9f };
@@ -798,32 +1074,51 @@ void AKWWaveManager::SpawnWave()
 		++WaveCount;
 		return;
 	}
+	const AKWGameState* GS = World ? World->GetGameState<AKWGameState>() : nullptr;
 	for (uint8 Team = 0; Team < 2; ++Team)
 	{
 		const float Side = Team == KWTeam::Red ? -1.f : 1.f;
+		// Skybridge ARAM: per-team wave count doubles every 5 team kills (1x -> 2x -> 4x -> max surge),
+		// and minion size + stats scale up whenever that team destroys an enemy tower (1.0x -> 1.35x -> 1.70x).
+		const int32 SkyMult = bSkybridgeMode ? GetSkybridgeWaveMultiplier(Team) : 1;
+		const int32 Robots = bSkybridgeMode
+			? FMath::Min(SkybridgeMaxRobotsPerWave, SkybridgeBaseRobotsPerWave * SkyMult)
+			: DefaultRobots;
+		const int32 Gpus = bSkybridgeMode
+			? FMath::Min(SkybridgeMaxGpusPerWave, SkybridgeBaseGpusPerWave * SkyMult)
+			: DefaultGpus;
+		const int32 TeamTowerTier = bSkybridgeMode ? EnemyTowersDestroyed[Team] : 0;
+		const float TeamScale = bSkybridgeMode ? GetSkybridgeMinionScale(Team) : 1.f;
 		// Skybridge ARAM: Wave 1 spawns cleanly in front of Outer Towers (±17.5 m) at ±11.5 m, tight around Y = 0;
 		// Classic Coliseum: Wave 1 spawns at ±20.5 m clear of central bunker hooks (±17.64 m) and base bulkheads (±31.0 m).
 		const float BaseX = bInitial
 			? (Side * KW_M(bSkybridgeMode ? 11.5f : 20.5f))
 			: (Team == KWTeam::Red ? RedSpawnX : BlueSpawnX);
 		const float GoalX = Team == KWTeam::Red ? RedGoalX : BlueGoalX;
-		static const float SkyInitRowZ[] = { -1.5f, -0.5f, 0.5f, 1.5f, -2.2f, 2.2f, 0.f };
-		static const float SkyRowZ[] = { -2.4f, -0.8f, 0.8f, 2.4f, -3.2f, 3.2f, 0.f };
-		static const float SkyGpuRowZ[] = { -1.6f, 1.6f, -2.8f, 2.8f };
+		static const float SkyInitRowZ[8] = { -2.4f, -1.6f, -0.8f, 0.0f, 0.8f, 1.6f, 2.4f, -3.2f };
+		static const float SkyRowZ[8] = { -4.2f, -3.0f, -1.8f, -0.6f, 0.6f, 1.8f, 3.0f, 4.2f };
+		static const float SkyGpuRowZ[6] = { -1.8f, 1.8f, -3.4f, 3.4f, -0.6f, 0.6f };
 		const float LaneYScale = bSkybridgeMode ? 0.4f : 0.5f;
+		const float RobotGroundOffset = bSkybridgeMode ? ((MinionHeight * 0.5f) * TeamScale + 12.f) : 100.f;
+		const float GpuGroundOffset = bSkybridgeMode ? ((GpuHeight * 0.5f) * TeamScale + 14.f) : 110.f;
+		const float SkyRankSpacing = 145.f * FMath::Lerp(1.f, TeamScale, 0.45f);
 		for (int32 i = 0; i < Robots; ++i)
 		{
 			if (GetActiveCount(Team) >= TeamActiveCap)
 			{
 				break;
 			}
-			const float RowVal = bSkybridgeMode ? (bInitial ? SkyInitRowZ[i % 7] : SkyRowZ[i % 7]) : RowZ[i % 7];
+			const float RowVal = bSkybridgeMode
+				? (bInitial ? SkyInitRowZ[i % 8] : SkyRowZ[i % 8])
+				: RowZ[i % 7];
 			const float Y = KW_M(RowVal);
-			const int32 RankDepth = bClassicColiseum ? (i / 7) : 0;
-			const float X = BaseX + Side * ((i % 2) * (bSkybridgeMode ? 85.f : 90.f) + RankDepth * 155.f);
+			const int32 RankDepth = bSkybridgeMode ? (i / 8) : (bClassicColiseum ? (i / 7) : 0);
+			const float X = bSkybridgeMode
+				? (BaseX + Side * ((i % 2) * 75.f + RankDepth * SkyRankSpacing))
+				: (BaseX + Side * ((i % 2) * 90.f + RankDepth * 155.f));
 			if (AKWMinion* M = Acquire(false))
 			{
-				M->Activate(Team, GroundSpawnAt(X, Y, 100.f), Y * LaneYScale, GoalX, WaveCount);
+				M->Activate(Team, GroundSpawnAt(X, Y, RobotGroundOffset), Y * LaneYScale, GoalX, WaveCount, TeamTowerTier, TeamScale);
 			}
 		}
 		for (int32 g = 0; g < Gpus; ++g)
@@ -834,19 +1129,33 @@ void AKWWaveManager::SpawnWave()
 			}
 			const float Y = bClassicColiseum
 				? KW_M(ClassicGpuRowZ[g % 6])
-				: (bInitial ? 0.f : KW_M(bSkybridgeMode ? SkyGpuRowZ[g % 4] : GpuRowZ[g % 4]));
-			const float GpuFrontOffset = bClassicColiseum ? (250.f + ((Robots - 1) / 7) * 155.f) : (bSkybridgeMode && bInitial ? 180.f : 240.f);
-			const float X = BaseX + Side * (GpuFrontOffset + (g / 2) * 220.f);
+				: (bSkybridgeMode
+					? (Gpus == 1 ? 0.f : KW_M(SkyGpuRowZ[g % 6]))
+					: (bInitial ? 0.f : KW_M(GpuRowZ[g % 4])));
+			const float GpuFrontOffset = bClassicColiseum
+				? (250.f + ((Robots - 1) / 7) * 155.f)
+				: (bSkybridgeMode
+					? ((bInitial ? 180.f : 210.f) + ((FMath::Max(1, Robots) - 1) / 8) * SkyRankSpacing * 0.65f)
+					: 240.f);
+			const float X = bSkybridgeMode
+				? (BaseX + Side * (GpuFrontOffset + (g / 3) * 180.f))
+				: (BaseX + Side * (GpuFrontOffset + (g / 2) * 220.f));
 			if (AKWMinion* M = Acquire(true))
 			{
-				M->Activate(Team, GroundSpawnAt(X, Y, 110.f), Y * LaneYScale, GoalX, WaveCount);
+				M->Activate(Team, GroundSpawnAt(X, Y, GpuGroundOffset), Y * LaneYScale, GoalX, WaveCount, TeamTowerTier, TeamScale);
 			}
+		}
+		if (bSkybridgeMode)
+		{
+			UE_LOG(LogKachiWars, Display,
+				TEXT("KWWaves: Skybridge wave %d Team=%s kills=%d mult=%dx (%d robots + %d GPUs) towers=%d scale=%.2fx active=%d"),
+				WaveCount, *KWTeam::Name(Team), GS ? GS->GetTeamScore(Team) : 0, SkyMult, Robots, Gpus, TeamTowerTier, TeamScale, GetActiveCount(Team));
 		}
 	}
 	if (bClassicColiseum)
 	{
 		UE_LOG(LogKachiWars, Display, TEXT("KWWaves: Classic Coliseum wave %d (min %d): %d robots + %d GPUs per team (active R=%d B=%d)"),
-			WaveCount, ClassicMinuteTier, Robots, Gpus, GetActiveCount(KWTeam::Red), GetActiveCount(KWTeam::Blue));
+			WaveCount, ClassicMinuteTier, DefaultRobots, DefaultGpus, GetActiveCount(KWTeam::Red), GetActiveCount(KWTeam::Blue));
 	}
 	++WaveCount;
 }

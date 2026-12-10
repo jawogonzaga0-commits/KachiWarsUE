@@ -4,6 +4,7 @@
 #include "UI/KWHudDraw.h"
 #include "KWPublicApi.h"
 #include "KWFogOfWar.h"
+#include "KWMinion.h"
 #include "KWTeleportPad.h"
 #include "KWGoalZone.h"
 #include "KWEnergyOrb.h"
@@ -1029,7 +1030,17 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 			const FLinearColor TC = U->GetTeam() == KWTeam::Red ? Hex(TEXT("FF4D52")) : (U->GetTeam() == KWTeam::Blue ? Hex(TEXT("3AA8FF")) : Gold);
 			switch (U->GetKind())
 			{
-			case EKWUnitKind::Minion: D.Disc(P, 2.4f, TC, 8); break;
+			case EKWUnitKind::Minion:
+				if (const AKWMinion* Minion = Cast<AKWMinion>(U); Minion && Minion->GetTowerEmpowerTier() > 0)
+				{
+					D.Disc(P, 3.3f, TC, 8);
+					D.Ring(P, 3.2f, 4.1f, WithA(Gold, 0.9f), 10);
+				}
+				else
+				{
+					D.Disc(P, 2.4f, TC, 8);
+				}
+				break;
 			case EKWUnitKind::Structure:
 				if (bIsSkybridgeMap && Cast<AKWCore>(U))
 				{

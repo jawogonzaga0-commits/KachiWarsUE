@@ -4794,6 +4794,11 @@ void AKWGameMode::HandleHeroKilled(AKWHeroCharacter* Victim, AKWUnitBase* Killer
 				FText::Format(NSLOCTEXT("KW", "OwnageSub", "{0} Team is OWNING! ({1} unanswered kills)"), FText::FromString(KWTeam::Name(ScoringTeam)), FText::AsNumber(U)),
 				KWTeam::Color(ScoringTeam), ScoringTeam, 8);
 		}
+		if (bSkybridgeMap && WaveManager)
+		{
+			const int32 NewTeamKills = (ScoringTeam == KWTeam::Red) ? GS->RedScore : GS->BlueScore;
+			WaveManager->NotifyTeamKillCountChanged(ScoringTeam, NewTeamKills);
+		}
 		if (Events)
 		{
 			Events->OnScoreChanged.Broadcast(GS->RedScore, GS->BlueScore);

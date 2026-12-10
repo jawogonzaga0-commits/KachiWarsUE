@@ -25,15 +25,24 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual float GetGoldBounty() const override { return bGpuMonster ? 420.f : 220.f; }
 	virtual float GetXpBounty() const override { return bGpuMonster ? 240.f : 120.f; }
-	virtual float GetKnockbackScale() const override { return bGpuMonster ? 0.65f : 1.f; }
+	virtual float GetKnockbackScale() const override
+	{
+		const float BaseKb = bGpuMonster ? 0.65f : 1.f;
+		return BaseKb / FMath::Sqrt(FMath::Max(1.f, RepMinionScale));
+	}
 
 	/** Configure this minion as an elite GPU Monster (quadruped + mouth laser attack, spec §5). Call before Activate. */
 	void InitAsGpuMonster();
 	bool IsGpuMonster() const { return bGpuMonster; }
 	FVector GetMouthLocation() const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Minion") float GetMinionScale() const { return RepMinionScale; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Minion") int32 GetTowerEmpowerTier() const { return TowerEmpowerTier; }
+
+	/** Scale up size & combat stats when an enemy tower is destroyed on Skybridge ARAM (safe on active or spawning minions). */
+	void SetTowerEmpowerment(int32 InTowerTier, float InScale, bool bPlayGrowVfx = false);
 
 	/** Pool hooks. */
-	void Activate(uint8 InTeam, const FVector& Location, float InLaneY, float InGoalX, int32 WaveIndex = 0);
+	void Activate(uint8 InTeam, const FVector& Location, float InLaneY, float InGoalX, int32 WaveIndex = 0, int32 InTowerEmpowerTier = 0, float InMinionScale = 1.f);
 	/** Optional 3-lane waypoint path (Top / Mid / Bot lanes on L_Arena_3Lane). */
 	void SetLaneWaypoints(const TArray<FVector>& InWaypoints);
 	void ReturnToPool();
@@ -52,8 +61,15 @@ protected:
 	void MoveTowards(const FVector& Dest, float Acceptance);
 
 	UPROPERTY(ReplicatedUsing = OnRep_GpuMonster) bool bGpuMonster = false;
+	UPROPERTY(ReplicatedUsing = OnRep_MinionScale) float RepMinionScale = 1.f;
+	UPROPERTY(ReplicatedUsing = OnRep_TowerEmpowerTier) int32 TowerEmpowerTier = 0;
 	UFUNCTION() void OnRep_GpuMonster();
+	UFUNCTION() void OnRep_MinionScale();
+	UFUNCTION() void OnRep_TowerEmpowerTier();
 	void ApplyGpuMonsterVisuals();
+	void ApplyMinionScale(float NewScale, bool bAdjustGroundZ);
+	void UpdateEmpoweredDisplayName();
+	int32 ActiveWaveIndex = 0;
 	TWeakObjectPtr<AKWUnitBase> Target;
 	float LaneY = 0.f;
 	float GoalX = 0.f;
@@ -96,9 +112,28 @@ public:
 	/** True until the first wave of this match has spawned (League-style "minions spawn in Ns" phase). */
 	UFUNCTION(BlueprintCallable, Category = "KW|Waves") bool IsWaitingForFirstWave() const { return bWaitingForFirstWave; }
 	void NotifyMinionPooled(AKWMinion* Minion);
+	/** Skybridge ARAM: called when a team scores a hero kill (doubles wave size every 5 kills). */
+	void NotifyTeamKillCountChanged(uint8 Team, int32 NewTeamKills);
+	/** Skybridge ARAM: called when an enemy tower is destroyed (enlarges existing & future minions of EmpoweringTeam). */
+	void NotifyEnemyTowerDestroyed(uint8 EmpoweringTeam, int32 DestroyedTowerTier);
+	UFUNCTION(BlueprintCallable, Category = "KW|Waves") int32 GetEnemyTowersDestroyed(uint8 Team) const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Waves") float GetSkybridgeMinionScale(uint8 Team) const;
+	UFUNCTION(BlueprintCallable, Category = "KW|Waves") int32 GetSkybridgeWaveMultiplier(uint8 Team) const;
 
 	/** Skybridge ARAM: seconds after FIGHT before the first wave spawns (League-style minion timer). Override with -KWMinionDelay=N. */
 	static constexpr float SkybridgeFirstWaveDelay = 20.f;
+	/** Skybridge ARAM: minion wave doubles for every 5 kills added to that team (1x -> 2x -> 4x -> max surge). */
+	static constexpr int32 SkybridgeKillsPerDouble = 5;
+	static constexpr int32 SkybridgeBaseRobotsPerWave = 4;
+	static constexpr int32 SkybridgeBaseGpusPerWave = 1;
+	static constexpr int32 SkybridgeMaxDoubleSteps = 3;
+	static constexpr int32 SkybridgeMaxRobotsPerWave = 24;
+	static constexpr int32 SkybridgeMaxGpusPerWave = 6;
+	static constexpr int32 SkybridgeMaxActivePerTeam = 36;
+	static constexpr int32 SkybridgeMaxGpuPerTeam = 10;
+	/** Skybridge ARAM: minion physical & combat scale increase per destroyed enemy tower (+35% per tower: 1.0x -> 1.35x -> 1.70x). */
+	static constexpr float SkybridgeTowerSizeStep = 0.35f;
+	static constexpr float SkybridgeMaxMinionScale = 1.85f;
 
 	static constexpr float WaveInterval = 18.f;
 	static constexpr float EscalationInterval = 35.f;
@@ -131,5 +166,7 @@ protected:
 	float RedSpawnX = -3250.f, BlueSpawnX = 3250.f, RedGoalX = 3750.f, BlueGoalX = -3750.f, GroundZ = 0.f;
 	bool bThreeLaneMode = false;
 	bool bSkybridgeMode = false;
+	int32 EnemyTowersDestroyed[2] = { 0, 0 };
+	int32 LastAnnouncedKillTier[2] = { 0, 0 };
 	TArray<FVector> ThreeLanes[3];
 };

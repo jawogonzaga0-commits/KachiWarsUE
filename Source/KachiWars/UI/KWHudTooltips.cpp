@@ -12,6 +12,7 @@
 #include "KWItems.h"
 #include "KWBossDropItem.h"
 #include "KWDefenseTower.h"
+#include "KWMinion.h"
 
 using namespace KWUI;
 
@@ -1013,8 +1014,23 @@ void AKWHUD::PaintUnitStatusTooltip(FKWDraw& D, const AKWUnitBase* Unit, const F
 	}
 	else if (Unit->GetKind() == EKWUnitKind::Minion)
 	{
-		KindTag = FString::Printf(TEXT("%s LANE MINION"), *KWTeam::Name(Unit->GetTeam()).ToUpper());
-		Accent = TeamCol;
+		const AKWMinion* MinionUnit = Cast<AKWMinion>(Unit);
+		const int32 EmpowerTier = MinionUnit ? MinionUnit->GetTowerEmpowerTier() : 0;
+		if (EmpowerTier >= 2)
+		{
+			KindTag = FString::Printf(TEXT("%s TITAN MINION  \u00B7  2 TOWERS"), *KWTeam::Name(Unit->GetTeam()).ToUpper());
+			Accent = Gold;
+		}
+		else if (EmpowerTier == 1)
+		{
+			KindTag = FString::Printf(TEXT("%s SUPER MINION  \u00B7  1 TOWER"), *KWTeam::Name(Unit->GetTeam()).ToUpper());
+			Accent = Gold;
+		}
+		else
+		{
+			KindTag = FString::Printf(TEXT("%s LANE MINION"), *KWTeam::Name(Unit->GetTeam()).ToUpper());
+			Accent = TeamCol;
+		}
 	}
 	else
 	{
@@ -1112,6 +1128,11 @@ void AKWHUD::PaintUnitStatusTooltip(FKWDraw& D, const AKWUnitBase* Unit, const F
 		{
 			Pills.Add({ TEXT("HERO AGGRO LOCKED"), HpLow, White, true });
 		}
+	}
+	if (const AKWMinion* MinionUnit = Cast<AKWMinion>(Unit); MinionUnit && MinionUnit->GetTowerEmpowerTier() > 0)
+	{
+		const int32 SizePct = FMath::RoundToInt((MinionUnit->GetMinionScale() - 1.f) * 100.f);
+		Pills.Add({ FString::Printf(TEXT("TOWER EMPOWERED: +%d%% SIZE"), SizePct), Gold, Ink, true });
 	}
 	if (Core)
 	{

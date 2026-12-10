@@ -8,6 +8,7 @@
 #include "KWGameMode.h"
 #include "KWGameState.h"
 #include "KWHeroCharacter.h"
+#include "KWMinion.h"
 #include "KWProjectile.h"
 
 #include "AbilitySystemComponent.h"
@@ -1120,16 +1121,34 @@ void AKWDefenseTower::Die(AKWUnitBase* Killer)
 
 		if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
 		{
+			int32 SkySizeBonusPct = 0;
+			if (GM->IsSkybridgeMap())
+			{
+				if (AKWWaveManager* WM = GM->GetWaveManager())
+				{
+					WM->NotifyEnemyTowerDestroyed(DestroyingTeam, TowerTier);
+					SkySizeBonusPct = FMath::RoundToInt((WM->GetSkybridgeMinionScale(DestroyingTeam) - 1.f) * 100.f);
+				}
+			}
+
 			const FString LaneDesc = (TowerTier == 4)
 				? TEXT("Core Guardian")
 				: FString::Printf(TEXT("%s Lane"), *LaneId.ToString());
 			const FText Title = FText::FromString(FString::Printf(TEXT("TIER %d TOWER DESTROYED!"), TowerTier));
-			const FText Sub = FText::FromString(FString::Printf(
-				TEXT("%s %s Tower felled — %s team earns +%dg!"),
-				*KWTeam::Name(TeamId),
-				*LaneDesc,
-				*KWTeam::Name(DestroyingTeam),
-				FMath::RoundToInt(TeamGoldBounty)));
+			const FText Sub = (SkySizeBonusPct > 0)
+				? FText::FromString(FString::Printf(
+					TEXT("%s %s Tower felled — %s team +%dg & minions grow +%d%% larger!"),
+					*KWTeam::Name(TeamId),
+					*LaneDesc,
+					*KWTeam::Name(DestroyingTeam),
+					FMath::RoundToInt(TeamGoldBounty),
+					SkySizeBonusPct))
+				: FText::FromString(FString::Printf(
+					TEXT("%s %s Tower felled — %s team earns +%dg!"),
+					*KWTeam::Name(TeamId),
+					*LaneDesc,
+					*KWTeam::Name(DestroyingTeam),
+					FMath::RoundToInt(TeamGoldBounty)));
 			GM->AnnounceObjective(TEXT("tower_destroyed"), Title, Sub, KWTeam::Color(DestroyingTeam), DestroyingTeam, 9);
 		}
 	}
