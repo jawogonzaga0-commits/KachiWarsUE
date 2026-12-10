@@ -8,7 +8,7 @@
 #
 # Usage:
 #   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar
-#   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar /path/to/KachiWars_Wasm_v1.3.12.zip
+#   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar /path/to/KachiWars_Wasm_v1.3.14.zip
 #   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar <wasm_zip> <arena_zip_url|arena_zip|arena_dist_dir>
 #
 # Kachi Arena (Blu's Three.js client) is deployed next to the Wasm game at <webroot>/arena
@@ -25,7 +25,7 @@
 set -euo pipefail
 
 WEBROOT="${1:-}"
-ZIP_SRC="${2:-https://github.com/jawogonzaga0-commits/KachiWarsUE/releases/download/v1.3.12-wasm/KachiWars_Wasm_v1.3.12.zip}"
+ZIP_SRC="${2:-https://github.com/jawogonzaga0-commits/KachiWarsUE/releases/download/v1.3.14-wasm/KachiWars_Wasm_v1.3.14.zip}"
 ARENA_SRC="${3:-${ARENA_SRC:-}}"
 ARENA_WS_URL_EXPLICIT="${ARENA_WS_URL:+1}"
 ARENA_WS_URL="${ARENA_WS_URL:-wss://game.pcworth.com/kachiwar/arena/ws}"
@@ -238,7 +238,7 @@ EOF
   echo "[arena] Kachi Arena deployed to $ARENA_DIR (WebSocket: see $ARENA_DIR/ka-config.js)"
 fi
 
-echo "[4/4] Done! Updated $WEBROOT with v1.3.12-wasm (v1.3.8 normal attack & skill animations restored across Coliseum/ARAM/Tropical + real skill montage preloading + PR #2 room passwords & webhook spawner + Online anim/hollow ring/Classic FoW fixes + PC Worth Navy/Red Tropical Unite PBR + Blu 3D Monsters + T1-T6 & Core Lv.5 Shop)."
+echo "[4/4] Done! Updated $WEBROOT with v1.3.14-wasm (Skybridge ARAM 5-kill wave doubling & tower-destroyed minion size growth + F1/F2/F3 camera hotkeys + Tropical X scoring & cross-map walk animation fixes + online queue & surrender fixes)."
 echo "Note: Remember to purge Cloudflare cache for /kachiwar/wasm-compat.js, /kachiwar/wasm-play.js, /kachiwar/wasm-manifest.json, /kachiwar/wasm-cache.json, and /kachiwar/sw.js so browsers load the new build immediately."
 if [[ "$SKIP_ARENA" != "1" ]]; then
   echo "Kachi Arena: also purge /kachiwar/arena/, /kachiwar/arena/index.html and /kachiwar/arena/ka-config.js"

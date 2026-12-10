@@ -1270,6 +1270,14 @@ function cleanupRoomResources(room, roomId) {
 // late register/heartbeat cannot resurrect a zombie room during teardown.
 const recentlyReleasedRooms = new Map();
 const RECENTLY_RELEASED_TTL_MS = 180_000;
+// Always-on self-registered rooms (the permanent match host) are never auto-closed when empty; the host resets
+// itself to the lobby, and closing it would only hide it from the room list until its next register.
+const ALWAYS_ON_ROOM_IDS = new Set(
+  String(process.env.ALWAYS_ON_ROOM_IDS ?? 'kw-ded-7777')
+    .split(',')
+    .map((id) => id.trim())
+    .filter(Boolean)
+);
 
 function pruneStaleRooms() {
   const now = Date.now();
@@ -1298,7 +1306,7 @@ function pruneStaleRooms() {
     const isAutoClosableEmptyLobby =
       isSpawnedHost ||
       room.orchestrator === 'listen' ||
-      (room.orchestrator === 'self-registered' && Boolean(room.matchId));
+      (room.orchestrator === 'self-registered' && Boolean(room.matchId) && !ALWAYS_ON_ROOM_IDS.has(roomId));
     if (isAutoClosableEmptyLobby && isWebhookRoomIdle(room, now)) {
       const idleSec = Math.round((now - room._lastOccupiedAt) / 1000);
       if (WEBHOOK_READY && room._webhookMatchId) {
