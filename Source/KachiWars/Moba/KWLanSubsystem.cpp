@@ -353,8 +353,22 @@ void UKWLanSubsystem::SendBeaconOnce()
 	{
 		return;
 	}
+	FString BeaconName = HostName;
+	if (const UGameInstance* GI = GetGameInstance())
+	{
+		if (const UKWOnlineSubsystem* Online = GI->GetSubsystem<UKWOnlineSubsystem>())
+		{
+			if (!Online->GetLocalPlayerName().IsEmpty())
+			{
+				BeaconName = Online->GetLocalPlayerName();
+			}
+		}
+	}
+	BeaconName.ReplaceInline(TEXT("|"), TEXT("-"));
+	BeaconName.ReplaceInline(TEXT("\n"), TEXT(""));
+	BeaconName.ReplaceInline(TEXT("\r"), TEXT(""));
 	const FString Payload = FString::Printf(TEXT("KWLAN1|%s|%s|%d|%d|%d|%d|%d|%s|%s|%d"),
-		*HostName, *CachedLocalIp, GamePort, HostTeamSize, HostKillLimit, HostPlayerCount, HostMaxPlayers, *HostPhase, *HostClassId.ToString(), LanProtocolVersion);
+		*BeaconName, *CachedLocalIp, GamePort, HostTeamSize, HostKillLimit, HostPlayerCount, HostMaxPlayers, *HostPhase, *HostClassId.ToString(), LanProtocolVersion);
 	FTCHARToUTF8 Utf8(*Payload);
 
 	TSet<FString> Targets;

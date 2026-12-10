@@ -958,7 +958,7 @@ namespace
 		if (OutInfo.RoomName.IsEmpty())
 		{
 			OutInfo.RoomName = !OutInfo.HostName.IsEmpty()
-				? FString::Printf(TEXT("%s's Arena"), *OutInfo.HostName)
+				? OutInfo.HostName
 				: OutInfo.ConnectEndpoint;
 		}
 
@@ -2647,7 +2647,7 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 	RefreshProfileNameFromBrowser();
 	const int32 ClampedTeamSize = FMath::Clamp(TeamSize, 1, 5);
 	const int32 ClampedKillLimit = FMath::Max(1, KillLimit);
-	const FString DefaultRoomName = FString::Printf(TEXT("%s's Arena"), *LocalPlayerName);
+	const FString DefaultRoomName = LocalPlayerName;
 
 	PendingClassId = ClassId;
 	PendingPreferredTeam = PreferredTeam;
@@ -2862,6 +2862,7 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 			const int32 HostTeamPref = (PreferredTeam == 2) ? -1 : PreferredTeam;
 			const FString TeamStr = HostTeamPref == 0 ? TEXT("red") : (HostTeamPref == 1 ? TEXT("blue") : TEXT("auto"));
 			const FString SafeName = SanitizeUrlOptionValue(Self->LocalPlayerName);
+			const FString SafeRoomName = SanitizeUrlOptionValue(RoomName);
 			const FString SafePlayerId = SanitizeUrlOptionValue(Self->PersistentPlayerId);
 			const FString SafeRoomId = SanitizeUrlOptionValue(RoomId);
 			const FString MapPath = ResolveArenaMapPath(CleanMap);
@@ -2872,8 +2873,9 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 					: (CleanMap.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase) ? TEXT("Skybridge") : TEXT("Classic")));
 
 			const FString Opts = FString::Printf(
-				TEXT("listen?KWNoMenu=1?KWLan=1?KWOnline=1?KWLobby=1?KWRoomId=%s?KWMap=%s?KWPlayerId=%s?KWPlayerClass=%s?KWKillLimit=%d?KWTeamSize=%d?KWFillBots=%d?KWTeam=%s?KWName=%s"),
+				TEXT("listen?KWNoMenu=1?KWLan=1?KWOnline=1?KWLobby=1?KWRoomId=%s?KWRoomName=%s?KWMap=%s?KWPlayerId=%s?KWPlayerClass=%s?KWKillLimit=%d?KWTeamSize=%d?KWFillBots=%d?KWTeam=%s?KWName=%s"),
 				*SafeRoomId,
+				*SafeRoomName,
 				*MapTag,
 				*SafePlayerId,
 				*ClassId.ToString(),
@@ -3926,8 +3928,9 @@ void UKWOnlineSubsystem::StartRoomHeartbeat(const FString& InRoomId, const FStri
 	ActiveRoomName = InRoomName.TrimStartAndEnd();
 	if (ActiveRoomName.IsEmpty())
 	{
-		ActiveRoomName = FString::Printf(TEXT("%s's Arena"), *LocalPlayerName);
+		ActiveRoomName = LocalPlayerName;
 	}
+	ActiveRoomHostName = bInDedicated && !InRoomName.TrimStartAndEnd().IsEmpty() ? ActiveRoomName : LocalPlayerName;
 	ActiveEndpoint = InEndpoint.TrimStartAndEnd();
 	ActiveMapName = InMapName.TrimStartAndEnd().IsEmpty() ? TEXT("L_Arena") : InMapName.TrimStartAndEnd();
 	ActiveTeamSize = FMath::Clamp(InTeamSize, 1, 5);
@@ -3957,6 +3960,27 @@ void UKWOnlineSubsystem::StartRoomHeartbeat(const FString& InRoomId, const FStri
 
 	UE_LOG(LogKachiWars, Display, TEXT("KWONLINE: Room heartbeat started id=%s name=%s endpoint=%s dedicated=%d phase=%s"),
 		*ActiveRoomId, *ActiveRoomName, *ActiveEndpoint, bActiveDedicated ? 1 : 0, *ActivePhase);
+}
+
+void UKWOnlineSubsystem::SetActiveRoomName(const FString& InRoomName, const FString& InHostName)
+{
+	const FString CleanRoom = InRoomName.TrimStartAndEnd().Left(48);
+	const FString CleanHost = InHostName.TrimStartAndEnd().Left(32);
+	bool bChanged = false;
+	if (!CleanRoom.IsEmpty() && ActiveRoomName != CleanRoom)
+	{
+		ActiveRoomName = CleanRoom;
+		bChanged = true;
+	}
+	if (!CleanHost.IsEmpty() && ActiveRoomHostName != CleanHost)
+	{
+		ActiveRoomHostName = CleanHost;
+		bChanged = true;
+	}
+	if (bChanged && bHeartbeatActive)
+	{
+		SendRoomHeartbeatOnce();
+	}
 }
 
 void UKWOnlineSubsystem::UpdateRoomHeartbeatStats(int32 InPlayerCount, int32 InMaxPlayers, const FString& InPhase, int32 InTeamSize, int32 InKillLimit, const FString& InMapName)
@@ -4064,7 +4088,7 @@ void UKWOnlineSubsystem::SendRoomRegister()
 		BodyObj->SetStringField(TEXT("matchId"), ActiveMatchId);
 	}
 	BodyObj->SetStringField(TEXT("roomName"), ActiveRoomName);
-	BodyObj->SetStringField(TEXT("hostName"), LocalPlayerName);
+	BodyObj->SetStringField(TEXT("hostName"), ActiveRoomHostName.IsEmpty() ? LocalPlayerName : ActiveRoomHostName);
 	BodyObj->SetStringField(TEXT("connectEndpoint"), ActiveEndpoint);
 	BodyObj->SetStringField(TEXT("mapName"), ActiveMapName);
 	BodyObj->SetNumberField(TEXT("teamSize"), ActiveTeamSize);
@@ -4129,7 +4153,7 @@ void UKWOnlineSubsystem::SendRoomHeartbeatOnce()
 		BodyObj->SetStringField(TEXT("matchId"), ActiveMatchId);
 	}
 	BodyObj->SetStringField(TEXT("roomName"), ActiveRoomName);
-	BodyObj->SetStringField(TEXT("hostName"), LocalPlayerName);
+	BodyObj->SetStringField(TEXT("hostName"), ActiveRoomHostName.IsEmpty() ? LocalPlayerName : ActiveRoomHostName);
 	BodyObj->SetStringField(TEXT("connectEndpoint"), ActiveEndpoint);
 	BodyObj->SetStringField(TEXT("mapName"), ActiveMapName);
 	BodyObj->SetNumberField(TEXT("teamSize"), ActiveTeamSize);

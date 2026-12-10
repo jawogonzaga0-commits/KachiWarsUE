@@ -179,8 +179,22 @@ void AKWHUD::PaintRoomLobby(FKWDraw& D)
 		D.L = BaseL + 2;
 		D.Image(BrandBrush, PX + 24.f, PY + 18.f, 40.f, 40.f * 515.f / 576.f);
 	}
-	const FSlateFontInfo LobbyTitleF = Font(TEXT("Black"), 18.5f);
-	const FString LobbyTitleStr = bIsOnline ? TEXT("ONLINE SERVER LOBBY") : TEXT("MATCH LOBBY");
+	FString EffectiveLobbyName = (GS && !GS->LobbyName.IsEmpty()) ? GS->LobbyName : FString();
+	if (EffectiveLobbyName.IsEmpty() && Online)
+	{
+		EffectiveLobbyName = Online->HasExplicitProfileName() ? Online->GetExplicitProfileName() : Online->GetLocalPlayerName();
+	}
+	const FString LobbyTitleStr = !EffectiveLobbyName.IsEmpty()
+		? EffectiveLobbyName.ToUpper()
+		: (bIsOnline ? TEXT("ONLINE SERVER LOBBY") : TEXT("MATCH LOBBY"));
+	float LobbyTitleSz = 18.5f;
+	FSlateFontInfo LobbyTitleF = Font(TEXT("Black"), LobbyTitleSz);
+	const float MaxLobbyTitleW = 360.f;
+	while (LobbyTitleSz > 11.5f && D.Measure(LobbyTitleStr, LobbyTitleF).X > MaxLobbyTitleW)
+	{
+		LobbyTitleSz = FMath::Max(11.5f, LobbyTitleSz - 1.2f);
+		LobbyTitleF = Font(TEXT("Black"), LobbyTitleSz);
+	}
 	const float LobbyTitleW = D.Measure(LobbyTitleStr, LobbyTitleF).X;
 	const FSlateFontInfo TransportF = Font(TEXT("Black"), 7.8f);
 	const FString PingPart = LivePingMs > 0 ? FString::Printf(TEXT("  \u00B7  %dms"), LivePingMs) : FString();
@@ -199,7 +213,7 @@ void AKWHUD::PaintRoomLobby(FKWDraw& D)
 	D.L = BaseL + 2;
 	D.Text(LobbyTitleStr, PX + 74.f, PY + 14.f, LobbyTitleF, bIsOnline ? Lerp(Cyan, Hex(TEXT("D8B4FE")), 0.45f) : White);
 	D.Text(FString::Printf(TEXT("%s   \u00B7   %s"),
-		GS && !GS->LobbyName.IsEmpty() ? *GS->LobbyName.ToUpper() : TEXT("KACHI ARENA"),
+		bIsOnline ? TEXT("ONLINE SERVER LOBBY") : TEXT("MATCH LOBBY"),
 		bIsHost ? TEXT("HOST") : TEXT("PLAYER")),
 		PX + 74.f, PY + 45.f, Font(TEXT("Bold"), 8.0f), bIsOnline ? Hex(TEXT("D8B4FE")) : Hex(TEXT("9AD7FF")));
 	D.TextV(TransportStr, PillX + 26.f, PY + 32.f, TransportF, bIsOnline ? Hex(TEXT("E9D5FF")) : Cyan);

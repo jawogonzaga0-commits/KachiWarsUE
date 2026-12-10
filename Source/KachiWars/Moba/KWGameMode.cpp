@@ -1487,15 +1487,27 @@ void AKWGameMode::HandlePlayerProfileNameUpdate(AKWPlayerController* PC, const F
 	PC->PreferredPlayerName = Clean;
 	if (AKWGameState* GS = GetGameState<AKWGameState>())
 	{
+		bool bUpdatedHost = false;
 		for (FKWLobbyPlayer& LP : GS->LobbyPlayers)
 		{
 			if (LP.PlayerId == PC->LobbyPlayerId)
 			{
 				LP.PlayerName = Clean;
-				GS->ForceNetUpdate();
+				bUpdatedHost = LP.bIsHost;
 				break;
 			}
 		}
+		if (bUpdatedHost || IsLobbyHost(PC))
+		{
+			GS->LobbyName = Clean;
+			OnlineRoomName = Clean;
+			if (UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this))
+			{
+				Online->SetActiveRoomName(Clean, Clean);
+			}
+			SyncOnlineHeartbeat();
+		}
+		GS->ForceNetUpdate();
 	}
 	if (AKWHeroCharacter* H = PC->GetHero())
 	{
@@ -1565,7 +1577,8 @@ void AKWGameMode::InitOnlineHeartbeatIfConfigured(const FString& InitialPhase)
 		OnlineRoomId = RoomId;
 	}
 	const FString RoomName = !OnlineRoomName.IsEmpty() ? OnlineRoomName
-		: (bIsAuthDedicated ? TEXT("Kachi Wars Dedicated") : TEXT("Kachi Wars Online Lobby"));
+		: (bIsAuthDedicated ? TEXT("Kachi Wars Dedicated")
+			: (!Online->GetLocalPlayerName().IsEmpty() ? Online->GetLocalPlayerName() : TEXT("Kachi Wars Online Lobby")));
 	FString Endpoint = OnlinePublicEndpoint;
 	if (Endpoint.IsEmpty())
 	{
@@ -2074,9 +2087,13 @@ void AKWGameMode::EnterRoomLobby()
 		{
 			GS->LobbyName = TEXT("Kachi Wars Online Server");
 		}
+		else if (Online && !Online->GetLocalPlayerName().IsEmpty())
+		{
+			GS->LobbyName = Online->GetLocalPlayerName();
+		}
 		else if (const UKWLanSubsystem* Lan = UKWLanSubsystem::Get(this))
 		{
-			GS->LobbyName = FString::Printf(TEXT("%s's Online Arena"), *Lan->GetLocalPlayerName());
+			GS->LobbyName = Lan->GetLocalPlayerName();
 		}
 		else
 		{
@@ -2096,18 +2113,27 @@ void AKWGameMode::EnterRoomLobby()
 			GS->LanHostAddress = FString::Printf(TEXT("%s:%d"), *Lan->GetLocalIPv4(), UKWLanSubsystem::GamePort);
 		}
 	}
-	else if (UKWLanSubsystem* Lan = UKWLanSubsystem::Get(this))
+	else
 	{
-		GS->LobbyName = FString::Printf(TEXT("%s's Arena"), *Lan->GetLocalPlayerName());
-		if (bLanRunning)
+		const UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this);
+		UKWLanSubsystem* Lan = UKWLanSubsystem::Get(this);
+		if (Online && !Online->GetLocalPlayerName().IsEmpty())
+		{
+			GS->LobbyName = Online->GetLocalPlayerName();
+		}
+		else if (Lan && !Lan->GetLocalPlayerName().IsEmpty())
+		{
+			GS->LobbyName = Lan->GetLocalPlayerName();
+		}
+		else
+		{
+			GS->LobbyName = TEXT("Kachi Wars LAN Lobby");
+		}
+		if (Lan && bLanRunning)
 		{
 			GS->LanHostAddress = FString::Printf(TEXT("%s:%d"), *Lan->GetLocalIPv4(), UKWLanSubsystem::GamePort);
 			Lan->StartHostBeacon(TeamSize, KillLimit, SelectedPlayerClass, TEXT("LOBBY"));
 		}
-	}
-	else
-	{
-		GS->LobbyName = TEXT("Kachi Wars LAN Lobby");
 	}
 
 	if (bOnlineRunning && bLanRunning && !bIsDedicated)
@@ -2257,6 +2283,19 @@ void AKWGameMode::RegisterLobbyPlayer(AKWPlayerController* PC)
 	GS->LobbyPlayers.Add(Entry);
 	LobbyJoinTimes.Add(Entry.PlayerId, FPlatformTime::Seconds());
 
+	// Lobby name always matches the host's PC Worth profile name.
+	if (Entry.bIsHost && !Entry.PlayerName.IsEmpty())
+	{
+		GS->LobbyName = Entry.PlayerName;
+		OnlineRoomName = Entry.PlayerName;
+		if (UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this))
+		{
+			Online->SetActiveRoomName(Entry.PlayerName, Entry.PlayerName);
+		}
+		GS->ForceNetUpdate();
+		SyncOnlineHeartbeat();
+	}
+
 	const FString RoleTag = AssignedTeam == 2
 		? FString::Printf(TEXT("Broadcast Channel %d"), AssignedSlot + 1)
 		: (AssignedTeam == KWTeam::Red ? TEXT("Red Team") : TEXT("Blue Team"));
@@ -2316,7 +2355,19 @@ void AKWGameMode::RemoveLobbyPlayer(AKWPlayerController* PC)
 			PromoteIdx = 0;
 		}
 		GS->LobbyPlayers[PromoteIdx].bIsHost = true;
-		LobbyAddSystemChat(FString::Printf(TEXT("%s is now the Lobby Host"), *GS->LobbyPlayers[PromoteIdx].PlayerName));
+		const FString NewHostName = GS->LobbyPlayers[PromoteIdx].PlayerName;
+		if (!NewHostName.IsEmpty())
+		{
+			GS->LobbyName = NewHostName;
+			OnlineRoomName = NewHostName;
+			if (UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this))
+			{
+				Online->SetActiveRoomName(NewHostName, NewHostName);
+			}
+			GS->ForceNetUpdate();
+			SyncOnlineHeartbeat();
+		}
+		LobbyAddSystemChat(FString::Printf(TEXT("%s is now the Lobby Host"), *NewHostName));
 		UE_LOG(LogKachiWars, Display, TEXT("KWOnline: promoted %s (id=%d) to Lobby Host"),
 			*GS->LobbyPlayers[PromoteIdx].PlayerName, GS->LobbyPlayers[PromoteIdx].PlayerId);
 		GS->ForceNetUpdate();

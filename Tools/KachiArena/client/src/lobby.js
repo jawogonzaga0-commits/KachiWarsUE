@@ -119,13 +119,15 @@ export function renderLobby(state, net, err = '') {
     <button class="btn team ${t === 'A' ? 'primary' : ''} ${me?.team === t ? 'sel' : ''}" data-t="${t}">${me?.team === t ? 'Your team' : 'Join ' + TEAM_NAME[t].split(' ')[1]}</button></div>`;
   if (state.scSeen !== me?.heroId) { state.scSeen = me?.heroId; if (me?.heroId) state.preview = me.heroId; }
   const view = state.preview || me?.heroId || HERO_IDS[0];
+  const hostPlayer = r.players.find((p) => p.id === r.hostId) || r.players.find((p) => !p.bot && !/^bot/.test(p.id)) || me;
+  const lobbyTitle = (hostPlayer?.name || state.name || 'Kachi Arena').trim();
   ui.className = 'room';
   ui.innerHTML = `
-    <section class="picker"><div class="phead"><div><div class="kicker">STEP 3</div><h2>Choose your hero</h2></div>${steps(3)}</div>
+    <section class="picker"><div class="phead"><div><div class="kicker">${esc(lobbyTitle.toUpperCase())} · LOBBY</div><h2>Choose your hero</h2></div>${steps(3)}</div>
       <div id="sc-slot"></div>
       <div class="hstrip">${HERO_IDS.map((id) => heroCard(id, me?.heroId === id, taken[id], view === id)).join('')}</div></section>
     <aside class="rside">
-      <div class="glass codebox"><div class="kicker">ROOM CODE</div><div class="code">${esc(r.code)}</div><button class="btn small" id="copy">Copy</button></div>
+      <div class="glass codebox"><div class="kicker">${esc(lobbyTitle.toUpperCase())} · ROOM CODE</div><div class="code">${esc(r.code)}</div><button class="btn small" id="copy">Copy</button></div>
       <div class="glass teams">${col('A')}${col('B')}</div>
       ${settingsPanel(r, state.playerId)}
       ${r.state === 'end' ? '<button id="ready" class="btn primary wide big" disabled>Waiting for other players…</button>' : `<button id="ready" class="btn primary wide big ${me?.ready ? 'sel' : ''}" ${me?.heroId && me?.team ? '' : 'disabled'}>${me?.ready ? 'READY ✓' : me?.heroId && me?.team ? 'READY' : 'Pick hero + team'}</button>`}

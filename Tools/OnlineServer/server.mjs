@@ -1916,7 +1916,7 @@ async function createDedicatedRoom({
   const lockHash = roomPassword && passwordHash ? passwordHash : null;
   const safeHostName = sanitizeSingleLine(hostName || 'Dedicated Server', 32) || 'Dedicated Server';
   const safeRoomName =
-    sanitizeSingleLine(roomName || `${safeHostName}'s Arena`, 48) || `${safeHostName}'s Arena`;
+    sanitizeSingleLine(roomName || safeHostName, 48) || safeHostName;
   const safeMapName = extractShortMapName(mapName || 'L_Arena');
   const safeTeamSize = clampInt(teamSize, 4, 1, 5);
   const safeKillLimit = clampInt(killLimit, 50, 5, 500);
@@ -4531,9 +4531,10 @@ async function handleApiRequest(req, res, urlObj) {
     pruneStaleRooms();
     pruneMatchmaking();
 
-    const hostName = sanitizeSingleLine(body.hostName || 'Player', 32) || 'Player';
+    const authUser = getAuthenticatedUser(req, urlObj);
+    const hostName = sanitizeSingleLine((authUser && authUser.username) || body.hostName || 'Player', 32) || 'Player';
     const roomName =
-      sanitizeSingleLine(body.roomName || `${hostName}'s Arena`, 48) || `${hostName}'s Arena`;
+      sanitizeSingleLine(body.roomName || hostName, 48) || hostName;
     const mapName = extractShortMapName(body.mapName || body.map || 'L_Arena');
     const teamSize = clampInt(body.teamSize, 4, 1, 5);
     const killLimit = clampInt(body.killLimit, 50, 5, 500);
@@ -4871,6 +4872,9 @@ async function handleApiRequest(req, res, urlObj) {
       }
       if (typeof body.roomName === 'string' && body.roomName.trim()) {
         room.roomName = sanitizeSingleLine(body.roomName, 48);
+      }
+      if (typeof body.hostName === 'string' && body.hostName.trim()) {
+        room.hostName = sanitizeSingleLine(body.hostName, 32);
       }
       if (body.fillBots !== undefined) {
         room.fillBots = Boolean(body.fillBots);
