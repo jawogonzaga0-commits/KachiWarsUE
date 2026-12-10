@@ -1,4 +1,5 @@
 #include "KWLanSubsystem.h"
+#include "KWOnlineSubsystem.h"
 #include "KachiWars.h"
 
 #if !defined(PLATFORM_WASM)
@@ -249,6 +250,13 @@ void UKWLanSubsystem::HostLanMatch(UObject* WorldContext, FName ClassId, int32 K
 	const FString Level = UGameplayStatics::GetCurrentLevelName(W, true);
 	const FString TeamStr = PreferredTeam == 0 ? TEXT("red") : (PreferredTeam == 1 ? TEXT("blue") : TEXT("auto"));
 	FString SafeName = HostName;
+	if (const UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(W))
+	{
+		if (!Online->GetLocalPlayerName().IsEmpty())
+		{
+			SafeName = Online->GetLocalPlayerName();
+		}
+	}
 	SafeName.ReplaceInline(TEXT("?"), TEXT(""));
 	SafeName.ReplaceInline(TEXT(" "), TEXT("_"));
 	const FString Opts = FString::Printf(TEXT("listen?KWNoMenu=1?KWLan=1%s?KWPlayerClass=%s?KWKillLimit=%d?KWTeamSize=%d?KWFillBots=%d?KWTeam=%s?KWName=%s"),
@@ -550,6 +558,13 @@ bool UKWLanSubsystem::JoinLanMatch(APlayerController* PC, const FString& Address
 	const bool bSpectate = (PreferredTeam == 2);
 	const FString TeamStr = bSpectate ? TEXT("spectator") : (PreferredTeam == 0 ? TEXT("red") : (PreferredTeam == 1 ? TEXT("blue") : TEXT("auto")));
 	FString SafeName = HostName;
+	if (const UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(PC))
+	{
+		if (!Online->GetLocalPlayerName().IsEmpty())
+		{
+			SafeName = Online->GetLocalPlayerName();
+		}
+	}
 	SafeName.ReplaceInline(TEXT("?"), TEXT(""));
 	SafeName.ReplaceInline(TEXT(" "), TEXT("_"));
 	const FString Url = bSpectate

@@ -109,6 +109,8 @@ public:
 	// ---- Live In-Game Chat (All Chat + Team Chat, team-private delivery) ----
 	void HandleMatchChat(class AKWPlayerController* SenderPC, const FString& RawText, bool bTeamOnly);
 	void AddMatchSystemChat(const FString& Message);
+	/** Update a player's PC Worth Profile name live (syncs LobbyPlayer + controlled Hero DisplayName "<Profile> (<Kachi Name>)"). */
+	void HandlePlayerProfileNameUpdate(class AKWPlayerController* PC, const FString& RawProfileName);
 
 	// ---- Surrender Game (Instant if solo human on team, 30s team vote if 2+ humans on team) ----
 	void HandleSurrenderRequest(class AKWPlayerController* PC);
@@ -142,6 +144,8 @@ protected:
 	void EnterMainMenu();
 	void RegisterLobbyPlayer(class AKWPlayerController* PC);
 	void RemoveLobbyPlayer(class AKWPlayerController* PC);
+	FString ResolvePlayerProfileName(const class AKWPlayerController* PC) const;
+	void ApplyPlayerProfileToHero(class AKWPlayerController* PC, AKWHeroCharacter* Hero);
 	bool IsLobbyHost(const class AKWPlayerController* PC) const;
 	FString GetReconnectKey(const class AKWPlayerController* PC) const;
 	void InitOnlineHeartbeatIfConfigured(const FString& InitialPhase);

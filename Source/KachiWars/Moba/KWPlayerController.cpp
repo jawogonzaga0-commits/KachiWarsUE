@@ -11,6 +11,7 @@
 #include "KWItems.h"
 #include "KWArenaDirector.h"
 #include "KWNeutralUnit.h"
+#include "KWOnlineSubsystem.h"
 #include "KWFogOfWar.h"
 #include "KWSettingsSubsystem.h"
 #include "UI/KWHUD.h"
@@ -166,6 +167,14 @@ void AKWPlayerController::BeginPlay()
 		{
 			Events->OnHeroRespawn.AddUniqueDynamic(this, &AKWPlayerController::HandleHeroRespawn);
 		}
+		if (UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this))
+		{
+			Online->RefreshProfileNameFromBrowser();
+			if (Online->HasExplicitProfileName())
+			{
+				RequestSyncPlayerProfileName(Online->GetExplicitProfileName());
+			}
+		}
 		UpdateMouseLockMode(true);
 	}
 	if (AKWCameraPawn* Cam = GetCameraPawn())
@@ -269,6 +278,17 @@ void AKWPlayerController::OnRep_ControlledHero()
 	if (!HasAuthority() && !bIsSpectator && ReplicatedHero)
 	{
 		SetControlledHero(ReplicatedHero, false);
+		if (IsLocalController())
+		{
+			if (UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this))
+			{
+				Online->RefreshProfileNameFromBrowser();
+				if (Online->HasExplicitProfileName())
+				{
+					RequestSyncPlayerProfileName(Online->GetExplicitProfileName());
+				}
+			}
+		}
 	}
 }
 
@@ -1009,6 +1029,32 @@ void AKWPlayerController::ServerSurrenderVote_Implementation(bool bAccept)
 	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
 	{
 		GM->HandleSurrenderVote(this, bAccept);
+	}
+}
+
+void AKWPlayerController::RequestSyncPlayerProfileName(const FString& InProfileName)
+{
+	const FString Clean = InProfileName.TrimStartAndEnd().Left(20);
+	if (Clean.IsEmpty())
+	{
+		return;
+	}
+	PreferredPlayerName = Clean;
+	if (HasAuthority())
+	{
+		ServerSetPlayerProfileName_Implementation(Clean);
+	}
+	else if (IsLocalController())
+	{
+		ServerSetPlayerProfileName(Clean);
+	}
+}
+
+void AKWPlayerController::ServerSetPlayerProfileName_Implementation(const FString& InProfileName)
+{
+	if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
+	{
+		GM->HandlePlayerProfileNameUpdate(this, InProfileName);
 	}
 }
 

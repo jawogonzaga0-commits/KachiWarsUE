@@ -66,6 +66,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|Online")
 	FString GetLocalPlayerName() const { return LocalPlayerName; }
 
+	/** Verified PC Worth Profile / IGN (from PC Worth SSO, Web Lobby, -KWName=, or saved profile; empty for anonymous guests). */
+	UFUNCTION(BlueprintCallable, Category = "KW|Online")
+	FString GetExplicitProfileName() const { return ExplicitProfileName; }
+
+	UFUNCTION(BlueprintCallable, Category = "KW|Online")
+	bool HasExplicitProfileName() const { return !ExplicitProfileName.IsEmpty(); }
+
+	/** Update the local player / PC Worth Profile name (and push live to the active PlayerController/Hero). */
+	void SetLocalPlayerName(const FString& InName, bool bIsExplicitProfile = true);
+
+	/** Re-read live PC Worth Profile / IGN from browser DOM/storage (Wasm) and push to active hero if changed. */
+	bool RefreshProfileNameFromBrowser();
+
 	// ---- Server Health & Ping ----
 	UFUNCTION(BlueprintCallable, Category = "KW|Online")
 	void PingServer();
@@ -271,6 +284,9 @@ private:
 	void SendRoomDelete(const FString& RoomIdToDelete, TFunction<void()> OnComplete = nullptr);
 	void HandleRoomClosedByRegistry(int32 StatusCode);
 	bool TickWasmRemoteMatchEnd(float DeltaTime);
+	bool TickWasmProfileSync(float DeltaTime);
+	void FetchAuthenticatedProfileIfNeeded();
+	void PushProfileNameToActiveController();
 	FString BuildClientMatchEndSummaryJson(UWorld* World) const;
 
 	void HandleNetworkFailure(UWorld* World, UNetDriver* NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString);
@@ -281,6 +297,8 @@ private:
 	FString BrowserOriginApiUrl;
 	FString PersistentPlayerId;
 	FString LocalPlayerName;
+	FString ExplicitProfileName;
+	bool bProfileFetchAttempted = false;
 	FString ServerWsRelayPath;
 	FString ServerPublicHost;
 
@@ -382,8 +400,10 @@ private:
 	FKWHttpRequestHandle MatchmakingRequest;
 	FKWHttpRequestHandle ActiveMatchRequest;
 	FKWHttpRequestHandle RoomJoinRequest;
+	FKWHttpRequestHandle ProfileRequest;
 	TArray<FKWPendingWasmHttpRequest> PendingWasmRequests;
 	FTSTicker::FDelegateHandle WasmHttpTickerHandle;
+	FTSTicker::FDelegateHandle WasmProfileSyncTickerHandle;
 
 	// Engine Failure Delegates
 	FDelegateHandle NetworkFailureHandle;

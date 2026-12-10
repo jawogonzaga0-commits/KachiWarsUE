@@ -108,6 +108,10 @@ public:
 	UFUNCTION(Server, Reliable) void ServerRequestSurrender();
 	UFUNCTION(Server, Reliable) void ServerSurrenderVote(bool bAccept);
 
+	// ---- PC Worth Profile Name Sync (so character DisplayName becomes "<PC Worth Profile> (<Kachi Name>)") ----
+	void RequestSyncPlayerProfileName(const FString& InProfileName);
+	UFUNCTION(Server, Reliable) void ServerSetPlayerProfileName(const FString& InProfileName);
+
 	// ---- Pre-Match Lobby & Hero Select Unified Helpers + Server RPCs (LAN now, Online-ready) ----
 	void RequestLobbyJoinSlot(uint8 Team, int32 SlotIndex);
 	void RequestLobbyToggleReady();

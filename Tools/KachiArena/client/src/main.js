@@ -59,7 +59,11 @@ function resolveWsUrl() {
   return `ws://${location.hostname || 'localhost'}:7350`;
 }
 function readKwStoredName() {
-  for (const key of ['kw_lobby_user', 'kw_user', 'kw_auth_user']) {
+  try {
+    const ignEl = document.querySelector('#kw-acct b');
+    if (ignEl && ignEl.textContent && ignEl.textContent.trim()) return ignEl.textContent.trim();
+  } catch {}
+  for (const key of ['kw_lobby_user', 'kw_user', 'kw_auth_user', 'pcworth_user', 'pcworth_profile']) {
     try {
       const raw = localStorage.getItem(key);
       if (!raw) continue;
@@ -67,7 +71,7 @@ function readKwStoredName() {
       if (!trimmed) continue;
       if (trimmed.startsWith('{')) {
         const obj = JSON.parse(trimmed);
-        const u = obj?.username || obj?.name || obj?.displayName;
+        const u = obj?.ign || obj?.username || obj?.name || obj?.displayName;
         if (typeof u === 'string' && u.trim()) return u.trim();
       } else {
         return trimmed;

@@ -26,6 +26,12 @@ public:
 	void InitHero(FName ClassId, uint8 InTeam, bool bInPlayerHero);
 	/** Live-swap class appearance, scale, ring colour and Three.js class equipment (used on the Main Menu dais). */
 	void SwapPreviewClass(FName ClassId);
+	/** Set the owning player's PC Worth Profile name so DisplayName becomes "<Profile> (<Kachi Name>)" everywhere. */
+	void SetPlayerProfileName(const FString& InProfileName);
+	/** Owning player's raw PC Worth Profile name (empty for AI bots). */
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") const FString& GetPlayerProfileName() const { return PlayerProfileName; }
+	/** Combine PC Worth Profile + Kachi class name (e.g. "Jawo (Kachi Blaze)"), avoiding duplicates and keeping bots clean. */
+	static FString BuildCharacterDisplayName(const FString& InProfileName, const FText& ClassDisplayName);
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -200,7 +206,9 @@ protected:
 	void CompleteScoreChannel();
 	void NotifyOwnerToast(const FText& Message) const;
 	void ApplyClientClassVisuals();
+	void RefreshHeroDisplayName();
 	UFUNCTION() void OnRep_ClassId();
+	UFUNCTION() void OnRep_PlayerProfileName();
 	UFUNCTION() void OnRep_CombatStats();
 	UFUNCTION() void OnRep_SkillRanks();
 	UFUNCTION() void OnRep_Cooldowns();
@@ -214,6 +222,7 @@ protected:
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> ClassRingMid;
 
 	UPROPERTY(ReplicatedUsing = OnRep_ClassId) FName RepClassId;
+	UPROPERTY(ReplicatedUsing = OnRep_PlayerProfileName) FString PlayerProfileName;
 	FName AppliedClientClassId;
 	FKWHeroClassDef ClassDef;
 	TArray<FKWSkillDef> Skills;

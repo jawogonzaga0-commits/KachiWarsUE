@@ -410,6 +410,95 @@ EM_JS(void, WasmSockets_SetActiveRelayUrl, (double RelayUrlPtr), {
 	} catch (Err) {
 	}
 });
+
+EM_JS(int, WasmAccount_GetProfileName, (double BufPtr, int BufLen), {
+	try {
+		if (!BufPtr || BufLen <= 0) { return 0; }
+		var Root = (typeof window !== "undefined") ? window : globalThis;
+		var Pick = function(Raw) {
+			if (typeof Raw !== "string") { return ""; }
+			var S = Raw.replace(/[\r\n|?&]/g, " ").trim();
+			if (!S) { return ""; }
+			var Low = S.toLowerCase();
+			if (Low === "wasm" || Low === "unknown" || Low === "localhost" || Low === "player" || Low === "commander" || Low === "guest") {
+				return "";
+			}
+			if (Low.indexOf("web_") === 0 || Low.indexOf("kachi_") === 0) {
+				return "";
+			}
+			return S.slice(0, 20);
+		};
+		var Found = "";
+		// 1. Explicit page/wrapper globals
+		if (!Found) { Found = Pick(Root.__kwProfileName); }
+		if (!Found) { Found = Pick(Root.__kwAccountName); }
+		if (!Found) { Found = Pick(Root.__kwPlayerName); }
+		// 2. Live PC Worth SSO pill rendered by kw-account.js ("Playing as <b>IGN</b>")
+		if (!Found && typeof document !== "undefined" && document.querySelector) {
+			try {
+				var IgnEl = document.querySelector("#kw-acct b");
+				if (IgnEl && IgnEl.textContent) {
+					Found = Pick(IgnEl.textContent);
+				}
+			} catch (DomErr) {}
+		}
+		// 3. Active Web Lobby handoff payload
+		if (!Found && Root.__kwMatchSession && typeof Root.__kwMatchSession === "object") {
+			Found = Pick(Root.__kwMatchSession.playerName);
+		}
+		if (!Found && Root.sessionStorage) {
+			try {
+				var SessRaw = Root.sessionStorage.getItem("kw_active_match");
+				if (SessRaw) {
+					var SessObj = JSON.parse(SessRaw);
+					if (SessObj && typeof SessObj === "object") {
+						Found = Pick(SessObj.playerName);
+					}
+				}
+			} catch (SessErr) {}
+		}
+		// 4. Stored PC Worth / Lobby user profile in localStorage
+		if (!Found && Root.localStorage) {
+			var Keys = ["kw_auth_user", "kw_lobby_user", "kw_user", "pcworth_user", "pcworth_profile"];
+			for (var I = 0; I < Keys.length && !Found; ++I) {
+				try {
+					var RawVal = Root.localStorage.getItem(Keys[I]);
+					if (!RawVal) { continue; }
+					var Trimmed = String(RawVal).trim();
+					if (!Trimmed) { continue; }
+					if (Trimmed.charAt(0) === "{") {
+						var Obj = JSON.parse(Trimmed);
+						if (Obj && typeof Obj === "object") {
+							Found = Pick(Obj.ign) || Pick(Obj.username) || Pick(Obj.displayName) || Pick(Obj.name) || Pick(Obj.playerName);
+						}
+					} else {
+						Found = Pick(Trimmed);
+					}
+				} catch (StoreErr) {}
+			}
+		}
+		// 5. URL query params (?name= / ?ign= / ?playerName= / ?profile=)
+		if (!Found && Root.location && Root.location.search && typeof URLSearchParams !== "undefined") {
+			try {
+				var QP = new URLSearchParams(Root.location.search);
+				Found = Pick(QP.get("ign")) || Pick(QP.get("name")) || Pick(QP.get("playerName")) || Pick(QP.get("profile"));
+			} catch (QpErr) {}
+		}
+		if (!Found) { return 0; }
+		var Bytes = (typeof TextEncoder !== "undefined") ? new TextEncoder().encode(Found) : null;
+		if (Bytes) {
+			var CopyLen = Math.min(Bytes.length, BufLen - 1);
+			var Dst = new Uint8Array(HEAP8.buffer, BufPtr, CopyLen + 1);
+			if (CopyLen > 0) { Dst.set(Bytes.subarray(0, CopyLen), 0); }
+			Dst[CopyLen] = 0;
+			return CopyLen;
+		}
+		stringToUTF8(Found, BufPtr, BufLen);
+		return Math.min(Found.length, BufLen - 1);
+	} catch (Err) {
+		return 0;
+	}
+});
 #endif // PLATFORM_WASM
 
 namespace
@@ -1010,12 +1099,14 @@ void UKWOnlineSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	LoadConfigFromDisk();
 
 	LocalPlayerName = FPlatformProcess::ComputerName();
+	ExplicitProfileName.Reset();
 	FString CliName;
 	if (FParse::Value(FCommandLine::Get(), TEXT("KWName="), CliName) && !CliName.TrimStartAndEnd().IsEmpty())
 	{
-		LocalPlayerName = CliName.TrimStartAndEnd();
+		SetLocalPlayerName(CliName, true);
 	}
 #if PLATFORM_WASM
+	RefreshProfileNameFromBrowser();
 	if (LocalPlayerName.IsEmpty() ||
 		LocalPlayerName.Equals(TEXT("Wasm"), ESearchCase::IgnoreCase) ||
 		LocalPlayerName.Equals(TEXT("Unknown"), ESearchCase::IgnoreCase) ||
@@ -1023,6 +1114,27 @@ void UKWOnlineSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		const FString Suffix = PersistentPlayerId.Len() >= 4 ? PersistentPlayerId.Left(4).ToUpper() : TEXT("0001");
 		LocalPlayerName = FString::Printf(TEXT("Web_%s"), *Suffix);
+	}
+	if (!WasmProfileSyncTickerHandle.IsValid())
+	{
+		WasmProfileSyncTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+			FTickerDelegate::CreateUObject(this, &UKWOnlineSubsystem::TickWasmProfileSync),
+			1.0f);
+	}
+#else
+	if (ExplicitProfileName.IsEmpty())
+	{
+		const FString IniPath = GetIniPath();
+		if (FPaths::FileExists(IniPath))
+		{
+			FConfigFile Cfg;
+			Cfg.Read(IniPath);
+			FString SavedProfile;
+			if (Cfg.GetString(OnlineConfigSection, TEXT("ProfileName"), SavedProfile) && !SavedProfile.TrimStartAndEnd().IsEmpty())
+			{
+				SetLocalPlayerName(SavedProfile, true);
+			}
+		}
 	}
 #endif
 	if (LocalPlayerName.IsEmpty())
@@ -1083,6 +1195,7 @@ void UKWOnlineSubsystem::Deinitialize()
 	CancelHttpRequest(HostRequest);
 	CancelHttpRequest(HeartbeatRequest);
 	CancelHttpRequest(RoomJoinRequest);
+	CancelHttpRequest(ProfileRequest);
 	bRoomJoinPending = false;
 	StopRoomHeartbeat();
 
@@ -1090,6 +1203,11 @@ void UKWOnlineSubsystem::Deinitialize()
 	{
 		FTSTicker::GetCoreTicker().RemoveTicker(WasmHttpTickerHandle);
 		WasmHttpTickerHandle.Reset();
+	}
+	if (WasmProfileSyncTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(WasmProfileSyncTickerHandle);
+		WasmProfileSyncTickerHandle.Reset();
 	}
 	if (WasmRemoteMatchEndTickerHandle.IsValid())
 	{
@@ -1589,9 +1707,151 @@ void UKWOnlineSubsystem::SaveConfigToDisk() const
 	FConfigFile Cfg;
 	Cfg.SetString(OnlineConfigSection, TEXT("ServerApiUrl"), *ServerApiUrl);
 	Cfg.SetString(OnlineConfigSection, TEXT("PersistentPlayerId"), *PersistentPlayerId);
+	if (!ExplicitProfileName.IsEmpty())
+	{
+		Cfg.SetString(OnlineConfigSection, TEXT("ProfileName"), *ExplicitProfileName);
+	}
 	Cfg.Dirty = true;
 	Cfg.Write(IniPath);
 #endif
+}
+
+void UKWOnlineSubsystem::SetLocalPlayerName(const FString& InName, bool bIsExplicitProfile)
+{
+	FString Clean = InName.TrimStartAndEnd();
+	Clean.ReplaceInline(TEXT("_"), TEXT(" "));
+	Clean.ReplaceInline(TEXT("|"), TEXT("-"));
+	Clean.ReplaceInline(TEXT("?"), TEXT(""));
+	Clean.ReplaceInline(TEXT("&"), TEXT(""));
+	Clean.ReplaceInline(TEXT("\n"), TEXT(""));
+	Clean.ReplaceInline(TEXT("\r"), TEXT(""));
+	Clean = Clean.TrimStartAndEnd().Left(20);
+	if (Clean.IsEmpty())
+	{
+		return;
+	}
+	const bool bChanged = (LocalPlayerName != Clean) || (bIsExplicitProfile && ExplicitProfileName != Clean);
+	LocalPlayerName = Clean;
+	if (bIsExplicitProfile)
+	{
+		ExplicitProfileName = Clean;
+	}
+	if (bChanged)
+	{
+		UE_LOG(LogKachiWars, Display, TEXT("KWONLINE: Local player profile synced -> '%s' (explicit=%d)"), *LocalPlayerName, bIsExplicitProfile ? 1 : 0);
+		PushProfileNameToActiveController();
+	}
+}
+
+bool UKWOnlineSubsystem::RefreshProfileNameFromBrowser()
+{
+#if PLATFORM_WASM
+	if (IsEngineExitRequested() || IsRunningDedicatedServer())
+	{
+		return false;
+	}
+	FString BrowserProfile;
+	RunOnBrowserMainThread([&BrowserProfile]()
+	{
+		char Buf[128] = { 0 };
+		const int32 Len = WasmAccount_GetProfileName(double(UPTRINT(Buf)), static_cast<int32>(sizeof(Buf)));
+		if (Len > 0)
+		{
+			const int32 SafeLen = FMath::Clamp(Len, 0, static_cast<int32>(sizeof(Buf)) - 1);
+			Buf[SafeLen] = '\0';
+			const FUTF8ToTCHAR Conv(Buf, SafeLen);
+			BrowserProfile = FString::ConstructFromPtrSize(Conv.Get(), Conv.Length()).TrimStartAndEnd();
+		}
+	});
+	if (!BrowserProfile.IsEmpty() && (ExplicitProfileName != BrowserProfile || LocalPlayerName != BrowserProfile))
+	{
+		SetLocalPlayerName(BrowserProfile, true);
+		return true;
+	}
+#endif
+	return false;
+}
+
+bool UKWOnlineSubsystem::TickWasmProfileSync(float DeltaTime)
+{
+	if (IsEngineExitRequested())
+	{
+		WasmProfileSyncTickerHandle.Reset();
+		return false;
+	}
+	RefreshProfileNameFromBrowser();
+	return true;
+}
+
+void UKWOnlineSubsystem::FetchAuthenticatedProfileIfNeeded()
+{
+#if PLATFORM_WASM
+	if (bProfileFetchAttempted || HasExplicitProfileName() || IsRunningDedicatedServer() || ServerApiUrl.IsEmpty())
+	{
+		return;
+	}
+	bProfileFetchAttempted = true;
+	TWeakObjectPtr<UKWOnlineSubsystem> WeakThis(this);
+	const FString Url = FString::Printf(TEXT("%s/api/profile"), *ServerApiUrl);
+	ProfileRequest = SendJsonHttpRequest(TEXT("GET"), Url, FString(), 5.0f,
+		[WeakThis](bool bSucceeded, int32 Code, const FString& Body)
+		{
+			UKWOnlineSubsystem* Self = WeakThis.Get();
+			if (!Self)
+			{
+				return;
+			}
+			Self->ProfileRequest.Reset();
+			if (!bSucceeded || Code < 200 || Code >= 300 || Body.IsEmpty())
+			{
+				return;
+			}
+			TSharedPtr<FJsonObject> Root;
+			const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Body);
+			if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid())
+			{
+				return;
+			}
+			FString FoundName;
+			const TSharedPtr<FJsonObject>* UserObj = nullptr;
+			if (Root->TryGetObjectField(TEXT("user"), UserObj) && UserObj && UserObj->IsValid())
+			{
+				FoundName = ReadJsonString(*UserObj, TEXT("ign"));
+				if (FoundName.IsEmpty()) { FoundName = ReadJsonString(*UserObj, TEXT("username")); }
+				if (FoundName.IsEmpty()) { FoundName = ReadJsonString(*UserObj, TEXT("displayName")); }
+			}
+			const TSharedPtr<FJsonObject>* PlayerObj = nullptr;
+			if (FoundName.IsEmpty() && Root->TryGetObjectField(TEXT("player"), PlayerObj) && PlayerObj && PlayerObj->IsValid())
+			{
+				FoundName = ReadJsonString(*PlayerObj, TEXT("ign"));
+				if (FoundName.IsEmpty()) { FoundName = ReadJsonString(*PlayerObj, TEXT("username")); }
+			}
+			if (FoundName.IsEmpty()) { FoundName = ReadJsonString(Root, TEXT("ign")); }
+			if (FoundName.IsEmpty()) { FoundName = ReadJsonString(Root, TEXT("username")); }
+			FoundName = FoundName.TrimStartAndEnd();
+			if (!FoundName.IsEmpty() && !Self->HasExplicitProfileName())
+			{
+				Self->SetLocalPlayerName(FoundName, true);
+			}
+		});
+#endif
+}
+
+void UKWOnlineSubsystem::PushProfileNameToActiveController()
+{
+	if (ExplicitProfileName.IsEmpty())
+	{
+		return;
+	}
+	UGameInstance* GI = GetGameInstance();
+	if (!GI)
+	{
+		return;
+	}
+	if (AKWPlayerController* PC = Cast<AKWPlayerController>(GI->GetFirstLocalPlayerController()))
+	{
+		PC->RequestSyncPlayerProfileName(ExplicitProfileName);
+	}
 }
 
 void UKWOnlineSubsystem::CancelPendingMenuRequests()
@@ -1699,6 +1959,7 @@ void UKWOnlineSubsystem::PingServer()
 					Self->bServerWasmReady = bWasm;
 					Self->ServerWsRelayPath = RelayPath;
 					Self->ServerPublicHost = PubHost;
+					Self->FetchAuthenticatedProfileIfNeeded();
 					return;
 				}
 			}
@@ -1903,6 +2164,7 @@ void UKWOnlineSubsystem::JoinMatchmakingQueue(UObject* WorldContext, FName Class
 			MatchmakingTickerStepSeconds);
 	}
 
+	RefreshProfileNameFromBrowser();
 	TSharedRef<FJsonObject> BodyObj = MakeShared<FJsonObject>();
 	BodyObj->SetStringField(TEXT("playerId"), PersistentPlayerId);
 	BodyObj->SetStringField(TEXT("playerName"), LocalPlayerName);
@@ -2382,6 +2644,7 @@ void UKWOnlineSubsystem::HostOnlineMatch(UObject* WorldContext, FName ClassId, i
 		return;
 	}
 
+	RefreshProfileNameFromBrowser();
 	const int32 ClampedTeamSize = FMath::Clamp(TeamSize, 1, 5);
 	const int32 ClampedKillLimit = FMath::Max(1, KillLimit);
 	const FString DefaultRoomName = FString::Printf(TEXT("%s's Arena"), *LocalPlayerName);
@@ -2857,6 +3120,7 @@ bool UKWOnlineSubsystem::JoinOnlineMatch(APlayerController* PC, const FString& E
 	bReturnToOnlineTab = false;
 	bIsConnecting = true;
 
+	RefreshProfileNameFromBrowser();
 	const bool bSpectate = (PreferredTeam == 2);
 	const FString TeamStr = bSpectate ? TEXT("spectator") : (PreferredTeam == 0 ? TEXT("red") : (PreferredTeam == 1 ? TEXT("blue") : TEXT("auto")));
 	const FString SafeName = SanitizeUrlOptionValue(LocalPlayerName);
@@ -2982,6 +3246,7 @@ void UKWOnlineSubsystem::JoinLockedRoom(APlayerController* PC, const FString& Ro
 		CancelMatchmakingQueueInternal(false);
 	}
 
+	RefreshProfileNameFromBrowser();
 	const bool bSpectate = (PreferredTeam == 2);
 	TSharedRef<FJsonObject> BodyObj = MakeShared<FJsonObject>();
 	BodyObj->SetStringField(TEXT("playerId"), PersistentPlayerId);
@@ -3418,10 +3683,7 @@ bool UKWOnlineSubsystem::TryAutoJoinFromWebLobby(APlayerController* PC)
 	}
 	if (!SessionPlayerName.IsEmpty())
 	{
-		LocalPlayerName = SessionPlayerName;
-		LocalPlayerName.ReplaceInline(TEXT("|"), TEXT("-"));
-		LocalPlayerName.ReplaceInline(TEXT("?"), TEXT(""));
-		LocalPlayerName.ReplaceInline(TEXT("&"), TEXT(""));
+		SetLocalPlayerName(SessionPlayerName, true);
 	}
 
 	bLaunchedFromWebLobby = true;

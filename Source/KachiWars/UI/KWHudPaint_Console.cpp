@@ -285,7 +285,22 @@ void AKWHUD::PaintConsole(FKWDraw& D)
 	D.Chamfer(PX + 5.f, PY + 5.f, 34.f, 15.f, 4.f, 0.f, 4.f, 0.f, AttrCol);
 	D.L = BaseL + 2;
 	D.TextV(UKWHeroData::GetAttrShort(Def.Classification), PX + 22.f, PY + 12.5f, Font(TEXT("Black"), 7.f), Ink, EAlign::Center);
-	D.Text(Def.DisplayName.ToString().ToUpper(), PX + PS * 0.5f, PY + PS + 6.f, Font(TEXT("Black"), 9.5f), White, EAlign::Center);
+	{
+		FString PortTitle = H->GetDisplayName().ToString().ToUpper();
+		const float MaxPortTitleW = PS + 14.f;
+		float TitleSz = 9.5f;
+		FSlateFontInfo TitleF = Font(TEXT("Black"), TitleSz);
+		while (TitleSz > 6.2f && D.Measure(PortTitle, TitleF).X > MaxPortTitleW)
+		{
+			TitleSz = FMath::Max(6.2f, TitleSz - 0.8f);
+			TitleF = Font(TEXT("Black"), TitleSz);
+		}
+		while (PortTitle.Len() > 6 && D.Measure(PortTitle, TitleF).X > MaxPortTitleW)
+		{
+			PortTitle = PortTitle.Left(PortTitle.Len() - 3) + TEXT("..");
+		}
+		D.Text(PortTitle, PX + PS * 0.5f, PY + PS + 6.f, TitleF, White, EAlign::Center);
+	}
 	D.Text(FString::Printf(TEXT("%s  \u00B7  %s"), *Def.Role.ToString(), *UKWHeroData::GetAttrShort(Def.Classification)), PX + PS * 0.5f, PY + PS + 22.f, Font(TEXT("Medium"), 7.5f), AttrCol, EAlign::Center);
 
 	// header stats (hero's primary classification attribute is starred & highlighted)
@@ -1135,7 +1150,22 @@ void AKWHUD::PaintHeroCard(FKWDraw& D)
 		D.Bar(BX, Y + 44.f, BW, 4.f, H->GetMaxMana() > 0.f ? H->GetMana() / H->GetMaxMana() : 0.f, Hex(TEXT("1565C0")), Hex(TEXT("38BDF8")), Hex(TEXT("061420")));
 		D.L = BaseL + 2;
 		D.TextV(FKWUserSettingsData::KeyShortLabel(GetSettingsData().CenterHeroKey), X + 17.f, Y + 14.f, Font(TEXT("Black"), 6.5f), Ink, EAlign::Center);
-		D.Text(FString::Printf(TEXT("%s"), *H->GetDisplayName().ToString()), BX, Y + 8.f, Font(TEXT("Black"), 9.f), White);
+		{
+			FString CardName = H->GetDisplayName().ToString();
+			const float MaxCardNameW = FMath::Max(80.f, BW - 42.f);
+			float NameSz = 9.f;
+			FSlateFontInfo NameF = Font(TEXT("Black"), NameSz);
+			while (NameSz > 6.6f && D.Measure(CardName, NameF).X > MaxCardNameW)
+			{
+				NameSz = FMath::Max(6.6f, NameSz - 0.6f);
+				NameF = Font(TEXT("Black"), NameSz);
+			}
+			while (CardName.Len() > 6 && D.Measure(CardName, NameF).X > MaxCardNameW)
+			{
+				CardName = CardName.Left(CardName.Len() - 3) + TEXT("..");
+			}
+			D.Text(CardName, BX, Y + 8.f, NameF, White);
+		}
 		D.Text(FString::Printf(TEXT("LV %d"), H->GetHeroLevel()), X + W - 10.f, Y + 9.f, Font(TEXT("Bold"), 7.5f), Gold, EAlign::Right);
 		D.Text(FString::Printf(TEXT("%d / %d / %d"), H->Kills, H->Deaths, H->Assists), BX, Y + 21.f, Font(TEXT("Bold"), 7.5f), Hex(TEXT("9AD7FF")));
 		// buffs
@@ -1189,7 +1219,22 @@ void AKWHUD::PaintHeroCard(FKWDraw& D)
 			D.Bar(BX, TY + 41.f, BW, 4.f, Sel->GetMana() / Sel->GetMaxMana(), Hex(TEXT("1565C0")), Hex(TEXT("38BDF8")), Hex(TEXT("061420")));
 		}
 		D.L = BaseL + 2;
-		D.Text(Sel->GetDisplayName().ToString(), BX, TY + 9.f, Font(TEXT("Black"), 9.f), bFriend ? White : Hex(TEXT("FFC9CB")));
+		{
+			FString TargetName = Sel->GetDisplayName().ToString();
+			const float MaxTargetNameW = FMath::Max(80.f, BW - 42.f);
+			float NameSz = 9.f;
+			FSlateFontInfo NameF = Font(TEXT("Black"), NameSz);
+			while (NameSz > 6.6f && D.Measure(TargetName, NameF).X > MaxTargetNameW)
+			{
+				NameSz = FMath::Max(6.6f, NameSz - 0.6f);
+				NameF = Font(TEXT("Black"), NameSz);
+			}
+			while (TargetName.Len() > 6 && D.Measure(TargetName, NameF).X > MaxTargetNameW)
+			{
+				TargetName = TargetName.Left(TargetName.Len() - 3) + TEXT("..");
+			}
+			D.Text(TargetName, BX, TY + 9.f, NameF, bFriend ? White : Hex(TEXT("FFC9CB")));
+		}
 		D.Text(FString::Printf(TEXT("LV %d"), Sel->GetUnitLevel()), X + W - 10.f, TY + 10.f, Font(TEXT("Bold"), 7.5f), Gold, EAlign::Right);
 		if (const UKWAttributeSet* A = Sel->GetAttributes())
 		{

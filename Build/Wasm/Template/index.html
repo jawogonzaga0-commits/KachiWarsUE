@@ -463,6 +463,35 @@ for (const level of ['log', 'warn', 'error']) {
     }
   }
 
+  const hasExtraName = extra.some((a) => /(?:^|[\s"])[-/]kwname=/i.test(String(a)));
+  if (!hasExtraName) {
+    let profileName = '';
+    try {
+      const ignEl = document.querySelector('#kw-acct b');
+      if (ignEl && ignEl.textContent) profileName = ignEl.textContent.trim();
+    } catch (e) {}
+    if (!profileName) {
+      for (const k of ['kw_auth_user', 'kw_lobby_user', 'kw_user', 'pcworth_user', 'pcworth_profile']) {
+        try {
+          const raw = localStorage.getItem(k);
+          if (!raw) continue;
+          const t = raw.trim();
+          if (t.charAt(0) === '{') {
+            const obj = JSON.parse(t);
+            const u = obj && (obj.ign || obj.username || obj.displayName || obj.name || obj.playerName);
+            if (typeof u === 'string' && u.trim()) { profileName = u.trim(); break; }
+          } else if (t) { profileName = t; break; }
+        } catch (e) {}
+      }
+    }
+    if (!profileName) {
+      profileName = (query.get('ign') || query.get('name') || query.get('playerName') || '').trim();
+    }
+    const sFallbackName = safeArg(profileName);
+    if (sFallbackName && !/^(?:wasm|unknown|localhost|player|commander|guest|web_|kachi_)/i.test(sFallbackName)) {
+      extra.push('-KWName=' + sFallbackName.slice(0, 20));
+    }
+  }
   const hasExtraRelay = extra.some((a) => /(?:^|[\s"])[-/]webrelay=/i.test(String(a)));
   if (!hasQueryRelay && !hasPageRelay && !hasExtraRelay) {
     extra.push('-WebRelay=' + relayArg);

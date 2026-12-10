@@ -167,6 +167,7 @@ void AKWHeroCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AKWHeroCharacter, RepClassId);
+	DOREPLIFETIME(AKWHeroCharacter, PlayerProfileName);
 	DOREPLIFETIME(AKWHeroCharacter, bPlayerHero);
 	DOREPLIFETIME(AKWHeroCharacter, bBot);
 	DOREPLIFETIME(AKWHeroCharacter, Level);
@@ -225,6 +226,72 @@ double AKWHeroCharacter::GetSyncedTime() const
 		return GS->GetServerWorldTimeSeconds();
 	}
 	return W->GetTimeSeconds();
+}
+
+FString AKWHeroCharacter::BuildCharacterDisplayName(const FString& InProfileName, const FText& ClassDisplayName)
+{
+	FString HeroName = ClassDisplayName.ToString().TrimStartAndEnd();
+	if (HeroName.IsEmpty())
+	{
+		HeroName = TEXT("Kachi");
+	}
+	FString Profile = InProfileName.TrimStartAndEnd();
+	Profile.ReplaceInline(TEXT("_"), TEXT(" "));
+	Profile.ReplaceInline(TEXT("|"), TEXT(" "));
+	Profile.ReplaceInline(TEXT("?"), TEXT(""));
+	Profile.ReplaceInline(TEXT("&"), TEXT(""));
+	Profile.ReplaceInline(TEXT("\r"), TEXT(""));
+	Profile.ReplaceInline(TEXT("\n"), TEXT(""));
+	Profile = Profile.TrimStartAndEnd().Left(20);
+	if (Profile.IsEmpty())
+	{
+		return HeroName;
+	}
+	// Avoid redundant "KachiBlaze (Kachi Blaze)" when profile already equals the Kachi class name.
+	FString ProfileCompact = Profile;
+	ProfileCompact.ReplaceInline(TEXT(" "), TEXT(""));
+	FString HeroCompact = HeroName;
+	HeroCompact.ReplaceInline(TEXT(" "), TEXT(""));
+	if (ProfileCompact.Equals(HeroCompact, ESearchCase::IgnoreCase))
+	{
+		return HeroName;
+	}
+	return FString::Printf(TEXT("%s (%s)"), *Profile, *HeroName);
+}
+
+void AKWHeroCharacter::RefreshHeroDisplayName()
+{
+	const FText BaseClassName = !ClassDef.DisplayName.IsEmpty()
+		? ClassDef.DisplayName
+		: (!RepClassId.IsNone() ? UKWHeroData::GetClassDef(RepClassId).DisplayName : DisplayName);
+	DisplayName = FText::FromString(BuildCharacterDisplayName(PlayerProfileName, BaseClassName));
+}
+
+void AKWHeroCharacter::SetPlayerProfileName(const FString& InProfileName)
+{
+	FString Clean = InProfileName.TrimStartAndEnd();
+	Clean.ReplaceInline(TEXT("_"), TEXT(" "));
+	Clean.ReplaceInline(TEXT("|"), TEXT(" "));
+	Clean.ReplaceInline(TEXT("?"), TEXT(""));
+	Clean.ReplaceInline(TEXT("&"), TEXT(""));
+	Clean.ReplaceInline(TEXT("\r"), TEXT(""));
+	Clean.ReplaceInline(TEXT("\n"), TEXT(""));
+	Clean = Clean.TrimStartAndEnd().Left(20);
+	if (PlayerProfileName == Clean && !DisplayName.IsEmpty())
+	{
+		return;
+	}
+	PlayerProfileName = Clean;
+	RefreshHeroDisplayName();
+	if (HasAuthority())
+	{
+		ForceNetUpdate();
+	}
+}
+
+void AKWHeroCharacter::OnRep_PlayerProfileName()
+{
+	RefreshHeroDisplayName();
 }
 
 void AKWHeroCharacter::SetPlayerControlledState(bool bInPlayerHero)
@@ -352,7 +419,7 @@ void AKWHeroCharacter::ApplyClientClassVisuals()
 	AppliedClientClassId = RepClassId;
 	ClassDef = UKWHeroData::GetClassDef(RepClassId);
 	Skills = UKWHeroData::GetClassSkills(ClassDef.Id);
-	DisplayName = ClassDef.DisplayName;
+	RefreshHeroDisplayName();
 
 	const float HeightCm = KW_M(ClassDef.Height);
 	const float Half = HeightCm * 0.5f;
@@ -373,7 +440,11 @@ void AKWHeroCharacter::InitHero(FName ClassId, uint8 InTeam, bool bInPlayerHero)
 	Skills = UKWHeroData::GetClassSkills(ClassDef.Id);
 	bPlayerHero = bInPlayerHero;
 	bBot = !bInPlayerHero;
-	DisplayName = ClassDef.DisplayName;
+	if (!bInPlayerHero)
+	{
+		PlayerProfileName.Reset();
+	}
+	RefreshHeroDisplayName();
 	TeamId = InTeam;
 
 	const float HeightCm = KW_M(ClassDef.Height);
@@ -416,7 +487,7 @@ void AKWHeroCharacter::SwapPreviewClass(FName ClassId)
 	ClassDef = UKWHeroData::GetClassDef(ClassId);
 	RepClassId = ClassDef.Id;
 	Skills = UKWHeroData::GetClassSkills(ClassDef.Id);
-	DisplayName = ClassDef.DisplayName;
+	RefreshHeroDisplayName();
 
 	const float HeightCm = KW_M(ClassDef.Height);
 	const float Half = HeightCm * 0.5f;

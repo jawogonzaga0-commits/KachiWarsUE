@@ -392,7 +392,22 @@ void AKWHUD::PaintScoreboard(FKWDraw& D)
 			D.Chamfer(NameX, Yc + 26.f, 28.f, 14.f, 3.f, 1.f, 3.f, 1.f, WithA(HAttrCol, 0.26f));
 			D.ChamferStroke(NameX, Yc + 26.f, 28.f, 14.f, 3.f, 1.f, 3.f, 1.f, HAttrCol, 1.f);
 			D.L = BaseL + 2;
-			D.Text(H->GetDisplayName().ToString(), NameX, Yc + 6.f, Font(TEXT("Black"), 10.f), bMe ? (bSpec ? Cyan : Gold) : White);
+			{
+				FString BoardName = H->GetDisplayName().ToString();
+				const float MaxBoardNameW = FMath::Max(110.f, ColLv - NameX - 10.f);
+				float NameSz = 10.f;
+				FSlateFontInfo NameF = Font(TEXT("Black"), NameSz);
+				while (NameSz > 7.2f && D.Measure(BoardName, NameF).X > MaxBoardNameW)
+				{
+					NameSz = FMath::Max(7.2f, NameSz - 0.7f);
+					NameF = Font(TEXT("Black"), NameSz);
+				}
+				while (BoardName.Len() > 8 && D.Measure(BoardName, NameF).X > MaxBoardNameW)
+				{
+					BoardName = BoardName.Left(BoardName.Len() - 3) + TEXT("..");
+				}
+				D.Text(BoardName, NameX, Yc + 6.f, NameF, bMe ? (bSpec ? Cyan : Gold) : White);
+			}
 			D.TextV(UKWHeroData::GetAttrShort(HDef.Classification), NameX + 14.f, Yc + 33.f, Font(TEXT("Black"), 6.2f), HAttrCol, EAlign::Center);
 			const FString RoleTag = FString::Printf(TEXT("%s%s"),
 				*HDef.Role.ToString(),
@@ -1308,7 +1323,18 @@ void AKWHUD::PaintEndScreen(FKWDraw& D)
 	D.Chamfer(CardX + CardW * 0.5f - 46.f, CardY + 14.f, 92.f, 24.f, 8.f, 8.f, 0.f, 0.f, Gold);
 	D.L = BaseL + 4;
 	D.TextV(TEXT("MATCH MVP"), CardX + CardW * 0.5f, CardY + 26.f, Font(TEXT("Black"), 9.f), Ink, EAlign::Center);
-	D.Text(Mvp->GetDisplayName().ToString().ToUpper(), CardX + CardW * 0.5f, CardY + 210.f, Font(TEXT("Black"), 17.f), White, EAlign::Center);
+	{
+		FString MvpName = Mvp->GetDisplayName().ToString().ToUpper();
+		const float MaxMvpW = CardW - 28.f;
+		float MvpSz = 17.f;
+		FSlateFontInfo MvpF = Font(TEXT("Black"), MvpSz);
+		while (MvpSz > 10.5f && D.Measure(MvpName, MvpF).X > MaxMvpW)
+		{
+			MvpSz = FMath::Max(10.5f, MvpSz - 1.2f);
+			MvpF = Font(TEXT("Black"), MvpSz);
+		}
+		D.Text(MvpName, CardX + CardW * 0.5f, CardY + 210.f, MvpF, White, EAlign::Center);
+	}
 	D.Text(FString::Printf(TEXT("%s TEAM   \u00B7   LV %d"), Mvp->GetTeam() == KWTeam::Red ? TEXT("RED") : TEXT("BLUE"), Mvp->GetHeroLevel()), CardX + CardW * 0.5f, CardY + 238.f, Font(TEXT("Bold"), 8.5f), Mvp->GetTeam() == KWTeam::Red ? Hex(TEXT("FF8A8D")) : Hex(TEXT("8FD0FF")), EAlign::Center);
 	D.Text(FString::Printf(TEXT("%d / %d / %d   \u00B7   MVP %.1f"), Mvp->Kills, Mvp->Deaths, Mvp->Assists, MvpScore(Mvp, WinT)), CardX + CardW * 0.5f, CardY + 260.f, Font(TEXT("Bold"), 10.f), Gold, EAlign::Center);
 
@@ -1328,7 +1354,22 @@ void AKWHUD::PaintEndScreen(FKWDraw& D)
 		DrawPortrait(D, Awards[I].H, AX + 8.f, AY + 8.f, 48.f, 6.f, false);
 		D.L = BaseL + 4;
 		D.Text(Awards[I].Label, AX + 66.f, AY + 9.f, Font(TEXT("Black"), 7.5f), Gold);
-		D.Text(Awards[I].H->GetDisplayName().ToString(), AX + 66.f, AY + 24.f, Font(TEXT("Bold"), 9.f), White);
+		{
+			FString AwardName = Awards[I].H->GetDisplayName().ToString();
+			const float MaxAwardW = 148.f;
+			float AwSz = 9.f;
+			FSlateFontInfo AwF = Font(TEXT("Bold"), AwSz);
+			while (AwSz > 6.6f && D.Measure(AwardName, AwF).X > MaxAwardW)
+			{
+				AwSz = FMath::Max(6.6f, AwSz - 0.6f);
+				AwF = Font(TEXT("Bold"), AwSz);
+			}
+			while (AwardName.Len() > 7 && D.Measure(AwardName, AwF).X > MaxAwardW)
+			{
+				AwardName = AwardName.Left(AwardName.Len() - 3) + TEXT("..");
+			}
+			D.Text(AwardName, AX + 66.f, AY + 24.f, AwF, White);
+		}
 		D.Text(Awards[I].V, AX + 66.f, AY + 41.f, Font(TEXT("Black"), 10.f), Hex(TEXT("9AD7FF")));
 	}
 	float Ry = CardY + 96.f;
@@ -1351,7 +1392,22 @@ void AKWHUD::PaintEndScreen(FKWDraw& D)
 		D.L = BaseL + 4;
 		const float Mid = Ry + (RH - 3.f) * 0.5f;
 		D.TextV(FString::Printf(TEXT("%d"), I + 1), TX + 62.f, Mid, Font(TEXT("Black"), 8.f), Hex(TEXT("5C768A")), EAlign::Right);
-		D.TextV(H->GetDisplayName().ToString(), C1, Mid, RF, H == GetViewHero() ? Gold : White);
+		{
+			FString RowName = H->GetDisplayName().ToString();
+			const float MaxRowW = FMath::Max(120.f, C2 - C1 - 12.f);
+			float RowSz = 9.f;
+			FSlateFontInfo RowF = RF;
+			while (RowSz > 6.8f && D.Measure(RowName, RowF).X > MaxRowW)
+			{
+				RowSz = FMath::Max(6.8f, RowSz - 0.6f);
+				RowF = Font(TEXT("Bold"), RowSz);
+			}
+			while (RowName.Len() > 8 && D.Measure(RowName, RowF).X > MaxRowW)
+			{
+				RowName = RowName.Left(RowName.Len() - 3) + TEXT("..");
+			}
+			D.TextV(RowName, C1, Mid, RowF, H == GetViewHero() ? Gold : White);
+		}
 		D.TextV(FString::Printf(TEXT("%d / %d / %d"), H->Kills, H->Deaths, H->Assists), C2, Mid, RF, Light);
 		D.TextV(FString::FromInt(H->GetHeroLevel()), C3, Mid, RF, Gold);
 		D.TextV(FormatNum(H->HeroDamageDealt), C4, Mid, RF, Light);

@@ -914,6 +914,7 @@ void AKWGameMode::AssignHumanPlayerToMatch(AKWPlayerController* PC)
 	{
 		if (Heroes.Contains(Existing))
 		{
+			ApplyPlayerProfileToHero(PC, Existing);
 			PC->SetControlledHero(Existing, PC->IsLocalController() && bAutoPlay);
 			return;
 		}
@@ -988,6 +989,7 @@ void AKWGameMode::AssignHumanPlayerToMatch(AKWPlayerController* PC)
 			if (SavedHero && Heroes.Contains(SavedHero) && !Claimed.Contains(SavedHero))
 			{
 				SavedHero->SetPlayerControlledState(true);
+				ApplyPlayerProfileToHero(PC, SavedHero);
 				if (AKWHeroAIController* Brain = SavedHero->GetHeroController())
 				{
 					Brain->SetBrainEnabled(false);
@@ -1009,6 +1011,7 @@ void AKWGameMode::AssignHumanPlayerToMatch(AKWPlayerController* PC)
 	if (PC->IsLocalController() && PlayerHero && !Claimed.Contains(PlayerHero))
 	{
 		PlayerHero->SetPlayerControlledState(true);
+		ApplyPlayerProfileToHero(PC, PlayerHero);
 		if (AKWHeroAIController* Brain = PlayerHero->GetHeroController())
 		{
 			Brain->SetBrainEnabled(bAutoPlay);
@@ -1089,6 +1092,7 @@ void AKWGameMode::AssignHumanPlayerToMatch(AKWPlayerController* PC)
 		Picked->SetMana(Picked->GetMaxMana());
 	}
 	Picked->SetPlayerControlledState(true);
+	ApplyPlayerProfileToHero(PC, Picked);
 	if (AKWHeroAIController* Brain = Picked->GetHeroController())
 	{
 		Brain->SetBrainEnabled(false);
@@ -1331,6 +1335,13 @@ void AKWGameMode::EnterMainMenu()
 	if (MenuPreviewHero)
 	{
 		MenuPreviewHero->InitHero(SelectedPlayerClass, KWTeam::Red, true);
+		if (const UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this))
+		{
+			if (Online->HasExplicitProfileName())
+			{
+				MenuPreviewHero->SetPlayerProfileName(Online->GetExplicitProfileName());
+			}
+		}
 		if (AKWHeroAIController* C = MenuPreviewHero->GetHeroController())
 		{
 			C->SetBrainEnabled(false);
@@ -1391,6 +1402,109 @@ FString AKWGameMode::GetReconnectKey(const AKWPlayerController* PC) const
 		return Id;
 	}
 	return PC->PreferredPlayerName.TrimStartAndEnd();
+}
+
+FString AKWGameMode::ResolvePlayerProfileName(const AKWPlayerController* PC) const
+{
+	if (!PC)
+	{
+		return FString();
+	}
+	FString Name = PC->PreferredPlayerName.TrimStartAndEnd();
+	if (Name.IsEmpty())
+	{
+		if (const AKWGameState* GS = GetGameState<AKWGameState>())
+		{
+			if (const FKWLobbyPlayer* LP = GS->FindLobbyPlayer(PC->LobbyPlayerId))
+			{
+				Name = LP->PlayerName.TrimStartAndEnd();
+			}
+		}
+	}
+	if (Name.IsEmpty() && PC->IsLocalController())
+	{
+		if (const UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this))
+		{
+			if (Online->HasExplicitProfileName())
+			{
+				Name = Online->GetExplicitProfileName();
+			}
+			else if (bLanOption || bOnlineOption)
+			{
+				Name = Online->GetLocalPlayerName();
+			}
+		}
+	}
+	Name.ReplaceInline(TEXT("_"), TEXT(" "));
+	Name.ReplaceInline(TEXT("|"), TEXT(" "));
+	Name.ReplaceInline(TEXT("?"), TEXT(""));
+	Name.ReplaceInline(TEXT("&"), TEXT(""));
+	Name.ReplaceInline(TEXT("\r"), TEXT(""));
+	Name.ReplaceInline(TEXT("\n"), TEXT(""));
+	Name = Name.TrimStartAndEnd().Left(20);
+	// Don't prepend generic anonymous guest fallback IDs (Web_XXXX / Kachi_XXXX) unless in multiplayer where humans need distinguishing.
+	if (!bLanOption && !bOnlineOption && !IsAuthoritativeDedicatedMode())
+	{
+		if (Name.StartsWith(TEXT("Web_"), ESearchCase::IgnoreCase) || Name.StartsWith(TEXT("Kachi_"), ESearchCase::IgnoreCase))
+		{
+			return FString();
+		}
+	}
+	return Name;
+}
+
+void AKWGameMode::ApplyPlayerProfileToHero(AKWPlayerController* PC, AKWHeroCharacter* Hero)
+{
+	if (!PC || !Hero)
+	{
+		return;
+	}
+	const FString ProfileName = ResolvePlayerProfileName(PC);
+	if (!ProfileName.IsEmpty())
+	{
+		Hero->SetPlayerProfileName(ProfileName);
+	}
+}
+
+void AKWGameMode::HandlePlayerProfileNameUpdate(AKWPlayerController* PC, const FString& RawProfileName)
+{
+	if (!PC)
+	{
+		return;
+	}
+	FString Clean = RawProfileName.TrimStartAndEnd();
+	Clean.ReplaceInline(TEXT("_"), TEXT(" "));
+	Clean.ReplaceInline(TEXT("|"), TEXT(" "));
+	Clean.ReplaceInline(TEXT("?"), TEXT(""));
+	Clean.ReplaceInline(TEXT("&"), TEXT(""));
+	Clean.ReplaceInline(TEXT("\r"), TEXT(""));
+	Clean.ReplaceInline(TEXT("\n"), TEXT(""));
+	Clean = Clean.TrimStartAndEnd().Left(20);
+	if (Clean.IsEmpty())
+	{
+		return;
+	}
+	PC->PreferredPlayerName = Clean;
+	if (AKWGameState* GS = GetGameState<AKWGameState>())
+	{
+		for (FKWLobbyPlayer& LP : GS->LobbyPlayers)
+		{
+			if (LP.PlayerId == PC->LobbyPlayerId)
+			{
+				LP.PlayerName = Clean;
+				GS->ForceNetUpdate();
+				break;
+			}
+		}
+	}
+	if (AKWHeroCharacter* H = PC->GetHero())
+	{
+		H->SetPlayerProfileName(Clean);
+	}
+	if (PC->IsLocalController() && MenuPreviewHero)
+	{
+		MenuPreviewHero->SetPlayerProfileName(Clean);
+	}
 }
 
 FString AKWGameMode::GetOnlinePhaseString() const
@@ -1797,7 +1911,9 @@ FString AKWGameMode::BuildMatchResultSummaryJson(uint8 WinningTeam, const FStrin
 		else if (const FString* ReconnectId = DisconnectedHeroToId.Find(Hero); ReconnectId && !ReconnectId->IsEmpty())
 		{
 			PlayerIdStr = *ReconnectId;
-			PlayerNameStr = Hero->GetDisplayName().ToString();
+			PlayerNameStr = !Hero->GetPlayerProfileName().IsEmpty()
+				? Hero->GetPlayerProfileName()
+				: Hero->GetDisplayName().ToString();
 			bIsBotEntry = false;
 		}
 		else
@@ -2046,9 +2162,16 @@ void AKWGameMode::RegisterLobbyPlayer(AKWPlayerController* PC)
 	{
 		if (PC->IsLocalController())
 		{
-			if (const UKWLanSubsystem* Lan = UKWLanSubsystem::Get(this))
+			if (const UKWOnlineSubsystem* Online = UKWOnlineSubsystem::Get(this))
 			{
-				Name = Lan->GetLocalPlayerName();
+				Name = Online->GetLocalPlayerName();
+			}
+			if (Name.IsEmpty())
+			{
+				if (const UKWLanSubsystem* Lan = UKWLanSubsystem::Get(this))
+				{
+					Name = Lan->GetLocalPlayerName();
+				}
 			}
 		}
 		if (Name.IsEmpty())
@@ -4397,6 +4520,7 @@ void AKWGameMode::SpawnHeroes()
 				}
 				if (AKWHeroCharacter** Assigned = AssignedMap.Find(PC); Assigned && *Assigned)
 				{
+					ApplyPlayerProfileToHero(PC, *Assigned);
 					PC->SetControlledHero(*Assigned, false);
 				}
 				else

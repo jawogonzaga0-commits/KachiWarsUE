@@ -1657,7 +1657,9 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 						Lan->StartHostBeacon(MenuTeamSize, MenuKillLimit, MenuSelectedClass, TEXT("LOBBY"));
 						UGameplayStatics::SetGamePaused(this, false);
 						const FString TeamStr = PrefTeam == 0 ? TEXT("red") : (PrefTeam == 1 ? TEXT("blue") : TEXT("auto"));
-						FString SafeName = Lan->GetLocalPlayerName();
+						FString SafeName = (Online && !Online->GetLocalPlayerName().IsEmpty())
+							? Online->GetLocalPlayerName()
+							: Lan->GetLocalPlayerName();
 						SafeName.ReplaceInline(TEXT("?"), TEXT(""));
 						SafeName.ReplaceInline(TEXT(" "), TEXT("_"));
 						const FName TargetMap = KWMapPathForIndex(MenuMapIndex);

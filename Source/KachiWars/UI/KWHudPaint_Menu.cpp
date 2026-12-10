@@ -1690,7 +1690,26 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 	D.TextV(FString::Printf(TEXT("%s   \u00B7   %s"),
 		*Sel.Role.ToString().ToUpper(), bRanged ? TEXT("RANGED") : TEXT("MELEE")),
 		InfoX + AttrPillW + 10.f, DY + 23.f, Font(TEXT("Bold"), 7.8f), Cyan);
-	D.Text(Sel.DisplayName.ToString().ToUpper(), InfoX, DY + 35.f, Font(TEXT("Black"), 17.5f), White);
+	{
+		FString ProfilePrefix;
+		if (const UKWOnlineSubsystem* OnlineSub = UKWOnlineSubsystem::Get(this))
+		{
+			if (OnlineSub->HasExplicitProfileName())
+			{
+				ProfilePrefix = OnlineSub->GetExplicitProfileName();
+			}
+		}
+		const FString ShowcaseTitle = AKWHeroCharacter::BuildCharacterDisplayName(ProfilePrefix, Sel.DisplayName).ToUpper();
+		const float MaxShowcaseW = 340.f;
+		float ShowcaseSz = 17.5f;
+		FSlateFontInfo ShowcaseTitleF = Font(TEXT("Black"), ShowcaseSz);
+		while (ShowcaseSz > 10.5f && D.Measure(ShowcaseTitle, ShowcaseTitleF).X > MaxShowcaseW)
+		{
+			ShowcaseSz = FMath::Max(10.5f, ShowcaseSz - 1.2f);
+			ShowcaseTitleF = Font(TEXT("Black"), ShowcaseSz);
+		}
+		D.Text(ShowcaseTitle, InfoX, DY + 35.f, ShowcaseTitleF, White);
+	}
 
 	// Weapon & Armor readout
 	D.L = BaseL + 1;

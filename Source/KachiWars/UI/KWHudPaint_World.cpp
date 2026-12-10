@@ -985,7 +985,7 @@ void AKWHUD::PaintWorld(FKWDraw& D)
 			// text (layer above)
 			++D.L;
 			D.TextV(FString::FromInt(H->GetHeroLevel()), X - 13.5f, Y + (Hh + Mh + 3.f) * 0.5f, LvlFont, White, EAlign::Center);
-			D.Text(H->GetDisplayName().ToString(), X - 24.f, Y - 19.f, NameFont, bMe ? (bSpec ? Cyan : Gold) : (bSpec ? (U->GetTeam() == KWTeam::Red ? Hex(TEXT("FFC9CB")) : Hex(TEXT("BAE6FD"))) : (bFriendly ? Light : Hex(TEXT("FFC9CB")))));
+			D.Text(H->GetDisplayName().ToString(), S.X, Y - 19.f, NameFont, bMe ? (bSpec ? Cyan : Gold) : (bSpec ? (U->GetTeam() == KWTeam::Red ? Hex(TEXT("FFC9CB")) : Hex(TEXT("BAE6FD"))) : (bFriendly ? Light : Hex(TEXT("FFC9CB")))), EAlign::Center);
 			// Pokémon UNITE: compact glowing golden-cyan Energy orb badge right beside every hero plate
 			float RightAddonOffset = 0.f;
 			if (bUniteMode)

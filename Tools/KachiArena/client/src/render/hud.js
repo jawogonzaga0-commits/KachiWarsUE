@@ -172,7 +172,13 @@ export class Hud {
       el.style.top = sy + 'px';
       el.style.opacity = crowded && u.owner !== myId ? '0.6' : '1';
       const cd = CREEPS[u.heroId];
-      el.querySelector('.n').textContent = cd ? cd.name + (u.stack ? ` ★${u.stack}` : '') : `${u.title ? '[' + u.title + '] ' : ''}${this.names[u.owner] || ''} ${u.lvl ? 'Lv' + u.lvl : ''}${u.streak ? ` · ${u.streak} STREAK` : ''}`;
+      const hDef = HEROES[u.heroId];
+      const rawOwner = (this.names[u.owner] || '').trim();
+      const heroLabel = hDef?.name || '';
+      const combinedHeroName = rawOwner && heroLabel && rawOwner.replace(/\s+/g, '').toLowerCase() !== heroLabel.replace(/\s+/g, '').toLowerCase() && !/^bot\b/i.test(rawOwner)
+        ? `${rawOwner} (${heroLabel})`
+        : (rawOwner || heroLabel);
+      el.querySelector('.n').textContent = cd ? cd.name + (u.stack ? ` ★${u.stack}` : '') : `${u.title ? '[' + u.title + '] ' : ''}${combinedHeroName} ${u.lvl ? 'Lv' + u.lvl : ''}${u.streak ? ` · ${u.streak} STREAK` : ''}`;
       el.classList.toggle('streak', !!u.streak);
       el.classList.toggle('boss', !!cd && (cd.size === 'boss' || !!cd.evolving || !!cd.areaBoss || !!cd.boss));
       const hp = el.querySelector('.hp i');
@@ -274,7 +280,12 @@ export class Hud {
     const lvl = me.lvl || 1, h = HEROES[me.heroId];
     if (this.lastLvl && lvl > this.lastLvl) for (const el of [this.port, this.xpBar]) { el.classList.remove('lvflash'); void el.offsetWidth; el.classList.add('lvflash'); }
     this.lastLvl = lvl;
-    this.hn.textContent = h?.name || ''; this.lvTxt.textContent = 'LEVEL ' + lvl;
+    const myOwner = (this.names[me.owner] || '').trim();
+    const myHeroName = h?.name || '';
+    this.hn.textContent = myOwner && myHeroName && myOwner.replace(/\s+/g, '').toLowerCase() !== myHeroName.replace(/\s+/g, '').toLowerCase()
+      ? `${myOwner} (${myHeroName})`
+      : (myHeroName || myOwner);
+    this.lvTxt.textContent = 'LEVEL ' + lvl;
     const lo = XP_TABLE[lvl] || 0, hi = XP_TABLE[lvl + 1], max = lvl >= MAX_LEVEL || hi == null;
     const has = typeof me.xp === 'number', f = max ? 1 : has ? Math.max(0, Math.min(1, (me.xp - lo) / (hi - lo))) : 0;
     this.xpBar.querySelector('i').style.width = f * 100 + '%';
