@@ -167,7 +167,7 @@ void AKWMinion::Activate(uint8 InTeam, const FVector& Location, float InLaneY, f
 		AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetMaxHealthAttribute(), WaveHP);
 		ApplyTint(InTeam == KWTeam::Red ? KWColors::Hex(TEXT("FF5A1F")) : KWColors::Hex(TEXT("00E5FF")));
 	}
-	ResetMeshAfterRagdoll();
+	ResetVisualPoseAfterRespawn();
 	SetDeadState(false);
 	SetActorHiddenInGame(false);
 	SetActorEnableCollision(true);
@@ -204,7 +204,7 @@ void AKWMinion::ReturnToPool()
 	if (AController* C = GetController()) { C->StopMovement(); }
 	ClearDirectMove();
 	ClearFacingTarget();
-	ResetMeshAfterRagdoll();
+	ResetVisualPoseAfterRespawn();
 	SetActorHiddenInGame(true);
 	SetActorEnableCollision(false);
 	SetActorTickEnabled(false);

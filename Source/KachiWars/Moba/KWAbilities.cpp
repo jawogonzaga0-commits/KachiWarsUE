@@ -665,12 +665,15 @@ bool UKWAbility_FlashStep::BeginAction(AKWHeroCharacter* Hero)
 		return false;   // never teleport to an unchecked point (inside a wall or onto a hidden blocker top)
 	}
 	Hero->CancelRecall();
+	Hero->CancelScoreChannel(false);
+	Hero->ClearForcedMove();
 	Hero->SkillAnimLockUntil = 0.0;
 	if (AController* C = Hero->GetController()) { C->StopMovement(); }
 	// Old game: Flash Step drops the move order but keeps chasing an attack target.
 	if (AKWHeroAIController* HC = Hero->GetHeroController()) { HC->ClearMoveOrder(); }
 	Hero->FaceLocation(Dest);
 	Hero->TeleportTo(Dest, Hero->GetActorRotation(), false, false);
+	Hero->GroundMovementAfterTeleport();
 	Hero->SetIFrames(0.20f);
 	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(Hero))
 	{

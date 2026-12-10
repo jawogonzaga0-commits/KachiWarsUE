@@ -1247,11 +1247,13 @@ bool AKWHeroCharacter::BlinkTo(const FVector& Target, float MaxDistCm)
 		return false;
 	}
 	CancelRecall();
+	ClearForcedMove();
 	if (AController* C = GetController()) { C->StopMovement(); }
 	// Old game: a blink drops the move order but keeps chasing an attack target.
 	if (AKWHeroAIController* HC = GetHeroController()) { HC->ClearMoveOrder(); }
 	FaceLocation(Dest);
 	TeleportTo(Dest, GetActorRotation(), false, false);
+	GroundMovementAfterTeleport();
 	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 	{
 		const FVector Feet(0, 0, Half);
@@ -1283,10 +1285,13 @@ void AKWHeroCharacter::TeleportViaPad(const FVector& Destination, float Cooldown
 		return;
 	}
 	CancelRecall();
+	CancelScoreChannel(false);
+	ClearForcedMove();
 	const FVector From = GetFeetLocation();
 	if (AKWHeroAIController* HC = GetHeroController()) { HC->IssueStop(); }
 	ClearDirectMove();
 	TeleportTo(Destination + FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 5.f), GetActorRotation(), false, false);
+	GroundMovementAfterTeleport();
 	TeleportReadyTime = GetSyncedTime() + CooldownSeconds;
 	if (AKWFogOfWarManager* Fow = AKWFogOfWarManager::Get(this))
 	{
@@ -1536,8 +1541,10 @@ void AKWHeroCharacter::UpdateBuffs(float Dt)
 		if (RecallRemaining <= 0.f)
 		{
 			CancelRecall();
+			ClearForcedMove();
 			const FVector Dest = GetFountainLocation() + FVector(FMath::FRandRange(-150.f, 150.f), FMath::FRandRange(-150.f, 150.f), GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 10.f);
 			TeleportTo(Dest, GetActorRotation(), false, false);
+			GroundMovementAfterTeleport();
 			if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 			{
 				Events->SpawnVfx(TEXT("NS_Respawn"), Dest, FRotator::ZeroRotator, KWTeam::Color(TeamId), 1.f, KW_M(2.f));
@@ -2182,6 +2189,7 @@ void AKWHeroCharacter::UpdateJumpPadArc(float Dt)
 			Move->StopMovementImmediately();
 		}
 		TeleportTo(JumpPadEndLoc, GetActorRotation(), false, true);
+		GroundMovementAfterTeleport();
 
 		if (AKWFogOfWarManager* Fow = AKWFogOfWarManager::Get(this))
 		{

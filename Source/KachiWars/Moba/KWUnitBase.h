@@ -91,6 +91,10 @@ public:
 	void ClearStun();
 	/** Displace by Delta over Duration with sweep (knockback, pull, dashes). */
 	void StartForcedMove(const FVector& Delta, float Duration, bool bIsDash = false);
+	/** Cancel any active knockback/pull/dash forced move cleanly (e.g. on teleport, blink, or Aegis stasis). */
+	void ClearForcedMove();
+	/** Re-evaluate floor contact and restore MOVE_Walking after teleports/blinks/jump-pad landings. */
+	void GroundMovementAfterTeleport();
 	bool IsInForcedMove() const { return ForcedMoveRemaining > 0.f; }
 
 	/** Fallback steering when no nav path exists (AddMovementInput toward Dest each tick). */

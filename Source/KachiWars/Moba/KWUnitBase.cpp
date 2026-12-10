@@ -189,8 +189,8 @@ void AKWUnitBase::OnRep_Pooled()
 	}
 	if (!bPooled)
 	{
-		ResetMeshAfterRagdoll();
-		SyncMeshBaseOffset();
+		// Recycled minions/neutrals/bosses use bEnableAutoBlendOut=False death montages; clear any lingering pose on clients too.
+		ResetVisualPoseAfterRespawn();
 	}
 	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 	{
@@ -592,6 +592,44 @@ void AKWUnitBase::StartForcedMove(const FVector& Delta, float Duration, bool bIs
 		if (Delta.SizeSquared2D() > 1.f)
 		{
 			FaceLocation(GetActorLocation() + Delta);
+		}
+	}
+}
+
+void AKWUnitBase::ClearForcedMove()
+{
+	if (ForcedMoveRemaining > 0.f || bForcedMoveIsDash)
+	{
+		ForcedMoveRemaining = 0.f;
+		ForcedMoveVelocity = FVector::ZeroVector;
+		if (bForcedMoveIsDash && AbilitySystem)
+		{
+			AbilitySystem->SetLooseGameplayTagCount(KWTags::State_Dashing, 0);
+		}
+		bForcedMoveIsDash = false;
+		if (UCharacterMovementComponent* Move = GetCharacterMovement())
+		{
+			Move->StopMovementImmediately();
+		}
+	}
+}
+
+void AKWUnitBase::GroundMovementAfterTeleport()
+{
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		Move->StopMovementImmediately();
+		if (Move->UpdatedComponent && (Move->MovementMode == MOVE_Walking || Move->MovementMode == MOVE_Falling || Move->MovementMode == MOVE_Flying))
+		{
+			Move->FindFloor(Move->UpdatedComponent->GetComponentLocation(), Move->CurrentFloor, false);
+			if (Move->CurrentFloor.IsWalkableFloor() && Move->CurrentFloor.FloorDist <= 65.f)
+			{
+				Move->SetMovementMode(MOVE_Walking);
+			}
+			else if (Move->MovementMode == MOVE_Flying)
+			{
+				Move->SetMovementMode(MOVE_Walking);
+			}
 		}
 	}
 }

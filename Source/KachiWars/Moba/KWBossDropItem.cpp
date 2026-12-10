@@ -716,6 +716,8 @@ bool AKWBossDropItem::TryTriggerAegisRevive(AKWHeroCharacter* Hero)
 
 	// Enter 3.0s invulnerable golden stasis in-place (survives fatal blow without recording a death!).
 	Hero->CancelRecall();
+	Hero->CancelScoreChannel(false);
+	Hero->ClearForcedMove();
 	Hero->SetHealth(1.f);
 	if (UAbilitySystemComponent* ASC = Hero->GetAbilitySystemComponent())
 	{

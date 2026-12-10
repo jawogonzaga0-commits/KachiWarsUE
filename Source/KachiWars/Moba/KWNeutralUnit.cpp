@@ -1015,7 +1015,7 @@ void AKWNeutralUnit::ReactivateAt(const FVector& Location, const FRotator& Rotat
 	NextLaserTime = GetWorld()->GetTimeSeconds() + FMath::FRandRange(1.0f, 2.5f);
 	AttackLockUntil = 0.0;
 	DiedAt = 0.0;
-	ResetMeshAfterRagdoll();
+	ResetVisualPoseAfterRespawn();
 	SetDeadState(false);
 	SetActorHiddenInGame(false);
 	SetActorEnableCollision(true);
