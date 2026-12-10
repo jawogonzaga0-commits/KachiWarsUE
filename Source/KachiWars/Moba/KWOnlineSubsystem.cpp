@@ -417,7 +417,7 @@ EM_JS(int, WasmAccount_GetProfileName, (double BufPtr, int BufLen), {
 		var Root = (typeof window !== "undefined") ? window : globalThis;
 		var Pick = function(Raw) {
 			if (typeof Raw !== "string") { return ""; }
-			var S = Raw.replace(/[\r\n|?&]/g, " ").trim();
+			var S = Raw.split(String.fromCharCode(13)).join(" ").split(String.fromCharCode(10)).join(" ").replace(/[|?&]/g, " ").trim();
 			if (!S) { return ""; }
 			var Low = S.toLowerCase();
 			if (Low === "wasm" || Low === "unknown" || Low === "localhost" || Low === "player" || Low === "commander" || Low === "guest") {
