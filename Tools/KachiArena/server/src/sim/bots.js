@@ -143,19 +143,39 @@ export function botThink(g, u) {
   const gd = [...g.units.values()].find(o => o.guardian && o.team !== u.team && o.state !== 'dead' && dist(o, u) <= 15);
   const eg = (h) => (h.items || []).filter(i => isEndgame(ITEMS[i?.id ?? i])).length;
   if (gd && eg(u) < 2 && g.allies(u).filter(a => !a.creep && a !== u && dist(a, u) <= 10 && eg(a) >= 1).length < 2) { go(g, u, base); return; }
-  // Fight heroes nearby: focus lowest effective HP.
+  // Fight heroes nearby & assist allies (shared focus-fire for kills, prioritizing active human teammates).
   const heroes = g.enemies(u).filter(e => !e.creep);
-  let t = null, score = Infinity;
+  const mateHeroes = g.allies(u).filter(a => !a.creep && a !== u && a.state !== 'dead');
+  let t = null, tAssist = false, score = Infinity;
   for (const e of heroes) {
-    const d = dist(u, e); if (d > 14) continue;
-    const s = e.hp + e.shield + d * 15; if (s < score) { score = s; t = e; }
+    const d = dist(u, e);
+    let alliesFocusing = 0, helpingHuman = false, urgentPeel = false;
+    for (const a of mateHeroes) {
+      const da = dist(a, e);
+      const targeting = a.attackTarget === e.id;
+      const engaged = da < 9 && (dist(a, base) > BASE_RADIUS + 4 || da < 6);
+      if (targeting || engaged) {
+        alliesFocusing++;
+        if (!a.bot) helpingHuman = true;
+        if (a.hp < a.maxHp * 0.65 && da < 8) urgentPeel = true;
+      }
+    }
+    const maxR = (helpingHuman || urgentPeel) ? 34 : (alliesFocusing > 0 ? 26 : 16);
+    if (d > maxR) continue;
+    const s = (e.hp + e.shield) + d * 14
+      - (helpingHuman ? 450 : 0)
+      - (urgentPeel ? 300 : 0)
+      - Math.min(alliesFocusing, 3) * 220
+      - (e.hp < e.maxHp * 0.32 ? 280 : 0);
+    if (s < score) { score = s; t = e; tAssist = helpingHuman || alliesFocusing > 0; }
   }
   if (t) {
-    const allies = g.allies(u).filter(a => !a.creep && dist(a, u) < 12).length;
-    const foes = heroes.filter(e => dist(e, u) < 12).length;
-    const winning = t.hp < u.hp * 1.3 || allies > foes || t.hp < t.maxHp * 0.3;
+    // Count team strength AT THE FIGHT (including allies already fighting t + converging bots, plus self).
+    const alliesAtFight = 1 + mateHeroes.filter(a => dist(a, t) < 16 || (dist(a, t) < 24 && !a.brain?.home)).length;
+    const foesAtFight = Math.max(1, heroes.filter(e => dist(e, t) < 13).length);
+    const winning = t.hp < u.hp * 1.35 || alliesAtFight >= foesAtFight || t.hp < t.maxHp * 0.35 || (tAssist && alliesAtFight + 1 >= foesAtFight && u.hp > u.maxHp * 0.4);
     if (winning || dist(u, t) < 4) { tryCast(g, u, t); if (dist(u, t) > u.st.attackRange + 5) go(g, u, t); else attack(u, t); return; } // out of auto-attack chase range: close in first
-    b.home = u.hp < u.maxHp * 0.6; b.retreatUntil = g.time + 4; go(g, u, base); return; // retreat lock: no flip-flop at the 14 m fight radius
+    b.home = u.hp < u.maxHp * 0.6; b.retreatUntil = g.time + 4; go(g, u, base); return; // retreat lock: no flip-flop at the fight radius
   }
 
   if (b.retreatUntil > g.time) { go(g, u, base); return; } // finish the retreat before pushing / chasing prey again (was: run out, turn back, every 0.25 s)
@@ -167,14 +187,20 @@ export function botThink(g, u) {
     if (dist(u, lg) > u.st.attackRange + 2) return go(g, u, lg);
     attack(u, lg); tryCast(g, u, lg); return;
   }
-  // Mid/late game: group with allies and push toward enemies.
+  // Mid/late game: group with allies (including active non-base human teammates) and push toward enemies.
   if (g.time > GROUP_TIME && u.lvl >= 4) {
-    // Lead = lowest-numbered BOT ally (never an idle human: bots ran lead <-> prey back and forth around a player standing at base).
-    const num = (x) => +String(x.id).replace(/\D/g, '') || 0;
-    const mates = g.allies(u).filter(a => !a.creep && a !== u && a.bot && a.state !== 'dead');
-    const lead = mates.reduce((m, a) => (!m || num(a) < num(m) ? a : m), null);
-    if (lead && num(lead) < num(u) && dist(u, lead) > (b.regroup ? 6 : 10)) { b.regroup = true; return go(g, u, lead); } // hysteresis 10 -> 6 m
-    b.regroup = false;
+    const activeHuman = mateHeroes.find(a => !a.bot && dist(a, base) > BASE_RADIUS + 10 && dist(a, u) < 48);
+    if (activeHuman) {
+      if (dist(u, activeHuman) > (b.regroup ? 6 : 11)) { b.regroup = true; return go(g, u, activeHuman); }
+      b.regroup = false;
+    } else {
+      // Lead = lowest-numbered BOT ally (never an idle human standing at base).
+      const num = (x) => +String(x.id).replace(/\D/g, '') || 0;
+      const mates = mateHeroes.filter(a => a.bot);
+      const lead = mates.reduce((m, a) => (!m || num(a) < num(m) ? a : m), null);
+      if (lead && num(lead) < num(u) && dist(u, lead) > (b.regroup ? 6 : 10)) { b.regroup = true; return go(g, u, lead); } // hysteresis 10 -> 6 m
+      b.regroup = false;
+    }
     const prey = heroes.reduce((m, e) => (!m || e.hp < m.hp ? e : m), null);
     if (prey) return go(g, u, prey);
   }

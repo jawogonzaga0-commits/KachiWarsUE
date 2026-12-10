@@ -456,6 +456,149 @@ bool AKWHeroAIController::IsInEnemyBase(uint8 MyTeam, const FVector& Location) c
 	return Location.X * KWTeam::MarchSign(MyTeam) > KWEnemyBaseDepthCm && FMath::Abs(Location.Y) < KW_M(15.f);
 }
 
+bool AKWHeroAIController::IsHumanControlledHero(const AKWHeroCharacter* H)
+{
+	if (!H || !H->IsPlayerHero())
+	{
+		return false;
+	}
+	const AKWHeroAIController* C = H->GetHeroController();
+	return !C || !C->IsBrainEnabled();
+}
+
+bool AKWHeroAIController::IsUnderUntankedEnemyTower(uint8 MyTeam, const FVector& Location) const
+{
+	if (!bThreeLaneMode && !bSkybridgeMode)
+	{
+		return false;
+	}
+	const UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
+	if (!Events)
+	{
+		return false;
+	}
+	for (AKWUnitBase* U : Events->GetUnits())
+	{
+		const AKWDefenseTower* Tower = Cast<AKWDefenseTower>(U);
+		if (!Tower || Tower->GetTeam() == MyTeam || !Tower->IsTargetable())
+		{
+			continue;
+		}
+		const float SafeRadius = Tower->AttackRangeCm + 60.f;
+		if (FVector::DistSquared2D(Location, Tower->GetActorLocation()) > SafeRadius * SafeRadius)
+		{
+			continue;
+		}
+		// If the tower is already locked onto an allied minion or allied minions are inside its range, it's tanked.
+		if (AKWUnitBase* TowerTarget = Tower->GetCurrentTarget();
+			TowerTarget && TowerTarget->GetTeam() == MyTeam && TowerTarget->GetKind() == EKWUnitKind::Minion && TowerTarget->IsTargetable())
+		{
+			continue;
+		}
+		bool bAlliedCreepTanking = false;
+		const float CreepR = Tower->AttackRangeCm + 30.f;
+		for (AKWUnitBase* M : Events->GetUnits())
+		{
+			if (M && M->GetTeam() == MyTeam && M->GetKind() == EKWUnitKind::Minion && M->IsTargetable()
+				&& FVector::DistSquared2D(M->GetActorLocation(), Tower->GetActorLocation()) <= CreepR * CreepR)
+			{
+				bAlliedCreepTanking = true;
+				break;
+			}
+		}
+		if (!bAlliedCreepTanking)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+float AKWHeroAIController::ScoreHeroTarget(const AKWHeroCharacter* Me, const AKWHeroCharacter* Enemy, const UKWEventsSubsystem* Events, const AKWHeroCharacter* PriorityAlly) const
+{
+	if (!Me || !Enemy || !Events)
+	{
+		return -BIG_NUMBER;
+	}
+	const float D = Me->DistanceTo2D(Enemy);
+	const float EnemyHp = Enemy->GetHealthPct();
+	// Base kill focus: low-HP enemies + proximity + execute bonus + CC follow-up.
+	float Score = (1.f - EnemyHp) * 40.f + (24.f - D / 100.f) * 1.25f;
+	if (EnemyHp < 0.30f)
+	{
+		Score += 22.f;
+	}
+	if (Enemy->IsStunned())
+	{
+		Score += 22.f;
+	}
+
+	// Shared team focus-fire & ally peel bonuses:
+	// Count allies already targeting/damaging this enemy, and detect if this enemy is attacking you or an injured ally.
+	TArray<AKWHeroCharacter*> EnemyDamagers;
+	Enemy->GetRecentHeroDamagers(4.5f, EnemyDamagers);
+	int32 AlliesFocusing = 0;
+	bool bHumanTargeting = false;
+	bool bAttackingHuman = false;
+	bool bAttackingHurtAlly = false;
+	bool bEngagingPriorityAlly = false;
+
+	const uint8 MyTeam = Me->GetTeam();
+	for (AKWUnitBase* U : Events->GetUnits())
+	{
+		const AKWHeroCharacter* Ally = Cast<AKWHeroCharacter>(U);
+		if (!Ally || Ally == Me || Ally->GetTeam() != MyTeam || !Ally->IsTargetable())
+		{
+			continue;
+		}
+		const bool bHuman = IsHumanControlledHero(Ally);
+		const AKWHeroAIController* AC = Ally->GetHeroController();
+		const bool bAllyOrderOnEnemy = AC && AC->GetOrder() == EKWOrder::Attack && AC->GetOrderTarget() == Enemy;
+		const bool bAllyHitEnemy = EnemyDamagers.Contains(const_cast<AKWHeroCharacter*>(Ally));
+		if (bAllyOrderOnEnemy || bAllyHitEnemy)
+		{
+			++AlliesFocusing;
+			if (bHuman)
+			{
+				bHumanTargeting = true;
+			}
+			if (Ally == PriorityAlly)
+			{
+				bEngagingPriorityAlly = true;
+			}
+		}
+
+		// Did this enemy hero recently damage Ally?
+		if (Ally->GetSecondsSinceHeroDamage() < 3.5f)
+		{
+			TArray<AKWHeroCharacter*> AllyAttackers;
+			Ally->GetRecentHeroDamagers(3.5f, AllyAttackers);
+			if (AllyAttackers.Contains(const_cast<AKWHeroCharacter*>(Enemy)))
+			{
+				if (bHuman)
+				{
+					bAttackingHuman = true;
+				}
+				if (Ally->GetHealthPct() < 0.62f)
+				{
+					bAttackingHurtAlly = true;
+				}
+				if (Ally == PriorityAlly)
+				{
+					bEngagingPriorityAlly = true;
+				}
+			}
+		}
+	}
+
+	if (bHumanTargeting)       { Score += 28.f; }
+	if (bAttackingHuman)       { Score += 26.f; }
+	if (bAttackingHurtAlly)    { Score += 18.f; }
+	if (bEngagingPriorityAlly) { Score += 14.f; }
+	Score += FMath::Min(AlliesFocusing, 3) * 16.f;
+	return Score;
+}
+
 AKWHeroCharacter* AKWHeroAIController::PickHeroTarget(float RadiusCm) const
 {
 	const AKWHeroCharacter* Hero = GetHero();
@@ -487,12 +630,222 @@ AKWHeroCharacter* AKWHeroAIController::PickHeroTarget(float RadiusCm) const
 		{
 			continue;
 		}
-		// spec §4: (1 - targetHP%) x 35 + (22 - dist m) x 1.4 — focuses low targets.
-		const float Score = (1.f - H->GetHealthPct()) * 35.f + (22.f - D / 100.f) * 1.4f;
+		// Avoid diving an untanked enemy Defense Tower unless it is an immediate execute.
+		if (bBrainEnabled && IsUnderUntankedEnemyTower(Hero->GetTeam(), H->GetActorLocation())
+			&& !(H->GetHealthPct() < 0.22f && Hero->GetHealthPct() > 0.50f && D < KW_M(10.f)))
+		{
+			continue;
+		}
+		const float Score = ScoreHeroTarget(Hero, H, Events, nullptr);
 		if (Score > BestScore)
 		{
 			BestScore = Score;
 			Best = H;
+		}
+	}
+	return Best;
+}
+
+AKWHeroCharacter* AKWHeroAIController::FindAllyAssistTarget(float MaxAssistDistCm, AKWHeroCharacter*& OutAssistedAlly, bool& bOutUrgentRescue) const
+{
+	OutAssistedAlly = nullptr;
+	bOutUrgentRescue = false;
+	const AKWHeroCharacter* Me = GetHero();
+	const UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
+	if (!Me || !Events)
+	{
+		return nullptr;
+	}
+	const AKWFogOfWarManager* Fow = AKWFogOfWarManager::Get(this);
+	const uint8 MyTeam = Me->GetTeam();
+	const FVector MyLoc = Me->GetActorLocation();
+	const float MyHp = Me->GetHealthPct();
+
+	auto IsValidEnemyHero = [&](AKWHeroCharacter* Enemy, float MaxDistFromMe) -> bool
+	{
+		if (!Enemy || Enemy->GetTeam() == MyTeam || !Enemy->IsTargetable())
+		{
+			return false;
+		}
+		if (Fow && !Fow->IsUnitVisibleToTeam(Enemy, MyTeam))
+		{
+			return false;
+		}
+		if (IsInEnemyBase(MyTeam, Enemy->GetActorLocation()))
+		{
+			return false;
+		}
+		const float DistFromMe = FVector::Dist2D(MyLoc, Enemy->GetActorLocation());
+		if (DistFromMe > MaxDistFromMe)
+		{
+			return false;
+		}
+		if (IsUnderUntankedEnemyTower(MyTeam, Enemy->GetActorLocation())
+			&& !(Enemy->GetHealthPct() < 0.22f && MyHp > 0.50f && DistFromMe < KW_M(10.f)))
+		{
+			return false;
+		}
+		return true;
+	};
+
+	AKWHeroCharacter* BestEnemy = nullptr;
+	AKWHeroCharacter* BestAlly = nullptr;
+	bool bBestUrgent = false;
+	float BestScore = -BIG_NUMBER;
+
+	for (AKWUnitBase* U : Events->GetUnits())
+	{
+		AKWHeroCharacter* Ally = Cast<AKWHeroCharacter>(U);
+		if (!Ally || Ally == Me || Ally->GetTeam() != MyTeam || !Ally->IsTargetable())
+		{
+			continue;
+		}
+		const bool bHuman = IsHumanControlledHero(Ally);
+		// Give extra assist reach when backing up a human teammate; bots still collapse for each other cleanly.
+		const float AllyAssistLimit = bHuman ? MaxAssistDistCm : FMath::Min(MaxAssistDistCm, KW_M(34.f));
+		if (FVector::Dist2D(MyLoc, Ally->GetActorLocation()) > AllyAssistLimit + KW_M(8.f))
+		{
+			continue;
+		}
+
+		TArray<AKWHeroCharacter*> Candidates;
+		bool bAllyUrgent = false;
+
+		// Signal A: Ally's current active Attack order is an enemy hero.
+		if (const AKWHeroAIController* AC = Ally->GetHeroController())
+		{
+			if (AC->GetOrder() == EKWOrder::Attack)
+			{
+				if (AKWHeroCharacter* T = Cast<AKWHeroCharacter>(AC->GetOrderTarget()))
+				{
+					if (IsValidEnemyHero(T, AllyAssistLimit))
+					{
+						Candidates.AddUnique(T);
+					}
+				}
+			}
+		}
+
+		// Signal B: Enemy hero(es) currently attacking/damaging Ally (peel & rescue!).
+		if (Ally->GetSecondsSinceHeroDamage() < 3.5f)
+		{
+			TArray<AKWHeroCharacter*> Attackers;
+			Ally->GetRecentHeroDamagers(4.0f, Attackers);
+			for (AKWHeroCharacter* Atk : Attackers)
+			{
+				if (IsValidEnemyHero(Atk, AllyAssistLimit))
+				{
+					Candidates.AddUnique(Atk);
+					if (Ally->GetHealthPct() < 0.62f || (bHuman && Ally->GetSecondsSinceHeroDamage() < 2.2f))
+					{
+						bAllyUrgent = true;
+					}
+				}
+			}
+		}
+
+		// Signal C: Visible enemy hero near Ally that Ally recently damaged (catches player Q/W/E/R combos without RMB Attack order!)
+		// or enemy right next to an endangered/fighting human ally outside fountain.
+		const bool bHumanOut = bHuman && !Ally->IsInFountain();
+		for (AKWUnitBase* EU : Events->GetUnits())
+		{
+			AKWHeroCharacter* Enemy = Cast<AKWHeroCharacter>(EU);
+			if (!IsValidEnemyHero(Enemy, AllyAssistLimit))
+			{
+				continue;
+			}
+			const float DToAlly = Ally->DistanceTo2D(Enemy);
+			if (DToAlly > KW_M(18.f))
+			{
+				continue;
+			}
+			TArray<AKWHeroCharacter*> EnemyDamagers;
+			Enemy->GetRecentHeroDamagers(4.5f, EnemyDamagers);
+			if (EnemyDamagers.Contains(Ally))
+			{
+				Candidates.AddUnique(Enemy);
+			}
+			else if (bHumanOut && DToAlly < KW_M(10.5f) && (Enemy->GetHealthPct() < 0.50f || Ally->GetHealthPct() < 0.68f))
+			{
+				Candidates.AddUnique(Enemy);
+				if (Ally->GetHealthPct() < 0.55f)
+				{
+					bAllyUrgent = true;
+				}
+			}
+		}
+
+		for (AKWHeroCharacter* Enemy : Candidates)
+		{
+			float Score = ScoreHeroTarget(Me, Enemy, Events, Ally);
+			if (bHuman)      { Score += 32.f; }
+			if (bAllyUrgent) { Score += 26.f; }
+			if (Score > BestScore)
+			{
+				BestScore = Score;
+				BestEnemy = Enemy;
+				BestAlly = Ally;
+				bBestUrgent = bAllyUrgent;
+			}
+		}
+	}
+
+	OutAssistedAlly = BestAlly;
+	bOutUrgentRescue = bBestUrgent;
+	return BestEnemy;
+}
+
+AKWHeroCharacter* AKWHeroAIController::FindActiveRallyAlly(float MaxDistCm) const
+{
+	const AKWHeroCharacter* Me = GetHero();
+	const UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
+	if (!Me || !Events)
+	{
+		return nullptr;
+	}
+	const uint8 MyTeam = Me->GetTeam();
+	const FVector MyLoc = Me->GetActorLocation();
+	const FVector Fountain = Me->GetFountainLocation();
+	const float Sign = KWTeam::MarchSign(MyTeam);
+
+	AKWHeroCharacter* Best = nullptr;
+	float BestScore = -BIG_NUMBER;
+	for (AKWUnitBase* U : Events->GetUnits())
+	{
+		AKWHeroCharacter* Ally = Cast<AKWHeroCharacter>(U);
+		if (!Ally || Ally == Me || Ally->GetTeam() != MyTeam || !Ally->IsTargetable() || Ally->IsRecalling())
+		{
+			continue;
+		}
+		// Never rally to an ally sitting/idle in own fountain or retreating to heal.
+		if (Ally->IsInFountain() || FVector::Dist2D(Ally->GetActorLocation(), Fountain) < KW_M(14.f))
+		{
+			continue;
+		}
+		if (const AKWHeroAIController* AC = Ally->GetHeroController(); AC && AC->IsBrainEnabled() && AC->bRetreating)
+		{
+			continue;
+		}
+		const float Dist = FVector::Dist2D(MyLoc, Ally->GetActorLocation());
+		if (Dist > MaxDistCm)
+		{
+			continue;
+		}
+		const bool bHuman = IsHumanControlledHero(Ally);
+		const float ForwardProgress = (Ally->GetActorLocation().X * Sign) / 100.f; // meters pushed forward
+		float Score = ForwardProgress * 1.2f - (Dist / 100.f) * 0.9f;
+		if (bHuman)
+		{
+			Score += 45.f;
+		}
+		if (Ally->GetSecondsSinceHeroDamage() < 4.f)
+		{
+			Score += 20.f;
+		}
+		if (Score > BestScore)
+		{
+			BestScore = Score;
+			Best = Ally;
 		}
 	}
 	return Best;
@@ -541,6 +894,50 @@ float AKWHeroAIController::TeamPowerNear(uint8 Team, const FVector& Center, floa
 			{
 				Sum += HeroPower(H);
 				bIncluded |= H == AlwaysInclude;
+			}
+		}
+	}
+	if (AlwaysInclude && !bIncluded)
+	{
+		Sum += HeroPower(AlwaysInclude);
+	}
+	return Sum;
+}
+
+float AKWHeroAIController::TeamPowerConverging(uint8 Team, const FVector& Center, float FightRadius, float ConvergeRadius, const AKWHeroCharacter* AlwaysInclude) const
+{
+	const UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
+	float Sum = 0.f;
+	bool bIncluded = false;
+	if (Events)
+	{
+		const float FightSq = FightRadius * FightRadius;
+		const float ConvSq = ConvergeRadius * ConvergeRadius;
+		for (AKWUnitBase* U : Events->GetUnits())
+		{
+			const AKWHeroCharacter* H = Cast<AKWHeroCharacter>(U);
+			if (!H || H->GetTeam() != Team || !H->IsTargetable())
+			{
+				continue;
+			}
+			if (H == AlwaysInclude)
+			{
+				Sum += HeroPower(H);
+				bIncluded = true;
+				continue;
+			}
+			const float DSq = FVector::DistSquared2D(H->GetActorLocation(), Center);
+			if (DSq <= FightSq)
+			{
+				Sum += HeroPower(H);
+			}
+			else if (DSq <= ConvSq && H->GetHealthPct() >= 0.32f)
+			{
+				const AKWHeroAIController* HC = H->GetHeroController();
+				if (!HC || !HC->IsBrainEnabled() || !HC->bRetreating)
+				{
+					Sum += HeroPower(H) * 0.65f;
+				}
 			}
 		}
 	}
@@ -632,10 +1029,17 @@ bool AKWHeroAIController::IsAllyFightingBoss(const FVector& BossLoc) const
 	return false;
 }
 
-bool AKWHeroAIController::TryUseSkills(AKWUnitBase* Target, bool bHeroTarget)
+bool AKWHeroAIController::TryUseSkills(AKWUnitBase* Target, bool bHeroTarget, bool bTeamFocus)
 {
 	AKWHeroCharacter* Hero = GetHero();
-	if (!Hero || !Target || Hero->IsBusy() || FMath::FRand() > Profile.SkillCastChance)
+	if (!Hero || !Target || Hero->IsBusy())
+	{
+		return false;
+	}
+	// Reliably chain skills & ultimates onto team-focused, stunned, or low-HP hero kill targets.
+	const bool bHighPriorityKill = bHeroTarget && (bTeamFocus || Target->GetHealthPct() < 0.35f || Target->IsStunned());
+	const float CastChance = bHighPriorityKill ? FMath::Max(Profile.SkillCastChance, 0.92f) : Profile.SkillCastChance;
+	if (FMath::FRand() > CastChance)
 	{
 		return false;
 	}
@@ -672,7 +1076,7 @@ bool AKWHeroAIController::TryUseSkills(AKWUnitBase* Target, bool bHeroTarget)
 	return false;
 }
 
-bool AKWHeroAIController::TrySupportSkills()
+bool AKWHeroAIController::TrySupportSkills(AKWHeroCharacter* PriorityAlly)
 {
 	AKWHeroCharacter* Hero = GetHero();
 	UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
@@ -681,7 +1085,7 @@ bool AKWHeroAIController::TrySupportSkills()
 		return false;
 	}
 	const bool bSupport = UKWHeroData::IsSupportClass(Hero->GetClassDef().Id);
-	const bool bThreat = PickHeroTarget(KW_M(9.f)) != nullptr;
+	const bool bThreat = PickHeroTarget(KW_M(11.f)) != nullptr || (PriorityAlly && PriorityAlly->GetSecondsSinceHeroDamage() < 3.0f);
 	static const EKWSkillSlot Slots[] = { EKWSkillSlot::F, EKWSkillSlot::R, EKWSkillSlot::D, EKWSkillSlot::Q, EKWSkillSlot::W, EKWSkillSlot::E };
 	for (EKWSkillSlot Slot : Slots)
 	{
@@ -698,27 +1102,115 @@ bool AKWHeroAIController::TrySupportSkills()
 		{
 			continue; // damage + heal ground skills are cast at enemies by TryUseSkills
 		}
-		// Heal radius = max(radius, 6.5 m) around the caster (spec §3).
-		const float HealR = FMath::Max(KW_M(Def.Radius), KW_M(6.5f));
-		int32 Hurt = Hero->GetHealthPct() < 0.6f ? 1 : 0;
+		const float HealR = Def.Range > 0.f ? KW_M(Def.Range + 0.5f) : FMath::Max(KW_M(Def.Radius), KW_M(6.5f));
+		AKWHeroCharacter* BestAlly = nullptr;
+		float BestNeed = 0.f;
+		auto ConsiderAlly = [&](AKWHeroCharacter* Cand)
+		{
+			if (!Cand || !Cand->IsTargetable() || (Cand != Hero && Hero->DistanceTo2D(Cand) > HealR))
+			{
+				return;
+			}
+			const float CHp = Cand->GetHealthPct();
+			const bool bHuman = IsHumanControlledHero(Cand);
+			const float Thresh = (Cand == PriorityAlly || bHuman) ? 0.74f : (Cand == Hero ? 0.62f : 0.66f);
+			const bool bShieldUrgent = Def.HealAmount <= 0.f && bThreat && CHp < 0.88f && (Cand == Hero || Cand == PriorityAlly || bHuman);
+			if (CHp < Thresh || bShieldUrgent)
+			{
+				const float Need = (1.f - CHp) + (Cand == PriorityAlly ? 0.45f : 0.f) + (bHuman ? 0.30f : 0.f) + (Cand->GetSecondsSinceHeroDamage() < 2.5f ? 0.25f : 0.f);
+				if (Need > BestNeed)
+				{
+					BestNeed = Need;
+					BestAlly = Cand;
+				}
+			}
+		};
+		ConsiderAlly(Hero);
+		if (PriorityAlly && PriorityAlly != Hero)
+		{
+			ConsiderAlly(PriorityAlly);
+		}
 		for (AKWUnitBase* U : Events->GetUnits())
 		{
-			if (U && U != Hero && U->IsHero() && U->GetTeam() == Hero->GetTeam() && U->IsTargetable() && U->GetHealthPct() < 0.65f && Hero->DistanceTo2D(U) <= HealR)
+			AKWHeroCharacter* Ally = Cast<AKWHeroCharacter>(U);
+			if (Ally && Ally != Hero && Ally != PriorityAlly && Ally->GetTeam() == Hero->GetTeam())
 			{
-				++Hurt;
+				ConsiderAlly(Ally);
 			}
 		}
-		const bool bShieldOnly = Def.HealAmount <= 0.f;
-		if (Hurt > 0 || (bShieldOnly && bThreat && Hero->GetHealthPct() < 0.85f))
+		if (BestAlly)
 		{
-			const FVector At = Def.Range > 0.f ? Hero->GetActorLocation() + Hero->GetActorForwardVector() * 200.f : Hero->GetActorLocation();
-			if (Hero->CastSlot(Slot, At, nullptr))
+			const FVector At = Def.Range > 0.f ? BestAlly->GetActorLocation() : Hero->GetActorLocation();
+			if (Hero->CastSlot(Slot, At, Def.Range > 0.f ? BestAlly : nullptr))
 			{
 				return true;
 			}
 		}
 	}
 	return false;
+}
+
+void AKWHeroAIController::ExecuteHeroCombat(AKWHeroCharacter* Hero, AKWHeroCharacter* Target, AKWHeroCharacter* PriorityAlly, bool bTeamFocus)
+{
+	if (!Hero || !Target)
+	{
+		return;
+	}
+	Goal = EKWBotGoal::FightHero;
+	ClaimedCamp = INDEX_NONE;
+	const float D = Hero->DistanceTo2D(Target);
+	const float Hp = Hero->GetHealthPct();
+	if (!bTeamFocus && Hp < 0.30f && D < KW_M(6.f) && Target->GetHealthPct() > Hp + 0.15f && TryEscape(Target->GetActorLocation()))
+	{
+		bRetreating = true;
+		return;
+	}
+	if (D < KW_M(4.5f) && Hero->IsSlotReady(EKWSkillSlot::Guard) && FMath::FRand() < Profile.ParryChance * 0.55f)
+	{
+		Hero->CastSlot(EKWSkillSlot::Guard, Target->GetActorLocation());
+	}
+	if (Hero->GetLimitBreak() >= 100.f && D < KW_M(8.5f))
+	{
+		Hero->CastSlot(EKWSkillSlot::LimitBurst, Target->GetActorLocation(), Target);
+	}
+	// Offensive kill-secure gap-closer: Flash onto a fleeing low-HP focused target when healthy and safe.
+	if (bTeamFocus && Target->GetHealthPct() < 0.25f && Hp > 0.55f
+		&& D > Hero->GetAttackRangeCm() + 180.f && D < KW_M(9.5f)
+		&& !IsInEnemyBase(Hero->GetTeam(), Target->GetActorLocation())
+		&& !IsUnderUntankedEnemyTower(Hero->GetTeam(), Target->GetActorLocation())
+		&& Hero->IsSlotReady(EKWSkillSlot::FlashStep) && FMath::FRand() < FMath::Max(Profile.FlashDodgeChance, 0.55f))
+	{
+		Hero->CastSlot(EKWSkillSlot::FlashStep, Target->GetActorLocation(), Target);
+	}
+	if (!TrySupportSkills(PriorityAlly))
+	{
+		TryUseSkills(Target, true, bTeamFocus);
+	}
+	// If a support bot is helping a badly injured ally just outside heal range, step up to heal them while fighting.
+	if (PriorityAlly && PriorityAlly != Hero && UKWHeroData::IsSupportClass(Hero->GetClassDef().Id)
+		&& PriorityAlly->GetHealthPct() < 0.52f && Hero->DistanceTo2D(PriorityAlly) > KW_M(6.5f) && Hero->DistanceTo2D(PriorityAlly) < KW_M(15.f))
+	{
+		bool bHasHealReady = false;
+		static const EKWSkillSlot SuppSlots[] = { EKWSkillSlot::Q, EKWSkillSlot::W, EKWSkillSlot::E, EKWSkillSlot::D, EKWSkillSlot::R };
+		for (EKWSkillSlot S : SuppSlots)
+		{
+			if (Hero->IsSlotReady(S))
+			{
+				const FKWSkillDef Def = Hero->GetSkillDef(S);
+				if (Def.HealAmount > 0.f || Def.ShieldAmount > 0.f)
+				{
+					bHasHealReady = true;
+					break;
+				}
+			}
+		}
+		if (bHasHealReady)
+		{
+			MoveGoal(PriorityAlly->GetActorLocation(), EKWBotGoal::FightHero);
+			return;
+		}
+	}
+	IssueAttack(Target);
 }
 
 static bool HasConsumableSlot(const UKWItemComponent* Items)
@@ -877,6 +1369,23 @@ void AKWHeroAIController::MoveGoal(const FVector& Dest, EKWBotGoal InGoal)
 	}
 }
 
+void AKWHeroAIController::IssueAttackOrApproach(AKWUnitBase* Target, EKWBotGoal InGoal)
+{
+	AKWHeroCharacter* Hero = GetHero();
+	if (!Hero || !Target)
+	{
+		return;
+	}
+	const AKWFogOfWarManager* Fow = AKWFogOfWarManager::Get(this);
+	if (Fow && !Fow->IsUnitVisibleToTeam(Target, Hero->GetTeam()))
+	{
+		MoveGoal(Target->GetActorLocation(), InGoal);
+		return;
+	}
+	Goal = InGoal;
+	IssueAttack(Target);
+}
+
 void AKWHeroAIController::Think()
 {
 	AKWHeroCharacter* Hero = GetHero();
@@ -1004,8 +1513,13 @@ void AKWHeroAIController::Think()
 	}
 
 	// Regroup after a lost fight: a bot standing in its own base waits at the fountain while two or more allies are about
-	// to respawn (< 9 s), so the team walks out together instead of trickling one by one into a stronger group.
-	if (FVector::Dist2D(Loc, Fountain) < KW_M(9.f) && !Threat)
+	// to respawn (< 9 s), UNLESS an active ally is fighting right outside our base and needs immediate backup.
+	AKWHeroCharacter* UrgentBaseAlly = nullptr;
+	bool bUrgentBaseRescue = false;
+	AKWHeroCharacter* BaseFightTarget = (Hp >= FMath::Max(0.32f, Profile.RetreatHpPct + 0.08f))
+		? FindAllyAssistTarget(KW_M(34.f), UrgentBaseAlly, bUrgentBaseRescue)
+		: nullptr;
+	if (FVector::Dist2D(Loc, Fountain) < KW_M(9.f) && !Threat && !BaseFightTarget)
 	{
 		int32 Soon = 0;
 		for (AKWUnitBase* U : Events->GetUnits())
@@ -1024,8 +1538,9 @@ void AKWHeroAIController::Think()
 		}
 	}
 
-	// Leaving the base (Classic 1-lane arena): if a stronger enemy group waits in front of it, hold at fountain.
-	if (!bThreeLaneMode && !bSkybridgeMode)
+	// Leaving the base (Classic 1-lane arena): if a stronger enemy group waits in front of it, hold at fountain
+	// (unless an ally outside is actively fighting and we have a real chance to help them).
+	if (!bThreeLaneMode && !bSkybridgeMode && !BaseFightTarget)
 	{
 		const float S = KWTeam::MarchSign(Team);
 		if (Loc.X * S < -KW_M(26.f) && !Threat && !bRetreating)
@@ -1053,6 +1568,43 @@ void AKWHeroAIController::Think()
 		}
 	}
 
+	// 1.5. TEAMWORK & ALLY ASSIST (highest combat priority after survival):
+	// Collapse immediately whenever YOU (human player) or an allied bot are fighting, attacking, or getting jumped
+	// so the squad focus-fires the same target and chains kills together instead of farming nearby camps/minions.
+	if (Hp >= FMath::Max(0.28f, Profile.RetreatHpPct + 0.06f))
+	{
+		const float AssistDist = bThreeLaneMode ? KW_M(38.f) : KW_M(48.f);
+		AKWHeroCharacter* AssistedAlly = nullptr;
+		bool bUrgentRescue = false;
+		if (AKWHeroCharacter* AssistTarget = FindAllyAssistTarget(AssistDist, AssistedAlly, bUrgentRescue))
+		{
+			const bool bHelpingHuman = IsHumanControlledHero(AssistedAlly);
+			const float DAssist = Hero->DistanceTo2D(AssistTarget);
+			const float Ours = TeamPowerConverging(Team, AssistTarget->GetActorLocation(), KW_M(16.f), KW_M(30.f), Hero);
+			const float Theirs = TeamPowerNear(AssistTarget->GetTeam(), AssistTarget->GetActorLocation(), KW_M(12.f), AssistTarget);
+			const bool bKillable = AssistTarget->GetHealthPct() < 0.34f && Hp > 0.34f;
+			const bool bTakeAssist = bKillable
+				|| (bUrgentRescue && Theirs <= Ours * (bHelpingHuman ? 2.0f : 1.75f))
+				|| (bHelpingHuman && Ours >= Theirs * 0.50f)
+				|| (Ours >= Theirs * 0.58f);
+			if (bTakeAssist)
+			{
+				// Even while sprinting in, use base teleport pad on Classic Coliseum if it cuts distance to the fight.
+				const float Sign = KWTeam::MarchSign(Team);
+				FVector Pad;
+				if (!bThreeLaneMode && !bSkybridgeMode && Director && DAssist > KW_M(24.f)
+					&& Hero->GetTeleportCooldownRemaining() <= 0.f && Director->GetPad(Team, true, Pad)
+					&& Loc.X * Sign < -KW_M(30.f))
+				{
+					MoveGoal(Pad, EKWBotGoal::Teleport);
+					return;
+				}
+				ExecuteHeroCombat(Hero, AssistTarget, AssistedAlly, true);
+				return;
+			}
+		}
+	}
+
 	// 2. Power rune within 22 m.
 	if (Director)
 	{
@@ -1067,31 +1619,45 @@ void AKWHeroAIController::Think()
 		}
 	}
 
-	// 3. Engage an enemy hero in range (focus low HP) when the local fight is winnable. "Power" = (level + 4) x HP factor x
-	//    item factor of every hero that will be in the fight (allies within 13 m of the target + me vs enemies within 11 m of
-	//    it), so a lone or under-levelled bot does not feed into a group; it backs off toward its allies instead.
-	AKWHeroCharacter* HeroTarget = PickHeroTarget(KW_M(19.f) * Profile.Aggression);
+	// 3. Engage an enemy hero in range (shared team focus-fire) when the local fight is winnable.
+	//    Uses TeamPowerConverging so incoming teammates are counted and bots don't abandon an ally mid-fight.
+	AKWHeroCharacter* HeroTarget = PickHeroTarget(KW_M(21.f) * Profile.Aggression);
+	AKWHeroCharacter* NearbyFightAlly = nullptr;
 	if (HeroTarget)
 	{
 		const float D0 = Hero->DistanceTo2D(HeroTarget);
-		const float Ours = TeamPowerNear(Team, HeroTarget->GetActorLocation(), KW_M(13.f), Hero);
-		const float Theirs = TeamPowerNear(HeroTarget->GetTeam(), HeroTarget->GetActorLocation(), KW_M(11.f), nullptr);
-		const bool bKillable = HeroTarget->GetHealthPct() < 0.25f && Hp > 0.4f && D0 < KW_M(10.f);
-		// Kill Race tuning (autoplay runs): 0.8 / 1.3 made both sides too timid (2-9 kills in 5 min); the original
-		// brain had no check at all and fed lone / under-levelled bots (2-79). Fight unless clearly outnumbered.
-		bool bFavourable = bKillable || Ours >= Theirs * 0.62f;
+		const float Ours = TeamPowerConverging(Team, HeroTarget->GetActorLocation(), KW_M(16.f), KW_M(28.f), Hero);
+		const float Theirs = TeamPowerNear(HeroTarget->GetTeam(), HeroTarget->GetActorLocation(), KW_M(12.f), HeroTarget);
+		const bool bKillable = HeroTarget->GetHealthPct() < 0.30f && Hp > 0.36f && D0 < KW_M(12.f);
+		// Check if an ally is already engaged with HeroTarget right here (don't leave them to die!).
+		bool bAllyAlreadyFighting = false;
+		for (AKWUnitBase* U : Events->GetUnits())
+		{
+			AKWHeroCharacter* Ally = Cast<AKWHeroCharacter>(U);
+			if (Ally && Ally != Hero && Ally->GetTeam() == Team && Ally->IsTargetable()
+				&& Ally->DistanceTo2D(HeroTarget) < KW_M(14.f))
+			{
+				const AKWHeroAIController* AC = Ally->GetHeroController();
+				if ((AC && AC->GetOrder() == EKWOrder::Attack && AC->GetOrderTarget() == HeroTarget)
+					|| Ally->GetSecondsSinceHeroDamage() < 2.5f)
+				{
+					bAllyAlreadyFighting = true;
+					if (!NearbyFightAlly || IsHumanControlledHero(Ally))
+					{
+						NearbyFightAlly = Ally;
+					}
+				}
+			}
+		}
+		bool bFavourable = bKillable || Ours >= Theirs * (bAllyAlreadyFighting ? 0.54f : 0.62f);
 		const bool bUnderFire = Hero->GetSecondsSinceHeroDamage() < 1.5f;
-		// Already engaged (being hit, enemy in melee reach): turning around rarely escapes a faster chaser and deals no
-		// damage — autoplay logs showed the side that backed off dealing ~0 hero damage while losing 0/41. Fight back
-		// unless hopelessly outnumbered; the HP < 22 % retreat (with Flash Step / Blink) still applies.
 		const bool bEngaged = bUnderFire && D0 < KW_M(7.f);
-		if (!bFavourable && bEngaged && Theirs <= Ours * 2.2f)
+		if (!bFavourable && (bEngaged || bAllyAlreadyFighting) && Theirs <= Ours * 2.1f)
 		{
 			bFavourable = true;
 		}
-		if (!bFavourable && (Theirs > Ours * 1.6f || Hp < 0.5f || bEngaged))
+		if (!bFavourable && (Theirs > Ours * 1.65f || Hp < 0.45f || bEngaged))
 		{
-			// Fall back toward the nearest ally group (or the fountain); flash / blink out if they are on top of us.
 			if (D0 < KW_M(6.f) && (Hp < 0.45f || bUnderFire))
 			{
 				TryEscape(HeroTarget->GetActorLocation());
@@ -1102,35 +1668,15 @@ void AKWHeroAIController::Think()
 		}
 		if (!bFavourable)
 		{
-			HeroTarget = nullptr; // mildly unfavourable and not threatened: keep farming / objectives, do not start the fight
+			HeroTarget = nullptr;
 		}
 	}
 	if (HeroTarget)
 	{
-		Goal = EKWBotGoal::FightHero;
-		ClaimedCamp = INDEX_NONE;
-		const float D = Hero->DistanceTo2D(HeroTarget);
-		if (Hp < 0.3f && D < KW_M(6.f) && HeroTarget->GetHealthPct() > Hp + 0.15f && TryEscape(HeroTarget->GetActorLocation()))
-		{
-			bRetreating = true;
-			return;
-		}
-		if (D < KW_M(4.5f) && Hero->IsSlotReady(EKWSkillSlot::Guard) && FMath::FRand() < Profile.ParryChance * 0.5f)
-		{
-			Hero->CastSlot(EKWSkillSlot::Guard, HeroTarget->GetActorLocation());
-		}
-		if (Hero->GetLimitBreak() >= 100.f && D < KW_M(7.f))
-		{
-			Hero->CastSlot(EKWSkillSlot::LimitBurst, HeroTarget->GetActorLocation(), HeroTarget);
-		}
-		if (!TrySupportSkills())
-		{
-			TryUseSkills(HeroTarget, true);
-		}
-		IssueAttack(HeroTarget);
+		ExecuteHeroCombat(Hero, HeroTarget, NearbyFightAlly, NearbyFightAlly != nullptr);
 		return;
 	}
-	TrySupportSkills();
+	TrySupportSkills(nullptr);
 
 	// 4. North (Boss Lisa) or South (Boss Jensen) world boss (Lv >= 10 and HP >= 65 %, within 34 m) or join allies already on it.
 	if (Director)
@@ -1143,23 +1689,57 @@ void AKWHeroAIController::Think()
 				|| (Hp >= 0.5f && BD < KW_M(34.f) && IsAllyFightingBoss(Boss->GetActorLocation()));
 			if (bWants)
 			{
-				Goal = EKWBotGoal::Boss;
 				ClaimedCamp = INDEX_NONE;
 				// Dodge the Whirlwind Cleave telegraph: step out of the circle while it charges.
 				if (Boss->GetTelegraphProgress() > 0.f && BD < KW_M(Boss->SkillRadiusM + 0.8f))
 				{
 					const FVector Out = Boss->GetActorLocation() + (Loc - Boss->GetActorLocation()).GetSafeNormal2D() * KW_M(Boss->SkillRadiusM + 1.8f);
-					IssueMove(Out);
+					MoveGoal(Out, EKWBotGoal::Boss);
 					return;
 				}
-				TryUseSkills(Boss, false);
-				IssueAttack(Boss);
+				if (BD < KW_M(14.f))
+				{
+					TryUseSkills(Boss, false);
+				}
+				IssueAttackOrApproach(Boss, EKWBotGoal::Boss);
 				return;
 			}
 		}
 	}
 
-	// 5. Neutral camps (tier 1) within 26 m, max 2 bots per camp.
+	// 4.5. Leave the base through the teleport pad BEFORE claiming any distant neutral camps (Classic arena base pad -> mid outpost).
+	const float Sign = KWTeam::MarchSign(Team);
+	FVector Pad;
+	if (!bThreeLaneMode && !bSkybridgeMode && Director && Hero->GetTeleportCooldownRemaining() <= 0.f && Director->GetPad(Team, true, Pad) && Loc.X * Sign < -KW_M(30.f))
+	{
+		ClaimedCamp = INDEX_NONE;
+		MoveGoal(Pad, EKWBotGoal::Teleport);
+		return;
+	}
+
+	// 5. Skirmish (prioritized over passive camp farming!): healthy bot with its group converging hunts the best visible
+	//    enemy hero within 30 m when the fight AT THE TARGET is favourable — turns the map into active team kills.
+	if (Hp >= 0.52f && !Hero->IsInFountain())
+	{
+		AKWHeroCharacter* Prey = PickHeroTarget(KW_M(30.f));
+		// Do not hunt deep into the enemy half (their mid pad / base approach) unless the prey is nearly dead.
+		if (!bThreeLaneMode && !bSkybridgeMode && Prey && Prey->GetActorLocation().X * KWTeam::MarchSign(Team) > KW_M(18.f) && Prey->GetHealthPct() > 0.38f)
+		{
+			Prey = nullptr;
+		}
+		if (Prey)
+		{
+			const float Ours = TeamPowerConverging(Team, Prey->GetActorLocation(), KW_M(16.f), KW_M(28.f), Hero);
+			const float Theirs = TeamPowerNear(Prey->GetTeam(), Prey->GetActorLocation(), KW_M(12.f), Prey);
+			if (Ours >= Theirs * 0.80f || Prey->GetHealthPct() < 0.30f)
+			{
+				ExecuteHeroCombat(Hero, Prey, nullptr, true);
+				return;
+			}
+		}
+	}
+
+	// 6. Neutral camps (tier 1) within 26 m, max 2 bots per camp (walks into Fog of War vision before attacking).
 	if (Director)
 	{
 		int32 Camp = ClaimedCamp;
@@ -1180,36 +1760,11 @@ void AKWHeroAIController::Think()
 		{
 			if (AKWNeutralUnit* Creep = Director->GetCampTarget(Camp, Loc))
 			{
-				Goal = EKWBotGoal::Camp;
 				if (Director->GetAliveCount(Director->GetCamps()[Camp]) >= 2 && Hero->DistanceTo2D(Creep) < KW_M(8.f))
 				{
 					TryUseSkills(Creep, false);
 				}
-				IssueAttack(Creep);
-				return;
-			}
-		}
-	}
-
-	// 6. Skirmish (spec §4 g): healthy bot with its group nearby hunts the nearest enemy hero within 26 m when the
-	//    fight is favourable — this is what turns farming into Kill Race team fights.
-	if (Hp >= 0.6f && !Hero->IsInFountain())
-	{
-		AKWHeroCharacter* Prey = PickHeroTarget(KW_M(26.f));
-		// Do not hunt deep into the enemy half (their mid pad / base approach) unless the prey is nearly dead.
-		if (!bThreeLaneMode && !bSkybridgeMode && Prey && Prey->GetActorLocation().X * KWTeam::MarchSign(Team) > KW_M(16.f) && Prey->GetHealthPct() > 0.35f)
-		{
-			Prey = nullptr;
-		}
-		if (Prey)
-		{
-			const float Ours = TeamPowerNear(Team, Loc, KW_M(14.f), Hero);
-			const float Theirs = TeamPowerNear(Prey->GetTeam(), Prey->GetActorLocation(), KW_M(12.f), nullptr);
-			if (Ours >= Theirs * 0.9f)
-			{
-				Goal = EKWBotGoal::FightHero;
-				ClaimedCamp = INDEX_NONE;
-				IssueAttack(Prey);
+				IssueAttackOrApproach(Creep, EKWBotGoal::Camp);
 				return;
 			}
 		}
@@ -1223,14 +1778,13 @@ void AKWHeroAIController::Think()
 	}
 	if (Minion)
 	{
-		Goal = EKWBotGoal::Minions;
 		Scratch.Reset();
 		Events->QueryEnemies(Team, Minion->GetActorLocation(), KW_M(5.f), Scratch);
-		if (Scratch.Num() >= 3)
+		if (Scratch.Num() >= 3 && Hero->DistanceTo2D(Minion) < KW_M(10.f))
 		{
 			TryUseSkills(Minion, false);
 		}
-		IssueAttack(Minion);
+		IssueAttackOrApproach(Minion, EKWBotGoal::Minions);
 		return;
 	}
 
@@ -1253,7 +1807,8 @@ void AKWHeroAIController::Think()
 						break;
 					}
 				}
-				if (bAlliedCreepNear || Hp > (bIsCore ? 0.55f : 0.70f))
+				// Only siege a Defense Tower when allied minions are tanking (avoid fortified no-minion tower shots); Core can be finished when healthy.
+				if (bAlliedCreepNear || (bIsCore && Hp > 0.55f))
 				{
 					Goal = EKWBotGoal::Advance;
 					IssueAttack(Struct);
@@ -1263,18 +1818,20 @@ void AKWHeroAIController::Think()
 		}
 	}
 
-	// 8. Leave the base through the teleport pad (Classic arena base pad -> mid outpost).
-	const float Sign = KWTeam::MarchSign(Team);
-	FVector Pad;
-	if (!bThreeLaneMode && !bSkybridgeMode && Director && Hero->GetTeleportCooldownRemaining() <= 0.f && Director->GetPad(Team, true, Pad) && Loc.X * Sign < -KW_M(30.f))
-	{
-		MoveGoal(Pad, EKWBotGoal::Teleport);
-		return;
-	}
-
-	// 9. Advance along assigned lane (3-lane waypoints on Cyber Rift; single-lane siege on Skybridge ARAM; centre patrol on Classic Coliseum).
+	// 9. Advance & Squad Rally (escort active human teammates / group up instead of sitting behind alone!).
 	if (bThreeLaneMode && ThreeLanePath.Num() >= 2)
 	{
+		// In mid/late game (or when an active human ally pushes nearby), group up with them for kills & tower pushes.
+		const float RallyReach = Hero->GetHeroLevel() >= 7 ? KW_M(55.f) : KW_M(38.f);
+		if (AKWHeroCharacter* RallyAlly = FindActiveRallyAlly(RallyReach); RallyAlly && IsHumanControlledHero(RallyAlly))
+		{
+			const FVector EscortPt = RallyAlly->GetActorLocation() + FVector(-Sign * 240.f, FMath::Clamp(LaneY * 0.25f, -450.f, 450.f), 0.f);
+			if (!IsInEnemyBase(Team, EscortPt) && !IsUnderUntankedEnemyTower(Team, EscortPt) && FVector::Dist2D(Loc, EscortPt) > KW_M(3.5f))
+			{
+				MoveGoal(EscortPt, EKWBotGoal::Advance);
+				return;
+			}
+		}
 		// Advance waypoint index as we pass points along our Top/Mid/Bot lane; stop near river/mid-lane enemy front.
 		const int32 MaxIdx = FMath::Max(1, ThreeLanePath.Num() - 2);
 		while (ThreeLaneWpIdx < MaxIdx && FVector::Dist2D(Loc, ThreeLanePath[ThreeLaneWpIdx]) < 560.f)
@@ -1294,6 +1851,9 @@ void AKWHeroAIController::Think()
 	}
 	if (bSkybridgeMode)
 	{
+		const float SafeLaneY = FMath::Clamp(LaneY, -KW_M(13.5f), KW_M(13.5f));
+		// Always find an active ally ahead on the bridge (preferring YOU!) instead of walking backwards when an ally is >14 m ahead.
+		AKWHeroCharacter* RallyAlly = FindActiveRallyAlly(KW_M(120.f));
 		int32 AlliesAlive = 0, AlliesNear = 0;
 		for (AKWUnitBase* U : Events->GetUnits())
 		{
@@ -1301,33 +1861,41 @@ void AKWHeroAIController::Think()
 			if (H && H != Hero && H->GetTeam() == Team && !H->IsDead())
 			{
 				++AlliesAlive;
-				AlliesNear += FVector::DistSquared2D(H->GetActorLocation(), Loc) < FMath::Square(KW_M(14.f)) ? 1 : 0;
+				AlliesNear += FVector::DistSquared2D(H->GetActorLocation(), Loc) < FMath::Square(KW_M(18.f)) ? 1 : 0;
 			}
 		}
-		const bool bAlone = AlliesAlive > 0 && AlliesNear == 0;
-		const float SafeLaneY = FMath::Clamp(LaneY, -KW_M(13.5f), KW_M(13.5f));
-		// Push smoothly down the skybridge toward the nearest alive enemy Tower or Nexus, staging cleanly outside tower range if alone.
-		float TargetX = Sign * (bAlone ? -KW_M(10.f) : KW_M(4.f));
-		if (!bAlone)
+		// Compute safe forward tower clamp so bots never suicide under untanked towers while rallying.
+		float MaxSafeX = Sign * KW_M(54.f);
+		if (AKWUnitBase* NextStruct = Events->FindNearestEnemy(Team, Loc, KW_M(140.f), EKWUnitKind::Structure))
 		{
-			if (AKWUnitBase* NextStruct = Events->FindNearestEnemy(Team, Loc, KW_M(140.f), EKWUnitKind::Structure))
+			const bool bIsTower = Cast<AKWDefenseTower>(NextStruct) != nullptr;
+			bool bCreepTanking = false;
+			for (AKWUnitBase* U : Events->GetUnits())
 			{
-				const bool bIsTower = Cast<AKWDefenseTower>(NextStruct) != nullptr;
-				bool bCreepTanking = false;
-				for (AKWUnitBase* U : Events->GetUnits())
+				if (U && U->GetTeam() == Team && U->GetKind() == EKWUnitKind::Minion && U->IsTargetable()
+					&& FVector::Dist2D(U->GetActorLocation(), NextStruct->GetActorLocation()) < 980.f)
 				{
-					if (U && U->GetTeam() == Team && U->GetKind() == EKWUnitKind::Minion && U->IsTargetable()
-						&& FVector::Dist2D(U->GetActorLocation(), NextStruct->GetActorLocation()) < 980.f)
-					{
-						bCreepTanking = true;
-						break;
-					}
+					bCreepTanking = true;
+					break;
 				}
-				const float StandOff = (bIsTower && !bCreepTanking) ? KW_M(10.5f) : KW_M(4.5f);
-				TargetX = FMath::Clamp(NextStruct->GetActorLocation().X - Sign * StandOff, -KW_M(54.f), KW_M(54.f));
 			}
+			const float StandOff = (bIsTower && !bCreepTanking) ? KW_M(10.5f) : KW_M(4.5f);
+			MaxSafeX = FMath::Clamp(NextStruct->GetActorLocation().X - Sign * StandOff, -KW_M(54.f), KW_M(54.f));
 		}
-		const FVector Front(TargetX, SafeLaneY, Loc.Z);
+		FVector Front;
+		if (RallyAlly && (IsHumanControlledHero(RallyAlly) || (AlliesAlive > 0 && AlliesNear == 0)))
+		{
+			const float AllyX = RallyAlly->GetActorLocation().X - Sign * 180.f;
+			const float ClampedX = (Sign > 0.f) ? FMath::Min(AllyX, MaxSafeX) : FMath::Max(AllyX, MaxSafeX);
+			const float ClampedY = FMath::Clamp(RallyAlly->GetActorLocation().Y + LaneY * 0.28f, -KW_M(10.f), KW_M(10.f));
+			Front = FVector(ClampedX, ClampedY, Loc.Z);
+		}
+		else
+		{
+			const bool bAlone = AlliesAlive > 0 && AlliesNear == 0;
+			const float TargetX = bAlone ? (Sign * -KW_M(10.f)) : MaxSafeX;
+			Front = FVector(TargetX, SafeLaneY, Loc.Z);
+		}
 		if (FVector::Dist2D(Loc, Front) > KW_M(3.f))
 		{
 			MoveGoal(Front, EKWBotGoal::Advance);
@@ -1338,8 +1906,7 @@ void AKWHeroAIController::Think()
 		}
 		return;
 	}
-	//    allies are alive rallies on its own side first (autoplay: the first lone hero at the centre died to a group of
-	//    four and started a 0/41 snowball).
+	// Classic Coliseum: rally directly to active human / forward squad ally instead of waiting passively behind at -12 m.
 	int32 AlliesAlive = 0, AlliesNear = 0;
 	for (AKWUnitBase* U : Events->GetUnits())
 	{
@@ -1347,11 +1914,20 @@ void AKWHeroAIController::Think()
 		if (H && H != Hero && H->GetTeam() == Team && !H->IsDead())
 		{
 			++AlliesAlive;
-			AlliesNear += FVector::DistSquared2D(H->GetActorLocation(), Loc) < FMath::Square(KW_M(12.f)) ? 1 : 0;
+			AlliesNear += FVector::DistSquared2D(H->GetActorLocation(), Loc) < FMath::Square(KW_M(14.f)) ? 1 : 0;
 		}
 	}
 	const bool bAlone = AlliesAlive > 0 && AlliesNear == 0;
-	const FVector Front(Sign * (bAlone ? -KW_M(12.f) : KW_M(2.f)), LaneY, Loc.Z);
+	FVector Front(Sign * (bAlone ? -KW_M(12.f) : KW_M(2.f)), LaneY, Loc.Z);
+	if (AKWHeroCharacter* RallyAlly = FindActiveRallyAlly(KW_M(90.f));
+		RallyAlly && (IsHumanControlledHero(RallyAlly) || bAlone))
+	{
+		const FVector Cand = RallyAlly->GetActorLocation() + FVector(-Sign * 220.f, FMath::Clamp(LaneY * 0.30f, -550.f, 550.f), 0.f);
+		if (!IsInEnemyBase(Team, Cand))
+		{
+			Front = Cand;
+		}
+	}
 	if (FVector::Dist2D(Loc, Front) > KW_M(3.f))
 	{
 		MoveGoal(Front, EKWBotGoal::Advance);
@@ -1506,20 +2082,63 @@ void AKWHeroAIController::ThinkUnite(AKWHeroCharacter* Hero, AKWGameState* GS, A
 		return;
 	}
 
-	// 2. If standing on own Base Jump Pad & healthy -> launch straight into the active lane!
+	// 2. If standing on own Base Jump Pad & healthy -> launch straight into the active teamfight lane or objective lane!
 	if (Director && Hero->IsOnJumpPad() && !Hero->IsJumpingFromPad() && Hero->GetJumpPadCooldownRemaining() <= 0.f && Hp >= 0.72f)
 	{
 		TArray<FKWJumpPadTarget> Targets;
 		if (Director->GetJumpPadTargetsForTeam(Team, Targets) && Targets.Num() >= 3)
 		{
 			int32 LaneIdx = (LaneY < -400.f) ? 0 : ((LaneY > 400.f) ? 2 : 1);
-			if (Director->GetUniteCenterLegendary())       { LaneIdx = 1; }
+			AKWHeroCharacter* JumpAlly = nullptr;
+			bool bJumpUrgent = false;
+			if (AKWHeroCharacter* FightEnemy = FindAllyAssistTarget(KW_M(130.f), JumpAlly, bJumpUrgent))
+			{
+				const float FY = FightEnemy->GetActorLocation().Y;
+				LaneIdx = (FY < -950.f) ? 0 : ((FY > 950.f) ? 2 : 1);
+			}
+			else if (Director->GetUniteCenterLegendary())  { LaneIdx = 1; }
 			else if (Director->GetUniteTopObjective())     { LaneIdx = 0; }
 			else if (Director->GetUniteBotObjective())     { LaneIdx = 2; }
 			if (Hero->LaunchFromJumpPad(Targets[LaneIdx].Location))
 			{
 				Goal = EKWBotGoal::Teleport;
 				return;
+			}
+		}
+	}
+
+	// 2.5. TEAMWORK & ALLY ASSIST in Tropical Unite:
+	// Back up allies (especially human players) fighting enemies BEFORE farming orbs/camps so teams secure kills & energy drops together.
+	// Only yield if we're already standing right at a weakened goal with a huge dunk (>= 25 energy).
+	if (Hp >= FMath::Max(0.28f, Profile.RetreatHpPct + 0.06f))
+	{
+		bool bInstantBigDunk = false;
+		if (Director && Hero->GetCarriedEnergy() >= 25)
+		{
+			bool bGoalWeak = false;
+			if (AKWGoalZone* G = FindBestScorableEnemyGoal(Hero, Director, bGoalWeak))
+			{
+				if (bGoalWeak && FVector::Dist2D(Loc, G->GetActorLocation()) < KW_M(12.f))
+				{
+					bInstantBigDunk = true;
+				}
+			}
+		}
+		if (!bInstantBigDunk)
+		{
+			AKWHeroCharacter* AssistedAlly = nullptr;
+			bool bUrgentRescue = false;
+			if (AKWHeroCharacter* AssistTarget = FindAllyAssistTarget(KW_M(44.f), AssistedAlly, bUrgentRescue))
+			{
+				const bool bHelpingHuman = IsHumanControlledHero(AssistedAlly);
+				const float Ours = TeamPowerConverging(Team, AssistTarget->GetActorLocation(), KW_M(16.f), KW_M(30.f), Hero);
+				const float Theirs = TeamPowerNear(AssistTarget->GetTeam(), AssistTarget->GetActorLocation(), KW_M(12.f), AssistTarget);
+				const bool bKillable = AssistTarget->GetHealthPct() < 0.34f && Hp > 0.34f;
+				if (bKillable || (bUrgentRescue && Theirs <= Ours * 1.95f) || (bHelpingHuman && Ours >= Theirs * 0.52f) || Ours >= Theirs * 0.60f)
+				{
+					ExecuteHeroCombat(Hero, AssistTarget, AssistedAlly, true);
+					return;
+				}
 			}
 		}
 	}
@@ -1624,40 +2243,28 @@ void AKWHeroAIController::ThinkUnite(AKWHeroCharacter* Hero, AKWGameState* GS, A
 		}
 		if (ObjTarget)
 		{
-			Goal = EKWBotGoal::Boss;
 			ClaimedCamp = INDEX_NONE;
-			TrySupportSkills();
-			TryUseSkills(ObjTarget, true);
-			IssueAttack(ObjTarget);
+			TrySupportSkills(nullptr);
+			if (Hero->DistanceTo2D(ObjTarget) < KW_M(14.f))
+			{
+				TryUseSkills(ObjTarget, true);
+			}
+			IssueAttackOrApproach(ObjTarget, EKWBotGoal::Boss);
 			return;
 		}
 	}
 
-	// 6. Skirmish nearby Enemy Hero when local fight is winnable
-	AKWHeroCharacter* HeroTarget = PickHeroTarget(KW_M(17.f) * Profile.Aggression);
+	// 6. Skirmish nearby Enemy Hero (shared team focus-fire) when local fight is winnable
+	AKWHeroCharacter* HeroTarget = PickHeroTarget(KW_M(26.f) * Profile.Aggression);
 	if (HeroTarget)
 	{
 		const float D0 = Hero->DistanceTo2D(HeroTarget);
-		const float Ours = TeamPowerNear(Team, HeroTarget->GetActorLocation(), KW_M(13.f), Hero);
-		const float Theirs = TeamPowerNear(HeroTarget->GetTeam(), HeroTarget->GetActorLocation(), KW_M(11.f), nullptr);
-		const bool bKillable = HeroTarget->GetHealthPct() < 0.25f && Hp > 0.38f && D0 < KW_M(10.f);
-		if (bKillable || Ours >= Theirs * 0.68f)
+		const float Ours = TeamPowerConverging(Team, HeroTarget->GetActorLocation(), KW_M(16.f), KW_M(28.f), Hero);
+		const float Theirs = TeamPowerNear(HeroTarget->GetTeam(), HeroTarget->GetActorLocation(), KW_M(12.f), HeroTarget);
+		const bool bKillable = HeroTarget->GetHealthPct() < 0.30f && Hp > 0.36f && D0 < KW_M(14.f);
+		if (bKillable || Ours >= Theirs * 0.62f)
 		{
-			Goal = EKWBotGoal::FightHero;
-			ClaimedCamp = INDEX_NONE;
-			if (D0 < KW_M(4.5f) && Hero->IsSlotReady(EKWSkillSlot::Guard) && FMath::FRand() < Profile.ParryChance * 0.5f)
-			{
-				Hero->CastSlot(EKWSkillSlot::Guard, HeroTarget->GetActorLocation());
-			}
-			if (Hero->GetLimitBreak() >= 100.f && D0 < KW_M(7.f))
-			{
-				Hero->CastSlot(EKWSkillSlot::LimitBurst, HeroTarget->GetActorLocation(), HeroTarget);
-			}
-			if (!TrySupportSkills())
-			{
-				TryUseSkills(HeroTarget, true);
-			}
-			IssueAttack(HeroTarget);
+			ExecuteHeroCombat(Hero, HeroTarget, nullptr, true);
 			return;
 		}
 		else if (D0 < KW_M(7.f))
@@ -1666,9 +2273,21 @@ void AKWHeroAIController::ThinkUnite(AKWHeroCharacter* Hero, AKWGameState* GS, A
 			return;
 		}
 	}
-	TrySupportSkills();
+	TrySupportSkills(nullptr);
 
-	// 7. Farm nearby Blu Wild Monster Camps for Aeos Energy, XP & Gold (max 2 allies per camp)
+	// 6.5. If healthy inside own base dome & Jump Pad ready -> step onto Base Jump Pad BEFORE searching for wild camps!
+	if (Director && Hero->GetJumpPadCooldownRemaining() <= 0.f && Hp >= 0.78f && FVector::Dist2D(Loc, Fountain) < KW_M(12.f))
+	{
+		const FVector PadLoc = Director->GetJumpPadLocationForTeam(Team);
+		if (!PadLoc.IsZero() && FVector::Dist2D(Loc, PadLoc) > 150.f)
+		{
+			ClaimedCamp = INDEX_NONE;
+			MoveGoal(PadLoc, EKWBotGoal::Teleport);
+			return;
+		}
+	}
+
+	// 7. Farm nearby Blu Wild Monster Camps for Aeos Energy, XP & Gold (walks into Fog of War vision before attacking, max 2 allies per camp).
 	if (Director && Hp >= 0.35f)
 	{
 		int32 Camp = ClaimedCamp;
@@ -1678,7 +2297,7 @@ void AKWHeroAIController::ThinkUnite(AKWHeroCharacter* Hero, AKWGameState* GS, A
 		}
 		if (Camp == INDEX_NONE)
 		{
-			const int32 Candidate = Director->FindCamp(Loc, KW_M(42.f), 5);
+			const int32 Candidate = Director->FindCamp(Loc, KW_M(26.f), 5);
 			if (Candidate != INDEX_NONE && CountAlliesOnCamp(Candidate) < 2)
 			{
 				Camp = Candidate;
@@ -1689,32 +2308,28 @@ void AKWHeroAIController::ThinkUnite(AKWHeroCharacter* Hero, AKWGameState* GS, A
 		{
 			if (AKWNeutralUnit* Creep = Director->GetCampTarget(Camp, Loc))
 			{
-				Goal = EKWBotGoal::Camp;
 				if (Hero->DistanceTo2D(Creep) < KW_M(8.5f))
 				{
 					TryUseSkills(Creep, false);
 				}
-				IssueAttack(Creep);
+				IssueAttackOrApproach(Creep, EKWBotGoal::Camp);
 				return;
 			}
 		}
 	}
 
-	// 8. If healthy inside own base dome & Jump Pad ready -> step onto Base Jump Pad to launch into action!
-	if (Director && Hero->GetJumpPadCooldownRemaining() <= 0.f && Hp >= 0.78f && FVector::Dist2D(Loc, Fountain) < KW_M(12.f))
-	{
-		const FVector PadLoc = Director->GetJumpPadLocationForTeam(Team);
-		if (!PadLoc.IsZero() && FVector::Dist2D(Loc, PadLoc) > 150.f)
-		{
-			MoveGoal(PadLoc, EKWBotGoal::Teleport);
-			return;
-		}
-	}
-
-	// 9. Patrol along assigned lane (Top -2700 / Mid 0 / Bot +2700) toward mid-lane or active enemy goal
+	// 9. Patrol along assigned lane — or escort an active human teammate pushing nearby so you win fights & dunk together!
 	const float Sign = KWTeam::MarchSign(Team);
 	const float PatrolY = (LaneY < -400.f) ? -2700.f : ((LaneY > 400.f) ? 2700.f : 0.f);
-	const FVector PatrolDest(Sign * 450.f, PatrolY, Loc.Z);
+	FVector PatrolDest(Sign * 450.f, PatrolY, Loc.Z);
+	if (AKWHeroCharacter* RallyAlly = FindActiveRallyAlly(KW_M(42.f)); RallyAlly && IsHumanControlledHero(RallyAlly))
+	{
+		const FVector EscortPt = RallyAlly->GetActorLocation() + FVector(-Sign * 220.f, FMath::Clamp(LaneY * 0.25f, -500.f, 500.f), 0.f);
+		if (!IsInEnemyBase(Team, EscortPt))
+		{
+			PatrolDest = EscortPt;
+		}
+	}
 	if (FVector::Dist2D(Loc, PatrolDest) > KW_M(3.5f))
 	{
 		MoveGoal(PatrolDest, EKWBotGoal::Advance);

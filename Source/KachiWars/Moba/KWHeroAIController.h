@@ -123,10 +123,22 @@ protected:
 	void ThinkUnite(AKWHeroCharacter* Hero, AKWGameState* GS, AKWArenaDirector* Director, UKWEventsSubsystem* Events, double Now);
 	bool IsGoalUnlockedForAttack(const AKWGoalZone* TargetGoal, const AKWArenaDirector* Director) const;
 	AKWGoalZone* FindBestScorableEnemyGoal(const AKWHeroCharacter* Hero, const AKWArenaDirector* Director, bool& bOutWeakened) const;
-	bool TryUseSkills(AKWUnitBase* Target, bool bHeroTarget);
-	bool TrySupportSkills();
+	bool TryUseSkills(AKWUnitBase* Target, bool bHeroTarget, bool bTeamFocus = false);
+	bool TrySupportSkills(AKWHeroCharacter* PriorityAlly = nullptr);
 	void MoveTowards(const FVector& Dest, float Acceptance, bool bStopOnOverlap = true);
 	AKWHeroCharacter* PickHeroTarget(float RadiusCm) const;
+	/** True when Hero is actively controlled by a human player (not bot brain / autoplay). */
+	static bool IsHumanControlledHero(const AKWHeroCharacter* H);
+	/** True when Location sits inside an alive enemy Defense Tower's range with no allied minions tanking it. */
+	bool IsUnderUntankedEnemyTower(uint8 MyTeam, const FVector& Location) const;
+	/** Score an enemy hero for shared team focus-fire (low HP, stunned, human target, peeling for allies, squad focus). */
+	float ScoreHeroTarget(const AKWHeroCharacter* Me, const AKWHeroCharacter* Enemy, const UKWEventsSubsystem* Events, const AKWHeroCharacter* PriorityAlly = nullptr) const;
+	/** Find the highest-priority enemy hero fighting or being targeted by an allied hero (strongly prioritizes helping human players & team kills). */
+	AKWHeroCharacter* FindAllyAssistTarget(float MaxAssistDistCm, AKWHeroCharacter*& OutAssistedAlly, bool& bOutUrgentRescue) const;
+	/** Find an active non-fountain ally to rally / push with (prefers active human player outside base, else forward squad ally). */
+	AKWHeroCharacter* FindActiveRallyAlly(float MaxDistCm) const;
+	/** Shared combat execution (Guard, Limit Burst, offensive kill-secure Flash, Support heal/shield, combo skills, Attack). */
+	void ExecuteHeroCombat(AKWHeroCharacter* Hero, AKWHeroCharacter* Target, AKWHeroCharacter* PriorityAlly, bool bTeamFocus);
 	/** True when Location is inside the enemy base deck of MyTeam (bots never fight in there). */
 	bool IsInEnemyBase(uint8 MyTeam, const FVector& Location) const;
 	void TryShop(double Now);
@@ -139,11 +151,15 @@ protected:
 	static float HeroPower(const AKWHeroCharacter* H);
 	/** Sum of HeroPower of live heroes of Team within Radius of Center (+ AlwaysInclude wherever it is). */
 	float TeamPowerNear(uint8 Team, const FVector& Center, float Radius, const AKWHeroCharacter* AlwaysInclude) const;
+	/** Fight strength including allies already in FightRadius (100%) plus converging healthy allies in ConvergeRadius (65%). */
+	float TeamPowerConverging(uint8 Team, const FVector& Center, float FightRadius, float ConvergeRadius, const AKWHeroCharacter* AlwaysInclude) const;
 	/** Where to fall back to when a fight is lost: the nearest ally away from Danger, else toward the fountain. */
 	FVector FallbackPoint(const FVector& Danger) const;
 	bool IsAllyFightingBoss(const FVector& BossLoc) const;
 	AKWArenaDirector* GetDirector() const;
 	void MoveGoal(const FVector& Dest, EKWBotGoal InGoal);
+	/** Attack Target if visible through Fog of War, otherwise walk toward Target's location until revealed (prevents FoW camp/boss freeze). */
+	void IssueAttackOrApproach(AKWUnitBase* Target, EKWBotGoal InGoal);
 
 	EKWOrder Order = EKWOrder::None;
 	FVector OrderLocation = FVector::ZeroVector;
