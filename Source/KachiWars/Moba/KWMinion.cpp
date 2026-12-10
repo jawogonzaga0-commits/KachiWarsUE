@@ -744,13 +744,14 @@ void AKWWaveManager::StartWaves()
 		: (!bThreeLaneMode ? ClassicMaxActivePerTeam : MaxActivePerTeam);
 	Pool.Reserve(ReservePerTeam * 2);
 	Active.Reserve(ReservePerTeam * 2);
+	const float ActiveInterval = GetWaveInterval();
 	if (FirstWaveDelay > 0.f && WaveCount == 0)
 	{
 		// League-style: no minions until the timer runs out; escalation counts from the first wave
 		bWaitingForFirstWave = true;
 		StartTime = Now + FirstWaveDelay;
 		NextWaveTime = Now + FirstWaveDelay;
-		GetWorldTimerManager().SetTimer(WaveTimer, this, &AKWWaveManager::SpawnWave, WaveInterval, true, FirstWaveDelay);
+		GetWorldTimerManager().SetTimer(WaveTimer, this, &AKWWaveManager::SpawnWave, ActiveInterval, true, FirstWaveDelay);
 		if (AKWGameState* GS = GetWorld()->GetGameState<AKWGameState>())
 		{
 			GS->FirstMinionWaveAt = GS->GetServerWorldTimeSeconds() + (double)FirstWaveDelay;
@@ -759,14 +760,14 @@ void AKWWaveManager::StartWaves()
 		{
 			GetWorldTimerManager().SetTimer(MinionsSoonTimer, this, &AKWWaveManager::AnnounceMinionsSoon, FirstWaveDelay - 10.f, false);
 		}
-		UE_LOG(LogKachiWars, Display, TEXT("KWWaves: first wave in %.0fs (minion timer)"), FirstWaveDelay);
+		UE_LOG(LogKachiWars, Display, TEXT("KWWaves: first wave in %.0fs, then every %.0fs"), FirstWaveDelay, ActiveInterval);
 	}
 	else
 	{
 		StartTime = Now;
 		SpawnWave();
-		NextWaveTime = GetWorld()->GetTimeSeconds() + WaveInterval;
-		GetWorldTimerManager().SetTimer(WaveTimer, this, &AKWWaveManager::SpawnWave, WaveInterval, true);
+		NextWaveTime = GetWorld()->GetTimeSeconds() + ActiveInterval;
+		GetWorldTimerManager().SetTimer(WaveTimer, this, &AKWWaveManager::SpawnWave, ActiveInterval, true);
 	}
 	GetWorldTimerManager().SetTimer(ThinkTimer, this, &AKWWaveManager::ThinkAll, 0.2f, true);
 #if !UE_BUILD_SHIPPING
@@ -834,7 +835,7 @@ int32 AKWWaveManager::GetActiveCount(uint8 Team) const
 	int32 N = 0;
 	for (const AKWMinion* M : Active)
 	{
-		if (M && M->GetTeam() == Team)
+		if (M && !M->IsDead() && !M->IsPooled() && M->GetTeam() == Team)
 		{
 			++N;
 		}
@@ -847,12 +848,77 @@ int32 AKWWaveManager::GetActiveGpuCount(uint8 Team) const
 	int32 N = 0;
 	for (const AKWMinion* M : Active)
 	{
-		if (M && M->GetTeam() == Team && M->IsGpuMonster())
+		if (M && !M->IsDead() && !M->IsPooled() && M->GetTeam() == Team && M->IsGpuMonster())
 		{
 			++N;
 		}
 	}
 	return N;
+}
+
+void AKWWaveManager::EnsureSkybridgeWaveCapacity(uint8 Team, int32 NeededRobots, int32 NeededGpus)
+{
+	if (!bSkybridgeMode)
+	{
+		return;
+	}
+	// Skybridge ARAM: NEVER skip a 20-second wave due to leftover minions filling the cap.
+	// If the incoming wave would exceed SkybridgeMaxGpuPerTeam or SkybridgeMaxActivePerTeam,
+	// recycle only the oldest/lowest-HP surplus minions of that team back into the pool first.
+	auto RecycleOldest = [this, Team](bool bGpuOnly, int32 CountToFree)
+	{
+		if (CountToFree <= 0)
+		{
+			return;
+		}
+		TArray<AKWMinion*> Candidates;
+		Candidates.Reserve(Active.Num());
+		for (AKWMinion* M : Active)
+		{
+			if (!M || M->IsDead() || M->IsPooled() || M->GetTeam() != Team)
+			{
+				continue;
+			}
+			if (bGpuOnly && !M->IsGpuMonster())
+			{
+				continue;
+			}
+			if (!bGpuOnly && M->IsGpuMonster())
+			{
+				continue;
+			}
+			Candidates.Add(M);
+		}
+		Candidates.Sort([](const AKWMinion& A, const AKWMinion& B)
+		{
+			if (A.GetActiveWaveIndex() != B.GetActiveWaveIndex())
+			{
+				return A.GetActiveWaveIndex() < B.GetActiveWaveIndex();
+			}
+			return A.GetHealth() < B.GetHealth();
+		});
+		const int32 NumRecycle = FMath::Min(CountToFree, Candidates.Num());
+		for (int32 I = 0; I < NumRecycle; ++I)
+		{
+			Candidates[I]->ReturnToPool();
+		}
+	};
+
+	const int32 GpuOverflow = (GetActiveGpuCount(Team) + NeededGpus) - SkybridgeMaxGpuPerTeam;
+	if (GpuOverflow > 0)
+	{
+		RecycleOldest(true, GpuOverflow);
+	}
+	const int32 TotalOverflow = (GetActiveCount(Team) + NeededRobots + NeededGpus) - SkybridgeMaxActivePerTeam;
+	if (TotalOverflow > 0)
+	{
+		RecycleOldest(false, TotalOverflow);
+		const int32 RemOverflow = (GetActiveCount(Team) + NeededRobots + NeededGpus) - SkybridgeMaxActivePerTeam;
+		if (RemOverflow > 0)
+		{
+			RecycleOldest(true, RemOverflow);
+		}
+	}
 }
 
 AKWMinion* AKWWaveManager::Acquire(bool bGpu)
@@ -987,7 +1053,7 @@ void AKWWaveManager::SpawnWave()
 {
 	UWorld* World = GetWorld();
 	const double Now = World->GetTimeSeconds();
-	NextWaveTime = Now + WaveInterval;
+	NextWaveTime = Now + GetWaveInterval();
 	if (bWaitingForFirstWave)
 	{
 		bWaitingForFirstWave = false;
@@ -998,7 +1064,7 @@ void AKWWaveManager::SpawnWave()
 		if (AKWGameMode* GM = World->GetAuthGameMode<AKWGameMode>())
 		{
 			GM->Announce(TEXT("minions_spawned"), NSLOCTEXT("KW", "MinionsSpawned", "MINIONS HAVE SPAWNED!"),
-				NSLOCTEXT("KW", "MinionsSpawnedSub", "Waves now march down the Skybridge every 18 seconds"),
+				NSLOCTEXT("KW", "MinionsSpawnedSub", "Waves now march down the Skybridge every 20 seconds"),
 				KWColors::Hex(TEXT("00E5FF")), KWTeam::Red, 5);
 		}
 	}
@@ -1087,6 +1153,10 @@ void AKWWaveManager::SpawnWave()
 		const int32 Gpus = bSkybridgeMode
 			? FMath::Min(SkybridgeMaxGpusPerWave, SkybridgeBaseGpusPerWave * SkyMult)
 			: DefaultGpus;
+		if (bSkybridgeMode)
+		{
+			EnsureSkybridgeWaveCapacity(Team, Robots, Gpus);
+		}
 		const int32 TeamTowerTier = bSkybridgeMode ? EnemyTowersDestroyed[Team] : 0;
 		const float TeamScale = bSkybridgeMode ? GetSkybridgeMinionScale(Team) : 1.f;
 		// Skybridge ARAM: Wave 1 spawns cleanly in front of Outer Towers (±17.5 m) at ±11.5 m, tight around Y = 0;

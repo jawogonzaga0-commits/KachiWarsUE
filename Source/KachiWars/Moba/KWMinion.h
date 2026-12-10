@@ -37,6 +37,7 @@ public:
 	FVector GetMouthLocation() const;
 	UFUNCTION(BlueprintCallable, Category = "KW|Minion") float GetMinionScale() const { return RepMinionScale; }
 	UFUNCTION(BlueprintCallable, Category = "KW|Minion") int32 GetTowerEmpowerTier() const { return TowerEmpowerTier; }
+	int32 GetActiveWaveIndex() const { return ActiveWaveIndex; }
 
 	/** Scale up size & combat stats when an enemy tower is destroyed on Skybridge ARAM (safe on active or spawning minions). */
 	void SetTowerEmpowerment(int32 InTowerTier, float InScale, bool bPlayGrowVfx = false);
@@ -122,6 +123,8 @@ public:
 
 	/** Skybridge ARAM: seconds after FIGHT before the first wave spawns (League-style minion timer). Override with -KWMinionDelay=N. */
 	static constexpr float SkybridgeFirstWaveDelay = 20.f;
+	/** Skybridge ARAM: waves ALWAYS respawn every 20 seconds (recycling oldest surplus minions if cap is full). */
+	static constexpr float SkybridgeWaveInterval = 20.f;
 	/** Skybridge ARAM: minion wave doubles for every 5 kills added to that team (1x -> 2x -> 4x -> max surge). */
 	static constexpr int32 SkybridgeKillsPerDouble = 5;
 	static constexpr int32 SkybridgeBaseRobotsPerWave = 4;
@@ -129,11 +132,13 @@ public:
 	static constexpr int32 SkybridgeMaxDoubleSteps = 3;
 	static constexpr int32 SkybridgeMaxRobotsPerWave = 24;
 	static constexpr int32 SkybridgeMaxGpusPerWave = 6;
-	static constexpr int32 SkybridgeMaxActivePerTeam = 36;
-	static constexpr int32 SkybridgeMaxGpuPerTeam = 10;
+	static constexpr int32 SkybridgeMaxActivePerTeam = 48;
+	static constexpr int32 SkybridgeMaxGpuPerTeam = 14;
 	/** Skybridge ARAM: minion physical & combat scale increase per destroyed enemy tower (+35% per tower: 1.0x -> 1.35x -> 1.70x). */
 	static constexpr float SkybridgeTowerSizeStep = 0.35f;
 	static constexpr float SkybridgeMaxMinionScale = 1.85f;
+
+	float GetWaveInterval() const { return bSkybridgeMode ? SkybridgeWaveInterval : WaveInterval; }
 
 	static constexpr float WaveInterval = 18.f;
 	static constexpr float EscalationInterval = 35.f;
@@ -149,6 +154,7 @@ protected:
 	void SpawnWave();
 	void ThinkAll();
 	void AnnounceMinionsSoon();
+	void EnsureSkybridgeWaveCapacity(uint8 Team, int32 NeededRobots, int32 NeededGpus);
 	AKWMinion* Acquire(bool bGpu = false);
 
 	UPROPERTY() TArray<TObjectPtr<AKWMinion>> Pool;
