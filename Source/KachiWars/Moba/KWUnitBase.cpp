@@ -110,6 +110,7 @@ void AKWUnitBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 	DOREPLIFETIME(AKWUnitBase, RepMana);
 	DOREPLIFETIME(AKWUnitBase, RepMaxMana);
 	DOREPLIFETIME(AKWUnitBase, RepShield);
+	DOREPLIFETIME(AKWUnitBase, bRepStunned);
 	DOREPLIFETIME(AKWUnitBase, StunRemaining);
 	DOREPLIFETIME(AKWUnitBase, BattleRevealRemaining);
 }
@@ -217,6 +218,41 @@ void AKWUnitBase::OnRep_Vitals()
 	AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetShieldAttribute(), FMath::Max(0.f, RepShield));
 }
 
+void AKWUnitBase::OnRep_Stunned()
+{
+	if (HasAuthority())
+	{
+		return;
+	}
+	const bool bActiveStun = bRepStunned && !bDead;
+	if (!bActiveStun)
+	{
+		StunRemaining = 0.f;
+		if (StunVfx)
+		{
+			StunVfx->DeactivateImmediate();
+			StunVfx->ReleaseToPool();
+			StunVfx = nullptr;
+		}
+	}
+	else if (!StunVfx)
+	{
+		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		{
+			StunVfx = Events->SpawnVfxAttached(TEXT("NS_Stun_Loop"), GetRootComponent(), KWColors::Hex(TEXT("FFC83D")), GetVfxBodyScale(), 55.f * GetVfxBodyScale());
+		}
+	}
+	OnStunChanged(bActiveStun);
+}
+
+void AKWUnitBase::OnRep_StunRemaining()
+{
+	if (!HasAuthority() && StunRemaining <= 0.f && !bRepStunned)
+	{
+		OnStunChanged(false);
+	}
+}
+
 void AKWUnitBase::BeginPlay()
 {
 	Super::BeginPlay();
@@ -277,6 +313,8 @@ void AKWUnitBase::BeginPlay()
 
 void AKWUnitBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (StunVfx) { StunVfx->DeactivateImmediate(); StunVfx->ReleaseToPool(); StunVfx = nullptr; }
+	if (ShieldVfx) { ShieldVfx->DeactivateImmediate(); ShieldVfx->ReleaseToPool(); ShieldVfx = nullptr; }
 	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 	{
 		Events->UnregisterUnit(this);
@@ -457,8 +495,9 @@ void AKWUnitBase::ApplyStun(float Seconds, bool bIgnoreTenacity)
 		return;
 	}
 	const float Dur = bIgnoreTenacity ? Seconds : FMath::Max(FMath::Min(Seconds, 0.2f), Seconds * (1.f - FMath::Clamp(Attributes->GetTenacity(), 0.f, 0.65f)));
-	const bool bWasStunned = StunRemaining > 0.f;
+	const bool bWasStunned = StunRemaining > 0.f || bRepStunned;
 	StunRemaining = FMath::Max(StunRemaining, Dur);
+	bRepStunned = true;
 	if (!bWasStunned)
 	{
 		AbilitySystem->AddLooseGameplayTag(KWTags::State_Stunned);
@@ -475,16 +514,25 @@ void AKWUnitBase::ApplyStun(float Seconds, bool bIgnoreTenacity)
 		}
 		OnStunChanged(true);
 	}
+	if (HasAuthority())
+	{
+		ForceNetUpdate();
+	}
 }
 
 void AKWUnitBase::ClearStun()
 {
-	if (StunRemaining > 0.f || AbilitySystem->HasMatchingGameplayTag(KWTags::State_Stunned))
+	if (bRepStunned || StunRemaining > 0.f || AbilitySystem->HasMatchingGameplayTag(KWTags::State_Stunned))
 	{
 		StunRemaining = 0.f;
+		bRepStunned = false;
 		AbilitySystem->SetLooseGameplayTagCount(KWTags::State_Stunned, 0);
 		if (StunVfx) { StunVfx->DeactivateImmediate(); StunVfx->ReleaseToPool(); StunVfx = nullptr; }
 		OnStunChanged(false);
+		if (HasAuthority())
+		{
+			ForceNetUpdate();
+		}
 	}
 }
 
@@ -655,14 +703,54 @@ UAnimMontage* AKWUnitBase::PlayUnitMontage(UAnimMontage* Montage, float Rate, FN
 	return Res;
 }
 
+void AKWUnitBase::StopUnitMontageLocal(UAnimMontage* Montage, float BlendOut)
+{
+	if (!Montage)
+	{
+		return;
+	}
+	if (MoveCancelMontage.Get() == Montage)
+	{
+		MoveCancelMontage = nullptr;
+		MoveCancelAt = 0.0;
+	}
+	if (UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr)
+	{
+		if (Anim->Montage_IsPlaying(Montage))
+		{
+			Anim->Montage_Stop(BlendOut, Montage);
+		}
+	}
+}
+
+void AKWUnitBase::StopUnitMontage(UAnimMontage* Montage, float BlendOut)
+{
+	StopUnitMontageLocal(Montage, BlendOut);
+	if (HasAuthority() && GetNetMode() != NM_Standalone && Montage)
+	{
+		MulticastStopMontage(Montage->GetPathName(), BlendOut);
+	}
+}
+
 void AKWUnitBase::MulticastPlayMontage_Implementation(const FString& MontagePath, float Rate, FName Section, float MoveCancelAfter)
 {
 	if (!HasAuthority() && !MontagePath.IsEmpty())
 	{
-		// Guard against late-arriving unreliable death montages freezing a freshly respawned unit in its death pose.
+		// Guard against late-arriving unreliable montages freezing a unit in a looping/death pose after the state ended.
 		if (!bDead && MontagePath.Contains(TEXT("Death"), ESearchCase::IgnoreCase))
 		{
 			return;
+		}
+		if (!IsStunned() && MontagePath.Contains(TEXT("Stun"), ESearchCase::IgnoreCase))
+		{
+			return;
+		}
+		if (const AKWHeroCharacter* HeroSelf = Cast<AKWHeroCharacter>(this))
+		{
+			if (!HeroSelf->IsRecalling() && MontagePath.Contains(TEXT("Recall"), ESearchCase::IgnoreCase))
+			{
+				return;
+			}
 		}
 		UAnimMontage* Montage = nullptr;
 		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
@@ -676,6 +764,25 @@ void AKWUnitBase::MulticastPlayMontage_Implementation(const FString& MontagePath
 		if (Montage)
 		{
 			PlayUnitMontageLocal(Montage, Rate, Section, MoveCancelAfter);
+		}
+	}
+}
+
+void AKWUnitBase::MulticastStopMontage_Implementation(const FString& MontagePath, float BlendOut)
+{
+	if (!HasAuthority() && !MontagePath.IsEmpty())
+	{
+		UAnimMontage* Montage = FindObject<UAnimMontage>(nullptr, *MontagePath);
+		if (!Montage)
+		{
+			if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+			{
+				Montage = Cast<UAnimMontage>(Events->LoadSoft(MontagePath, UAnimMontage::StaticClass()));
+			}
+		}
+		if (Montage)
+		{
+			StopUnitMontageLocal(Montage, BlendOut);
 		}
 	}
 }
@@ -979,6 +1086,14 @@ void AKWUnitBase::Tick(float DeltaSeconds)
 	}
 	if (!HasAuthority())
 	{
+		if (StunRemaining > 0.f)
+		{
+			StunRemaining = FMath::Max(0.f, StunRemaining - DeltaSeconds);
+			if (StunRemaining <= 0.f && !bRepStunned)
+			{
+				OnStunChanged(false);
+			}
+		}
 		return;
 	}
 	SyncReplicatedVitals();
@@ -988,7 +1103,7 @@ void AKWUnitBase::Tick(float DeltaSeconds)
 	}
 	if (StunRemaining > 0.f)
 	{
-		StunRemaining -= DeltaSeconds;
+		StunRemaining = FMath::Max(0.f, StunRemaining - DeltaSeconds);
 		if (StunRemaining <= 0.f)
 		{
 			ClearStun();
@@ -1029,6 +1144,16 @@ void AKWUnitBase::Tick(float DeltaSeconds)
 			if (bForcedMoveIsDash)
 			{
 				AbilitySystem->SetLooseGameplayTagCount(KWTags::State_Dashing, 0);
+			}
+			// Re-evaluate floor contact after horizontal knockback/pull/dash displacement so uneven terrain
+			// (e.g. Tropical goal pads / ramps) never leaves a grounded unit stuck in MOVE_Falling (Fall Loop).
+			if (Move->UpdatedComponent && (Move->MovementMode == MOVE_Walking || Move->MovementMode == MOVE_Falling))
+			{
+				Move->FindFloor(Move->UpdatedComponent->GetComponentLocation(), Move->CurrentFloor, false);
+				if (Move->MovementMode == MOVE_Falling && Move->CurrentFloor.IsWalkableFloor() && Move->CurrentFloor.FloorDist <= 45.f)
+				{
+					Move->SetMovementMode(MOVE_Walking);
+				}
 			}
 		}
 	}

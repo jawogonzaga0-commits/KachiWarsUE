@@ -64,7 +64,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|Hero") bool IsAwakened() const { return AwakeningRemaining > 0.f; }
 	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetAwakeningRemaining() const { return AwakeningRemaining; }
 	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetOverdriveRemaining() const { return OverdriveRemaining; }
-	UFUNCTION(BlueprintCallable, Category = "KW|Hero") bool IsRecalling() const { return RecallRemaining > 0.f; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") bool IsRecalling() const { return HasAuthority() ? (RecallRemaining > 0.f) : (bRepRecalling || RecallRemaining > 0.f); }
 	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetRecallProgress() const;
 	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetRespawnRemaining() const;
 	UFUNCTION(BlueprintCallable, Category = "KW|Hero") bool IsPlayerHero() const { return bPlayerHero; }
@@ -204,6 +204,8 @@ protected:
 	UFUNCTION() void OnRep_CombatStats();
 	UFUNCTION() void OnRep_SkillRanks();
 	UFUNCTION() void OnRep_Cooldowns();
+	UFUNCTION() void OnRep_Recalling();
+	UFUNCTION() void OnRep_RecallRemaining();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "KW") TObjectPtr<UKWItemComponent> Items;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "KW") TObjectPtr<UKWClassEquipmentComponent> ClassEquipment;
@@ -248,7 +250,8 @@ protected:
 	float IFramesRemaining = 0.f;
 	float InvulnRemaining = 0.f;
 	float UnstoppableRemaining = 0.f;
-	UPROPERTY(Replicated) float RecallRemaining = 0.f;
+	UPROPERTY(ReplicatedUsing = OnRep_Recalling) bool bRepRecalling = false;
+	UPROPERTY(ReplicatedUsing = OnRep_RecallRemaining) float RecallRemaining = 0.f;
 	UPROPERTY(Replicated) float RecallTotal = 4.f;
 	bool bLowHpPassive = false;
 	UPROPERTY(Replicated) bool bInFountain = false;

@@ -190,6 +190,7 @@ void AKWHeroCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 	DOREPLIFETIME(AKWHeroCharacter, OverdriveRemaining);
 	DOREPLIFETIME(AKWHeroCharacter, AwakeningRemaining);
 	DOREPLIFETIME(AKWHeroCharacter, LimitBreakRemaining);
+	DOREPLIFETIME(AKWHeroCharacter, bRepRecalling);
 	DOREPLIFETIME(AKWHeroCharacter, RecallRemaining);
 	DOREPLIFETIME(AKWHeroCharacter, RecallTotal);
 	DOREPLIFETIME(AKWHeroCharacter, bInFountain);
@@ -994,6 +995,7 @@ void AKWHeroCharacter::BeginRecall(float Seconds)
 	CancelScoreChannel(false);
 	if (RecallVfx) { RecallVfx->DeactivateImmediate(); RecallVfx->ReleaseToPool(); RecallVfx = nullptr; }
 	RecallRemaining = RecallTotal = Seconds;
+	bRepRecalling = true;
 	AbilitySystem->SetLooseGameplayTagCount(KWTags::State_Channeling, 1);
 	// Channel: drop the current order so the order loop does not walk us out of it (moving cancels via IssueMove).
 	if (AKWHeroAIController* HC = GetHeroController()) { HC->IssueStop(); }
@@ -1003,35 +1005,89 @@ void AKWHeroCharacter::BeginRecall(float Seconds)
 	{
 		if (UAnimMontage* M = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Recall")))
 		{
-			// Looping: moving cuts it on every machine (CancelRecall's Montage_Stop is server-local). 0.2 s grace so the
-			// braking velocity of a recall started mid-walk (and its late replication on clients) does not cut it at once.
-			PlayUnitMontage(M, 1.f, NAME_None, 0.2f);
+			// Looping: played locally on server and via reliable OnRep_Recalling on clients so an unreliable
+			// multicast can never arrive after CancelRecall and leave Kachi_Recall_Loop stuck while walking.
+			PlayUnitMontageLocal(M, 1.f, NAME_None, 0.2f);
 		}
 		RecallVfx = Events->SpawnVfxAttached(TEXT("NS_Recall_Loop"), GetRootComponent(), KWTeam::Color(TeamId), 1.f, GetUnitRadius() * 2.f);
+	}
+	if (HasAuthority())
+	{
+		ForceNetUpdate();
+	}
+}
+
+void AKWHeroCharacter::OnRep_Recalling()
+{
+	if (HasAuthority())
+	{
+		return;
+	}
+	if (bRepRecalling && !bDead)
+	{
+		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		{
+			if (UAnimMontage* M = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Recall")))
+			{
+				PlayUnitMontageLocal(M, 1.f, NAME_None, 0.2f);
+			}
+			if (!RecallVfx)
+			{
+				RecallVfx = Events->SpawnVfxAttached(TEXT("NS_Recall_Loop"), GetRootComponent(), KWTeam::Color(TeamId), 1.f, GetUnitRadius() * 2.f);
+			}
+		}
+	}
+	else
+	{
+		RecallRemaining = 0.f;
+		if (RecallVfx) { RecallVfx->DeactivateImmediate(); RecallVfx->ReleaseToPool(); RecallVfx = nullptr; }
+		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		{
+			if (UAnimMontage* M = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Recall")))
+			{
+				StopUnitMontageLocal(M, 0.2f);
+			}
+		}
+	}
+}
+
+void AKWHeroCharacter::OnRep_RecallRemaining()
+{
+	if (!HasAuthority() && RecallRemaining <= 0.f && !bRepRecalling)
+	{
+		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		{
+			if (UAnimMontage* M = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Recall")))
+			{
+				StopUnitMontageLocal(M, 0.2f);
+			}
+		}
 	}
 }
 
 void AKWHeroCharacter::CancelRecall()
 {
-	if (RecallRemaining <= 0.f && !RecallVfx)
+	if (!bRepRecalling && RecallRemaining <= 0.f && !RecallVfx)
 	{
 		return;
 	}
+	bRepRecalling = false;
 	RecallRemaining = 0.f;
 	if (!bIsScoring)
 	{
 		AbilitySystem->SetLooseGameplayTagCount(KWTags::State_Channeling, 0);
 	}
 	if (RecallVfx) { RecallVfx->DeactivateImmediate(); RecallVfx->ReleaseToPool(); RecallVfx = nullptr; }
-	if (UAnimInstance* Anim = GetMesh()->GetAnimInstance())
+	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 	{
-		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		if (UAnimMontage* M = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Recall")))
 		{
-			if (UAnimMontage* M = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Recall")))
-			{
-				Anim->Montage_Stop(0.2f, M);
-			}
+			StopUnitMontage(M, 0.2f);
 		}
+	}
+	if (HasAuthority())
+	{
+		ForceNetUpdate();
 	}
 }
 
@@ -1252,26 +1308,34 @@ void AKWHeroCharacter::OnStunChanged(bool bStunned)
 	if (bStunned)
 	{
 		SkillAnimLockUntil = 0.0;
-		CancelRecall();
-		if (bIsScoring)
+		if (HasAuthority())
 		{
-			CancelScoreChannel(true);
-		}
-		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
-		{
-			if (UAnimMontage* M = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Stun")))
+			CancelRecall();
+			if (bIsScoring)
 			{
-				PlayUnitMontage(M);
+				CancelScoreChannel(true);
+			}
+		}
+		if (!bDead)
+		{
+			if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+			{
+				if (UAnimMontage* M = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Stun")))
+				{
+					// Play locally on server and via reliable OnRep_Stunned on clients so an unreliable multicast
+					// can never arrive late after stun ends and lock the hero in Kachi_Stun_Loop while walking.
+					PlayUnitMontageLocal(M, 1.f, NAME_None, -1.f);
+				}
 			}
 		}
 	}
-	else if (UAnimInstance* Anim = GetMesh()->GetAnimInstance())
+	else
 	{
 		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 		{
 			if (UAnimMontage* M = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Stun")))
 			{
-				Anim->Montage_Stop(0.15f, M);
+				StopUnitMontage(M, 0.15f);
 			}
 		}
 	}
@@ -1347,6 +1411,8 @@ void AKWHeroCharacter::OnRep_Dead()
 		if (GuardVfx) { GuardVfx->DeactivateImmediate(); GuardVfx->ReleaseToPool(); GuardVfx = nullptr; }
 		if (HasteVfx) { HasteVfx->DeactivateImmediate(); HasteVfx->ReleaseToPool(); HasteVfx = nullptr; }
 		if (DoubleDamageVfx) { DoubleDamageVfx->DeactivateImmediate(); DoubleDamageVfx->ReleaseToPool(); DoubleDamageVfx = nullptr; }
+		if (RecallVfx) { RecallVfx->DeactivateImmediate(); RecallVfx->ReleaseToPool(); RecallVfx = nullptr; }
+		if (ScoreVfx) { ScoreVfx->DeactivateImmediate(); ScoreVfx->ReleaseToPool(); ScoreVfx = nullptr; }
 	}
 	else
 	{
@@ -1527,6 +1593,58 @@ void AKWHeroCharacter::Tick(float DeltaSeconds)
 			MoveCancelMontage = nullptr;
 			MoveCancelAt = 0.0;
 			SkillAnimLockUntil = 0.0; // the skill clip is gone, so basic attacks may play again
+		}
+	}
+	if (!HasAuthority() && RecallRemaining > 0.f)
+	{
+		RecallRemaining = FMath::Max(0.f, RecallRemaining - DeltaSeconds);
+	}
+	// Animation & movement-mode recovery watchdog (runs on both Server and Clients):
+	// Prevents looping full-body montages (AM_Kachi_Stun / AM_Kachi_Recall / AM_Kachi_Death) or stale
+	// MOVE_Flying / MOVE_Falling modes from overriding locomotion so the hero never slides across the ground.
+	if (UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr)
+	{
+		if (UAnimMontage* ActiveM = Anim->GetCurrentActiveMontage())
+		{
+			static const FName StunMontageName(TEXT("AM_Kachi_Stun"));
+			static const FName RecallMontageName(TEXT("AM_Kachi_Recall"));
+			static const FName DeathMontageName(TEXT("AM_Kachi_Death"));
+			static const FName HitReactMontageName(TEXT("AM_Kachi_HitReact"));
+			const FName ActiveName = ActiveM->GetFName();
+			if (ActiveName == StunMontageName && !IsStunned())
+			{
+				Anim->Montage_Stop(0.15f, ActiveM);
+			}
+			else if (ActiveName == RecallMontageName && !IsRecalling())
+			{
+				Anim->Montage_Stop(0.15f, ActiveM);
+			}
+			else if (ActiveName == DeathMontageName && !bDead)
+			{
+				Anim->Montage_Stop(0.f, ActiveM);
+			}
+			else if (ActiveName == HitReactMontageName && !bDead && GetVelocity().SizeSquared2D() > FMath::Square(120.f))
+			{
+				Anim->Montage_Stop(0.12f, ActiveM);
+			}
+		}
+	}
+	if (!bDead && !bIsJumpingFromPad)
+	{
+		if (UCharacterMovementComponent* HeroMove = GetCharacterMovement())
+		{
+			if (HeroMove->MovementMode == MOVE_Flying)
+			{
+				HeroMove->SetMovementMode(MOVE_Walking);
+			}
+			else if (HasAuthority() && HeroMove->MovementMode == MOVE_Falling && FMath::Abs(HeroMove->Velocity.Z) < 15.f && HeroMove->UpdatedComponent)
+			{
+				HeroMove->FindFloor(HeroMove->UpdatedComponent->GetComponentLocation(), HeroMove->CurrentFloor, false);
+				if (HeroMove->CurrentFloor.IsWalkableFloor() && HeroMove->CurrentFloor.FloorDist <= 45.f)
+				{
+					HeroMove->SetMovementMode(MOVE_Walking);
+				}
+			}
 		}
 	}
 	if (!HasAuthority())
@@ -1849,6 +1967,23 @@ void AKWHeroCharacter::CancelScoreChannel(bool bInterruptedByDamage)
 	if (bInterruptedByDamage)
 	{
 		NotifyOwnerToast(NSLOCTEXT("KW", "ScoreInterrupted", "Scoring interrupted by enemy attack!"));
+	}
+	if (!bIsJumpingFromPad)
+	{
+		if (UCharacterMovementComponent* Move = GetCharacterMovement(); Move && Move->MovementMode == MOVE_Flying)
+		{
+			Move->SetMovementMode(MOVE_Walking);
+		}
+	}
+	if (!IsStunned())
+	{
+		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		{
+			if (UAnimMontage* StunM = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Stun")))
+			{
+				StopUnitMontage(StunM, 0.15f);
+			}
+		}
 	}
 	if (HasAuthority())
 	{

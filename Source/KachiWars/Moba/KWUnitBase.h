@@ -52,7 +52,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|Unit") bool IsDead() const { return bDead; }
 	/** Alive, active (not pooled) and damageable at all. */
 	UFUNCTION(BlueprintCallable, Category = "KW|Unit") bool IsTargetable() const;
-	UFUNCTION(BlueprintCallable, Category = "KW|Unit") bool IsStunned() const { return StunRemaining > 0.f; }
+	UFUNCTION(BlueprintCallable, Category = "KW|Unit") bool IsStunned() const { return HasAuthority() ? (StunRemaining > 0.f) : (bRepStunned || StunRemaining > 0.f); }
 	UFUNCTION(BlueprintCallable, Category = "KW|Unit") float GetStunRemaining() const { return StunRemaining; }
 	/** Mark unit as actively fighting in battle (reveals through Fog edge & Stealth Grass for DurationSec). */
 	void NotifyBattleReveal(float DurationSec = 2.4f);
@@ -114,8 +114,11 @@ public:
 	/** Play a montage from Contracts §5 (or a fallback sequence on DefaultSlot). Returns the montage that plays (may be dynamic) or nullptr.
 	 *  MoveCancelAfter >= 0: after that many seconds the montage is cut as soon as the unit moves (heroes, see AKWHeroCharacter::Tick); < 0 = never. */
 	UAnimMontage* PlayUnitMontage(UAnimMontage* Montage, float Rate = 1.f, FName Section = NAME_None, float MoveCancelAfter = -1.f);
+	/** Stop a montage locally and reliably on all clients (used for looping montages like AM_Kachi_Stun and AM_Kachi_Recall). */
+	void StopUnitMontage(UAnimMontage* Montage, float BlendOut = 0.15f);
 	UAnimMontage* PlayFallbackAnim(const TCHAR* SequencePath, float Rate = 1.f, float BlendOut = 0.15f);
 	UFUNCTION(NetMulticast, Unreliable) void MulticastPlayMontage(const FString& MontagePath, float Rate, FName Section, float MoveCancelAfter);
+	UFUNCTION(NetMulticast, Reliable) void MulticastStopMontage(const FString& MontagePath, float BlendOut);
 	UFUNCTION(NetMulticast, Unreliable) void MulticastPlayFallbackAnim(const FString& SequencePath, float Rate, float BlendOut);
 	/** Mannequin sequence path -> a sequence playable on this mesh's skeleton (retargeted copy under <mesh>/Anims/Retargeted/), cached. */
 	UAnimSequenceBase* ResolveFallbackSequence(const TCHAR* SequencePath);
@@ -161,7 +164,8 @@ protected:
 	UPROPERTY(ReplicatedUsing = OnRep_Vitals) float RepMana = 0.f;
 	UPROPERTY(ReplicatedUsing = OnRep_Vitals) float RepMaxMana = 0.f;
 	UPROPERTY(ReplicatedUsing = OnRep_Vitals) float RepShield = 0.f;
-	UPROPERTY(Replicated) float StunRemaining = 0.f;
+	UPROPERTY(ReplicatedUsing = OnRep_Stunned) bool bRepStunned = false;
+	UPROPERTY(ReplicatedUsing = OnRep_StunRemaining) float StunRemaining = 0.f;
 	UPROPERTY(Replicated) float BattleRevealRemaining = 0.f;
 	bool bStealthGrassRing = false;
 
@@ -169,8 +173,11 @@ protected:
 	UFUNCTION() virtual void OnRep_Dead();
 	UFUNCTION() virtual void OnRep_Pooled();
 	UFUNCTION() void OnRep_Vitals();
+	UFUNCTION() void OnRep_Stunned();
+	UFUNCTION() void OnRep_StunRemaining();
 	void SyncReplicatedVitals();
 	UAnimMontage* PlayUnitMontageLocal(UAnimMontage* Montage, float Rate, FName Section, float MoveCancelAfter = -1.f);
+	void StopUnitMontageLocal(UAnimMontage* Montage, float BlendOut = 0.15f);
 	UAnimMontage* PlayFallbackAnimLocal(const TCHAR* SequencePath, float Rate, float BlendOut);
 
 	/** Regen ticks while alive (heroes only by default). */
