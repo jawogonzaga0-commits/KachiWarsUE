@@ -269,13 +269,11 @@ sm('SM_KW3L_Ramp_RiverMid', V(rx_mid_ne, ry_mid_ne, Z_RIVER), yaw=135.0,
    label='Ramp_MidRiver_Blue_NE', folder=F, collide=True, shadow=False,
    mats={'LaneRoad': 'MI_KW3L_RampStone_Dire', 'Trace': 'MI_KW3L_TraceAmber'})
 
-# Solid opaque 90-degree curved NW (Top-Left) & SE (Bottom-Right) corner highway decks (C1-tangent at R=1400)
+# Solid opaque 90-degree curved NW (Top-Left) & SE (Bottom-Right) corner highway decks (clean natural roads, no lines)
 sm('SM_KW3L_CornerBridge', V(-4800.0, -4800.0, 0.0), yaw=0.0, label='Bridge_TopCorner_NW', folder=F,
-   collide=True, shadow=False,
-   mats={'TraceSW': 'MI_KW3L_TraceCyan', 'TraceNE': 'MI_KW3L_TraceAmber'})
+   collide=True, shadow=False)
 sm('SM_KW3L_CornerBridge', V(4800.0, 4800.0, 0.0), yaw=180.0, label='Bridge_BotCorner_SE', folder=F,
-   collide=True, shadow=False,
-   mats={'TraceSW': 'MI_KW3L_TraceAmber', 'TraceNE': 'MI_KW3L_TraceCyan'})
+   collide=True, shadow=False)
 
 # 8 Gentle Walkable Shallow River Access Ramps (u = +-6600, +-2150; v = +-1100; Z=0 -> Z_RIVER=-78)
 for u_pos, tag_u in ((-6600.0, 'OuterNW'), (-2150.0, 'InnerNW'), (2150.0, 'InnerSE'), (6600.0, 'OuterSE')):
@@ -302,23 +300,16 @@ def _road_tf(x1, y1, x2, y2):
     return TF((x1 + x2) * 0.5, (y1 + y2) * 0.5, 0.1, yaw=yaw, s=(ln / 100.0, 1.0, 1.0))
 
 
-# SW Ice-Cyan half of all 3 lanes (Mid stops cleanly at top of SW Dota 2 river stairs!)
-roads_sw_tfs = [
+# Clean natural soil lane roads across all 3 lanes (all glowing center lane lines removed; single ISM draw call!)
+all_roads_tfs = [
     _road_tf(-6200.0, 3040.0, -6200.0, -4820.0),   # Top West leg (SW Base -> NW CornerBridge)
-    _road_tf(-3040.0, 6200.0, 4820.0, 6200.0),    # Bot South leg (SW Base -> SE CornerBridge)
-    _road_tf(-3760.0, 3760.0, -792.0, 792.0),     # Mid SW diagonal (SW Base -> SW Mid River Stairs)
+    _road_tf(-3040.0, 6200.0, 4820.0, 6200.0),     # Bot South leg (SW Base -> SE CornerBridge)
+    _road_tf(-3760.0, 3760.0, -792.0, 792.0),      # Mid SW diagonal (SW Base -> SW Mid River Stairs)
+    _road_tf(-4820.0, -6200.0, 3040.0, -6200.0),   # Top North leg (NW CornerBridge -> NE Base)
+    _road_tf(6200.0, 4820.0, 6200.0, -3040.0),     # Bot East leg (SE CornerBridge -> NE Base)
+    _road_tf(792.0, -792.0, 3760.0, -3760.0),      # Mid NE diagonal (NE Mid River Stairs -> NE Base)
 ]
-spawn_ism('SM_KW3L_RoadSegment', roads_sw_tfs, 'ISM_LaneRoads_SW_Cyan', folder=F,
-          mats={'Trace': 'MI_KW3L_TraceCyan'}, shadow=False, collide=False)
-
-# NE Warm Amber-Orange half of all 3 lanes (Mid starts cleanly at top of NE Dota 2 river stairs!)
-roads_ne_tfs = [
-    _road_tf(-4820.0, -6200.0, 3040.0, -6200.0),  # Top North leg (NW CornerBridge -> NE Base)
-    _road_tf(6200.0, 4820.0, 6200.0, -3040.0),    # Bot East leg (SE CornerBridge -> NE Base)
-    _road_tf(792.0, -792.0, 3760.0, -3760.0),     # Mid NE diagonal (NE Mid River Stairs -> NE Base)
-]
-spawn_ism('SM_KW3L_RoadSegment', roads_ne_tfs, 'ISM_LaneRoads_NE_Amber', folder=F,
-          mats={'Trace': 'MI_KW3L_TraceAmber'}, shadow=False, collide=False)
+spawn_ism('SM_KW3L_RoadSegment', all_roads_tfs, 'ISM_LaneRoads', folder=F, shadow=False, collide=False)
 
 # ==============================================================================
 # 3. ROUNDED-CORNER OUTER PERIMETER PARAPET & CORNER FORTRESS BASTIONS

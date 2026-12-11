@@ -490,22 +490,18 @@ def b_mid_bridge(k):
             k.box('RockWall', 110.0, 78.0, 56.0, TF(x=sx, y=sy, z=-10.0),
                   bev=6.0, top_slot='RockCap', top_angle=48.0)
 
-    # Razor-thin split glowing center lane trace: Ice-Cyan (SW, X<0) meets Warm Amber (NE, X>0) at center
-    k.box('TraceSW', 1160.0, 22.0, 2.0, TF(x=-580.0, z=1.5), bev=0.0)
-    k.box('TraceNE', 1160.0, 22.0, 2.0, TF(x=580.0, z=1.5), bev=0.0)
+    # Clean bridge deck (no glowing lane lines)
 
 
 @builder('SM_KW3L_CornerBridge',
-         [S_LANE_ROAD, S_JUNGLE_FLOOR, S_ROCK_WALL, S_ROCK_CAP, S_TRACE_SW, S_TRACE_NE],
+         [S_LANE_ROAD, S_JUNGLE_FLOOR, S_ROCK_WALL, S_ROCK_CAP],
          collision='complex')
 def b_corner_bridge(k):
-    """Opaque 90-degree curved Top/Bot corner highway deck matching the rounded NW & SE diorama perimeter.
+    """Opaque 90-degree curved Top/Bot corner highway deck matching the rounded NW & SE diorama perimeter (clean, no lane lines).
 
     Pivot: arc center (0, 0, 0)!
       - NW (Top-Left) corner: place at V(-4800, -4800, 0), yaw=0.0 (sweeps 180->270 deg).
-        180->225 = West approach (TraceSW=Cyan), 225->270 = North leg (TraceNE=Amber).
       - SE (Bottom-Right) corner: place at V(+4800, +4800, 0), yaw=180.0 (sweeps 0->90 deg).
-        Swap TraceSW/TraceNE overrides on SE instance so East=Amber, South=Cyan!
     Curve tangency: straight roads at x=-6200 & y=-6200 align C1-tangentially at R=1400 cm (Z=+1.5).
     KW.Lane.Top.2 (-6200,-6200) sits at R=1980 cm squarely on the walkable LaneRoad deck [830..2080].
     """
@@ -540,10 +536,6 @@ def b_corner_bridge(k):
     ]
     k.revolve_profile('RockWall', curb_prof, steps=18, degrees=90.0, offset=180.0,
                       top_slot='RockCap', top_angle=48.0)
-
-    # Razor-thin curved center lane trace at exact tangential radius R=1400 cm (width 22 cm, Z=1.5..3.2)
-    k.ring('TraceSW', 1389.0, 1411.0, 1.8, TF(z=1.5), steps=12, degrees=45.0, offset=180.0)
-    k.ring('TraceNE', 1389.0, 1411.0, 1.8, TF(z=1.5), steps=12, degrees=45.0, offset=225.0)
 
 
 @builder('SM_KW3L_Ramp_RiverMid', [S_LANE_ROAD, S_ROCK_WALL, S_ROCK_CAP, S_TRACE_CYAN], collision='complex')
@@ -596,12 +588,11 @@ def b_ramp_river_jungle(k):
               TF(x=sx, y=0.0, z=sz - 1.8), bev=1.0, center=True)
 
 
-@builder('SM_KW3L_Ramp_Base', [S_BASE_TOP, S_BASE_BODY, S_BASE_TRIM, S_BASE_GLOW], collision='complex')
+@builder('SM_KW3L_Ramp_Base', [S_BASE_TOP, S_BASE_BODY, S_BASE_TRIM], collision='complex')
 def b_ramp_base(k):
-    """Stepped obsidian Citadel base entry ramp descending Z=+120 -> Z=0 over 540 cm (width 1060 cm)
-    with a crisp glowing center lane exit trace."""
+    """Clean stepped obsidian Citadel base entry ramp descending Z=+120 -> Z=0 over 540 cm (width 1060 cm)."""
     k.ramp_wedge('BaseTop', 'BaseBody', 'BaseTrim', 540.0, 1060.0, 120.0,
-                 center_trace_slot='BaseGlow', trace_width=24.0)
+                 center_trace_slot=None)
 
 
 @builder('SM_KW3L_Ramp_Cliff', [S_ROCK_CAP, S_ROCK_WALL], collision='complex')
@@ -610,10 +601,10 @@ def b_ramp_cliff(k):
     k.ramp_wedge('RockCap', 'RockWall', 'RockCap', 640.0, 500.0, 220.0)
 
 
-@builder('SM_KW3L_BaseDeck', [S_BASE_TOP, S_BASE_BODY, S_BASE_TRIM, S_BASE_GLOW, S_BASE_TEAM], collision='complex')
+@builder('SM_KW3L_BaseDeck', [S_BASE_TOP, S_BASE_BODY, S_BASE_TRIM], collision='complex')
 def b_base_deck(k):
-    """Minimalist stepped obsidian Base Citadel platform (Z=-14..+120) with chamfered rim and recessed radial
-    circuit inlays matching the SW Ice-Cyan and NE Warm Amber bases in the reference diorama.
+    """Clean minimalist stepped obsidian Base Citadel platform (Z=-14..+120) with chamfered rim and fountain dais
+    (all glowing floor lines removed for clean organic readability).
 
     Pivot: centroid of BASE_DECK_POLY_RED (-5220, +5220). Place SW at V(-5220, +5220, 0) yaw=0,
     NE at V(+5220, -5220, 0) yaw=180 with DIRE_MATS override.
@@ -627,60 +618,9 @@ def b_base_deck(k):
     plinth_pts = outset_poly(pts, 28.0)
     k.extrude('BaseBody', plinth_pts, 60.0, TF(z=-14.0), bev=4.0, top_slot='BaseTrim', top_angle=45.0)
 
-    # Local coordinates of key landmarks relative to centroid (-5220, +5220)
-    core_x, core_y = -5600.0 - cx, 5600.0 - cy       # (-380, +380)
-    fnt_x, fnt_y = -6600.0 - cx, 6600.0 - cy         # (-1380, +1380)
-    exits = [
-        (-6100.0 - cx, 3500.0 - cy),                 # Top exit (-880, -1720)
-        (-4100.0 - cx, 4100.0 - cy),                 # Mid exit (+1120, -1120)
-        (-3500.0 - cx, 6100.0 - cy),                 # Bot exit (+1720, +880)
-    ]
-
     # Stepped chamfered corner Fountain terrace dais (Z=120..128, well within AgentMaxStepHeight)
+    fnt_x, fnt_y = -6600.0 - cx, 6600.0 - cy         # (-1380, +1380)
     k.prism('BaseTrim', 490.0, 460.0, 8.0, 8, TF(x=fnt_x, y=fnt_y, z=120.0), bev=1.5)
-    k.ring('BaseGlow', 356.0, 390.0, 2.4, TF(x=fnt_x, y=fnt_y, z=128.0), steps=24)
-
-    # Concentric glowing radial circuit arcs radiating outward from the Core toward the 3 lane exits
-    # Facing NE (-45 deg): widened to 28-32 cm so SW Ice-Cyan / NE Warm Amber circuits read crisply from overhead!
-    k.ring('BaseGlow', 620.0, 652.0, 2.6, TF(x=core_x, y=core_y, z=120.0), steps=20, degrees=130.0, offset=-110.0)
-    k.ring('BaseGlow', 1136.0, 1168.0, 2.6, TF(x=core_x, y=core_y, z=120.0), steps=24, degrees=116.0, offset=-103.0)
-    k.ring('BaseTeam', 1592.0, 1618.0, 2.4, TF(x=core_x, y=core_y, z=120.0), steps=24, degrees=102.0, offset=-96.0)
-
-    # Three radial glowing lane-exit circuit traces shooting straight from Core to Top / Mid / Bot ramps
-    for ex, ey in exits:
-        dx, dy = ex - core_x, ey - core_y
-        ln = math.hypot(dx, dy)
-        yaw = math.degrees(math.atan2(dy, dx))
-        # Start just outside core pedestal (r=420) and run right to ramp lip
-        t0 = 420.0 / ln
-        sx, sy = core_x + dx * t0, core_y + dy * t0
-        seg_len = ln - 420.0
-        k.box('BaseGlow', seg_len, 30.0, 2.6,
-              TF(x=(sx + ex) * 0.5, y=(sy + ey) * 0.5, z=120.0, yaw=yaw), bev=0.0)
-        # Crisp glowing circuit junction nodes where radial lane traces cross the concentric arcs
-        for r_node in (636.0, 1152.0):
-            if r_node < ln - 80.0:
-                nx, ny = core_x + dx * (r_node / ln), core_y + dy * (r_node / ln)
-                k.cyl('BaseTeam', 44.0, 2.8, TF(x=nx, y=ny, z=120.0), steps=12)
-
-    # Subtle circuit trace linking Fountain alcove -> Core
-    dx_f, dy_f = core_x - fnt_x, core_y - fnt_y
-    ln_f = math.hypot(dx_f, dy_f)
-    k.box('BaseGlow', ln_f - 780.0, 26.0, 2.6,
-          TF(x=(core_x + fnt_x) * 0.5, y=(core_y + fnt_y) * 0.5, z=120.0, yaw=-45.0), bev=0.0)
-
-    # Crisp recessed glowing perimeter inlay inset 110 cm along the 3 interior courtyard edges
-    inlay_segs = [
-        ((-7080.0 - cx, 3620.0 - cy), (-4740.0 - cx, 3620.0 - cy)),   # North courtyard edge
-        ((-4740.0 - cx, 3620.0 - cy), (-3620.0 - cx, 4740.0 - cy)),   # Diagonal mid courtyard edge
-        ((-3620.0 - cx, 4740.0 - cy), (-3620.0 - cx, 7080.0 - cy)),   # East courtyard edge
-    ]
-    for (x1, y1), (x2, y2) in inlay_segs:
-        dx, dy = x2 - x1, y2 - y1
-        ln = math.hypot(dx, dy)
-        yaw = math.degrees(math.atan2(dy, dx))
-        k.box('BaseGlow', ln, 22.0, 2.4,
-              TF(x=(x1 + x2) * 0.5, y=(y1 + y2) * 0.5, z=120.0, yaw=yaw), bev=0.0)
 
 
 # ==============================================================================
@@ -758,8 +698,6 @@ def b_base_wall(k):
     """
     k.box('BaseBody', 800.0, 170.0, 195.0, TF(), bev=4.0)
     k.box('BaseTrim', 800.0, 192.0, 42.0, TF(z=192.0), bev=6.0)
-    # Subtle razor-thin horizontal base accent line tucked beneath the coping
-    k.box('BaseGlow', 750.0, 178.0, 10.0, TF(z=176.0), bev=0.0)
     # Two clean fortress end bollards with minimal glowing beacon caps
     for sx in (-340.0, 340.0):
         k.box('BaseTrim', 105.0, 205.0, 240.0, TF(x=sx), bev=5.0)
@@ -1148,15 +1086,14 @@ def b_brush_cluster(k):
         k.cone('BrushDark', rad, 0.05, h, TF(x=tx, y=ty, z=0.0, yaw=yaw, pitch=pitch), steps=4, capped=True)
 
 
-@builder('SM_KW3L_RoadSegment', [S_LANE_ROAD, S_ROCK_WALL, S_TRACE_CYAN], collision=None)
+@builder('SM_KW3L_RoadSegment', [S_LANE_ROAD, S_ROCK_WALL], collision=None)
 def b_road_segment(k):
-    """Unit 100 cm long (X in [-50,+50]) x 1140 cm wide (Y in [-570,+570]) matte charcoal lane road overlay
-    with a single razor-thin glowing center circuit trace and dark stone shoulder strips.
+    """Unit 100 cm long (X in [-50,+50]) x 1140 cm wide (Y in [-570,+570]) clean natural soil lane road overlay
+    with dark weathered stone shoulder strips (no glowing center lane lines).
 
-    Place at Z=+1.5, scale X = length / 100.0; override 'Trace' to MI_KW3L_TraceCyan or MI_KW3L_TraceAmber.
+    Place at Z=+1.5, scale X = length / 100.0.
     """
     k.box('LaneRoad', 100.0, 1120.0, 2.5, TF(z=-1.0), bev=0.0)
-    k.box('Trace', 100.0, 22.0, 3.2, TF(z=-1.0), bev=0.0)
     for sy in (-562.0, 562.0):
         k.box('RockWall', 100.0, 20.0, 4.0, TF(y=sy, z=-1.0), bev=0.0)
 
