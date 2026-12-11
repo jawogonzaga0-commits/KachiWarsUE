@@ -8,7 +8,7 @@
 #
 # Usage:
 #   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar
-#   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar /path/to/KachiWars_Wasm_v1.3.16.zip
+#   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar /path/to/KachiWars_Wasm_v1.3.17.zip
 #   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar <wasm_zip> <arena_zip_url|arena_zip|arena_dist_dir>
 #
 # Kachi Arena (Blu's Three.js client) is deployed next to the Wasm game at <webroot>/arena
@@ -25,7 +25,7 @@
 set -euo pipefail
 
 WEBROOT="${1:-}"
-ZIP_SRC="${2:-https://github.com/jawogonzaga0-commits/KachiWarsUE/releases/download/v1.3.16-wasm/KachiWars_Wasm_v1.3.16.zip}"
+ZIP_SRC="${2:-https://github.com/jawogonzaga0-commits/KachiWarsUE/releases/download/v1.3.17-wasm/KachiWars_Wasm_v1.3.17.zip}"
 ARENA_SRC="${3:-${ARENA_SRC:-}}"
 ARENA_WS_URL_EXPLICIT="${ARENA_WS_URL:+1}"
 ARENA_WS_URL="${ARENA_WS_URL:-wss://game.pcworth.com/kachiwar/arena/ws}"
@@ -238,7 +238,7 @@ EOF
   echo "[arena] Kachi Arena deployed to $ARENA_DIR (WebSocket: see $ARENA_DIR/ka-config.js)"
 fi
 
-echo "[4/4] Done! Updated $WEBROOT with v1.3.16-wasm (Minimalist Obsidian 3-Lane WebGPU map + Dota 2 lane creep rules/Flagbearers/Siege/Super & Mega + AI teamwork & FoW fix + confined visible browser cursor + PC Worth profile character/lobby names + all 57/57 item icons)."
+echo "[4/4] Done! Updated $WEBROOT with v1.3.17-wasm (3-Lane continuous shallow Dota 2 river & stepped stone Mid stairs + real-time instanced water ripples & splash droplets + Pure Nature lean-LOD trees/soil/water + WebGPU optimization: 0 masked shadow tris, -75.7% shadow tris, 13 textures)."
 echo "Note: Remember to purge Cloudflare cache for /kachiwar/wasm-compat.js, /kachiwar/wasm-play.js, /kachiwar/wasm-manifest.json, /kachiwar/wasm-cache.json, and /kachiwar/sw.js so browsers load the new build immediately."
 if [[ "$SKIP_ARENA" != "1" ]]; then
   echo "Kachi Arena: also purge /kachiwar/arena/, /kachiwar/arena/index.html and /kachiwar/arena/ka-config.js"
