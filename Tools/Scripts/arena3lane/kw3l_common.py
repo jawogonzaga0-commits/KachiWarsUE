@@ -21,6 +21,7 @@ ENV_MODELS = ROOT + '/Environment/Models'
 
 # New standalone 3-lane assets
 A3L = ROOT + '/Arena3Lane'
+TEX3L = A3L + '/Textures'
 MAT3L = A3L + '/Materials'
 MESH3L = A3L + '/Meshes'
 MAP3L = ROOT + '/Maps/L_Arena_3Lane'
@@ -51,15 +52,16 @@ COLORS = {
     'voidBg': '#111722',
     'voidGrid': '#2A3A50',
 
-    # Core matte obsidian & sculpted slate architecture (lifted for ACES toe readability)
-    'laneRoad': '#313D4F',
-    'jungleFloor': '#263040',
-    'rockWall': '#3B485C',
-    'rockCap': '#5A6B84',
-    'perimeterFrame': '#4D5C73',
-    'pitFloor': '#293748',
-    'brushDark': '#2A4856',
-    'brushRim': '#4F8499',
+    # Core natural soil / mossy forest terrain + sculpted dark rock architecture (Pure Nature + ACES-calibrated)
+    'laneRoad': '#C4B6A2',        # Packed natural compacted earth/gravel lane soil (crisp contrast vs mossy jungle)
+    'jungleFloor': '#A6907A',     # Rich natural forest soil earth (multiplied over T_KW3L_Soil_D without crushing)
+    'jungleMoss': '#86B874',      # Lush natural Pure Nature forest moss/grass (multiplied over T_KW3L_Moss_D)
+    'rockWall': '#8C99A8',        # Weathered dark basalt-slate cliff rock (multiplied over T_KW3L_Soil_D)
+    'rockCap': '#8AB878',         # Sunlit mossy weathered rock cap
+    'perimeterFrame': '#56667E',
+    'pitFloor': '#94897B',        # Damp river-edge mud & rocky soil inside boss pits & camp alcoves
+    'brushDark': '#285A3C',       # Rich opaque forest emerald stealth grass
+    'brushRim': '#5CA864',        # Sunlit forest leaf rim on stealth grass
 
     # SW Base (Radiant / Red spawn): Matte cool obsidian + Ice-Cyan accents
     'iceCyan': '#38D4FF',
@@ -82,11 +84,12 @@ COLORS = {
     'direCrimson': '#FF7A38',      # backward-compat alias -> NE base Warm Amber accent
     'direBlue': '#FFB067',         # backward-compat alias -> NE base bright amber core
 
-    # Luminous Teal-Aqua diagonal river & boss/camp runes
-    'riverDeep': '#144F5A',
-    'riverMid': '#21707B',
-    'riverGlow': '#42BEBF',
-    'riverBright': '#55D4D2',
+    # Natural Pure Nature stylized turquoise-teal river & crisp sunlit foam
+    'riverDeep': '#145263',
+    'riverMid': '#248494',
+    'riverGlow': '#46BCC2',
+    'riverBright': '#72DEDD',
+    'riverFoam': '#DCF7F5',
     'traceRiverTeal': '#45D0CE',
 
     # Backward-compatible shared neutral & accent keys (mapped to minimalist obsidian palette)

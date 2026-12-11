@@ -637,11 +637,138 @@ for idx, (fx, fy, fz, sc) in enumerate(FOLIAGE_RED):
        mats={'BrushDark': 'MI_KW3L_BrushDark'}, tags=['KW.Foliage'])
 
 # ==============================================================================
-# 9. WEBGPU STUDIO-DIORAMA LIGHTING & POST-PROCESS (2 LIGHTS TOTAL, ZERO VOLUMETRIC/LUMEN)
+# 8B. PURE NATURE FOREST TREES (4 SINGLE-LOD ISM ACTORS = 4 WEBGPU DRAW CALLS!)
+# ==============================================================================
+# Single-LOD non-Nanite Pure Nature trees (PineA, PineB, Oak, Birch) placed symmetrically across
+# high-ground jungle plateaus (Z=+220), sculpted rock-wall ridges (Z=0), river approaches, and
+# outer perimeter forest shoulders. Strictly cleared of all 3 lanes, 22 towers, 8 camps, 2 boss
+# pits, 2 secret shops, 22 ramps, and river banks so 100% NavMesh & sightline parity is preserved.
+F_TREES = 'Arena3L/Jungle/PureNatureTrees'
+
+
+def _river_half_w(u_val):
+    for (u1, v1), (u2, v2) in zip(RIVER_BANK_UV[:-1], RIVER_BANK_UV[1:]):
+        if u1 <= u_val <= u2:
+            t_ = (u_val - u1) / max(1e-6, u2 - u1)
+            return v1 + t_ * (v2 - v1)
+    return 620.0
+
+
+# (species: 'PineA'|'PineB'|'Oak'|'Birch', x, y, z, scale) — Red half; mirrored 180 deg onto Blue half!
+TREES_RED = [
+    # --- Plateau_Inner (Z=+220, framing RedMed/RedLarge without blocking camps or ramps) ---
+    ('Oak',   -5080.0,  1420.0, Z_CLIFF, 0.52),
+    ('PineA', -5060.0,  1980.0, Z_CLIFF, 0.84),
+    ('PineB', -5040.0,  2380.0, Z_CLIFF, 0.70),
+    ('Birch', -4980.0,   140.0, Z_CLIFF, 0.80),
+    ('PineA', -3480.0,   200.0, Z_CLIFF, 0.86),
+    ('Birch', -3180.0,   540.0, Z_CLIFF, 0.76),
+    ('Oak',   -3220.0,  1900.0, Z_CLIFF, 0.50),
+    ('PineB', -3620.0,  2660.0, Z_CLIFF, 0.68),
+    ('PineA', -4240.0,  1460.0, Z_CLIFF, 0.78),
+
+    # --- Plateau_Outer (Z=+220, framing SecretShop.West & RedAncient) ---
+    ('PineB', -5150.0, -1040.0, Z_CLIFF, 0.72),
+    ('Oak',   -5160.0, -1860.0, Z_CLIFF, 0.50),
+    ('PineA', -5140.0, -2360.0, Z_CLIFF, 0.84),
+    ('Birch', -4420.0, -2140.0, Z_CLIFF, 0.78),
+    ('PineA', -4300.0, -3080.0, Z_CLIFF, 0.82),
+    ('PineB', -3960.0, -1460.0, Z_CLIFF, 0.68),
+
+    # --- Plateau_Lookout (Z=+220, forested high-ground ridge overlooking river & bot lane) ---
+    ('Oak',    -540.0,  2660.0, Z_CLIFF, 0.54),
+    ('PineA',  -100.0,  2780.0, Z_CLIFF, 0.86),
+    ('PineB',   480.0,  2860.0, Z_CLIFF, 0.72),
+    ('Birch',  1080.0,  3460.0, Z_CLIFF, 0.80),
+    ('Oak',    1680.0,  4120.0, Z_CLIFF, 0.52),
+    ('PineA',  1420.0,  4760.0, Z_CLIFF, 0.84),
+    ('PineB',  -560.0,  4740.0, Z_CLIFF, 0.70),
+    ('Birch',  -780.0,  4340.0, Z_CLIFF, 0.76),
+    ('PineA',   460.0,  4020.0, Z_CLIFF, 0.78),
+
+    # --- Sculpted Jungle Rock-Wall Ridges & Corridor Shoulders (Z=0) ---
+    ('PineA', -3180.0,  5320.0, 0.0, 0.80),
+    ('Birch', -2840.0,  5360.0, 0.0, 0.74),
+    ('PineB',  2020.0,  5350.0, 0.0, 0.70),
+    ('Oak',    2480.0,  5340.0, 0.0, 0.52),
+    ('PineA',  2920.0,  5340.0, 0.0, 0.82),
+    ('Oak',   -1920.0,  2940.0, 0.0, 0.52),
+    ('PineA', -1460.0,  2640.0, 0.0, 0.82),
+    ('PineB', -2620.0,  3980.0, 0.0, 0.72),
+    ('Birch', -2180.0,  3820.0, 0.0, 0.78),
+    ('Oak',    3360.0,  4760.0, 0.0, 0.52),
+    ('PineA',  3520.0,  5060.0, 0.0, 0.82),
+    ('PineB',  3980.0,  5320.0, 0.0, 0.70),
+    ('PineA',  1540.0,  3120.0, 0.0, 0.80),
+    ('Birch',  1960.0,  3520.0, 0.0, 0.76),
+
+    # --- River-Shoulder Groves & Corner Forest Clusters (Z=0, strictly >= 220 cm clear of river!) ---
+    ('PineB', -1820.0,  -280.0, 0.0, 0.70),
+    ('Birch', -1540.0,   180.0, 0.0, 0.74),
+    ('PineA',   290.0,  1780.0, 0.0, 0.80),
+    ('Birch',  -140.0,  1480.0, 0.0, 0.74),
+    ('Oak',   -5360.0,  2960.0, 0.0, 0.52),
+    ('PineA', -5420.0,  3340.0, 0.0, 0.80),
+    ('PineB', -3120.0,  3540.0, 0.0, 0.68),
+    ('PineA', -1080.0,  5360.0, 0.0, 0.78),
+    ('Oak',   -5320.0, -4080.0, 0.0, 0.54),
+    ('PineB', -5380.0, -3560.0, 0.0, 0.72),
+    ('Birch', -5260.0, -4640.0, 0.0, 0.78),
+    ('PineA', -3240.0, -4980.0, 0.0, 0.82),
+
+    # --- Outer Perimeter Forest Framing (outside Top West & Bot South lanes, hugging parapet wall!) ---
+    ('PineA', -7140.0,  2550.0, 0.0, 0.86),
+    ('Oak',   -7120.0,  1820.0, 0.0, 0.54),
+    ('PineB', -7150.0,   820.0, 0.0, 0.74),
+    ('Birch', -7130.0,  -120.0, 0.0, 0.82),
+    ('PineA', -7150.0, -1080.0, 0.0, 0.88),
+    ('Oak',   -7120.0, -2050.0, 0.0, 0.54),
+    ('PineB', -7140.0, -3120.0, 0.0, 0.74),
+    ('PineA', -7120.0, -4120.0, 0.0, 0.84),
+    ('PineA', -2550.0,  7140.0, 0.0, 0.86),
+    ('Oak',   -1680.0,  7120.0, 0.0, 0.54),
+    ('PineB',  -680.0,  7150.0, 0.0, 0.74),
+    ('Birch',   340.0,  7130.0, 0.0, 0.82),
+    ('PineA',  1380.0,  7150.0, 0.0, 0.88),
+    ('Oak',    2380.0,  7120.0, 0.0, 0.54),
+    ('PineB',  3380.0,  7140.0, 0.0, 0.74),
+    ('PineA',  4320.0,  7120.0, 0.0, 0.84),
+]
+
+TREE_SPECIES_CFG = {
+    'PineA': ('SM_KW3L_Tree_PineA', 'ISM_PureNature_PineA',
+              {'Trunk': 'MI_KW3L_TreeTrunk_Pine', 'Leaves': 'MI_KW3L_TreeLeaves_Pine'}),
+    'PineB': ('SM_KW3L_Tree_PineB', 'ISM_PureNature_PineB',
+              {'Trunk': 'MI_KW3L_TreeTrunk_Pine', 'Leaves': 'MI_KW3L_TreeLeaves_Pine'}),
+    'Oak':   ('SM_KW3L_Tree_Oak',   'ISM_PureNature_Oak',
+              {'Trunk': 'MI_KW3L_TreeTrunk_Oak',  'Leaves': 'MI_KW3L_TreeLeaves_Oak'}),
+    'Birch': ('SM_KW3L_Tree_Birch', 'ISM_PureNature_Birch',
+              {'Trunk': 'MI_KW3L_TreeTrunk_Birch', 'Leaves': 'MI_KW3L_TreeLeaves_Birch'}),
+}
+
+tree_tfs_by_species = {k: [] for k in TREE_SPECIES_CFG}
+for idx, (sp, tx, ty, tz, tsc) in enumerate(TREES_RED):
+    u_chk, v_chk = xy_to_uv(tx, ty)
+    if abs(v_chk) < _river_half_w(u_chk) + 180.0:
+        log('WARN skipped tree near river', sp, tx, ty)
+        continue
+    yaw_r = (idx * 53.0 + 17.0) % 360.0
+    yaw_b = (yaw_r + 163.0) % 360.0
+    sc_r = tsc * (0.94 + 0.12 * ((idx * 7) % 5) / 4.0)
+    sc_b = tsc * (0.94 + 0.12 * ((idx * 11 + 2) % 5) / 4.0)
+    tree_tfs_by_species[sp].append(TF(tx, ty, tz, yaw=yaw_r, s=(sc_r, sc_r, sc_r)))
+    tree_tfs_by_species[sp].append(TF(-tx, -ty, tz, yaw=yaw_b, s=(sc_b, sc_b, sc_b)))
+
+for sp, (mesh_name, ism_label, mat_map) in TREE_SPECIES_CFG.items():
+    spawn_ism(mesh_name, tree_tfs_by_species[sp], ism_label, folder=F_TREES,
+              mats=mat_map, shadow=True, collide=False, nav=False)
+
+# ==============================================================================
+# 9. WEBGPU NATURAL-DIORAMA LIGHTING & POST-PROCESS (2 LIGHTS TOTAL, ZERO VOLUMETRIC/LUMEN)
 # ==============================================================================
 F_LIT = 'Lighting'
 
-# 1) Single Crisp Studio-Diorama Directional Key Light (48-deg angle, shadows fall cleanly SE across obsidian facets)
+# 1) Single Crisp Natural Daylight Directional Key Light (warms Pure Nature trees, soil & sparkling river!)
 key = eas.spawn_actor_from_class(
     unreal.DirectionalLight,
     V(0.0, 0.0, 6000.0),
@@ -649,20 +776,20 @@ key = eas.spawn_actor_from_class(
 )
 kc = key.light_component
 kc.set_editor_property('mobility', MOVABLE)
-kc.set_editor_property('intensity', 3.80)
-kc.set_editor_property('light_color', hexcolor('#E6F0FF'))
+kc.set_editor_property('intensity', 4.10)
+kc.set_editor_property('light_color', hexcolor('#FFF5E6'))
 kc.set_editor_property('cast_shadows', True)
 kc.set_editor_property('atmosphere_sun_light', False)
-setp(kc, 'light_source_angle', 2.2)
+setp(kc, 'light_source_angle', 2.4)
 setp(kc, 'dynamic_shadow_distance_movable_light', 36000.0)
 setp(kc, 'dynamic_shadow_cascades', 2)
 setp(kc, 'cascade_distribution_exponent', 2.2)
-setp(kc, 'shadow_bias', 0.40)
+setp(kc, 'shadow_bias', 0.42)
 setp(kc, 'affect_translucent_lighting', False)
 setp(kc, 'forward_shading_priority', 1)
 _finish(key, 'Key_DioramaStudio', F_LIT)
 
-# 2) Static Cool-Slate Ambient SkyLight (ZERO per-frame real_time_capture, ZERO shadows; uses Engine DefaultCubemap)
+# 2) Static SkyLight Fill (ZERO per-frame real_time_capture, ZERO shadows; balanced forest sky + mossy ground bounce)
 sl = eas.spawn_actor_from_class(unreal.SkyLight, V(0.0, 0.0, 4000.0))
 slc = sl.light_component
 slc.set_editor_property('mobility', MOVABLE)
@@ -673,13 +800,13 @@ cube = unreal.load_asset('/Engine/EngineMaterials/DefaultCubemap')
 if cube is not None:
     slc.set_editor_property('source_type', unreal.SkyLightSourceType.SLS_SPECIFIED_CUBEMAP)
     slc.set_editor_property('cubemap', cube)
-    slc.set_editor_property('light_color', hexcolor('#8FB4DE'))
-    slc.set_editor_property('intensity', 1.00)
+    slc.set_editor_property('light_color', hexcolor('#9EC2E6'))
+    slc.set_editor_property('intensity', 1.15)
 else:
     slc.set_editor_property('source_type', unreal.SkyLightSourceType.SLS_CAPTURED_SCENE)
-    slc.set_editor_property('intensity', 1.00)
+    slc.set_editor_property('intensity', 1.15)
 slc.set_editor_property('lower_hemisphere_is_black', False)
-slc.set_editor_property('lower_hemisphere_color', lin('#182230'))
+slc.set_editor_property('lower_hemisphere_color', lin('#242F26'))
 _finish(sl, 'SkyLight_ObsidianFill', F_LIT)
 
 # Ultra-subtle non-volumetric dark void vignette far beyond the diorama (ZERO volumetric fog, ZERO arena haze!)
@@ -715,8 +842,8 @@ pp('auto_exposure_method', unreal.AutoExposureMethod.AEM_MANUAL)
 pp('auto_exposure_apply_physical_camera_exposure', False)
 pp('auto_exposure_bias', 0.00)
 pp('bloom_method', unreal.BloomMethod.BM_SOG)
-pp('bloom_intensity', 0.38)
-pp('bloom_threshold', 0.85)
+pp('bloom_intensity', 0.34)
+pp('bloom_threshold', 0.90)
 pp('ambient_occlusion_intensity', 0.0)
 pp('vignette_intensity', 0.28)
 pp('film_slope', 0.88)

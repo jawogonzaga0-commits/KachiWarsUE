@@ -186,8 +186,29 @@ for a in actors:
 check(not holo_foliage_hits, f'ZERO legacy M_KW3L_HoloFoliage references ({holo_foliage_hits[:5]})')
 check(not translucent_hits, f'ZERO translucent overdraw materials on level meshes ({translucent_hits[:5]})')
 check(not legacy_bloat, f'ZERO legacy Orbital/SkyTower/CyberTree/ShieldFoliage bloat ({legacy_bloat[:5]})')
+
+# Verify Pure Nature tree ISMs are present, non-Nanite, and strictly outside the river
+tree_ism_actors = [a for a in actors if a.get_actor_label().startswith('ISM_PureNature_')]
+tree_inst_count = 0
+tree_river_bad = []
+for ta in tree_ism_actors:
+    ismc = ta.get_component_by_class(unreal.InstancedStaticMeshComponent)
+    if ismc is None:
+        continue
+    cnt = int(ismc.get_instance_count())
+    tree_inst_count += cnt
+    for ii in range(cnt):
+        tf = ismc.get_instance_transform(ii, True)
+        loc = tf.translation
+        tu, tv = xy_to_uv(loc.x, loc.y)
+        if loc.z < -10.0 or abs(tv) < _river_bank_half_width(tu) + 150.0:
+            tree_river_bad.append(f'{ta.get_actor_label()}[{ii}]@({loc.x:.0f},{loc.y:.0f},{loc.z:.0f})')
+check(len(tree_ism_actors) == 4 and tree_inst_count >= 100,
+      f'Pure Nature tree ISMs present (actors={len(tree_ism_actors)}, instances={tree_inst_count})')
+check(not tree_river_bad, f'ZERO Pure Nature trees submerged/inside river ({tree_river_bad[:5]})')
+
 log('WEBGPU_STATS', f'actors={len(actors)}', f'lights={total_lights}',
-    f'ism_comps={ism_count}', f'ism_instances={ism_total_instances}', f'foliage={len(foliage_actors)}')
+    f'ism_comps={ism_count}', f'ism_instances={ism_total_instances}', f'trees={tree_inst_count}', f'foliage={len(foliage_actors)}')
 
 # ------------------------------------------------------------------------------
 # 3. NavMeshBoundsVolume & Multi-Elevation Recast Path Validation
