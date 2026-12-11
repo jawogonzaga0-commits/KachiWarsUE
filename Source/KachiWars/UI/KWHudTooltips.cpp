@@ -492,9 +492,9 @@ void AKWHUD::PaintHeroStatusTooltip(FKWDraw& D, const AKWHeroCharacter* Hero, co
 
 	float AttackInterval = (Attr && bHasAuth) ? Attr->GetAttackInterval() : Def.AttackCD;
 	float CritMult = (Attr && bHasAuth) ? Attr->GetCritMultiplier() : FMath::Max(1.75f, ItemStats.CritMult);
-	float Cdr = (Attr && bHasAuth) ? Attr->GetCooldownReduction() : FMath::Min(0.45f, ItemStats.Cdr);
-	float SpellAmp = (Attr && bHasAuth) ? Attr->GetSpellAmp() : (IntVal * 0.0020f + ItemStats.SpellAmp);
-	float Tenacity = (Attr && bHasAuth) ? Attr->GetTenacity() : FMath::Min(0.25f, StrVal * 0.0012f);
+	float Cdr = (Attr && bHasAuth) ? Attr->GetCooldownReduction() : FMath::Min(UKWItemData::GetArchetypeMaxCdrCap(Def.Classification), ItemStats.Cdr);
+	float SpellAmp = (Attr && bHasAuth) ? Attr->GetSpellAmp() : FMath::Min(UKWItemData::GetArchetypeMaxSpellAmpCap(Def.Classification), IntVal * 0.0020f + ItemStats.SpellAmp);
+	float Tenacity = (Attr && bHasAuth) ? Attr->GetTenacity() : FMath::Min(UKWItemData::GetArchetypeMaxTenacityCap(Def.Classification), StrVal * 0.0012f);
 
 	if (!bHasAuth)
 	{
@@ -502,7 +502,7 @@ void AKWHUD::PaintHeroStatusTooltip(FKWDraw& D, const AKWHeroCharacter* Hero, co
 		if (Hero->GetOverdriveRemaining() > 0.f) AsBonus += 0.35f;
 		if (Hero->IsLimitBreakActive()) AsBonus += 0.20f;
 		if (Def.Id == TEXT("kachi") && Hero->GetHealthPct() < 0.35f) AsBonus += 0.25f;
-		AsBonus = FMath::Min(AsBonus, 5.f);
+		AsBonus = FMath::Min(AsBonus, UKWItemData::GetArchetypeMaxAsBonusCap(Def.Classification));
 		AttackInterval = FMath::Max(0.20f, Def.AttackCD / (1.f + AsBonus));
 	}
 	AttackInterval = FMath::Max(0.20f, AttackInterval);
@@ -538,8 +538,11 @@ void AKWHUD::PaintHeroStatusTooltip(FKWDraw& D, const AKWHeroCharacter* Hero, co
 	StatCells.Add({ TEXT("SPELL AMP"), FString::Printf(TEXT("+%.1f%%"), SpellAmp * 100.f), Hex(TEXT("C084FC")), Light });
 	StatCells.Add({ TEXT("TENACITY"), FString::Printf(TEXT("%.1f%%"), Tenacity * 100.f), Hex(TEXT("FF5A36")), Light });
 
-	// Primary attribute summary lines (word-wrapped)
-	const FString AttrSummary = UKWHeroData::GetAttrBonusSummary(Def.Classification);
+	// Primary attribute & archetype role-cap summary lines (word-wrapped)
+	const FString RoleRule = UKWItemData::GetArchetypeRuleSummary(Def.Classification, Hero->GetHeroLevel());
+	const FString AttrSummary = RoleRule.IsEmpty()
+		? UKWHeroData::GetAttrBonusSummary(Def.Classification)
+		: (RoleRule + TEXT("  \u00B7  HP Regen 10%"));
 	const TArray<FString> AttrLines = WrapTextLines(D, AttrSummary, SmallF, ContentW);
 	const float SmallLineH = MeasureLineHeight(D, SmallF, 2.5f);
 
@@ -589,6 +592,14 @@ void AKWHUD::PaintHeroStatusTooltip(FKWDraw& D, const AKWHeroCharacter* Hero, co
 	if (Hero->GetDoubleDamageRemaining() > 0.f)
 	{
 		StatusPills.Add({ FString::Printf(TEXT("DOUBLE DAMAGE (%.0fs)"), Hero->GetDoubleDamageRemaining()), Blue, White, true });
+	}
+	if (Hero->HasPairingSynergy())
+	{
+		StatusPills.Add({ FString::Printf(TEXT("\u2605 %s (%s)"), *Hero->GetPairingSynergyLabel(), *Hero->GetPairingSynergyDetail()), Emerald, Ink, true });
+	}
+	if (Hero->GetOffSpecItemCount() > 0)
+	{
+		StatusPills.Add({ FString::Printf(TEXT("OFF-SPEC (%d): -%d%% DMG"), Hero->GetOffSpecItemCount(), FMath::RoundToInt(Hero->GetOffSpecDamagePenaltyPct() * 100.f)), Hex(TEXT("EF4444")), White, true });
 	}
 	if (Hero->IsInFountain())
 	{
@@ -1591,6 +1602,14 @@ void AKWHUD::PaintItemTooltip(FKWDraw& D, const FKWItemDef* Def, const UKWItemCo
 	const TArray<FString> ActiveLines = WrapTextLines(D, ActiveStr, ActiveF, ContentW);
 	const float ActiveLineH = MeasureLineHeight(D, ActiveF, 2.5f);
 
+	// Off-Archetype Item Limitation Warning (when hovering a mismatched STR/AGI/INT item for this hero)
+	FString OffSpecWarnStr;
+	if (const AKWHeroCharacter* TipHero = Items ? Cast<AKWHeroCharacter>(Items->GetOwner()) : GetViewHero())
+	{
+		OffSpecWarnStr = UKWItemData::GetOffSpecWarningText(*Def, TipHero->GetClassDef().Classification, TipHero->GetHeroLevel());
+	}
+	const TArray<FString> OffSpecWarnLines = WrapTextLines(D, OffSpecWarnStr, RecipeF, ContentW - 10.f);
+
 	// Word-wrapped Full Description (never truncated)
 	const FString DescStr = Def->Description.ToString();
 	const TArray<FString> DescLines = WrapTextLines(D, DescStr, DescF, ContentW);
@@ -1715,6 +1734,7 @@ void AKWHUD::PaintItemTooltip(FKWDraw& D, const FKWItemDef* Def, const UKWItemCo
 	float BodyH = 0.f;
 	if (StatLines.Num() > 0)        BodyH += StatLines.Num() * StatLineH + 5.f;
 	if (CorePreviewLines.Num() > 0) BodyH += CorePreviewLines.Num() * CorePreviewLineH + 12.f;
+	if (OffSpecWarnLines.Num() > 0) BodyH += OffSpecWarnLines.Num() * RecipeLineH + 12.f;
 	if (ActiveLines.Num() > 0)      BodyH += ActiveLines.Num() * ActiveLineH + 5.f;
 	if (DescLines.Num() > 0)        BodyH += DescLines.Num() * DescLineH + 5.f;
 	if (RecipeLines.Num() > 0)      BodyH += RecipeLines.Num() * RecipeLineH + 4.f;
@@ -1818,6 +1838,22 @@ void AKWHUD::PaintItemTooltip(FKWDraw& D, const FKWItemDef* Def, const UKWItemCo
 		{
 			D.Text(Line, X + Pad + 6.f, Py, RecipeF, bCoreMax ? Hex(TEXT("FFE27A")) : Gold);
 			Py += CorePreviewLineH;
+		}
+		CurY += BoxH + 6.f;
+	}
+	if (OffSpecWarnLines.Num() > 0)
+	{
+		const float BoxH = OffSpecWarnLines.Num() * RecipeLineH + 6.f;
+		D.L = BgLayer;
+		D.Chamfer(X + Pad, CurY, ContentW, BoxH, 4.f, 2.f, 4.f, 2.f, Hex(TEXT("3B0E14"), 0.90f));
+		D.Rect(X + Pad, CurY + 2.f, 2.5f, BoxH - 4.f, Hex(TEXT("FF5A5F")));
+		D.L = ForeLayer;
+		D.ChamferStroke(X + Pad, CurY, ContentW, BoxH, 4.f, 2.f, 4.f, 2.f, Hex(TEXT("FF5A5F"), 0.85f), 1.f);
+		float Wy = CurY + 3.f;
+		for (const FString& Line : OffSpecWarnLines)
+		{
+			D.Text(Line, X + Pad + 6.f, Wy, RecipeF, Hex(TEXT("FCA5A5")));
+			Wy += RecipeLineH;
 		}
 		CurY += BoxH + 6.f;
 	}

@@ -82,6 +82,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetStrength() const { return CurStr; }
 	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetAgility() const { return CurAgi; }
 	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetIntelligence() const { return CurInt; }
+	// ---------------- Archetype balance & mixed-type pairing synergy ----------------
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Balance") uint8 GetPairingSynergyMask() const { return PairingSynergyMask; }
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Balance") bool HasPairingSynergy() const { return PairingSynergyMask != 0; }
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Balance") FString GetPairingSynergyLabel() const;
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Balance") FString GetPairingSynergyDetail() const;
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Balance") int32 GetOffSpecItemCount() const;
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Balance") float GetOffSpecDamagePenaltyPct() const;
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Balance") float GetSkillDamageScale() const { return RepSkillDamageScale; }
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Balance") float GetMaxHpCap() const;
+	static constexpr float SynergyRadiusCm = 1600.f;
 	AKWHeroAIController* GetHeroController() const;
 	/** Power-rune buffs (spec §6): Haste (+240 MS, +45 %, 20 s) and Double Damage (+80 % base ATK, 25 s). Seconds left (0 = none). */
 	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetHasteRemaining() const { return HasteRemaining; }
@@ -201,6 +211,7 @@ protected:
 	void GrantAbilities();
 	void LevelUp();
 	void UpdateBuffs(float DeltaSeconds);
+	void UpdatePairingSynergy(float DeltaSeconds);
 	void UpdateUniteSystems(float DeltaSeconds);
 	void UpdateJumpPadArc(float DeltaSeconds);
 	void CompleteScoreChannel();
@@ -210,6 +221,7 @@ protected:
 	UFUNCTION() void OnRep_ClassId();
 	UFUNCTION() void OnRep_PlayerProfileName();
 	UFUNCTION() void OnRep_CombatStats();
+	UFUNCTION() void OnRep_SynergyState();
 	UFUNCTION() void OnRep_SkillRanks();
 	UFUNCTION() void OnRep_Cooldowns();
 	UFUNCTION() void OnRep_Recalling();
@@ -247,6 +259,11 @@ protected:
 	UPROPERTY(ReplicatedUsing = OnRep_CombatStats) float RepHealthRegen = 6.8f;
 	UPROPERTY(ReplicatedUsing = OnRep_CombatStats) float RepManaRegen = 4.4f;
 	UPROPERTY(ReplicatedUsing = OnRep_CombatStats) float RepAttackRange = 340.f;
+	/** Bitmask of distinct allied primary types nearby (bit0=STR/POW, bit1=AGI, bit2=INT), strictly excluding own type (same-type pairs = 0). */
+	UPROPERTY(ReplicatedUsing = OnRep_SynergyState) uint8 PairingSynergyMask = 0;
+	UPROPERTY(Replicated) int32 RepOffSpecItemCount = 0;
+	UPROPERTY(Replicated) float RepSkillDamageScale = 1.f;
+	float SynergyCheckAccum = 0.f;
 
 	UPROPERTY(Replicated) float LimitBreak = 0.f;
 	double LastCombatTime = -100.0;

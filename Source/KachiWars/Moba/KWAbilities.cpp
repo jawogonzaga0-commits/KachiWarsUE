@@ -335,7 +335,8 @@ UKWAbility_SupercyanAura::UKWAbility_SupercyanAura() { Slot = EKWSkillSlot::F; }
 
 float UKWAbility_Skill::ComputeDamage(const AKWHeroCharacter* Hero, int32 Rank) const
 {
-	const float Base = Def.BaseDamage + (Rank - 1) * Def.DamagePerRank + Hero->GetAttributes()->GetAttackDamage() * 0.45f;
+	const float RawSkill = (Def.BaseDamage + (Rank - 1) * Def.DamagePerRank) * Hero->GetSkillDamageScale();
+	const float Base = RawSkill + Hero->GetAttributes()->GetAttackDamage() * 0.45f;
 	const float Amp = 1.f + FMath::Max(0.f, Hero->GetAttributes()->GetSpellAmp());
 	return Base * Amp;
 }

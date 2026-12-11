@@ -120,6 +120,38 @@ public:
 	/** Compact tier tag ("T1".."T6", "CORE", "USE", "SECRET"). */
 	static FString GetTierLabel(const FKWItemDef& D);
 
+	// ---------------- Archetype item limitations & role stat caps ----------------
+	/** Global hero passive HP regeneration scale (10% of legacy baseline for tighter tactical combat). */
+	static constexpr float GlobalHpRegenScale = 0.10f;
+	/** True when an item's AttrFocus mismatches a hero's primary archetype (e.g. INT hero equipping STR or AGI item). */
+	static bool IsOffSpecItem(const FKWItemDef& Item, EKWHeroAttr HeroAttr);
+	/** Item stats adjusted for HeroAttr (on-spec / universal = 100%; off-spec dampened to prevent cross-role abuse). */
+	static FKWItemStats GetEffectiveStatsForHero(const FKWItemDef& Item, int32 Level, EKWHeroAttr HeroAttr);
+	/** Damage output penalty fraction per off-spec item equipped (INT: 12%, STR/AGI: 10%). */
+	static float GetOffSpecDamagePenaltyPerItem(EKWHeroAttr HeroAttr);
+	/** Maximum cumulative off-spec damage penalty fraction (INT: 50%, STR/AGI: 45%). */
+	static float GetOffSpecMaxDamagePenalty(EKWHeroAttr HeroAttr);
+	/** Archetype Max HP ceiling (INT stays glass-cannon, AGI stays mobile carry, STR/POW is the true frontline tank). */
+	static float GetArchetypeMaxHpCap(EKWHeroAttr HeroAttr, int32 HeroLevel);
+	/** Archetype Armor ceiling. */
+	static float GetArchetypeMaxArmorCap(EKWHeroAttr HeroAttr, int32 HeroLevel);
+	/** Archetype Magic Resist ceiling (fraction 0..1). */
+	static float GetArchetypeMaxMrCap(EKWHeroAttr HeroAttr);
+	/** Archetype Tenacity ceiling (fraction 0..1). */
+	static float GetArchetypeMaxTenacityCap(EKWHeroAttr HeroAttr);
+	/** Archetype Crit Chance ceiling (fraction 0..1). */
+	static float GetArchetypeMaxCritCap(EKWHeroAttr HeroAttr);
+	/** Archetype Spell Amplification ceiling (fraction). */
+	static float GetArchetypeMaxSpellAmpCap(EKWHeroAttr HeroAttr);
+	/** Archetype Cooldown Reduction ceiling (fraction 0..1). */
+	static float GetArchetypeMaxCdrCap(EKWHeroAttr HeroAttr);
+	/** Archetype Attack Speed bonus ceiling (fraction). */
+	static float GetArchetypeMaxAsBonusCap(EKWHeroAttr HeroAttr);
+	/** Player-facing tooltip warning when hovering an off-spec item (empty if on-spec or universal). */
+	static FString GetOffSpecWarningText(const FKWItemDef& Item, EKWHeroAttr HeroAttr, int32 HeroLevel);
+	/** Compact role-cap summary for hero tooltips. */
+	static FString GetArchetypeRuleSummary(EKWHeroAttr HeroAttr, int32 HeroLevel);
+
 	/** Bot build order for a class role (spec §4 "auto-shop from class recommended build", T1 -> T6). */
 	static const TArray<FName>& GetBotBuild(FName ClassId);
 

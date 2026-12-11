@@ -9,6 +9,7 @@
 #include "KWBossDropItem.generated.h"
 
 class AKWHeroCharacter;
+class AKWUnitBase;
 class UStaticMeshComponent;
 class UPointLightComponent;
 class UNiagaraComponent;
@@ -73,10 +74,10 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|BossDrop")
 	static bool IsAegisStasisActive(const AKWHeroCharacter* Hero);
 
-	/** Hook for AKWHeroCharacter::Die(): if Hero holds Aegis, consumes it, puts Hero into 3.0s stasis,
-	 *  and resurrects them in-place at 100% HP & 100% MP with golden shockwave VFX. Returns true if Death was prevented. */
+	/** Hook for AKWHeroCharacter::Die(): if Hero holds Aegis, consumes it, counts death & enemy kill points,
+	 *  puts Hero into 3.0s stasis, and resurrects in-place at 100% HP & 100% MP. Returns true to skip fountain respawn. */
 	UFUNCTION(BlueprintCallable, Category = "KW|BossDrop")
-	static bool TryTriggerAegisRevive(AKWHeroCharacter* Hero);
+	static bool TryTriggerAegisRevive(AKWHeroCharacter* Hero, AKWUnitBase* Killer = nullptr);
 
 	/** Clear Aegis state for a hero (e.g. match reset). */
 	UFUNCTION(BlueprintCallable, Category = "KW|BossDrop")

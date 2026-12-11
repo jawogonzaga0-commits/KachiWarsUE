@@ -511,7 +511,7 @@ void AKWBossDropItem::CollectByHero(AKWHeroCharacter* Hero)
 			Events->SpawnVfx(TEXT("NS_PowerEnhancement"), Feet, FRotator::ZeroRotator, Color, 1.25f, 200.f);
 		}
 		PlayDropWorldSfx(this, TEXT("level_up"), Hero->GetActorLocation(), 1.05f, 0.96f);
-		SendHeroToast(Hero, NSLOCTEXT("KW", "AegisPickedToast", "AEGIS BACKUP CORE \u2014 Fatal Damage Triggers 3s Stasis & Full Revive (5m)!"));
+		SendHeroToast(Hero, NSLOCTEXT("KW", "AegisPickedToast", "AEGIS BACKUP CORE \u2014 Revives in 3s with 100% HP/MP (death & enemy kill point still count)!"));
 
 		if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
 		{
@@ -686,13 +686,13 @@ bool AKWBossDropItem::IsAegisStasisActive(const AKWHeroCharacter* Hero)
 	return true;
 }
 
-bool AKWBossDropItem::TryTriggerAegisRevive(AKWHeroCharacter* Hero)
+bool AKWBossDropItem::TryTriggerAegisRevive(AKWHeroCharacter* Hero, AKWUnitBase* Killer)
 {
 	if (!Hero || Hero->IsDead() || !Hero->HasAuthority())
 	{
 		return false;
 	}
-	// If already in stasis, prevent death cleanly.
+	// If already in stasis, prevent duplicate death credit cleanly.
 	if (IsAegisStasisActive(Hero))
 	{
 		Hero->SetHealth(1.f);
@@ -711,10 +711,16 @@ bool AKWBossDropItem::TryTriggerAegisRevive(AKWHeroCharacter* Hero)
 	// Consume Aegis and update replication proxy so LAN clients drop the HUD shield badge.
 	ClearAegisRevive(Hero);
 
+	// Dying while holding Aegis now counts as a death and awards enemy kill credit, team kill points, assists & bounty!
+	if (AKWGameMode* GM = World->GetAuthGameMode<AKWGameMode>())
+	{
+		GM->RecordAegisHeroDeath(Hero, Killer);
+	}
+
 	const double Now = GetHeroSyncedTime(Hero);
 	AegisStasisMap.Add(Hero, Now + (double)AegisStasisSeconds);
 
-	// Enter 3.0s invulnerable golden stasis in-place (survives fatal blow without recording a death!).
+	// Enter 3.0s invulnerable golden stasis in-place before resurrecting with 100% HP/MP.
 	Hero->CancelRecall();
 	Hero->CancelScoreChannel(false);
 	Hero->ClearForcedMove();
@@ -744,9 +750,9 @@ bool AKWBossDropItem::TryTriggerAegisRevive(AKWHeroCharacter* Hero)
 		Events->SpawnVfx(TEXT("NS_PowerEnhancement"), Feet, FRotator::ZeroRotator, Gold, 1.5f, 240.f);
 	}
 	PlayDropWorldSfx(Hero, TEXT("recall_cast"), Hero->GetActorLocation(), 0.92f, 0.96f);
-	SendHeroToast(Hero, NSLOCTEXT("KW", "AegisTriggeredToast", "AEGIS BACKUP CORE TRIGGERED \u2014 Reassembling Hero in 3.0s!"));
+	SendHeroToast(Hero, NSLOCTEXT("KW", "AegisTriggeredToast", "AEGIS TRIGGERED \u2014 Death & Enemy Kill Point Counted! Reviving in 3.0s!"));
 
-	UE_LOG(LogKachiWars, Display, TEXT("KWBossDrop: %s (%s) triggered Aegis Backup Core stasis (%.1fs)"),
+	UE_LOG(LogKachiWars, Display, TEXT("KWBossDrop: %s (%s) died with Aegis Backup Core (death & enemy kill point recorded; reviving in %.1fs)"),
 		*Hero->GetDisplayName().ToString(), *KWTeam::Name(Hero->GetTeam()), AegisStasisSeconds);
 
 	FTimerHandle StasisTimer;

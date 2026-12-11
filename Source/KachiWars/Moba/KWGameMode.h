@@ -139,6 +139,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "KW|Match") float PassiveGoldInterval = 2.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "KW|Match") float FountainRegenPct = 0.15f;
 
+	/** Record death, enemy kill credit, team kill points, assists & bounty when a hero dies holding Aegis Backup Core. */
+	void RecordAegisHeroDeath(AKWHeroCharacter* Victim, AKWUnitBase* Killer) { HandleHeroKilled(Victim, Killer, true); }
+
 protected:
 	void EnsureMarkers();
 	void EnterMainMenu();
@@ -177,7 +180,7 @@ protected:
 	void EconomyTick();
 	void PerfLog();
 	void Announce(FName Id, const FText& Title, const FText& Subtitle, const FLinearColor& Color, uint8 Team, int32 Priority, AKWUnitBase* Killer = nullptr, AKWUnitBase* Victim = nullptr);
-	void HandleHeroKilled(AKWHeroCharacter* Victim, AKWUnitBase* Killer);
+	void HandleHeroKilled(AKWHeroCharacter* Victim, AKWUnitBase* Killer, bool bAegisRevive = false);
 	void AssignHumanPlayerToMatch(class AKWPlayerController* PC);
 	uint8 ResolvePlayerChatTeam(const class AKWPlayerController* PC) const;
 	void ReplayMatchChatToPlayer(class AKWPlayerController* RecipPC) const;

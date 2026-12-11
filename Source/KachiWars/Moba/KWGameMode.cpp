@@ -3,6 +3,7 @@
 #include "KachiWars.h"
 #include "KWArenaDirector.h"
 #include "KWAudioSubsystem.h"
+#include "KWBossDropItem.h"
 #include "KWCameraPawn.h"
 #include "KWCombat.h"
 #include "KWDefenseTower.h"
@@ -4847,7 +4848,7 @@ void AKWGameMode::HandleUnitKilled(AKWUnitBase* Victim, AKWUnitBase* Killer)
 	}
 }
 
-void AKWGameMode::HandleHeroKilled(AKWHeroCharacter* Victim, AKWUnitBase* Killer)
+void AKWGameMode::HandleHeroKilled(AKWHeroCharacter* Victim, AKWUnitBase* Killer, bool bAegisRevive)
 {
 	UWorld* World = GetWorld();
 	AKWGameState* GS = GetGameState<AKWGameState>();
@@ -5010,23 +5011,31 @@ void AKWGameMode::HandleHeroKilled(AKWHeroCharacter* Victim, AKWUnitBase* Killer
 		// Unite mode: defeated hero drops half their carried Aeos Energy as collectible Energy Orbs
 		Victim->DropHalfEnergyOnDeath();
 	}
-	const float RespawnSeconds = UKWHeroData::RespawnTime(VictimLevel);
-	Victim->RespawnAtTime = Now + RespawnSeconds;
+	const float RespawnSeconds = bAegisRevive ? AKWBossDropItem::AegisStasisSeconds : UKWHeroData::RespawnTime(VictimLevel);
+	Victim->RespawnAtTime = bAegisRevive ? 0.0 : (Now + RespawnSeconds);
 	Ev.VictimRespawnTime = RespawnSeconds;
 	if (Events)
 	{
 		Events->OnHeroKilled.Broadcast(Ev);
 		Events->OnUnitKilled.Broadcast(Ev);
-		Events->OnHeroDied.Broadcast(Victim, RespawnSeconds);
+		if (!bAegisRevive)
+		{
+			Events->OnHeroDied.Broadcast(Victim, RespawnSeconds);
+		}
 	}
 	if (GS && (World->GetNetMode() == NM_ListenServer || World->GetNetMode() == NM_DedicatedServer))
 	{
 		GS->MulticastKillEvent(Ev, true);
-		GS->MulticastHeroDied(Victim, RespawnSeconds);
+		if (!bAegisRevive)
+		{
+			GS->MulticastHeroDied(Victim, RespawnSeconds);
+		}
 	}
-	UE_LOG(LogKachiWars, Log, TEXT("KWKill: %s (%s) killed %s (%s) gold=%d xp=%d score R/B=%d/%d"),
+	UE_LOG(LogKachiWars, Log, TEXT("KWKill: %s (%s) killed %s (%s)%s gold=%d xp=%d score R/B=%d/%d"),
 		Ev.Killer ? *Ev.Killer->GetDisplayName().ToString() : TEXT("?"), Ev.Killer ? *KWTeam::Name(Ev.Killer->GetTeam()) : TEXT("-"),
-		*Victim->GetDisplayName().ToString(), *KWTeam::Name(Victim->GetTeam()), Ev.KillerGold, Ev.KillerXp, GS ? GS->RedScore : 0, GS ? GS->BlueScore : 0);
+		*Victim->GetDisplayName().ToString(), *KWTeam::Name(Victim->GetTeam()),
+		bAegisRevive ? TEXT(" [AEGIS]") : TEXT(""),
+		Ev.KillerGold, Ev.KillerXp, GS ? GS->RedScore : 0, GS ? GS->BlueScore : 0);
 
 	if (GS && GS->Phase == EKWMatchPhase::Active && !GS->IsUniteMode())
 	{

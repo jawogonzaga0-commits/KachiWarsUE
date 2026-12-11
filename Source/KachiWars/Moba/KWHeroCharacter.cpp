@@ -187,6 +187,9 @@ void AKWHeroCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 	DOREPLIFETIME(AKWHeroCharacter, RepHealthRegen);
 	DOREPLIFETIME(AKWHeroCharacter, RepManaRegen);
 	DOREPLIFETIME(AKWHeroCharacter, RepAttackRange);
+	DOREPLIFETIME(AKWHeroCharacter, PairingSynergyMask);
+	DOREPLIFETIME(AKWHeroCharacter, RepOffSpecItemCount);
+	DOREPLIFETIME(AKWHeroCharacter, RepSkillDamageScale);
 	DOREPLIFETIME(AKWHeroCharacter, LimitBreak);
 	DOREPLIFETIME(AKWHeroCharacter, OverdriveRemaining);
 	DOREPLIFETIME(AKWHeroCharacter, AwakeningRemaining);
@@ -346,6 +349,14 @@ void AKWHeroCharacter::OnRep_CombatStats()
 	}
 }
 
+void AKWHeroCharacter::OnRep_SynergyState()
+{
+	if (!HasAuthority())
+	{
+		OnClientItemsReplicated();
+	}
+}
+
 void AKWHeroCharacter::OnRep_SkillRanks()
 {
 	if (!HasAuthority() && !RepClassId.IsNone())
@@ -390,20 +401,38 @@ void AKWHeroCharacter::OnClientItemsReplicated()
 		}
 	}
 	OnRep_CombatStats();
+	if (Items)
+	{
+		Items->RefreshStatsForHero();
+	}
 	if (AbilitySystem)
 	{
+		const EKWHeroAttr Arch = ClassDef.Classification;
 		const FKWItemStats It = Items ? Items->GetItemStats() : FKWItemStats();
-		AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetCooldownReductionAttribute(), FMath::Min(0.45f, It.Cdr));
+		const float CdrCap = UKWItemData::GetArchetypeMaxCdrCap(Arch);
+		const float SpellAmpCap = UKWItemData::GetArchetypeMaxSpellAmpCap(Arch);
+		const float TenCap = UKWItemData::GetArchetypeMaxTenacityCap(Arch);
+		const float AsCap = UKWItemData::GetArchetypeMaxAsBonusCap(Arch);
+		AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetCooldownReductionAttribute(), FMath::Min(CdrCap, It.Cdr));
 		AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetCritMultiplierAttribute(), FMath::Max(1.75f, It.CritMult));
-		AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetSpellAmpAttribute(), CurInt * 0.0020f + It.SpellAmp);
-		AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetTenacityAttribute(), FMath::Min(0.25f, CurStr * 0.0012f));
+		AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetSpellAmpAttribute(), FMath::Min(SpellAmpCap, CurInt * 0.0020f + It.SpellAmp));
+		AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetTenacityAttribute(), FMath::Min(TenCap, CurStr * 0.0012f));
 		if (ClassDef.AttackCD > 0.f)
 		{
 			float AsBonus = CurAgi * 0.012f + It.AttackSpeed;
 			if (OverdriveRemaining > 0.f) AsBonus += 0.35f;
 			if (LimitBreakRemaining > 0.f) AsBonus += 0.20f;
 			if (bLowHpPassive) AsBonus += 0.25f;
-			AsBonus = FMath::Min(AsBonus, 5.f);
+			if (PairingSynergyMask != 0)
+			{
+				const bool bHasStr = (PairingSynergyMask & 1) != 0;
+				const bool bHasAgi = (PairingSynergyMask & 2) != 0;
+				const bool bHasInt = (PairingSynergyMask & 4) != 0;
+				const int32 OtherCnt = (bHasStr ? 1 : 0) + (bHasAgi ? 1 : 0) + (bHasInt ? 1 : 0);
+				if (OtherCnt >= 2) AsBonus += 0.10f;
+				else if ((Arch == EKWHeroAttr::Strength && bHasAgi) || (Arch == EKWHeroAttr::Agility && bHasStr)) AsBonus += 0.15f;
+			}
+			AsBonus = FMath::Min(AsBonus, AsCap);
 			const float Interval = FMath::Max(0.20f, ClassDef.AttackCD / (1.f + AsBonus));
 			AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetAttackIntervalAttribute(), Interval);
 		}
@@ -431,6 +460,10 @@ void AKWHeroCharacter::ApplyClientClassVisuals()
 	ApplyTint(KWTeam::Color(TeamId));
 	ClassEquipment = UKWClassEquipmentComponent::EquipClass(this, ClassDef.Id, KWTeam::Color(TeamId));
 	PreloadKachiMontages(this, IsGunHero());
+	if (Items)
+	{
+		Items->RefreshStatsForHero();
+	}
 }
 
 void AKWHeroCharacter::InitHero(FName ClassId, uint8 InTeam, bool bInPlayerHero)
@@ -841,35 +874,219 @@ float AKWHeroCharacter::GetXpBounty() const
 	return 320.f + 85.f * Level;
 }
 
+namespace
+{
+	uint8 HeroAttrBit(EKWHeroAttr Attr)
+	{
+		switch (Attr)
+		{
+		case EKWHeroAttr::Strength:     return 1;
+		case EKWHeroAttr::Agility:      return 2;
+		case EKWHeroAttr::Intelligence: return 4;
+		default:                        return 0;
+		}
+	}
+
+	void ComputePairingSynergyBonuses(EKWHeroAttr SelfAttr, uint8 OtherMask,
+		float& OutAttrMult, float& OutPowerMult, float& OutAsBonus, float& OutMsPct)
+	{
+		OutAttrMult = 1.f;
+		OutPowerMult = 1.f;
+		OutAsBonus = 0.f;
+		OutMsPct = 0.f;
+		const uint8 CleanMask = OtherMask & ~HeroAttrBit(SelfAttr);
+		if (CleanMask == 0)
+		{
+			return;
+		}
+		const bool bHasStr = (CleanMask & 1) != 0;
+		const bool bHasAgi = (CleanMask & 2) != 0;
+		const bool bHasInt = (CleanMask & 4) != 0;
+		const int32 OtherCount = (bHasStr ? 1 : 0) + (bHasAgi ? 1 : 0) + (bHasInt ? 1 : 0);
+		if (OtherCount >= 2)
+		{
+			// Full Tri-Type Synergy (POW/STR + AGI + INT together!)
+			OutAttrMult = 1.18f;
+			OutPowerMult = 1.16f;
+			OutAsBonus = 0.10f;
+			return;
+		}
+		// Distinct Duo Pairing Synergy (never activates for same-type pairs such as INT+INT!)
+		OutAttrMult = 1.12f;
+		const uint8 Combined = CleanMask | HeroAttrBit(SelfAttr);
+		if ((Combined & (1 | 4)) == (1 | 4))
+		{
+			// POW/STR + INT pair: surges raw Power (ATK & Spell damage)!
+			OutPowerMult = 1.12f;
+		}
+		else if ((Combined & (1 | 2)) == (1 | 2))
+		{
+			// POW/STR + AGI pair: boosts Power + Attack Speed!
+			OutPowerMult = 1.10f;
+			OutAsBonus = 0.15f;
+		}
+		else if ((Combined & (2 | 4)) == (2 | 4))
+		{
+			// AGI + INT pair: boosts Power + Move Speed!
+			OutPowerMult = 1.10f;
+			OutMsPct = 0.06f;
+		}
+	}
+}
+
+FString AKWHeroCharacter::GetPairingSynergyLabel() const
+{
+	const uint8 CleanMask = PairingSynergyMask & ~HeroAttrBit(ClassDef.Classification);
+	if (CleanMask == 0)
+	{
+		return FString();
+	}
+	const int32 OtherCount = ((CleanMask & 1) ? 1 : 0) + ((CleanMask & 2) ? 1 : 0) + ((CleanMask & 4) ? 1 : 0);
+	if (OtherCount >= 2)
+	{
+		return TEXT("TRI-TYPE SYNERGY (POW+AGI+INT)");
+	}
+	const uint8 Combined = CleanMask | HeroAttrBit(ClassDef.Classification);
+	if ((Combined & (1 | 4)) == (1 | 4)) return TEXT("POW + INT SYNERGY");
+	if ((Combined & (1 | 2)) == (1 | 2)) return TEXT("POW + AGI SYNERGY");
+	if ((Combined & (2 | 4)) == (2 | 4)) return TEXT("AGI + INT SYNERGY");
+	return TEXT("TYPE SYNERGY");
+}
+
+FString AKWHeroCharacter::GetPairingSynergyDetail() const
+{
+	float AttrM = 1.f, PowM = 1.f, AsB = 0.f, MsP = 0.f;
+	ComputePairingSynergyBonuses(ClassDef.Classification, PairingSynergyMask, AttrM, PowM, AsB, MsP);
+	if (AttrM <= 1.001f)
+	{
+		return FString();
+	}
+	FString Out = FString::Printf(TEXT("+%d%% ATTRS \u00B7 +%d%% POWER"),
+		FMath::RoundToInt((AttrM - 1.f) * 100.f),
+		FMath::RoundToInt((PowM - 1.f) * 100.f));
+	if (AsB > 0.001f)
+	{
+		Out += FString::Printf(TEXT(" \u00B7 +%d%% AS"), FMath::RoundToInt(AsB * 100.f));
+	}
+	if (MsP > 0.001f)
+	{
+		Out += FString::Printf(TEXT(" \u00B7 +%d%% SPD"), FMath::RoundToInt(MsP * 100.f));
+	}
+	return Out;
+}
+
+int32 AKWHeroCharacter::GetOffSpecItemCount() const
+{
+	return HasAuthority() ? (Items ? Items->GetOffSpecItemCount() : 0) : FMath::Max(RepOffSpecItemCount, Items ? Items->GetOffSpecItemCount() : 0);
+}
+
+float AKWHeroCharacter::GetOffSpecDamagePenaltyPct() const
+{
+	const int32 Cnt = GetOffSpecItemCount();
+	if (Cnt <= 0)
+	{
+		return 0.f;
+	}
+	const float PerItem = UKWItemData::GetOffSpecDamagePenaltyPerItem(ClassDef.Classification);
+	const float MaxPen = UKWItemData::GetOffSpecMaxDamagePenalty(ClassDef.Classification);
+	return FMath::Min(MaxPen, PerItem * (float)Cnt);
+}
+
+float AKWHeroCharacter::GetMaxHpCap() const
+{
+	return UKWItemData::GetArchetypeMaxHpCap(ClassDef.Classification, Level);
+}
+
+void AKWHeroCharacter::UpdatePairingSynergy(float DeltaSeconds)
+{
+	if (!HasAuthority() || bDead)
+	{
+		return;
+	}
+	SynergyCheckAccum += DeltaSeconds;
+	if (SynergyCheckAccum < 0.25f)
+	{
+		return;
+	}
+	SynergyCheckAccum = 0.f;
+
+	const uint8 SelfBit = HeroAttrBit(ClassDef.Classification);
+	uint8 NewMask = 0;
+	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+	{
+		const FVector MyLoc = GetActorLocation();
+		const float RadSq = FMath::Square(SynergyRadiusCm);
+		for (AKWHeroCharacter* Ally : Events->GetHeroes())
+		{
+			if (!Ally || Ally == this || Ally->IsDead() || Ally->GetTeam() != TeamId)
+			{
+				continue;
+			}
+			const uint8 AllyBit = HeroAttrBit(Ally->GetClassDef().Classification);
+			if (AllyBit == 0 || AllyBit == SelfBit)
+			{
+				// Same archetype (e.g. INT + INT) grants ZERO pairing synergy!
+				continue;
+			}
+			if (FVector::DistSquared2D(MyLoc, Ally->GetActorLocation()) <= RadSq)
+			{
+				NewMask |= AllyBit;
+			}
+		}
+	}
+	if (NewMask != PairingSynergyMask)
+	{
+		PairingSynergyMask = NewMask;
+		RecomputeStats();
+		ForceNetUpdate();
+	}
+}
+
 void AKWHeroCharacter::RecomputeStats()
 {
 	const FKWHeroClassDef& C = ClassDef;
+	const EKWHeroAttr Arch = C.Classification;
+	if (Items)
+	{
+		Items->RefreshStatsForHero();
+	}
 	const FKWItemStats It = Items ? Items->GetItemStats() : FKWItemStats();
+	const int32 OffSpecCnt = Items ? Items->GetOffSpecItemCount() : 0;
+	const float OffSpecPenalty = OffSpecCnt > 0
+		? FMath::Min(UKWItemData::GetOffSpecMaxDamagePenalty(Arch), UKWItemData::GetOffSpecDamagePenaltyPerItem(Arch) * (float)OffSpecCnt)
+		: 0.f;
+
+	float SynAttrMult = 1.f, SynPowerMult = 1.f, SynAsBonus = 0.f, SynMsPct = 0.f;
+	ComputePairingSynergyBonuses(Arch, PairingSynergyMask, SynAttrMult, SynPowerMult, SynAsBonus, SynMsPct);
+
+	const float DamageScale = FMath::Max(0.40f, (1.f - OffSpecPenalty) * SynPowerMult);
 	const float L = (float)(Level - 1);
-	const float AllStats = 1.f + (AwakeningRemaining > 0.f ? AwakeningStatPct : 0.f);
+	const float AllStats = (1.f + (AwakeningRemaining > 0.f ? AwakeningStatPct : 0.f)) * SynAttrMult;
 	CurStr = (C.Str + L * C.StrGain + It.Str) * AllStats;
 	CurAgi = (C.Agi + L * C.AgiGain + It.Agi) * AllStats;
 	CurInt = (C.Int + L * C.IntGain + It.Int) * AllStats;
-	const float Primary = C.Classification == EKWHeroAttr::Strength ? CurStr : C.Classification == EKWHeroAttr::Intelligence ? CurInt : CurAgi;
+	const float Primary = Arch == EKWHeroAttr::Strength ? CurStr : Arch == EKWHeroAttr::Intelligence ? CurInt : CurAgi;
 
-	// Balanced STR / AGI / INT scaling:
+	// Balanced STR / AGI / INT scaling with strict Archetype Role Caps & 10% Passive HP Regen:
 	//   Primary Attr -> +1.5 ATK per point
-	//   STR -> +22 Max HP, +0.18 HP/s regen, +0.12% Tenacity (CC reduction, cap 25% from STR)
-	//   AGI -> +0.25 Armor, +1.2% Attack Speed, +0.08% Crit Chance
-	//   INT -> +15 Max MP, +0.14 MP/s regen, +0.20% Spell Amp, +0.06% bonus Magic Resist
+	//   Off-spec items -> -12% (INT) / -10% (STR/AGI) total damage per off-spec item + dampened off-spec stats
+	//   Mixed-type pairing -> +12%/+18% all attributes & +10..16% Power (same-type only = 0% bonus)
+	//   Role Caps -> INT/AGI HP, Armor & MR hard-capped so casters/carries can NEVER become tanky; STR capped on Crit/AS/SpellAmp
 	const float BaseAtkMult = DoubleDamageRemaining > 0.f ? 0.80f : 0.f;
-	const float Atk = (C.BaseATK + Primary * 1.5f) * (1.f + BaseAtkMult) + It.Atk;
-	const float MaxHP = C.BaseHP + CurStr * 22.f + It.Hp;
+	const float Atk = ((C.BaseATK + Primary * 1.5f) * (1.f + BaseAtkMult) + It.Atk) * DamageScale;
+	const float HpCap = UKWItemData::GetArchetypeMaxHpCap(Arch, Level);
+	const float MaxHP = FMath::Min(HpCap, C.BaseHP + CurStr * 22.f + It.Hp);
 	const float MaxMP = C.BaseMP + CurInt * 15.f + It.Mp;
-	const float Armor = C.BaseArmor + CurAgi * 0.25f + It.Armor;
-	float AsBonus = CurAgi * 0.012f + It.AttackSpeed;
+	const float ArmCap = UKWItemData::GetArchetypeMaxArmorCap(Arch, Level);
+	const float Armor = FMath::Min(ArmCap, C.BaseArmor + CurAgi * 0.25f + It.Armor);
+	float AsBonus = CurAgi * 0.012f + It.AttackSpeed + SynAsBonus;
 	if (OverdriveRemaining > 0.f) AsBonus += 0.35f;
 	if (LimitBreakRemaining > 0.f) AsBonus += 0.20f;
 	if (bLowHpPassive) AsBonus += 0.25f;
-	AsBonus = FMath::Min(AsBonus, 5.f);
+	AsBonus = FMath::Min(AsBonus, UKWItemData::GetArchetypeMaxAsBonusCap(Arch));
 	const float Interval = FMath::Max(0.20f, C.AttackCD / (1.f + AsBonus));
 	// MS (GDD) = (base + flat) x (1 + %), clamped 180..650 (900 awakened). Haste rune: +240 flat, +45 % (reaches the cap).
-	float MsGdd = C.MoveSpeed * 50.f + (OverdriveRemaining > 0.f ? 60.f : 0.f) + It.MoveSpeed;
+	float MsGdd = (C.MoveSpeed * 50.f + (OverdriveRemaining > 0.f ? 60.f : 0.f) + It.MoveSpeed) * (1.f + SynMsPct);
 	if (HasteRemaining > 0.f)
 	{
 		MsGdd = (MsGdd + 240.f) * 1.45f;
@@ -884,21 +1101,24 @@ void AKWHeroCharacter::RecomputeStats()
 	UAbilitySystemComponent* A = AbilitySystem;
 	A->SetNumericAttributeBase(UKWAttributeSet::GetMaxHealthAttribute(), MaxHP);
 	A->SetNumericAttributeBase(UKWAttributeSet::GetMaxManaAttribute(), MaxMP);
-	if (MaxHP > OldMax && OldMax > 0.f) SetHealth(OldHealth + (MaxHP - OldMax)); else SetHealth(OldHealth);
-	if (MaxMP > OldMaxMana && OldMaxMana > 0.f) SetMana(OldMana + (MaxMP - OldMaxMana)); else SetMana(OldMana);
-	A->SetNumericAttributeBase(UKWAttributeSet::GetHealthRegenAttribute(), C.HpRegen + CurStr * 0.18f + It.HpRegen);
+	if (MaxHP > OldMax && OldMax > 0.f) SetHealth(OldHealth + (MaxHP - OldMax)); else SetHealth(FMath::Min(OldHealth, MaxHP));
+	if (MaxMP > OldMaxMana && OldMaxMana > 0.f) SetMana(OldMana + (MaxMP - OldMaxMana)); else SetMana(FMath::Min(OldMana, MaxMP));
+	// Passive HP Regeneration decreased to 10% (UKWItemData::GlobalHpRegenScale = 0.10f)
+	const float HpRegenVal = (C.HpRegen + CurStr * 0.18f + It.HpRegen) * UKWItemData::GlobalHpRegenScale;
+	A->SetNumericAttributeBase(UKWAttributeSet::GetHealthRegenAttribute(), HpRegenVal);
 	A->SetNumericAttributeBase(UKWAttributeSet::GetManaRegenAttribute(), C.MpRegen + CurInt * 0.14f + It.MpRegen);
 	A->SetNumericAttributeBase(UKWAttributeSet::GetAttackDamageAttribute(), Atk);
 	A->SetNumericAttributeBase(UKWAttributeSet::GetArmorAttribute(), Armor);
 	A->SetNumericAttributeBase(UKWAttributeSet::GetAttackIntervalAttribute(), Interval);
 	A->SetNumericAttributeBase(UKWAttributeSet::GetAttackRangeAttribute(), KW_M(C.AttackRange));
-	A->SetNumericAttributeBase(UKWAttributeSet::GetCritChanceAttribute(), FMath::Min(0.85f, C.Crit + CurAgi * 0.0008f + It.Crit));
+	A->SetNumericAttributeBase(UKWAttributeSet::GetCritChanceAttribute(), FMath::Min(UKWItemData::GetArchetypeMaxCritCap(Arch), C.Crit + CurAgi * 0.0008f + It.Crit));
 	A->SetNumericAttributeBase(UKWAttributeSet::GetCritMultiplierAttribute(), FMath::Max(1.75f, It.CritMult));
-	A->SetNumericAttributeBase(UKWAttributeSet::GetCooldownReductionAttribute(), FMath::Min(0.45f, It.Cdr));
-	A->SetNumericAttributeBase(UKWAttributeSet::GetSpellAmpAttribute(), CurInt * 0.0020f + It.SpellAmp);
+	A->SetNumericAttributeBase(UKWAttributeSet::GetCooldownReductionAttribute(), FMath::Min(UKWItemData::GetArchetypeMaxCdrCap(Arch), It.Cdr));
+	A->SetNumericAttributeBase(UKWAttributeSet::GetSpellAmpAttribute(), FMath::Min(UKWItemData::GetArchetypeMaxSpellAmpCap(Arch), CurInt * 0.0020f + It.SpellAmp));
 	const float IntMr = FMath::Min(0.20f, CurInt * 0.0006f);
-	A->SetNumericAttributeBase(UKWAttributeSet::GetMagicResistAttribute(), FMath::Min(0.80f, 1.f - (1.f - 0.25f) * (1.f - IntMr) * (1.f - It.MagicResist)));
-	const float StrTenacity = FMath::Min(0.25f, CurStr * 0.0012f);
+	const float RawMr = 1.f - (1.f - 0.25f) * (1.f - IntMr) * (1.f - It.MagicResist);
+	A->SetNumericAttributeBase(UKWAttributeSet::GetMagicResistAttribute(), FMath::Min(UKWItemData::GetArchetypeMaxMrCap(Arch), RawMr));
+	const float StrTenacity = FMath::Min(UKWItemData::GetArchetypeMaxTenacityCap(Arch), CurStr * 0.0012f);
 	A->SetNumericAttributeBase(UKWAttributeSet::GetTenacityAttribute(), StrTenacity);
 	A->SetNumericAttributeBase(UKWAttributeSet::GetMoveSpeedAttribute(), MoveCm);
 	GetCharacterMovement()->MaxWalkSpeed = MoveCm;
@@ -906,6 +1126,8 @@ void AKWHeroCharacter::RecomputeStats()
 	CarriedEnergy = FMath::Clamp(CarriedEnergy, 0, MaxEnergyCapacity);
 	if (HasAuthority())
 	{
+		RepOffSpecItemCount = OffSpecCnt;
+		RepSkillDamageScale = DamageScale;
 		RepAtk = Atk;
 		RepArmor = Armor;
 		RepMagicResist = Attributes->GetMagicResist();
@@ -1433,10 +1655,12 @@ void AKWHeroCharacter::Die(AKWUnitBase* Killer)
 		return;
 	}
 	// Aegis Backup Core revive token (dropped by World Boss): triggers 3s stasis + 100% HP/MP in-place resurrection!
-	if (AKWBossDropItem::TryTriggerAegisRevive(this))
+	// Dying while holding Aegis still counts as a death and awards kill points/bounty to the enemy.
+	if (AKWBossDropItem::TryTriggerAegisRevive(this, Killer))
 	{
 		return;
 	}
+	PairingSynergyMask = 0;
 	CancelRecall();
 	CancelScoreChannel(false);
 	if (bIsJumpingFromPad)
@@ -1629,10 +1853,10 @@ void AKWHeroCharacter::UpdateBuffs(float Dt)
 		LimitBreak = FMath::Max(0.f, LimitBreak - 2.f * Dt);
 	}
 
-	// Kachi Blaze innate "Overdrive Chakra": +1.5/2.0/2.5 % missing HP/s; below 35 % HP +25 % AS and +20 % LB charge.
+	// Kachi Blaze innate "Overdrive Chakra": missing HP/s scaled by GlobalHpRegenScale (10%); below 35 % HP +25 % AS and +20 % LB charge.
 	if (ClassDef.Id == TEXT("kachi"))
 	{
-		const float Pct = Level >= 20 ? 0.025f : Level >= 10 ? 0.02f : 0.015f;
+		const float Pct = (Level >= 20 ? 0.025f : Level >= 10 ? 0.02f : 0.015f) * UKWItemData::GlobalHpRegenScale;
 		const float Missing = GetMaxHealth() - GetHealth();
 		if (Missing > 0.f)
 		{
@@ -1645,6 +1869,7 @@ void AKWHeroCharacter::UpdateBuffs(float Dt)
 			bRecompute = true;
 		}
 	}
+	UpdatePairingSynergy(Dt);
 	if (bRecompute)
 	{
 		RecomputeStats();

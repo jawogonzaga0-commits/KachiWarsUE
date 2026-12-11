@@ -40,14 +40,22 @@ void UKWItemComponent::OnRep_Gold()
 void UKWItemComponent::RecomputeCachedStatsFromSlots()
 {
 	FKWItemStats Sum;
+	int32 OffSpec = 0;
+	const AKWHeroCharacter* Hero = GetHero();
+	const EKWHeroAttr HeroAttr = Hero ? Hero->GetClassDef().Classification : EKWHeroAttr::None;
 	for (int32 i = 0; i < Slots.Num(); ++i)
 	{
 		if (const FKWItemDef* D = UKWItemData::Find(Slots[i]))
 		{
-			Sum.Accumulate(D->GetStatsAtLevel(GetSlotLevel(i)));
+			if (UKWItemData::IsOffSpecItem(*D, HeroAttr))
+			{
+				++OffSpec;
+			}
+			Sum.Accumulate(UKWItemData::GetEffectiveStatsForHero(*D, GetSlotLevel(i), HeroAttr));
 		}
 	}
 	CachedStats = Sum;
+	OffSpecItemCount = OffSpec;
 }
 
 void UKWItemComponent::OnRep_Slots()
@@ -783,8 +791,8 @@ bool UKWItemComponent::UseItemSlotAt(int32 SlotIndex, FVector TargetLocation)
 	}
 	else if (D->ActiveId == TEXT("heal_potion"))
 	{
-		Hero->Heal(500.f, Hero);
-		Hero->AddHealOverTime(1500.f, 3.f);
+		Hero->Heal(300.f, Hero);
+		Hero->AddHealOverTime(450.f, 9.f);
 		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 		{
 			Events->SpawnVfx(TEXT("NS_PowerEnhancement"), Hero->GetFeetLocation(), FRotator::ZeroRotator, KWColors::Hex(TEXT("34D399")), 0.8f, Hero->GetUnitRadius() * 2.f);

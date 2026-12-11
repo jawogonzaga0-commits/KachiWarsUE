@@ -57,8 +57,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|Items") bool HasItemOrUpgrade(FName ItemId) const;
 	/** Put an item id in the first free slot (no gold involved). */
 	UFUNCTION(BlueprintCallable, Category = "KW|Items") bool AddItem(FName ItemId);
-	/** Sum of all level-scaled item stats (passives). */
+	/** Sum of all level-scaled item stats (passives), adjusted for hero archetype limitations. */
 	UFUNCTION(BlueprintCallable, Category = "KW|Items") FKWItemStats GetItemStats() const { return CachedStats; }
+	/** Number of equipped off-archetype items (e.g. STR/AGI items on an INT hero). */
+	UFUNCTION(BlueprintCallable, Category = "KW|Items") int32 GetOffSpecItemCount() const { return OffSpecItemCount; }
+	/** Recompute cached item stats using the owning hero's current archetype (called after InitHero / client class replication). */
+	void RefreshStatsForHero() { RecomputeCachedStatsFromSlots(); }
 	/** Sum of level-scaled Unite scoring speed bonuses across all equipped items (e.g. 0.20 = +20% faster dunking). */
 	UFUNCTION(BlueprintCallable, Category = "KW|Items") float GetTotalScoreSpeedBonus() const;
 
@@ -118,6 +122,7 @@ protected:
 	UPROPERTY(ReplicatedUsing = OnRep_Slots, VisibleAnywhere, BlueprintReadOnly, Category = "KW|Items") TArray<FName> Slots;
 	UPROPERTY(ReplicatedUsing = OnRep_SlotLevels, VisibleAnywhere, BlueprintReadOnly, Category = "KW|Items") TArray<int32> SlotLevels;
 	UPROPERTY(ReplicatedUsing = OnRep_Charges, VisibleAnywhere, BlueprintReadOnly, Category = "KW|Items") TArray<int32> Charges;
+	int32 OffSpecItemCount = 0;
 	UPROPERTY(Replicated) TArray<double> CooldownEnd;
 	UPROPERTY(Replicated) TArray<float> CooldownTotal;
 	UFUNCTION() void OnRep_Gold();

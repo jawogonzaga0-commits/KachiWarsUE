@@ -621,12 +621,46 @@ void AKWHUD::PaintConsole(FKWDraw& D)
 		D.Text(TEXT("RECALLING TO BASE"), D.Size.X * 0.5f, RY + 2.f, Font(TEXT("Black"), 8.f), Cyan, EAlign::Center);
 		D.L = BaseL;
 	}
+	// ---------- Live Mixed-Type Pairing Synergy & Off-Spec Penalty pills above the console ----------
+	if (!H->IsDead())
+	{
+		float PillX = HdrX;
+		const float PillY = HdrY - 24.f;
+		const FSlateFontInfo PF = Font(TEXT("Black"), 7.4f);
+		if (H->HasPairingSynergy())
+		{
+			const FString SynTxt = FString::Printf(TEXT("\u2605 %s  \u00B7  %s"), *H->GetPairingSynergyLabel(), *H->GetPairingSynergyDetail());
+			const FVector2f Sz = D.Measure(SynTxt, PF);
+			const float PW = Sz.X + 18.f;
+			D.L = BaseL;
+			D.Chamfer(PillX, PillY, PW, 18.f, 5.f, 5.f, 0.f, 0.f, Hex(TEXT("072E29"), 0.94f));
+			D.ChamferStroke(PillX, PillY, PW, 18.f, 5.f, 5.f, 0.f, 0.f, Hex(TEXT("34D399"), 0.90f), 1.1f);
+			D.L = BaseL + 2;
+			D.TextV(SynTxt, PillX + 9.f, PillY + 9.5f, PF, Hex(TEXT("A7F3D0")));
+			PillX += PW + 6.f;
+		}
+		const int32 OffCnt = H->GetOffSpecItemCount();
+		if (OffCnt > 0)
+		{
+			const int32 PenPct = FMath::RoundToInt(H->GetOffSpecDamagePenaltyPct() * 100.f);
+			const FString WarnTxt = FString::Printf(TEXT("\u26A0 OFF-SPEC (%d) -%d%% DMG"), OffCnt, PenPct);
+			const FVector2f Sz = D.Measure(WarnTxt, PF);
+			const float PW = Sz.X + 16.f;
+			D.L = BaseL;
+			D.Chamfer(PillX, PillY, PW, 18.f, 5.f, 5.f, 0.f, 0.f, Hex(TEXT("3B1016"), 0.94f));
+			D.ChamferStroke(PillX, PillY, PW, 18.f, 5.f, 5.f, 0.f, 0.f, Hex(TEXT("FF5A5F"), 0.92f), 1.1f);
+			D.L = BaseL + 2;
+			D.TextV(WarnTxt, PillX + 8.f, PillY + 9.5f, PF, Hex(TEXT("FCA5A5")));
+			PillX += PW + 6.f;
+		}
+		D.L = BaseL;
+	}
 	if (!IsSpectating() && SkillPoints > 0 && !H->IsDead())
 	{
 		const FString S = SkillPoints > 1 ? FString::Printf(TEXT("+%d SKILL POINTS  \u00B7  CLICK [+] OR CTRL + Q W E D R F"), SkillPoints) : TEXT("SKILL POINT AVAILABLE  \u00B7  CLICK [+] OR CTRL + Q W E D R F");
 		const FSlateFontInfo RF = Font(TEXT("Black"), 8.f);
 		const FVector2f Sz = D.Measure(S, RF);
-		const float RX = RowX, RY = HdrY - 24.f;
+		const float RX = RowX, RY = (H->HasPairingSynergy() || H->GetOffSpecItemCount() > 0) ? (HdrY - 45.f) : (HdrY - 24.f);
 		D.Chamfer(RX + 230.f, RY, Sz.X + 24.f, 18.f, 6.f, 6.f, 0.f, 0.f, WithA(Gold, 0.92f));
 		D.L = BaseL + 2;
 		D.TextV(S, RX + 242.f, RY + 9.5f, RF, Ink);

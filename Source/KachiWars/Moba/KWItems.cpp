@@ -468,8 +468,8 @@ const TArray<FKWItemDef>& UKWItemData::GetItems()
 	// PC WORTH STORE SUPPLIES (Snack Bar & Express Service Counter)
 	// =========================================================================
 	{
-		FKWItemDef D = MakeItem(TEXT("greater_healing_potion"), TEXT("Thermal Paste Tube"), TEXT("PST"), TEXT("consumables"), 0, 500, TEXT("34D399"), TEXT("2 charges. Apply Paste: restores 500 HP instantly + 1,500 HP over 3s."));
-		D.Charges = 2; D.ActiveId = TEXT("heal_potion"); D.ActiveCooldown = 3.f;
+		FKWItemDef D = MakeItem(TEXT("greater_healing_potion"), TEXT("Thermal Paste Tube"), TEXT("PST"), TEXT("consumables"), 0, 500, TEXT("34D399"), TEXT("2 charges. Apply Paste: restores 300 HP instantly + 450 HP over 9s (50 HP/s, 25s CD)."));
+		D.Charges = 2; D.ActiveId = TEXT("heal_potion"); D.ActiveCooldown = 25.f;
 		Items.Add(D);
 	}
 	{
@@ -576,6 +576,197 @@ FString UKWItemData::GetTierLabel(const FKWItemDef& D)
 		return TEXT("CORE");
 	}
 	return FString::Printf(TEXT("T%d"), D.Tier);
+}
+
+bool UKWItemData::IsOffSpecItem(const FKWItemDef& Item, EKWHeroAttr HeroAttr)
+{
+	return Item.AttrFocus != EKWHeroAttr::None
+		&& HeroAttr != EKWHeroAttr::None
+		&& Item.AttrFocus != HeroAttr;
+}
+
+FKWItemStats UKWItemData::GetEffectiveStatsForHero(const FKWItemDef& Item, int32 Level, EKWHeroAttr HeroAttr)
+{
+	FKWItemStats S = Item.GetStatsAtLevel(Level);
+	if (!IsOffSpecItem(Item, HeroAttr))
+	{
+		return S;
+	}
+
+	// Cross-archetype dampening keeps every role honest:
+	//  - INT building STR/AGI: loses 55% of off-spec stats + cannot inherit AGI crit multipliers (plus -12% dmg penalty/item & strict HP/ARM/MR caps)
+	//  - AGI building STR/INT: loses 50% of off-spec tank/mage stats (plus -10% dmg penalty/item & carry HP/ARM/SpellAmp caps)
+	//  - STR building AGI/INT: loses 50% of off-spec carry/mage stats + cannot inherit AGI crit multipliers (plus -10% dmg penalty/item & tank Crit/AS/SpellAmp caps)
+	switch (HeroAttr)
+	{
+	case EKWHeroAttr::Intelligence:
+		S.Str *= 0.45f;
+		S.Agi *= 0.45f;
+		S.Hp *= 0.45f;
+		S.HpRegen *= 0.45f;
+		S.Armor *= 0.45f;
+		S.MagicResist *= 0.45f;
+		S.Atk *= 0.45f;
+		S.AttackSpeed *= 0.45f;
+		S.Crit *= 0.45f;
+		S.CritMult = 0.f;
+		break;
+	case EKWHeroAttr::Agility:
+		S.Str *= 0.50f;
+		S.Int *= 0.50f;
+		S.Hp *= 0.50f;
+		S.HpRegen *= 0.50f;
+		S.Armor *= 0.50f;
+		S.MagicResist *= 0.50f;
+		S.SpellAmp *= 0.50f;
+		S.Cdr *= 0.50f;
+		S.Mp *= 0.50f;
+		S.MpRegen *= 0.50f;
+		break;
+	case EKWHeroAttr::Strength:
+		S.Agi *= 0.50f;
+		S.Int *= 0.50f;
+		S.Atk *= 0.55f;
+		S.AttackSpeed *= 0.50f;
+		S.Crit *= 0.50f;
+		S.CritMult = 0.f;
+		S.SpellAmp *= 0.50f;
+		S.Cdr *= 0.50f;
+		S.Mp *= 0.50f;
+		S.MpRegen *= 0.50f;
+		break;
+	default:
+		break;
+	}
+	return S;
+}
+
+float UKWItemData::GetOffSpecDamagePenaltyPerItem(EKWHeroAttr HeroAttr)
+{
+	return HeroAttr == EKWHeroAttr::Intelligence ? 0.12f : 0.10f;
+}
+
+float UKWItemData::GetOffSpecMaxDamagePenalty(EKWHeroAttr HeroAttr)
+{
+	return HeroAttr == EKWHeroAttr::Intelligence ? 0.50f : 0.45f;
+}
+
+float UKWItemData::GetArchetypeMaxHpCap(EKWHeroAttr HeroAttr, int32 HeroLevel)
+{
+	const float L = (float)FMath::Clamp(HeroLevel, 1, 30);
+	switch (HeroAttr)
+	{
+	case EKWHeroAttr::Intelligence: return 2600.f + L * 95.f;   // Lv1: 2,695 -> Lv30: 5,450 (glass-cannon caster ceiling)
+	case EKWHeroAttr::Agility:      return 3200.f + L * 125.f;  // Lv1: 3,325 -> Lv30: 6,950 (mobile carry ceiling)
+	case EKWHeroAttr::Strength:     return 9000.f + L * 500.f;  // Lv1: 9,500 -> Lv30: 24,000 (true frontline tank)
+	default:                        return 12000.f + L * 400.f;
+	}
+}
+
+float UKWItemData::GetArchetypeMaxArmorCap(EKWHeroAttr HeroAttr, int32 HeroLevel)
+{
+	const float L = (float)FMath::Clamp(HeroLevel, 1, 30);
+	switch (HeroAttr)
+	{
+	case EKWHeroAttr::Intelligence: return 32.f + L * 1.2f;  // Lv1: 33 -> Lv30: 68
+	case EKWHeroAttr::Agility:      return 52.f + L * 2.0f;  // Lv1: 54 -> Lv30: 112
+	case EKWHeroAttr::Strength:     return 160.f + L * 4.0f; // Lv1: 164 -> Lv30: 280
+	default:                        return 120.f + L * 3.0f;
+	}
+}
+
+float UKWItemData::GetArchetypeMaxMrCap(EKWHeroAttr HeroAttr)
+{
+	switch (HeroAttr)
+	{
+	case EKWHeroAttr::Intelligence: return 0.50f;
+	case EKWHeroAttr::Agility:      return 0.55f;
+	case EKWHeroAttr::Strength:     return 0.75f;
+	default:                        return 0.65f;
+	}
+}
+
+float UKWItemData::GetArchetypeMaxTenacityCap(EKWHeroAttr HeroAttr)
+{
+	switch (HeroAttr)
+	{
+	case EKWHeroAttr::Intelligence: return 0.12f;
+	case EKWHeroAttr::Agility:      return 0.18f;
+	case EKWHeroAttr::Strength:     return 0.35f;
+	default:                        return 0.25f;
+	}
+}
+
+float UKWItemData::GetArchetypeMaxCritCap(EKWHeroAttr HeroAttr)
+{
+	switch (HeroAttr)
+	{
+	case EKWHeroAttr::Intelligence: return 0.25f;
+	case EKWHeroAttr::Strength:     return 0.35f;
+	default:                        return 0.85f;
+	}
+}
+
+float UKWItemData::GetArchetypeMaxSpellAmpCap(EKWHeroAttr HeroAttr)
+{
+	switch (HeroAttr)
+	{
+	case EKWHeroAttr::Agility:  return 0.35f;
+	case EKWHeroAttr::Strength: return 0.40f;
+	default:                    return 3.50f;
+	}
+}
+
+float UKWItemData::GetArchetypeMaxCdrCap(EKWHeroAttr HeroAttr)
+{
+	switch (HeroAttr)
+	{
+	case EKWHeroAttr::Intelligence: return 0.45f;
+	default:                        return 0.30f;
+	}
+}
+
+float UKWItemData::GetArchetypeMaxAsBonusCap(EKWHeroAttr HeroAttr)
+{
+	switch (HeroAttr)
+	{
+	case EKWHeroAttr::Intelligence: return 1.35f;
+	case EKWHeroAttr::Strength:     return 1.60f;
+	default:                        return 5.00f;
+	}
+}
+
+FString UKWItemData::GetOffSpecWarningText(const FKWItemDef& Item, EKWHeroAttr HeroAttr, int32 HeroLevel)
+{
+	if (!IsOffSpecItem(Item, HeroAttr))
+	{
+		return FString();
+	}
+	const int32 PenPct = FMath::RoundToInt(GetOffSpecDamagePenaltyPerItem(HeroAttr) * 100.f);
+	const int32 DampPct = (HeroAttr == EKWHeroAttr::Intelligence) ? 55 : 50;
+	const int32 HpCap = FMath::RoundToInt(GetArchetypeMaxHpCap(HeroAttr, HeroLevel));
+	const TCHAR* HeroTag = HeroAttr == EKWHeroAttr::Strength ? TEXT("STR/POW") : (HeroAttr == EKWHeroAttr::Intelligence ? TEXT("INT") : TEXT("AGI"));
+	const TCHAR* ItemTag = Item.AttrFocus == EKWHeroAttr::Strength ? TEXT("STR") : (Item.AttrFocus == EKWHeroAttr::Intelligence ? TEXT("INT") : TEXT("AGI"));
+	return FString::Printf(TEXT("OFF-SPEC (%s on %s): -%d%% Total DMG, -%d%% off-spec stats, HP cap %d"),
+		ItemTag, HeroTag, PenPct, DampPct, HpCap);
+}
+
+FString UKWItemData::GetArchetypeRuleSummary(EKWHeroAttr HeroAttr, int32 HeroLevel)
+{
+	const int32 HpCap = FMath::RoundToInt(GetArchetypeMaxHpCap(HeroAttr, HeroLevel));
+	const int32 ArmCap = FMath::RoundToInt(GetArchetypeMaxArmorCap(HeroAttr, HeroLevel));
+	const int32 MrCap = FMath::RoundToInt(GetArchetypeMaxMrCap(HeroAttr) * 100.f);
+	switch (HeroAttr)
+	{
+	case EKWHeroAttr::Intelligence:
+		return FString::Printf(TEXT("INT Caps: HP %d · ARM %d · MR %d%% · CDR 45%% · Off-spec STR/AGI: -12%% DMG/item"), HpCap, ArmCap, MrCap);
+	case EKWHeroAttr::Agility:
+		return FString::Printf(TEXT("AGI Caps: HP %d · ARM %d · MR %d%% · Crit 85%% · Off-spec STR/INT: -10%% DMG/item"), HpCap, ArmCap, MrCap);
+	case EKWHeroAttr::Strength:
+		return FString::Printf(TEXT("STR/POW Tank Caps: HP %d · ARM %d · MR %d%% · Crit 35%% · Off-spec AGI/INT: -10%% DMG/item"), HpCap, ArmCap, MrCap);
+	default:
+		return FString();
+	}
 }
 
 const TArray<FName>& UKWItemData::GetBotBuild(FName ClassId)
