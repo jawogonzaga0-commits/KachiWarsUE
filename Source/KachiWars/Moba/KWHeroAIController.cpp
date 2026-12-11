@@ -15,6 +15,7 @@
 #include "KWStructures.h"
 #include "KWFogOfWar.h"
 #include "EngineUtils.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "NavigationSystem.h"
 
 namespace
@@ -59,7 +60,8 @@ void AKWHeroAIController::OnPossess(APawn* InPawn)
 {
 	Super::OnPossess(InPawn);
 	FTimerManager& TM = GetWorldTimerManager();
-	TM.SetTimer(OrderTimer, this, &AKWHeroAIController::UpdateOrder, 0.1f, true, FMath::FRandRange(0.f, 0.1f));
+	const float OrderTick = bBrainEnabled ? 0.1f : 0.05f;
+	TM.SetTimer(OrderTimer, this, &AKWHeroAIController::UpdateOrder, OrderTick, true, FMath::FRandRange(0.f, OrderTick));
 	TM.SetTimer(ThinkTimer, this, &AKWHeroAIController::Think, Profile.ThinkInterval, true, FMath::FRandRange(0.f, Profile.ThinkInterval));
 }
 
@@ -73,8 +75,14 @@ void AKWHeroAIController::OnUnPossess()
 void AKWHeroAIController::SetBrainEnabled(bool bEnabled)
 {
 	bBrainEnabled = bEnabled;
+	if (GetWorld() && GetPawn())
+	{
+		const float OrderTick = bBrainEnabled ? 0.1f : 0.05f;
+		GetWorldTimerManager().SetTimer(OrderTimer, this, &AKWHeroAIController::UpdateOrder, OrderTick, true, OrderTick);
+	}
 	if (bEnabled)
 	{
+		bHoldPosition = false;
 		if (AKWHeroCharacter* Hero = GetHero())
 		{
 			Hero->AutoLevelSkills();
@@ -178,6 +186,8 @@ void AKWHeroAIController::OnHeroRespawned()
 {
 	Order = EKWOrder::None;
 	OrderTarget = nullptr;
+	bHoldPosition = false;
+	bAttackMoveHeroesOnly = false;
 	bRetreating = false;
 	ClaimedCamp = INDEX_NONE;
 	ThreeLaneWpIdx = 0;
@@ -191,6 +201,7 @@ void AKWHeroAIController::IssueMove(FVector Destination)
 	Order = EKWOrder::Move;
 	OrderLocation = Destination;
 	OrderTarget = nullptr;
+	bHoldPosition = false;
 	// Forget the previous projected goal so a hero standing on it does not finish the new order at once.
 	LastNavDest = FVector(BIG_NUMBER);
 	if (AKWHeroCharacter* Hero = GetHero())
@@ -207,35 +218,71 @@ void AKWHeroAIController::IssueAttack(AKWUnitBase* Target)
 	{
 		return;
 	}
-	if (AKWHeroCharacter* Hero = GetHero())
+	bHoldPosition = false;
+	AKWHeroCharacter* Hero = GetHero();
+	const bool bWasMovingOrder = (Order == EKWOrder::Move || Order == EKWOrder::AttackMove);
+	if (Hero)
 	{
 		Hero->CancelScoreChannel(false);
+		// Slight crisp stop when locking an attack target (eliminates sliding momentum before pivoting / attacking).
+		if (!bBrainEnabled && (bWasMovingOrder || Hero->EdgeDistanceTo(Target) <= Hero->GetAttackRangeCm()))
+		{
+			StopMovement();
+			Hero->ClearDirectMove();
+			if (UCharacterMovementComponent* Move = Hero->GetCharacterMovement())
+			{
+				Move->StopMovementImmediately();
+			}
+			LastMoveDest = FVector(BIG_NUMBER);
+		}
 	}
 	const bool bSame = Order == EKWOrder::Attack && OrderTarget.Get() == Target;
 	Order = EKWOrder::Attack;
 	OrderTarget = Target;
-	if (!bSame)
+	if (!bSame || !bBrainEnabled)
 	{
 		UpdateOrder();
 	}
 }
 
-void AKWHeroAIController::IssueStop()
+void AKWHeroAIController::IssueAttackMove(FVector Destination, bool bHeroesOnly)
+{
+	Order = EKWOrder::AttackMove;
+	OrderLocation = Destination;
+	OrderTarget = nullptr;
+	bHoldPosition = false;
+	bAttackMoveHeroesOnly = bHeroesOnly;
+	LastMoveDest = FVector(BIG_NUMBER);
+	LastNavDest = FVector(BIG_NUMBER);
+	if (AKWHeroCharacter* Hero = GetHero())
+	{
+		Hero->CancelRecall();
+		Hero->CancelScoreChannel(false);
+	}
+	UpdateOrder();
+}
+
+void AKWHeroAIController::IssueStop(bool bInHoldPosition)
 {
 	Order = EKWOrder::None;
 	OrderTarget = nullptr;
+	bHoldPosition = bInHoldPosition;
 	StopMovement();
 	LastMoveDest = FVector(BIG_NUMBER);
 	LastNavDest = FVector(BIG_NUMBER);
 	if (AKWHeroCharacter* Hero = GetHero())
 	{
 		Hero->ClearDirectMove();
+		if (UCharacterMovementComponent* Move = Hero->GetCharacterMovement())
+		{
+			Move->StopMovementImmediately();
+		}
 	}
 }
 
 void AKWHeroAIController::ClearMoveOrder()
 {
-	if (Order != EKWOrder::Move)
+	if (Order != EKWOrder::Move && Order != EKWOrder::AttackMove)
 	{
 		return;
 	}
@@ -382,10 +429,15 @@ void AKWHeroAIController::UpdateOrder()
 		// Match v1.3.8: edge-to-edge attack engagement keeps clean melee/ranged spacing without heroes overlapping inside targets.
 		if (Edge <= Range)
 		{
-			if (GetMoveStatus() != EPathFollowingStatus::Idle || Hero->HasDirectMoveTarget())
+			if (GetMoveStatus() != EPathFollowingStatus::Idle || Hero->HasDirectMoveTarget()
+				|| (Hero->GetCharacterMovement() && Hero->GetCharacterMovement()->Velocity.SizeSquared2D() > 16.f))
 			{
 				StopMovement();
 				Hero->ClearDirectMove();
+				if (UCharacterMovementComponent* Move = Hero->GetCharacterMovement())
+				{
+					Move->StopMovementImmediately();
+				}
 				LastMoveDest = FVector(BIG_NUMBER);
 			}
 			Hero->FaceLocation(T->GetActorLocation());
@@ -397,9 +449,78 @@ void AKWHeroAIController::UpdateOrder()
 		}
 		break;
 	}
+	case EKWOrder::AttackMove:
+	{
+		// Attack-Move: advance toward OrderLocation, stopping cleanly the moment any visible enemy enters attack/acquire range.
+		const float Range = Hero->GetAttackRangeCm();
+		const float AcquireRange = Range + Hero->GetUnitRadius() + 140.f;
+		AKWUnitBase* Best = nullptr;
+		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		{
+			const AKWFogOfWarManager* Fow = AKWFogOfWarManager::Get(this);
+			Scratch.Reset();
+			Events->QueryEnemies(Hero->GetTeam(), Hero->GetActorLocation(), AcquireRange, Scratch, !bAttackMoveHeroesOnly);
+			bool bBestIsStruct = true;
+			float BestEdge = BIG_NUMBER;
+			for (AKWUnitBase* Cand : Scratch)
+			{
+				if (!Cand || !Cand->IsTargetable() || (bAttackMoveHeroesOnly && !Cand->IsHero()))
+				{
+					continue;
+				}
+				if (Fow && !Fow->IsUnitVisibleToTeam(Cand, Hero->GetTeam()))
+				{
+					continue;
+				}
+				const bool bIsStruct = Cand->GetKind() == EKWUnitKind::Structure;
+				const float Edge = Hero->EdgeDistanceTo(Cand);
+				// Prefer non-structures (heroes/minions/neutrals) over towers/cores, breaking ties by closest edge distance.
+				if (!Best || (bBestIsStruct && !bIsStruct) || (bBestIsStruct == bIsStruct && Edge < BestEdge))
+				{
+					Best = Cand;
+					bBestIsStruct = bIsStruct;
+					BestEdge = Edge;
+				}
+			}
+		}
+		if (Best)
+		{
+			const float Edge = Hero->EdgeDistanceTo(Best);
+			if (Edge <= Range)
+			{
+				// Clean slight stop to attack the acquired target
+				StopMovement();
+				Hero->ClearDirectMove();
+				if (UCharacterMovementComponent* Move = Hero->GetCharacterMovement())
+				{
+					Move->StopMovementImmediately();
+				}
+				LastMoveDest = FVector(BIG_NUMBER);
+				Hero->FaceLocation(Best->GetActorLocation());
+				Hero->TryBasicAttack(Best);
+			}
+			else
+			{
+				MoveTowards(Best->GetActorLocation(), FMath::Max(40.f, (Range + Hero->GetUnitRadius() + Best->GetUnitRadius()) * 0.85f));
+			}
+			break;
+		}
+		// No visible enemy in acquire range yet: continue advancing toward OrderLocation.
+		if (FVector::Dist2D(Hero->GetActorLocation(), OrderLocation) <= 60.f
+			|| (GetMoveStatus() == EPathFollowingStatus::Idle && !Hero->HasDirectMoveTarget()
+				&& FVector::Dist2D(Hero->GetActorLocation(), LastNavDest) <= 60.f))
+		{
+			Order = EKWOrder::None;
+		}
+		else
+		{
+			MoveTowards(OrderLocation, 22.f, false);
+		}
+		break;
+	}
 	default:
-		// Idle player hero: auto-attack anything hostile in range (respects Options -> Game -> Auto attack). Never while channelling recall or scoring.
-		if (!bBrainEnabled && Hero->bAutoAttackEnabled && !Hero->IsRecalling() && !Hero->IsScoring() && Hero->IsBasicAttackReady())
+		// Idle player hero: auto-attack anything hostile in range (respects Options -> Game -> Auto attack and S-Stop hold). Never while channelling recall or scoring.
+		if (!bBrainEnabled && !bHoldPosition && Hero->bAutoAttackEnabled && !Hero->IsRecalling() && !Hero->IsScoring() && Hero->IsBasicAttackReady())
 		{
 			if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 			{

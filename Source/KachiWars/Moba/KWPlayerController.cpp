@@ -713,6 +713,34 @@ void AKWPlayerController::RequestAttackTarget(AKWUnitBase* Target)
 	else { ServerAttackTarget(Target); }
 }
 
+void AKWPlayerController::RequestAttackMoveTo(const FVector& Destination, bool bHeroesOnly)
+{
+	if (bIsSpectator) return;
+	bLastOrderWasMove = false;
+	LastSentHeldMoveDest = FVector(BIG_NUMBER);
+	if (AKWHeroCharacter* H = GetHero())
+	{
+		if (!H->IsDead())
+		{
+			if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this))
+			{
+				Audio->PlayHeroVoice(H->GetClassDef().Id, TEXT("attack"));
+			}
+		}
+	}
+	if (HasAuthority()) { ServerAttackMoveTo_Implementation(Destination, bHeroesOnly); }
+	else { ServerAttackMoveTo(Destination, bHeroesOnly); }
+}
+
+void AKWPlayerController::RequestStop()
+{
+	if (bIsSpectator) return;
+	bLastOrderWasMove = false;
+	LastSentHeldMoveDest = FVector(BIG_NUMBER);
+	if (HasAuthority()) { ServerStop_Implementation(); }
+	else { ServerStop(); }
+}
+
 void AKWPlayerController::RequestFaceLocation(const FVector& Location, bool bHeroesOnly)
 {
 	if (bIsSpectator) return;
@@ -816,6 +844,44 @@ void AKWPlayerController::ServerAttackTarget_Implementation(AKWUnitBase* Target)
 		{
 			C->IssueAttack(Target);
 		}
+	}
+}
+
+void AKWPlayerController::ServerAttackMoveTo_Implementation(FVector Destination, bool bHeroesOnly)
+{
+	if (bIsSpectator) return;
+	AKWHeroCharacter* H = GetHero();
+	if (!H || H->IsDead())
+	{
+		return;
+	}
+	if (H->IsScoring())
+	{
+		H->CancelScoreChannel(false);
+	}
+	if (AKWHeroAIController* C = H->GetHeroController())
+	{
+		C->IssueAttackMove(Destination, bHeroesOnly);
+	}
+}
+
+void AKWPlayerController::ServerStop_Implementation()
+{
+	if (bIsSpectator) return;
+	AKWHeroCharacter* H = GetHero();
+	if (!H || H->IsDead())
+	{
+		return;
+	}
+	H->CancelRecall();
+	if (H->IsScoring())
+	{
+		H->CancelScoreChannel(false);
+	}
+	H->CancelBasicAttack();
+	if (AKWHeroAIController* C = H->GetHeroController())
+	{
+		C->IssueStop(true);
 	}
 }
 
@@ -1448,7 +1514,11 @@ void AKWPlayerController::SetupInputComponent()
 	EIC->BindAction(IA_TargetHeroesOnly, ETriggerEvent::Completed, this, &AKWPlayerController::OnTargetHeroesOnlyReleased);
 
 	IA_AttackMove = MakeAction(TEXT("IA_AttackMove"), Bool);
-	EIC->BindAction(IA_AttackMove, ETriggerEvent::Started, this, &AKWPlayerController::OnAttackMove);
+	EIC->BindAction(IA_AttackMove, ETriggerEvent::Started, this, &AKWPlayerController::OnAttackMovePressed);
+	EIC->BindAction(IA_AttackMove, ETriggerEvent::Completed, this, &AKWPlayerController::OnAttackMoveReleased);
+
+	IA_Stop = MakeAction(TEXT("IA_Stop"), Bool);
+	EIC->BindAction(IA_Stop, ETriggerEvent::Started, this, &AKWPlayerController::OnStopMovement);
 
 	IA_Guard = MakeAction(TEXT("IA_Guard"), Bool);
 	EIC->BindAction(IA_Guard, ETriggerEvent::Started, this, &AKWPlayerController::OnGuard);
@@ -1518,6 +1588,7 @@ void AKWPlayerController::RebuildInputMappings()
 	SafeMap(IA_Recall, S.RecallKey);
 	SafeMap(IA_ScoreGoal, EKeys::X);
 	SafeMap(IA_AttackMove, S.AttackMoveKey);
+	SafeMap(IA_Stop, S.StopKey);
 	SafeMap(IA_CameraLock, S.CameraLockKey);
 	SafeMap(IA_CenterHero, S.CenterHeroKey);
 	SafeMap(IA_SelectAlly[0], S.SelectAlly1Key);
@@ -1670,7 +1741,13 @@ AKWUnitBase* AKWPlayerController::FindEnemyNear(const FVector& Point, float Radi
 		return nullptr;
 	}
 	const uint8 MyTeam = GetHero() ? GetHero()->GetTeam() : KWTeam::Red;
-	return Events->FindNearestEnemy(MyTeam, Point, RadiusCm, EKWUnitKind::Hero, !IsTargetHeroesOnlyActive());
+	const bool bHeroesOnly = IsTargetHeroesOnlyActive();
+	AKWUnitBase* Found = Events->FindNearestEnemy(MyTeam, Point, RadiusCm, EKWUnitKind::Hero, !bHeroesOnly);
+	if (!Found && !bHeroesOnly)
+	{
+		Found = Events->FindNearestEnemy(MyTeam, Point, RadiusCm, EKWUnitKind::Structure, false);
+	}
+	return Found;
 }
 
 void AKWPlayerController::OnCommand(const FInputActionValue& V)
@@ -1896,7 +1973,7 @@ void AKWPlayerController::BeginItemTargeting(int32 SlotIndex)
 	TargetingItemSlot = SlotIndex;
 }
 
-void AKWPlayerController::BeginAttackMoveTargeting()
+void AKWPlayerController::BeginAttackMoveTargeting(bool bHoldToRelease)
 {
 	if (IsGameplayInputBlocked() || bAutoPlayView || bIsSpectator)
 	{
@@ -1907,16 +1984,110 @@ void AKWPlayerController::BeginAttackMoveTargeting()
 	{
 		return;
 	}
-	if (bTargetingActive && bTargetingAttackMove)
+	if (bTargetingActive && bTargetingAttackMove && !bHoldToRelease)
 	{
 		CancelTargeting();
 		return;
 	}
 	bTargetingActive = true;
 	bTargetingAttackMove = true;
-	bTargetingHoldRelease = false;
+	bTargetingHoldRelease = bHoldToRelease;
 	TargetingSlot = EKWSkillSlot::Basic;
 	TargetingItemSlot = INDEX_NONE;
+}
+
+void AKWPlayerController::OnAttackMovePressed()
+{
+	if (IsGameplayInputBlocked() || bAutoPlayView || bIsSpectator)
+	{
+		return;
+	}
+	AKWHeroCharacter* H = GetHero();
+	if (!H || H->IsDead())
+	{
+		return;
+	}
+	// Quick-click A: with indicator on, holding A previews the range ring & target highlight and releasing A (or clicking LMB)
+	// immediately targets + slight-stops to attack; with indicator off, pressing A targets & attack-moves instantly.
+	if (GetSettings().bQuickCastWithIndicator)
+	{
+		BeginAttackMoveTargeting(true);
+	}
+	else
+	{
+		CancelTargeting();
+		ExecuteAttackMoveAtCursor();
+	}
+}
+
+void AKWPlayerController::OnAttackMoveReleased()
+{
+	if (IsGameplayInputBlocked())
+	{
+		CancelTargeting();
+		return;
+	}
+	if (bTargetingActive && bTargetingAttackMove && bTargetingHoldRelease)
+	{
+		ConfirmTargetingAtCursor();
+	}
+}
+
+void AKWPlayerController::OnStopMovement()
+{
+	if (IsGameplayInputBlocked() || bAutoPlayView || bIsSpectator)
+	{
+		return;
+	}
+	CancelTargeting();
+	AKWHeroCharacter* H = GetHero();
+	if (!H || H->IsDead())
+	{
+		return;
+	}
+	RequestStop();
+}
+
+void AKWPlayerController::ExecuteAttackMoveAtCursor()
+{
+	AKWHeroCharacter* H = GetHero();
+	if (!H || H->IsDead() || bAutoPlayView)
+	{
+		return;
+	}
+	FVector Ground = FVector::ZeroVector;
+	const bool bGround = GetCursorGround(Ground);
+	AKWUnitBase* Target = PickUnitAtCursor(60.f, true);
+	if (!Target && bGround)
+	{
+		const FVector SearchOrigin = GetSettings().bAttackMoveOnCursor ? Ground : H->GetActorLocation();
+		const float SearchRadius = GetSettings().bAttackMoveOnCursor ? KW_M(4.5f) : FMath::Max(H->GetAttackRangeCm() + H->GetUnitRadius() + KW_M(3.f), KW_M(7.f));
+		Target = FindEnemyNear(SearchOrigin, SearchRadius);
+	}
+	// Fallback: if an enemy is already within the hero's attack range, lock onto it so tapping A always slight-stops and attacks cleanly.
+	if (!Target)
+	{
+		Target = FindEnemyNear(H->GetActorLocation(), H->GetAttackRangeCm() + H->GetUnitRadius() + 140.f);
+	}
+	UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
+	if (Target)
+	{
+		RequestAttackTarget(Target);
+		LastSentHeldMoveDest = FVector(BIG_NUMBER);
+		SelectUnit(Target);
+		if (Events)
+		{
+			Events->SpawnVfxLocal(TEXT("NS_AttackClick"), Target->GetActorLocation() - FVector(0, 0, Target->GetSimpleCollisionHalfHeight() - 5.f), FRotator::ZeroRotator, KWColors::Hex(TEXT("CF151A")), 1.f, Target->GetUnitRadius() * 1.6f);
+		}
+	}
+	else if (bGround)
+	{
+		RequestAttackMoveTo(Ground, IsTargetHeroesOnlyActive());
+		if (Events)
+		{
+			Events->SpawnVfxLocal(TEXT("NS_AttackClick"), Ground + FVector(0, 0, 3.f), FRotator::ZeroRotator, KWColors::Hex(TEXT("CF151A")), 1.f, 80.f);
+		}
+	}
 }
 
 void AKWPlayerController::CancelTargeting()
@@ -1949,38 +2120,7 @@ void AKWPlayerController::ConfirmTargetingAtCursor()
 
 	if (bAtkMove)
 	{
-		AKWHeroCharacter* H = GetHero();
-		if (!H || H->IsDead() || bAutoPlayView)
-		{
-			return;
-		}
-		FVector Ground;
-		const bool bGround = GetCursorGround(Ground);
-		AKWUnitBase* Target = PickUnitAtCursor(56.f, true);
-		if (!Target && bGround)
-		{
-			const FVector SearchOrigin = GetSettings().bAttackMoveOnCursor ? Ground : H->GetActorLocation();
-			const float SearchRadius = GetSettings().bAttackMoveOnCursor ? KW_M(4.2f) : FMath::Max(H->GetAttackRangeCm() + KW_M(3.f), KW_M(7.f));
-			Target = FindEnemyNear(SearchOrigin, SearchRadius);
-		}
-		UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
-		if (Target)
-		{
-			RequestAttackTarget(Target);
-			SelectUnit(Target);
-			if (Events)
-			{
-				Events->SpawnVfxLocal(TEXT("NS_AttackClick"), Target->GetActorLocation() - FVector(0, 0, Target->GetSimpleCollisionHalfHeight() - 5.f), FRotator::ZeroRotator, KWColors::Hex(TEXT("CF151A")), 1.f, Target->GetUnitRadius() * 1.6f);
-			}
-		}
-		else if (bGround)
-		{
-			RequestMoveTo(Ground);
-			if (Events)
-			{
-				Events->SpawnVfxLocal(TEXT("NS_AttackClick"), Ground + FVector(0, 0, 3.f), FRotator::ZeroRotator, KWColors::Hex(TEXT("CF151A")), 1.f, 80.f);
-			}
-		}
+		ExecuteAttackMoveAtCursor();
 		return;
 	}
 

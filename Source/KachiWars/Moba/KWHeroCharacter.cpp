@@ -818,6 +818,10 @@ bool AKWHeroCharacter::CastSlot(EKWSkillSlot Slot, FVector TargetLocation, AKWUn
 	const bool bOk = AbilitySystem->TryActivateAbility(AbilityHandles[(int32)Slot]);
 	if (bOk)
 	{
+		if (AKWHeroAIController* HC = GetHeroController())
+		{
+			HC->ClearHoldPosition();
+		}
 		CancelScoreChannel(false);
 		if (Slot != EKWSkillSlot::Recall)
 		{
@@ -852,6 +856,17 @@ bool AKWHeroCharacter::TryBasicAttack(AKWUnitBase* Target)
 		NotifyBattleReveal(2.4f);
 	}
 	return bOk;
+}
+
+void AKWHeroCharacter::CancelBasicAttack()
+{
+	if (AbilitySystem)
+	{
+		FGameplayTagContainer BasicTags;
+		BasicTags.AddTag(KWTags::Ability_Basic);
+		AbilitySystem->CancelAbilities(&BasicTags);
+	}
+	ClearFacingTarget();
 }
 
 void AKWHeroCharacter::AddGold(float Amount)

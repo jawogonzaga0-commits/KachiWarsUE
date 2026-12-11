@@ -35,6 +35,7 @@ enum class EKWOrder : uint8
 	None,
 	Move,
 	Attack,
+	AttackMove,
 };
 
 /** What the brain is doing (debug / UI ally status). */
@@ -87,7 +88,9 @@ public:
 	// ---------------- orders (player input and brain) ----------------
 	UFUNCTION(BlueprintCallable, Category = "KW|AI") void IssueMove(FVector Destination);
 	UFUNCTION(BlueprintCallable, Category = "KW|AI") void IssueAttack(AKWUnitBase* Target);
-	UFUNCTION(BlueprintCallable, Category = "KW|AI") void IssueStop();
+	UFUNCTION(BlueprintCallable, Category = "KW|AI") void IssueAttackMove(FVector Destination, bool bHeroesOnly = false);
+	UFUNCTION(BlueprintCallable, Category = "KW|AI") void IssueStop(bool bInHoldPosition = false);
+	void ClearHoldPosition() { bHoldPosition = false; }
 	/** Drops a Move order (stops walking) but keeps an Attack order chasing its target (Flash Step / Guard / Blink). */
 	void ClearMoveOrder();
 	/** Player heroes (brain off) stand still after casting a skill: clears move and attack orders. Bots: no-op. */
@@ -169,6 +172,8 @@ protected:
 	FVector LastNavDest = FVector(BIG_NUMBER);
 	double LastMoveTime = -10.0;
 	bool bBrainEnabled = false;
+	bool bHoldPosition = false;
+	bool bAttackMoveHeroesOnly = false;
 	bool bRetreating = false;
 	bool bFrozen = false;
 	bool bThreeLaneMode = false;

@@ -233,7 +233,7 @@ void AKWHUD::PaintSkillTargeting(FKWDraw& D)
 		const FVector2f Sz = D.Measure(Label, F);
 		const float BW = Sz.X + 34.f, BH = 26.f;
 		const float BX = D.Size.X * 0.5f - BW * 0.5f;
-		const float BY = D.Size.Y - 242.f;
+		const float BY = D.Size.Y - 266.f;
 		D.L = 4;
 		D.Chamfer(BX, BY, BW, BH, 8.f, 8.f, 8.f, 8.f, Hex(TEXT("071A29"), 0.88f));
 		D.ChamferStroke(BX, BY, BW, BH, 8.f, 8.f, 8.f, 8.f, WithA(Cyan, 0.85f), 1.3f);
@@ -259,12 +259,21 @@ void AKWHUD::PaintSkillTargeting(FKWDraw& D)
 			DrawGroundCrosshair(D, ProjFn, RawAim, 70.f, GroundZ, Hex(TEXT("FF5A5F")));
 			if (Ev)
 			{
-				if (const AKWUnitBase* NearE = Ev->FindNearestEnemy(Hero->GetTeam(), RawAim, KW_M(4.2f), EKWUnitKind::Hero, true))
+				const AKWUnitBase* NearE = Ev->FindNearestEnemy(Hero->GetTeam(), RawAim, KW_M(4.5f), EKWUnitKind::Hero, true);
+				if (!NearE)
+				{
+					NearE = Ev->FindNearestEnemy(Hero->GetTeam(), HeroLoc, AtkRange + Hero->GetUnitRadius() + 140.f, EKWUnitKind::Hero, true);
+				}
+				if (!NearE)
+				{
+					NearE = Ev->FindNearestEnemy(Hero->GetTeam(), RawAim, KW_M(4.5f), EKWUnitKind::Structure, false);
+				}
+				if (NearE)
 				{
 					HighlightEnemy(NearE);
 				}
 			}
-			DrawAimBanner(TEXT("A"), TEXT("ATTACK-MOVE"), TEXT("LMB ATTACK / MOVE"));
+			DrawAimBanner(TEXT("A"), TEXT("ATTACK-MOVE"), TEXT("RELEASE A / LMB ATTACK"));
 		}
 		return;
 	}

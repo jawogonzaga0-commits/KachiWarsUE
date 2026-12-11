@@ -83,6 +83,7 @@ namespace
 		if (Idx == 20) return &S.TargetHeroesOnlyKey;
 		if (Idx == 21) return &S.SelectAlly1Key;
 		if (Idx == 22) return &S.SelectAlly2Key;
+		if (Idx == 23) return &S.StopKey;
 		return nullptr;
 	}
 
@@ -416,38 +417,39 @@ void AKWHUD::PaintOptions(FKWDraw& D)
 		if (bOptionsAdditionalExpanded)
 		{
 			struct FAddRow { int32 RebindIdx; const TCHAR* Name; };
-			static const FAddRow AddRows[8] = {
+			static const FAddRow AddRows[9] = {
 				{ 15, TEXT("Select Self (Center Hero)") },
 				{ 21, TEXT("Select Ally 1 (Center)") },
 				{ 22, TEXT("Select Ally 2 (Center)") },
 				{ 16, TEXT("Toggle Camera Lock") },
-				{ 17, TEXT("Attack Move") },
+				{ 17, TEXT("Attack Move (Target & Attack)") },
+				{ 23, TEXT("Stop Movement (Hold)") },
 				{ 18, TEXT("Open / Close Shop") },
 				{ 19, TEXT("Match Scoreboard") },
 				{ 20, TEXT("Target Heroes Only") },
 			};
 			const float ColW = (CardW - 14.f) * 0.5f;
-			for (int32 I = 0; I < 8; ++I)
+			for (int32 I = 0; I < 9; ++I)
 			{
-				const int32 Col = I / 4;
-				const int32 Row = I % 4;
+				const int32 Col = I / 5;
+				const int32 Row = I % 5;
 				const float RX = CardX + Col * (ColW + 14.f);
-				const float RY = AddY + 36.f + Row * 33.f;
+				const float RY = AddY + 34.f + Row * 31.f;
 				const int32 RIdx = AddRows[I].RebindIdx;
 				const bool bRb = OptionsRebindIndex == RIdx;
-				const FBox2f KeyR(FVector2f(RX + ColW - 86.f, RY + 2.f), FVector2f(RX + ColW - 6.f, RY + 28.f));
+				const FBox2f KeyR(FVector2f(RX + ColW - 86.f, RY + 2.f), FVector2f(RX + ColW - 6.f, RY + 26.f));
 				OptKeyRects[RIdx] = KeyR;
 				const bool bKHov = KeyR.IsInside(MouseRef);
 				const FKey* KPtr = GetRebindKeyPtr(OptionsDraft, RIdx);
 				const FString KTxt = bRb ? TEXT("...") : FKWUserSettingsData::KeyShortLabel(KPtr ? *KPtr : EKeys::Invalid);
 
 				D.L = BaseL + 1;
-				D.Rect(RX, RY, ColW, 30.f, (Row % 2) ? Hex(TEXT("0A2438"), 0.5f) : Hex(TEXT("061724"), 0.72f));
-				D.Chamfer(KeyR.Min.X, KeyR.Min.Y, 80.f, 26.f, 4.f, 4.f, 4.f, 4.f, bRb ? Hex(TEXT("2A4C1E")) : (bKHov ? Hex(TEXT("1B4A6B")) : Hex(TEXT("05121D"))));
-				D.ChamferStroke(KeyR.Min.X, KeyR.Min.Y, 80.f, 26.f, 4.f, 4.f, 4.f, 4.f, bRb ? Gold : (bKHov ? Cyan : Hex(TEXT("3B5163"))), 1.1f);
+				D.Rect(RX, RY, ColW, 28.f, (Row % 2) ? Hex(TEXT("0A2438"), 0.5f) : Hex(TEXT("061724"), 0.72f));
+				D.Chamfer(KeyR.Min.X, KeyR.Min.Y, 80.f, 24.f, 4.f, 4.f, 4.f, 4.f, bRb ? Hex(TEXT("2A4C1E")) : (bKHov ? Hex(TEXT("1B4A6B")) : Hex(TEXT("05121D"))));
+				D.ChamferStroke(KeyR.Min.X, KeyR.Min.Y, 80.f, 24.f, 4.f, 4.f, 4.f, 4.f, bRb ? Gold : (bKHov ? Cyan : Hex(TEXT("3B5163"))), 1.1f);
 				D.L = BaseL + 2;
-				D.TextV(AddRows[I].Name, RX + 12.f, RY + 15.f, Font(TEXT("Bold"), 8.4f), Light);
-				D.TextV(KTxt, KeyR.GetCenter().X, KeyR.GetCenter().Y, Font(TEXT("Black"), 8.4f), bRb ? Gold : Hex(TEXT("F0E4C3")), EAlign::Center);
+				D.TextV(AddRows[I].Name, RX + 12.f, RY + 14.f, Font(TEXT("Bold"), 8.2f), Light);
+				D.TextV(KTxt, KeyR.GetCenter().X, KeyR.GetCenter().Y, Font(TEXT("Black"), 8.2f), bRb ? Gold : Hex(TEXT("F0E4C3")), EAlign::Center);
 			}
 		}
 

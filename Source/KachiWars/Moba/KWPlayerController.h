@@ -69,6 +69,8 @@ public:
 	void RequestMoveTo(const FVector& Destination);
 	void RequestMoveToHeld(const FVector& Destination);
 	void RequestAttackTarget(AKWUnitBase* Target);
+	void RequestAttackMoveTo(const FVector& Destination, bool bHeroesOnly = false);
+	void RequestStop();
 	/** LMB on the ground: basic attack toward the point (old web game basicAttack(point)), else face it when standing still. */
 	void RequestFaceLocation(const FVector& Location, bool bHeroesOnly = false);
 	void RequestCastSlot(EKWSkillSlot Slot, const FVector& TargetLocation, AKWUnitBase* TargetUnit = nullptr);
@@ -84,6 +86,8 @@ public:
 	UFUNCTION(Server, Reliable) void ServerMoveTo(FVector Destination);
 	UFUNCTION(Server, Unreliable) void ServerMoveToHeld(FVector Destination);
 	UFUNCTION(Server, Reliable) void ServerAttackTarget(AKWUnitBase* Target);
+	UFUNCTION(Server, Reliable) void ServerAttackMoveTo(FVector Destination, bool bHeroesOnly);
+	UFUNCTION(Server, Reliable) void ServerStop();
 	UFUNCTION(Server, Reliable) void ServerFaceLocation(FVector Location, bool bHeroesOnly);
 	UFUNCTION(Server, Reliable) void ServerCastSlot(EKWSkillSlot Slot, FVector TargetLocation, AKWUnitBase* TargetUnit);
 	UFUNCTION(Server, Reliable) void ServerLevelUpSkill(EKWSkillSlot Slot);
@@ -166,7 +170,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|Player") int32 GetTargetingItemSlot() const { return TargetingItemSlot; }
 	UFUNCTION(BlueprintCallable, Category = "KW|Player") void BeginSkillTargeting(EKWSkillSlot Slot, bool bHoldToRelease = false);
 	UFUNCTION(BlueprintCallable, Category = "KW|Player") void BeginItemTargeting(int32 SlotIndex);
-	UFUNCTION(BlueprintCallable, Category = "KW|Player") void BeginAttackMoveTargeting();
+	UFUNCTION(BlueprintCallable, Category = "KW|Player") void BeginAttackMoveTargeting(bool bHoldToRelease = false);
 	UFUNCTION(BlueprintCallable, Category = "KW|Player") void CancelTargeting();
 	UFUNCTION(BlueprintCallable, Category = "KW|Player") void ConfirmTargetingAtCursor();
 	/** World ground point currently under the mouse cursor (falls back to Z=0 plane). */
@@ -185,6 +189,7 @@ protected:
 	AKWUnitBase* PickUnitAtCursor(float PixelRadius, bool bEnemiesOnly) const;
 	AKWUnitBase* FindEnemyNear(const FVector& Point, float RadiusCm) const;
 	void CastAtCursor(EKWSkillSlot Slot);
+	void ExecuteAttackMoveAtCursor();
 	void OnSkillKeyPressed(EKWSkillSlot Slot);
 	void OnSkillKeyReleased(EKWSkillSlot Slot);
 	bool IsKeyHeld(const FKey& A, const FKey& B) const;
@@ -214,7 +219,9 @@ protected:
 	void OnSkillFReleased() { OnSkillKeyReleased(EKWSkillSlot::F); }
 	void OnFlashPressed();
 	void OnFlashReleased();
-	void OnAttackMove() { BeginAttackMoveTargeting(); }
+	void OnAttackMovePressed();
+	void OnAttackMoveReleased();
+	void OnStopMovement();
 	void OnGuard() { CancelTargeting(); CastAtCursor(EKWSkillSlot::Guard); }
 	void OnRecall() { CancelTargeting(); CastAtCursor(EKWSkillSlot::Recall); }
 	void OnScoreGoal();
@@ -250,6 +257,7 @@ protected:
 	UPROPERTY() TObjectPtr<UInputAction> IA_ScoreGoal;
 	UPROPERTY() TObjectPtr<UInputAction> IA_Item[6];
 	UPROPERTY() TObjectPtr<UInputAction> IA_AttackMove;
+	UPROPERTY() TObjectPtr<UInputAction> IA_Stop;
 	UPROPERTY() TObjectPtr<UInputAction> IA_CameraLock;
 	UPROPERTY() TObjectPtr<UInputAction> IA_CenterHero;
 	UPROPERTY() TObjectPtr<UInputAction> IA_SelectAlly[2];

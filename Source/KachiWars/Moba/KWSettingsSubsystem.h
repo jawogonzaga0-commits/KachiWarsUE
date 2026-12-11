@@ -42,6 +42,7 @@ struct KACHIWARS_API FKWUserSettingsData
 	FKey SelectAlly2Key = EKeys::F3;
 	FKey CameraLockKey = EKeys::Y;
 	FKey AttackMoveKey = EKeys::A;
+	FKey StopKey = EKeys::S;
 	FKey ShopKey = EKeys::N;
 	FKey ScoreboardKey = EKeys::Tab;
 	FKey TargetHeroesOnlyKey = EKeys::Tilde;

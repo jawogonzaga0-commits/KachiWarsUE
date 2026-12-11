@@ -146,6 +146,13 @@ void UKWGameplayAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, con
 	{
 		Anim->OnPlayMontageNotifyBegin.RemoveDynamic(this, &UKWGameplayAbility::HandleMontageNotify);
 	}
+	if (bWasCancelled && ActiveMontage.IsValid())
+	{
+		if (AKWHeroCharacter* Hero = HeroFromInfo(ActorInfo))
+		{
+			Hero->StopUnitMontage(ActiveMontage.Get(), 0.08f);
+		}
+	}
 	BoundAnim = nullptr;
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
@@ -253,6 +260,16 @@ bool UKWAbility_BasicAttack::BeginAction(AKWHeroCharacter* Hero)
 	if (!T || !T->IsTargetable())
 	{
 		return false;
+	}
+	// Clean MOBA slight stop on basic attack start: plant feet immediately (zero momentum slide) and face the target.
+	Hero->ClearDirectMove();
+	if (AController* C = Hero->GetController())
+	{
+		C->StopMovement();
+	}
+	if (UCharacterMovementComponent* Move = Hero->GetCharacterMovement())
+	{
+		Move->StopMovementImmediately();
 	}
 	Hero->TrackFacing(T, 0.55f);
 	const float Interval = Hero->GetAttributes()->GetAttackInterval();

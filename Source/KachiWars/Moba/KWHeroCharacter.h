@@ -134,6 +134,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|Hero") bool CastSlot(EKWSkillSlot Slot, FVector TargetLocation, AKWUnitBase* TargetUnit = nullptr);
 	/** One basic attack on Target if in range and ready. */
 	bool TryBasicAttack(AKWUnitBase* Target);
+	/** Cancel any in-progress basic attack windup cleanly (used by Stop / S hotkey). */
+	void CancelBasicAttack();
 	bool IsBasicAttackReady() const { return GetCooldownRemaining(EKWSkillSlot::Basic) <= 0.f; }
 	float GetAttackRangeCm() const;
 	bool IsBusy() const;
