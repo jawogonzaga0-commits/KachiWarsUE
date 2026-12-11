@@ -200,7 +200,7 @@ bool AKWGameState::IsInShopZone(uint8 Team, FVector Location) const
 {
 	const float X = Location.X;
 	const float Y = Location.Y;
-	if (!bUniteMode && FMath::Abs(Y) <= KW_M(20.f) && ((Team == KWTeam::Red && X <= -KW_M(24.f)) || (Team == KWTeam::Blue && X >= KW_M(24.f))))
+	if (!bUniteMode && FMath::Abs(Y) <= KW_M(20.f) && ((Team == KWTeam::Red && X <= -KW_M(47.f)) || (Team == KWTeam::Blue && X >= KW_M(47.f))))
 	{
 		return true;
 	}

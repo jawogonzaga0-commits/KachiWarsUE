@@ -1150,7 +1150,7 @@ FVector AKWGameMode::GetFountainLocation(uint8 Team) const
 	{
 		return FVector(Team == KWTeam::Red ? -5650.f : 5650.f, 0.f, 650.f);
 	}
-	return FVector(Team == KWTeam::Red ? -3820.f : 3820.f, 0.f, 0.f);
+	return FVector(Team == KWTeam::Red ? -5120.f : 5120.f, 0.f, 0.f);
 }
 
 void AKWGameMode::RestartPlayer(AController* NewPlayer)
@@ -1178,7 +1178,7 @@ bool AKWGameMode::IsInShopZone(uint8 Team, FVector Location) const
 {
 	const float X = Location.X;
 	const float Y = Location.Y;
-	if (!bThreeLaneMap && !bSkybridgeMap && !bTropicalUniteMode && FMath::Abs(Y) <= KW_M(20.f) && ((Team == KWTeam::Red && X <= -KW_M(24.f)) || (Team == KWTeam::Blue && X >= KW_M(24.f))))
+	if (!bThreeLaneMap && !bSkybridgeMap && !bTropicalUniteMode && FMath::Abs(Y) <= KW_M(20.f) && ((Team == KWTeam::Red && X <= -KW_M(47.f)) || (Team == KWTeam::Blue && X >= KW_M(47.f))))
 	{
 		return true;
 	}

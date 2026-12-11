@@ -292,7 +292,8 @@ void AKWArenaDirector::InitTeleportPads(const FKWArenaMarkers& Markers, float In
 				// Seat the armored plinth flush on the static floor surface (GroundAt adds +5 cm safety offset)
 				const FVector FloorLoc(Pads[T][k].X, Pads[T][k].Y, Pads[T][k].Z - 5.f);
 				const FVector LinkedLoc = Pads[T][1 - k];
-				const FString DestLabel = (k == 0) ? TEXT("MID") : TEXT("BASE");
+				const FString OutpostLabel = (!bThreeLaneMode && !bSkybridgeMode) ? TEXT("CORNER") : TEXT("MID");
+				const FString DestLabel = (k == 0) ? OutpostLabel : TEXT("BASE");
 				if (AKWTeleportPad* Pad = World->SpawnActor<AKWTeleportPad>(AKWTeleportPad::StaticClass(), FloorLoc, FRotator::ZeroRotator, SP))
 				{
 					Pad->InitPad(T, k == 0, LinkedLoc, DestLabel);
@@ -356,10 +357,10 @@ void AKWArenaDirector::StartDirector(const FKWArenaMarkers& Markers, float InGro
 	Camps.Reset();
 	if (!bThreeLaneMode && !bSkybridgeMode)
 	{
-		Camps.Add(MakeCamp(TEXT("NWScouts"), TEXT("NW Husk Scouts"), TEXT("Husk Scout"), -24.8f, -19.2f, 600, 36, 6, 3.8f, 2.3f, 280, 160, TEXT("A78BFA"), 150.f));
-		Camps.Add(MakeCamp(TEXT("SWSpiders"), TEXT("SW Forest Spiders"), TEXT("Forest Spider"), -22.0f, 16.5f, 650, 38, 5, 4.1f, 2.2f, 300, 175, TEXT("22C55E"), 140.f));
-		Camps.Add(MakeCamp(TEXT("NEBandits"), TEXT("NE Rogue Bandits"), TEXT("Rogue Bandit"), 22.0f, -16.5f, 760, 44, 8, 4.2f, 2.3f, 380, 210, TEXT("F59E0B"), 165.f));
-		Camps.Add(MakeCamp(TEXT("SESpiders"), TEXT("SE Forest Spiders"), TEXT("Forest Spider"), 24.8f, 19.2f, 650, 38, 5, 4.1f, 2.2f, 300, 175, TEXT("22C55E"), 140.f));
+		Camps.Add(MakeCamp(TEXT("NWScouts"), TEXT("NW Husk Scouts"), TEXT("Husk Scout"), -33.2f, -25.6f, 600, 36, 6, 3.8f, 2.3f, 280, 160, TEXT("A78BFA"), 150.f));
+		Camps.Add(MakeCamp(TEXT("SWSpiders"), TEXT("SW Forest Spiders"), TEXT("Forest Spider"), -29.5f, 22.2f, 650, 38, 5, 4.1f, 2.2f, 300, 175, TEXT("22C55E"), 140.f));
+		Camps.Add(MakeCamp(TEXT("NEBandits"), TEXT("NE Rogue Bandits"), TEXT("Rogue Bandit"), 29.5f, -22.2f, 760, 44, 8, 4.2f, 2.3f, 380, 210, TEXT("F59E0B"), 165.f));
+		Camps.Add(MakeCamp(TEXT("SESpiders"), TEXT("SE Forest Spiders"), TEXT("Forest Spider"), 33.2f, 25.6f, 650, 38, 5, 4.1f, 2.2f, 300, 175, TEXT("22C55E"), 140.f));
 		for (int32 i = 0; i < Camps.Num(); ++i)
 		{
 			FVector P;
@@ -409,8 +410,8 @@ void AKWArenaDirector::StartDirector(const FKWArenaMarkers& Markers, float InGro
 	}
 	else
 	{
-		RuneShrines.Add(TEXT("North"), Markers.GetOr(TEXT("KW.Rune.North"), FVector(950.f, -2500.f, GroundZ)));
-		RuneShrines.Add(TEXT("South"), Markers.GetOr(TEXT("KW.Rune.South"), FVector(-950.f, 2500.f, GroundZ)));
+		RuneShrines.Add(TEXT("North"), Markers.GetOr(TEXT("KW.Rune.North"), FVector(1280.f, -3350.f, GroundZ)));
+		RuneShrines.Add(TEXT("South"), Markers.GetOr(TEXT("KW.Rune.South"), FVector(-1280.f, 3350.f, GroundZ)));
 		NextRuneTime = StartTime + RuneInterval;
 	}
 	InitTeleportPads(Markers, InGroundZ);

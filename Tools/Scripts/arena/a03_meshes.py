@@ -715,32 +715,32 @@ def _relief_bar_xz(k, x0, z0, x1, z1, thick, depth, bev=0.9):
 @builder('SM_KW_TacDeck', [S_TAC_FLOOR, S_TAC_ALCOVE, S_TAC_NAVY, S_TAC_SEAM], nanite=False, collision='complex')
 def b_tac_deck(k):
     """12-vertex stepped-base regular octagon arena floor + NE/SW protruding boss alcove floors + outer navy foundation."""
-    # Exact 12-vertex outer floor polygon (TILE = 420 cm; R = 8.5*420 = 3570, V_base = 3.5*420 = 1470, U_max = 12.5*420 = 5250)
+    # Exact 12-vertex outer floor polygon (TILE = 420 cm; R = 11.5*420 = 4830, V_base = 4.5*420 = 1890, U_max = 16.5*420 = 6930 -> 138.6 m x 96.6 m)
     arena_poly = [
-        (-5250, -1470), (-3570, -1470), (-1470, -3570), (1470, -3570),
-        (3570, -1470), (5250, -1470), (5250, 1470), (3570, 1470),
-        (1470, 3570), (-1470, 3570), (-3570, 1470), (-5250, 1470),
+        (-6930, -1890), (-4830, -1890), (-1890, -4830), (1890, -4830),
+        (4830, -1890), (6930, -1890), (6930, 1890), (4830, 1890),
+        (1890, 4830), (-1890, 4830), (-4830, 1890), (-6930, 1890),
     ]
     # Stepped dark-navy outer foundation plinth framing the perimeter walls cleanly
     plinth_poly = [
-        (-5365, -1585), (-3615, -1585), (-1515, -3685), (1515, -3685),
-        (3615, -1585), (5365, -1585), (5365, 1585), (3615, 1585),
-        (1515, 3685), (-1515, 3685), (-3615, 1585), (-5365, 1585),
+        (-7045, -2005), (-4875, -2005), (-1935, -4945), (1935, -4945),
+        (4875, -2005), (7045, -2005), (7045, 2005), (4875, 2005),
+        (1935, 4945), (-1935, 4945), (-4875, 2005), (-7045, 2005),
     ]
     k.extrude('Navy', plinth_poly, 38.0, TF(z=-40.0), bev=0.0)
     k.extrude('Navy', arena_poly, 36.0, TF(z=-36.0), bev=0.0, top_slot='Floor')
 
-    # Protruding NE (+2520, -2520, yaw=-45) and SW (-2520, +2520, yaw=+135) Boss Alcove continuous floors (top flush at Z=0)
+    # Protruding NE (+3360, -3360, yaw=-45) and SW (-3360, +3360, yaw=+135) Boss Alcove continuous floors (top flush at Z=0)
     alcove_local = [(-180, -560), (520, -560), (840, -240), (840, 240), (520, 560), (-180, 560)]
     alcove_plinth = [(-140, -640), (560, -640), (925, -275), (925, 275), (560, 640), (-140, 640)]
-    for cx, cy, yaw in ((2520.0, -2520.0, -45.0), (-2520.0, 2520.0, 135.0)):
+    for cx, cy, yaw in ((3360.0, -3360.0, -45.0), (-3360.0, 3360.0, 135.0)):
         k.extrude('Navy', alcove_plinth, 38.0, TF(x=cx, y=cy, z=-40.0, yaw=yaw), bev=0.0)
         k.extrude('Navy', alcove_local, 36.0, TF(x=cx, y=cy, z=-36.0, yaw=yaw), bev=0.0, top_slot='AlcoveFloor')
 
-    # Crisp flush 45-deg architectural floor grooves aligned EXACTLY to tile-grid intersections (7.5*420=3150, 2.5*420=1050)
+    # Crisp flush 45-deg architectural floor grooves aligned EXACTLY to tile-grid intersections (10.5*420=4410, 3.5*420=1470)
     for (x0, y0, x1, y1) in (
-        (-3150, -1050, -1050, -3150), (1050, -3150, 3150, -1050),
-        (3150, 1050, 1050, 3150), (-1050, 3150, -3150, 1050),
+        (-4410, -1470, -1470, -4410), (1470, -4410, 4410, -1470),
+        (4410, 1470, 1470, 4410), (-1470, 4410, -4410, 1470),
     ):
         _bar2d(k, 'Seam', x0, y0, x1, y1, 8.0, 0.35, z=0.0, bev=0.0, overshoot=0.0)
 

@@ -530,16 +530,16 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 	}
 	else
 	{
-		// Tactical Coliseum v2 — stepped-base regular octagon + NE/SW boss alcoves + crimson tactical walls
+		// Expanded Tactical Coliseum v2 (138.6 m x 96.6 m) — stepped-base regular octagon + NE/SW boss alcoves + crimson tactical walls
 		const FLinearColor FloorNavy = Hex(TEXT("223652"));
 		const FLinearColor FloorAlcove = Hex(TEXT("182A44"));
 		const FLinearColor WallCrimson = Hex(TEXT("D1353A"));
 		const FLinearColor AlcoveBorder = Hex(TEXT("4B678A"));
 
-		// 1) Convex central regular octagon (R = 35.7 m, flat = 14.7 m)
+		// 1) Convex central regular octagon (R = 48.3 m, flat = 18.9 m)
 		const FVector2f Oct[8] = {
-			M(-14.7f, -35.7f), M(14.7f, -35.7f), M(35.7f, -14.7f), M(35.7f, 14.7f),
-			M(14.7f, 35.7f), M(-14.7f, 35.7f), M(-35.7f, 14.7f), M(-35.7f, -14.7f)
+			M(-18.9f, -48.3f), M(18.9f, -48.3f), M(48.3f, -18.9f), M(48.3f, 18.9f),
+			M(18.9f, 48.3f), M(-18.9f, 48.3f), M(-48.3f, 18.9f), M(-48.3f, -18.9f)
 		};
 		FLinearColor OctCols[8];
 		for (int32 I = 0; I < 8; ++I)
@@ -548,47 +548,47 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 		}
 		D.PolyGrad(Oct, OctCols, 8);
 
-		// 2) Recessed Red & Blue rectangular base wings (+-35.7..+-52.5, +-14.7)
+		// 2) Recessed Red & Blue rectangular base wings (+-48.3..+-69.3, +-18.9)
 		for (int32 Side = -1; Side <= 1; Side += 2)
 		{
 			const FLinearColor TC = Side < 0 ? Red : Blue;
-			const FVector2f A = M(Side * 35.7f, -14.7f), B = M(Side * 52.5f, 14.7f);
+			const FVector2f A = M(Side * 48.3f, -18.9f), B = M(Side * 69.3f, 18.9f);
 			const float X = FMath::Min(A.X, B.X), Y = FMath::Min(A.Y, B.Y);
 			const float W = FMath::Abs(B.X - A.X), H = FMath::Abs(B.Y - A.Y);
 			D.Rect(X, Y, W, H, FloorNavy);
 			D.Rect(X, Y, W, H, WithA(TC, 0.14f));
 			// 5 recessed hero spawn pads along each back wall
-			const float PadX = Side * 48.72f;
+			const float PadX = Side * 64.8f;
 			for (int32 PIdx = -2; PIdx <= 2; ++PIdx)
 			{
-				const FVector2f PA = M(PadX - 1.5f, PIdx * 5.04f - 1.5f);
-				const FVector2f PB = M(PadX + 1.5f, PIdx * 5.04f + 1.5f);
+				const FVector2f PA = M(PadX - 1.6f, PIdx * 6.3f - 1.6f);
+				const FVector2f PB = M(PadX + 1.6f, PIdx * 6.3f + 1.6f);
 				D.Rect(FMath::Min(PA.X, PB.X), FMath::Min(PA.Y, PB.Y), FMath::Abs(PB.X - PA.X), FMath::Abs(PB.Y - PA.Y), WithA(WallCrimson, 0.72f));
 			}
 		}
 
-		// 3) Protruding NE & SW dark-navy octagonal Boss Alcoves (open doorways facing arena center)
-		const FVector2f AlcNE[6] = { M(20.9f, -29.5f), M(25.2f, -33.8f), M(29.8f, -33.8f), M(33.8f, -29.8f), M(33.8f, -25.2f), M(29.5f, -20.9f) };
-		const FVector2f AlcSW[6] = { M(-20.9f, 29.5f), M(-25.2f, 33.8f), M(-29.8f, 33.8f), M(-33.8f, 29.8f), M(-33.8f, 25.2f), M(-29.5f, 20.9f) };
+		// 3) Protruding NE & SW dark-navy octagonal Boss Alcoves centered at (+33.6, -33.6) and (-33.6, +33.6)
+		const FVector2f AlcNE[6] = { M(29.3f, -37.9f), M(33.6f, -42.2f), M(38.2f, -42.2f), M(42.2f, -38.2f), M(42.2f, -33.6f), M(37.9f, -29.3f) };
+		const FVector2f AlcSW[6] = { M(-29.3f, 37.9f), M(-33.6f, 42.2f), M(-38.2f, 42.2f), M(-42.2f, 38.2f), M(-42.2f, 33.6f), M(-37.9f, 29.3f) };
 		D.Poly(AlcNE, 6, FloorAlcove, false);
 		D.Stroke(AlcNE, 6, false, AlcoveBorder, 1.8f);
 		D.Poly(AlcSW, 6, FloorAlcove, false);
 		D.Stroke(AlcSW, 6, false, AlcoveBorder, 1.8f);
 
 		// 4) Crisp 4.2 m tactical floor tile grid clipped gently inside bounds (integer indices avoid float-step drift)
-		for (int32 K = -11; K <= 11; K += 2)
+		for (int32 K = -15; K <= 15; K += 2)
 		{
 			const float Gx = K * 4.2f;
-			const float MaxY = FMath::Abs(Gx) > 35.7f ? 14.2f : FMath::Min(35.2f, 50.0f - FMath::Abs(Gx));
+			const float MaxY = FMath::Abs(Gx) > 48.3f ? 18.4f : FMath::Min(47.8f, 66.8f - FMath::Abs(Gx));
 			if (MaxY > 1.f)
 			{
 				D.Line(M(Gx, -MaxY), M(Gx, MaxY), Hex(TEXT("0D182A"), 0.42f), 0.75f);
 			}
 		}
-		for (int32 K = -7; K <= 7; K += 2)
+		for (int32 K = -11; K <= 11; K += 2)
 		{
 			const float Gy = K * 4.2f;
-			const float MaxX = FMath::Abs(Gy) <= 14.7f ? 52.0f : FMath::Min(35.2f, 50.0f - FMath::Abs(Gy));
+			const float MaxX = FMath::Abs(Gy) <= 18.9f ? 68.8f : FMath::Min(47.8f, 66.8f - FMath::Abs(Gy));
 			if (MaxX > 1.f)
 			{
 				D.Line(M(-MaxX, Gy), M(MaxX, Gy), Hex(TEXT("0D182A"), 0.42f), 0.75f);
@@ -597,12 +597,12 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 
 		// 5) Bold crimson 12-vertex outer perimeter outline (split cleanly around the NE & SW boss alcove doorways)
 		const FVector2f PerimNW[8] = {
-			M(-29.02f, 21.38f), M(-35.7f, 14.7f), M(-52.5f, 14.7f), M(-52.5f, -14.7f),
-			M(-35.7f, -14.7f), M(-14.7f, -35.7f), M(14.7f, -35.7f), M(21.38f, -29.02f)
+			M(-37.55f, 29.65f), M(-48.3f, 18.9f), M(-69.3f, 18.9f), M(-69.3f, -18.9f),
+			M(-48.3f, -18.9f), M(-18.9f, -48.3f), M(18.9f, -48.3f), M(29.65f, -37.55f)
 		};
 		const FVector2f PerimSE[8] = {
-			M(29.02f, -21.38f), M(35.7f, -14.7f), M(52.5f, -14.7f), M(52.5f, 14.7f),
-			M(35.7f, 14.7f), M(14.7f, 35.7f), M(-14.7f, 35.7f), M(-21.38f, 29.02f)
+			M(37.55f, -29.65f), M(48.3f, -18.9f), M(69.3f, -18.9f), M(69.3f, 18.9f),
+			M(48.3f, 18.9f), M(18.9f, 48.3f), M(-18.9f, 48.3f), M(-29.65f, 37.55f)
 		};
 		D.Stroke(PerimNW, 8, false, WallCrimson, 2.0f);
 		D.Stroke(PerimSE, 8, false, WallCrimson, 2.0f);
@@ -610,24 +610,24 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 		// 6) Crimson tactical interior bunker walls, flank cover walls & base bulkheads
 		auto WallLine = [&](float X0, float Y0, float X1, float Y1) { D.Line(M(X0, Y0), M(X1, Y1), WallCrimson, 2.1f); };
 		// NW & SE central bunkers + spurs
-		WallLine(-17.64f, -10.08f, 6.72f, -10.08f);
-		WallLine(-17.64f, -10.08f, -17.64f, -2.10f);
-		WallLine(6.72f, -10.08f, 6.72f, -2.10f);
-		WallLine(3.36f, -10.08f, 3.36f, -22.26f);
-		WallLine(-6.72f, 10.08f, 17.64f, 10.08f);
-		WallLine(17.64f, 10.08f, 17.64f, 2.10f);
-		WallLine(-6.72f, 10.08f, -6.72f, 2.10f);
-		WallLine(-3.36f, 10.08f, -3.36f, 22.26f);
+		WallLine(-23.52f, -13.44f, 8.82f, -13.44f);
+		WallLine(-23.52f, -13.44f, -23.52f, -2.94f);
+		WallLine(8.82f, -13.44f, 8.82f, -2.94f);
+		WallLine(4.20f, -13.44f, 4.20f, -29.82f);
+		WallLine(-8.82f, 13.44f, 23.52f, 13.44f);
+		WallLine(23.52f, 13.44f, 23.52f, 2.94f);
+		WallLine(-8.82f, 13.44f, -8.82f, 2.94f);
+		WallLine(-4.20f, 13.44f, -4.20f, 29.82f);
 		// Standalone NW & SE flank cover walls
-		WallLine(-15.96f, -24.78f, -15.96f, -16.38f);
-		WallLine(15.96f, 16.38f, 15.96f, 24.78f);
+		WallLine(-21.42f, -33.18f, -21.42f, -21.84f);
+		WallLine(21.42f, 21.84f, 21.42f, 33.18f);
 		// Base angled bulkheads
-		WallLine(-35.7f, -14.7f, -31.0f, -10.0f);
-		WallLine(-31.0f, -10.0f, -31.0f, -5.0f);
-		WallLine(-35.7f, 14.7f, -35.7f, 6.3f);
-		WallLine(35.7f, 14.7f, 31.0f, 10.0f);
-		WallLine(31.0f, 10.0f, 31.0f, 5.0f);
-		WallLine(35.7f, -14.7f, 35.7f, -6.3f);
+		WallLine(-48.3f, -18.9f, -42.0f, -12.6f);
+		WallLine(-42.0f, -12.6f, -42.0f, -6.3f);
+		WallLine(-48.3f, 18.9f, -48.3f, 8.4f);
+		WallLine(48.3f, 18.9f, 42.0f, 12.6f);
+		WallLine(42.0f, 12.6f, 42.0f, 6.3f);
+		WallLine(48.3f, -18.9f, 48.3f, -8.4f);
 
 		// 7) Center inlaid red-and-white PC Worth emblem badge at (0, 0) matching the 3D arena floor medallion
 		const FVector2f CenterP = M(0.f, 0.f);

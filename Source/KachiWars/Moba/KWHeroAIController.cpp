@@ -435,8 +435,8 @@ void AKWHeroAIController::UpdateOrder()
 
 // Kill Race has no reason to enter the enemy base (the core only takes damage in Siege, the fountain heals its owners 15 %/s),
 // and autoplay runs showed the winning side spawn-camping the loser's fountain (1/107). Bots never chase into the enemy deck.
-// Zone = the base deck and its approach (|x| > 27 m, |y| < 15 m); the T1 camps at (+-24, +-18) stay outside it.
-static constexpr float KWEnemyBaseDepthCm = 2700.f; // entry ramp is at x = +-30.6 m
+// Zone = the base deck and its approach (|x| > 40 m, |y| < 19 m); the T1 camps at (+-33.2, +-25.6) stay outside it.
+static constexpr float KWEnemyBaseDepthCm = 4000.f; // expanded Classic Coliseum base entrance bulkheads sit at x = +-42..48.3 m
 bool AKWHeroAIController::IsInEnemyBase(uint8 MyTeam, const FVector& Location) const
 {
 	if (const AKWGameState* GS = GetWorld() ? GetWorld()->GetGameState<AKWGameState>() : nullptr; GS && GS->IsUniteMode())
@@ -453,7 +453,7 @@ bool AKWHeroAIController::IsInEnemyBase(uint8 MyTeam, const FVector& Location) c
 		// Keep bots out of the enemy fountain heal arc behind the Core (|X| > 58.5 m) while allowing full tower & Core sieging.
 		return Location.X * KWTeam::MarchSign(MyTeam) > KW_M(58.5f);
 	}
-	return Location.X * KWTeam::MarchSign(MyTeam) > KWEnemyBaseDepthCm && FMath::Abs(Location.Y) < KW_M(15.f);
+	return Location.X * KWTeam::MarchSign(MyTeam) > KWEnemyBaseDepthCm && FMath::Abs(Location.Y) < KW_M(19.f);
 }
 
 bool AKWHeroAIController::IsHumanControlledHero(const AKWHeroCharacter* H)
@@ -1507,7 +1507,7 @@ void AKWHeroAIController::Think()
 		ClaimedCamp = INDEX_NONE;
 		const FVector OutPt = (bThreeLaneMode || bSkybridgeMode)
 			? Loc + (Fountain - Loc).GetSafeNormal2D() * KW_M(12.f)
-			: FVector(KWTeam::MarchSign(Team) * KW_M(22.f), FMath::Clamp(Loc.Y, -KW_M(8.f), KW_M(8.f)), Loc.Z);
+			: FVector(KWTeam::MarchSign(Team) * KW_M(34.f), FMath::Clamp(Loc.Y, -KW_M(10.f), KW_M(10.f)), Loc.Z);
 		MoveGoal(OutPt, EKWBotGoal::Advance);
 		return;
 	}
@@ -1543,9 +1543,9 @@ void AKWHeroAIController::Think()
 	if (!bThreeLaneMode && !bSkybridgeMode && !BaseFightTarget)
 	{
 		const float S = KWTeam::MarchSign(Team);
-		if (Loc.X * S < -KW_M(26.f) && !Threat && !bRetreating)
+		if (Loc.X * S < -KW_M(42.f) && !Threat && !bRetreating)
 		{
-			const FVector Exit(-S * KW_M(19.f), 0.f, Loc.Z);
+			const FVector Exit(-S * KW_M(32.f), 0.f, Loc.Z);
 			const float Theirs = TeamPowerNear((uint8)(1 - Team), Exit, KW_M(16.f), nullptr);
 			if (Theirs > 0.f)
 			{
@@ -1589,12 +1589,13 @@ void AKWHeroAIController::Think()
 				|| (Ours >= Theirs * 0.58f);
 			if (bTakeAssist)
 			{
-				// Even while sprinting in, use base teleport pad on Classic Coliseum if it cuts distance to the fight.
+				// Even while sprinting in, use base corner teleport pad on Classic Coliseum only if the outer corner destination genuinely cuts distance to the fight.
 				const float Sign = KWTeam::MarchSign(Team);
-				FVector Pad;
-				if (!bThreeLaneMode && !bSkybridgeMode && Director && DAssist > KW_M(24.f)
-					&& Hero->GetTeleportCooldownRemaining() <= 0.f && Director->GetPad(Team, true, Pad)
-					&& Loc.X * Sign < -KW_M(30.f))
+				FVector Pad, DestPad;
+				if (!bThreeLaneMode && !bSkybridgeMode && Director && DAssist > KW_M(26.f)
+					&& Hero->GetTeleportCooldownRemaining() <= 0.f && Director->GetPad(Team, true, Pad) && Director->GetPad(Team, false, DestPad)
+					&& Loc.X * Sign < -KW_M(44.f)
+					&& FVector::Dist2D(DestPad, AssistTarget->GetActorLocation()) + KW_M(10.f) < DAssist)
 				{
 					MoveGoal(Pad, EKWBotGoal::Teleport);
 					return;
@@ -1707,10 +1708,12 @@ void AKWHeroAIController::Think()
 		}
 	}
 
-	// 4.5. Leave the base through the teleport pad BEFORE claiming any distant neutral camps (Classic arena base pad -> mid outpost).
+	// 4.5. Leave the base through the corner teleport pad for flank-assigned bots (base corner -> outer corner flank),
+	//      while mid-assigned bots march directly out the center gateway.
 	const float Sign = KWTeam::MarchSign(Team);
 	FVector Pad;
-	if (!bThreeLaneMode && !bSkybridgeMode && Director && Hero->GetTeleportCooldownRemaining() <= 0.f && Director->GetPad(Team, true, Pad) && Loc.X * Sign < -KW_M(30.f))
+	if (!bThreeLaneMode && !bSkybridgeMode && Director && Hero->GetTeleportCooldownRemaining() <= 0.f && Director->GetPad(Team, true, Pad)
+		&& Loc.X * Sign < -KW_M(44.f) && FMath::Abs(LaneY) >= KW_M(4.f))
 	{
 		ClaimedCamp = INDEX_NONE;
 		MoveGoal(Pad, EKWBotGoal::Teleport);
@@ -1722,8 +1725,8 @@ void AKWHeroAIController::Think()
 	if (Hp >= 0.52f && !Hero->IsInFountain())
 	{
 		AKWHeroCharacter* Prey = PickHeroTarget(KW_M(30.f));
-		// Do not hunt deep into the enemy half (their mid pad / base approach) unless the prey is nearly dead.
-		if (!bThreeLaneMode && !bSkybridgeMode && Prey && Prey->GetActorLocation().X * KWTeam::MarchSign(Team) > KW_M(18.f) && Prey->GetHealthPct() > 0.38f)
+		// Do not hunt deep into the enemy half (their base approach) unless the prey is nearly dead.
+		if (!bThreeLaneMode && !bSkybridgeMode && Prey && Prey->GetActorLocation().X * KWTeam::MarchSign(Team) > KW_M(28.f) && Prey->GetHealthPct() > 0.38f)
 		{
 			Prey = nullptr;
 		}

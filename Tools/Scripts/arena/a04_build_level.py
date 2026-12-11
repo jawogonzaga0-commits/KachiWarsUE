@@ -19,7 +19,7 @@ ME = MESH + '/'
 STATIC = unreal.ComponentMobility.STATIC
 MOVABLE = unreal.ComponentMobility.MOVABLE
 RED, BLUE = 'Red', 'Blue'
-TILE = 4.2  # 4.2 m (420 cm) per floor grid tile -> matches 105 m x 71.4 m Classic Coliseum footprint
+TILE = 4.2  # 4.2 m (420 cm) per floor grid tile -> expanded 138.6 m x 96.6 m Classic Coliseum footprint (+79% area)
 
 # ------------------------------------------------------------------ level reset
 ensure_dir(ROOT + '/Maps')
@@ -135,20 +135,20 @@ sm('SM_KW_TacStudioGround', P(0, 0, 0.0), label='Studio_BackdropGround', folder=
 
 # ================================================================== 2. outer 12-vertex perimeter walls + NE/SW boss alcoves
 F = 'Arena/Perimeter'
-# Vertices in metres (TILE = 4.2 m; regular octagon R=8.5*TILE=35.7, base width 7*TILE=29.4, base depth 4*TILE=16.8)
+# Vertices in metres (TILE = 4.2 m; expanded octagon R=11.5*TILE=48.3, base width 9*TILE=37.8, base depth 5*TILE=21.0 -> 138.6 m x 96.6 m)
 V = [
-    (-52.5,  14.7),  # 0  Red back-south
-    (-52.5, -14.7),  # 1  Red back-north
-    (-35.7, -14.7),  # 2  Red front-north
-    (-14.7, -35.7),  # 3  NW chamfer top
-    ( 14.7, -35.7),  # 4  NE chamfer top
-    ( 35.7, -14.7),  # 5  Blue front-north
-    ( 52.5, -14.7),  # 6  Blue back-north
-    ( 52.5,  14.7),  # 7  Blue back-south
-    ( 35.7,  14.7),  # 8  Blue front-south
-    ( 14.7,  35.7),  # 9  SE chamfer bottom
-    (-14.7,  35.7),  # 10 SW chamfer bottom
-    (-35.7,  14.7),  # 11 Red front-south
+    (-69.3,  18.9),  # 0  Red back-south
+    (-69.3, -18.9),  # 1  Red back-north
+    (-48.3, -18.9),  # 2  Red front-north
+    (-18.9, -48.3),  # 3  NW chamfer top
+    ( 18.9, -48.3),  # 4  NE chamfer top
+    ( 48.3, -18.9),  # 5  Blue front-north
+    ( 69.3, -18.9),  # 6  Blue back-north
+    ( 69.3,  18.9),  # 7  Blue back-south
+    ( 48.3,  18.9),  # 8  Blue front-south
+    ( 18.9,  48.3),  # 9  SE chamfer bottom
+    (-18.9,  48.3),  # 10 SW chamfer bottom
+    (-48.3,  18.9),  # 11 Red front-south
 ]
 
 # Solid outer walls (skipping index 4->5 NE chamfer and 10->11 SW chamfer which split around the two Boss Alcoves)
@@ -170,12 +170,12 @@ for i0, i1, lbl in SOLID_EDGES:
 for idx, (vx, vz) in enumerate(V):
     corner_post(vx, vz, outer=True, folder=F, label='OuterCorner_%02d' % idx)
 
-# NE & SW Boss Alcoves centered at (+25.2, -25.2) and (-25.2, +25.2) with crimson chamfer stubs on each side
+# NE & SW Boss Alcoves centered at (+33.6, -33.6) and (-33.6, +33.6) with crimson chamfer stubs on each side
 SQ2 = math.sqrt(0.5)
 ALCOVE_HALF_SPAN = 5.58  # metres along chamfer from midpoint to clean butt-join at dark-navy alcove outer flank (y=+-560, zero Z-fight)
 for name, mx, mz, out_yaw, p_start, p_end in (
-    ('NorthTitan',  25.2, -25.2, -45.0, V[4],  V[5]),
-    ('SouthWarlord', -25.2,  25.2, 135.0, V[10], V[11]),
+    ('NorthTitan',   33.6, -33.6, -45.0, V[4],  V[5]),
+    ('SouthWarlord', -33.6,  33.6, 135.0, V[10], V[11]),
 ):
     # Tangent along chamfer edge from p_start -> p_end
     tx = (p_end[0] - p_start[0]) / math.hypot(p_end[0] - p_start[0], p_end[1] - p_start[1])
@@ -216,87 +216,87 @@ for name, mx, mz, out_yaw, p_start, p_end in (
 F = 'Arena/InteriorWalls'
 
 # 3a. Team Base Entrance Bulkhead Walls (exact 180-deg rotational mirror!)
-# Red upper-left bent shoulder: (-35.7, -14.7) -> (-31.0, -10.0) -> (-31.0, -5.0)
-wall_seg(-35.7, -14.7, -31.0, -10.0, outer=False, folder=F, label='BaseBulkhead_Red_N_Diag')
-wall_seg(-31.0, -10.0, -31.0,  -5.0, outer=False, folder=F, label='BaseBulkhead_Red_N_Straight')
-corner_post(-31.0, -10.0, outer=False, folder=F, label='Corner_Bulkhead_Red_N')
-corner_post(-31.0,  -5.0, outer=False, folder=F, label='EndCap_Bulkhead_Red_N')
-# Red lower-right straight wing: (-35.7, +14.7) -> (-35.7, +6.3)
-wall_seg(-35.7,  14.7, -35.7,   6.3, outer=False, folder=F, label='BaseBulkhead_Red_S')
-corner_post(-35.7, 6.3, outer=False, folder=F, label='EndCap_Bulkhead_Red_S')
+# Red upper-left bent shoulder: (-48.3, -18.9) -> (-42.0, -12.6) -> (-42.0, -6.3)
+wall_seg(-48.3, -18.9, -42.0, -12.6, outer=False, folder=F, label='BaseBulkhead_Red_N_Diag')
+wall_seg(-42.0, -12.6, -42.0,  -6.3, outer=False, folder=F, label='BaseBulkhead_Red_N_Straight')
+corner_post(-42.0, -12.6, outer=False, folder=F, label='Corner_Bulkhead_Red_N')
+corner_post(-42.0,  -6.3, outer=False, folder=F, label='EndCap_Bulkhead_Red_N')
+# Red lower-right straight wing: (-48.3, +18.9) -> (-48.3, +8.4)
+wall_seg(-48.3,  18.9, -48.3,   8.4, outer=False, folder=F, label='BaseBulkhead_Red_S')
+corner_post(-48.3, 8.4, outer=False, folder=F, label='EndCap_Bulkhead_Red_S')
 
-# Blue lower-right bent shoulder (exact 180-deg mirror of Red upper-left!): (+35.7, +14.7) -> (+31.0, +10.0) -> (+31.0, +5.0)
-wall_seg( 35.7,  14.7,  31.0,  10.0, outer=False, folder=F, label='BaseBulkhead_Blue_S_Diag')
-wall_seg( 31.0,  10.0,  31.0,   5.0, outer=False, folder=F, label='BaseBulkhead_Blue_S_Straight')
-corner_post( 31.0,  10.0, outer=False, folder=F, label='Corner_Bulkhead_Blue_S')
-corner_post( 31.0,   5.0, outer=False, folder=F, label='EndCap_Bulkhead_Blue_S')
-# Blue upper-left straight wing (exact 180-deg mirror of Red lower-right!): (+35.7, -14.7) -> (+35.7, -6.3)
-wall_seg( 35.7, -14.7,  35.7,  -6.3, outer=False, folder=F, label='BaseBulkhead_Blue_N')
-corner_post( 35.7, -6.3, outer=False, folder=F, label='EndCap_Bulkhead_Blue_N')
+# Blue lower-right bent shoulder (exact 180-deg mirror of Red upper-left!): (+48.3, +18.9) -> (+42.0, +12.6) -> (+42.0, +6.3)
+wall_seg( 48.3,  18.9,  42.0,  12.6, outer=False, folder=F, label='BaseBulkhead_Blue_S_Diag')
+wall_seg( 42.0,  12.6,  42.0,   6.3, outer=False, folder=F, label='BaseBulkhead_Blue_S_Straight')
+corner_post( 42.0,  12.6, outer=False, folder=F, label='Corner_Bulkhead_Blue_S')
+corner_post( 42.0,   6.3, outer=False, folder=F, label='EndCap_Bulkhead_Blue_S')
+# Blue upper-left straight wing (exact 180-deg mirror of Red lower-right!): (+48.3, -18.9) -> (+48.3, -8.4)
+wall_seg( 48.3, -18.9,  48.3,  -8.4, outer=False, folder=F, label='BaseBulkhead_Blue_N')
+corner_post( 48.3, -8.4, outer=False, folder=F, label='EndCap_Bulkhead_Blue_N')
 
 # 3b. NW Central Bunker U-Bracket + Outward North Spur
-# Long wall: V = -2.4*TILE = -10.08 m, U from -4.2*TILE (-17.64) to +1.6*TILE (+6.72)
-wall_seg(-17.64, -10.08,   6.72, -10.08, outer=False, folder=F, label='CenterBunker_NW_Main')
-wall_seg(-17.64, -10.08, -17.64,  -2.10, outer=False, folder=F, label='CenterBunker_NW_HookW')
-wall_seg(  6.72, -10.08,   6.72,  -2.10, outer=False, folder=F, label='CenterBunker_NW_HookE')
-wall_seg(  3.36, -10.08,   3.36, -22.26, outer=False, folder=F, label='CenterBunker_NW_Spur')
-for cx, cz in ((-17.64, -10.08), (6.72, -10.08), (3.36, -10.08), (-17.64, -2.10), (6.72, -2.10), (3.36, -22.26)):
+# Long wall: V = -3.2*TILE = -13.44 m, U from -5.6*TILE (-23.52) to +2.1*TILE (+8.82)
+wall_seg(-23.52, -13.44,   8.82, -13.44, outer=False, folder=F, label='CenterBunker_NW_Main')
+wall_seg(-23.52, -13.44, -23.52,  -2.94, outer=False, folder=F, label='CenterBunker_NW_HookW')
+wall_seg(  8.82, -13.44,   8.82,  -2.94, outer=False, folder=F, label='CenterBunker_NW_HookE')
+wall_seg(  4.20, -13.44,   4.20, -29.82, outer=False, folder=F, label='CenterBunker_NW_Spur')
+for cx, cz in ((-23.52, -13.44), (8.82, -13.44), (4.20, -13.44), (-23.52, -2.94), (8.82, -2.94), (4.20, -29.82)):
     corner_post(cx, cz, outer=False, folder=F, label='Corner_Bunker_NW')
 
 # 3c. SE Central Bunker U-Bracket + Outward South Spur (EXACT 180-deg mirror!)
-wall_seg( -6.72,  10.08,  17.64,  10.08, outer=False, folder=F, label='CenterBunker_SE_Main')
-wall_seg( 17.64,  10.08,  17.64,   2.10, outer=False, folder=F, label='CenterBunker_SE_HookE')
-wall_seg( -6.72,  10.08,  -6.72,   2.10, outer=False, folder=F, label='CenterBunker_SE_HookW')
-wall_seg( -3.36,  10.08,  -3.36,  22.26, outer=False, folder=F, label='CenterBunker_SE_Spur')
-for cx, cz in ((17.64, 10.08), (-6.72, 10.08), (-3.36, 10.08), (17.64, 2.10), (-6.72, 2.10), (-3.36, 22.26)):
+wall_seg( -8.82,  13.44,  23.52,  13.44, outer=False, folder=F, label='CenterBunker_SE_Main')
+wall_seg( 23.52,  13.44,  23.52,   2.94, outer=False, folder=F, label='CenterBunker_SE_HookE')
+wall_seg( -8.82,  13.44,  -8.82,   2.94, outer=False, folder=F, label='CenterBunker_SE_HookW')
+wall_seg( -4.20,  13.44,  -4.20,  29.82, outer=False, folder=F, label='CenterBunker_SE_Spur')
+for cx, cz in ((23.52, 13.44), (-8.82, 13.44), (-4.20, 13.44), (23.52, 2.94), (-8.82, 2.94), (-4.20, 29.82)):
     corner_post(cx, cz, outer=False, folder=F, label='Corner_Bunker_SE')
 
 # 3d. Two Standalone Outer Flank Cover Walls (exact 180-deg mirror, running along V!)
-wall_seg(-15.96, -24.78, -15.96, -16.38, outer=False, folder=F, label='FlankCover_NW')
-wall_seg( 15.96,  16.38,  15.96,  24.78, outer=False, folder=F, label='FlankCover_SE')
-for cx, cz in ((-15.96, -24.78), (-15.96, -16.38), (15.96, 16.38), (15.96, 24.78)):
+wall_seg(-21.42, -33.18, -21.42, -21.84, outer=False, folder=F, label='FlankCover_NW')
+wall_seg( 21.42,  21.84,  21.42,  33.18, outer=False, folder=F, label='FlankCover_SE')
+for cx, cz in ((-21.42, -33.18), (-21.42, -21.84), (21.42, 21.84), (21.42, 33.18)):
     corner_post(cx, cz, outer=False, folder=F, label='EndCap_Flank')
 
 # ================================================================== 4. wall relief emblems & PC Worth center logo
 F = 'Arena/Emblems'
 # Official PC Worth center arena medallion logo inlaid cleanly on the slate-navy court (upright in gameplay camera)
-sm('SM_KW_Medallion', P(0.0, 0.0, 0.025), yaw=0.0, scale=(0.92, 0.92, 1.0),
+sm('SM_KW_Medallion', P(0.0, 0.0, 0.025), yaw=0.0, scale=(1.15, 1.15, 1.0),
    label='Centre_PCWorthLogo', folder=F, mats={'Logo': 'MI_KW_TacPCWLogo'}, shadow=False)
 
 # Outer wall emblems (local +Y = normal direction: yaw 0 -> +Y South, 180 -> -Y North, 90 -> -X West, -90 -> +X East)
-sm('SM_KW_TacEmblem_Diamond', P(0.0, -35.7 + 0.475, 1.92), yaw=0.0, label='Emblem_NorthWall_Diamond', folder=F)
-sm('SM_KW_TacEmblem_DoubleChevron', P(0.0, 35.7 + 0.475, 1.92), yaw=0.0, label='Emblem_SouthWall_OuterChevron', folder=F)
-sm('SM_KW_TacEmblem_DoubleChevron', P(0.0, 35.7 - 0.475, 1.92), yaw=180.0, label='Emblem_SouthWall_InnerChevron', folder=F)
-sm('SM_KW_TacEmblem_Diamond', P(52.5 - 0.475, 0.0, 1.92), yaw=90.0, label='Emblem_BlueBack_Diamond', folder=F)
-sm('SM_KW_TacEmblem_DoubleV', P(-52.5 - 0.475, 0.0, 1.92), yaw=90.0, label='Emblem_RedBack_OuterV', folder=F)
-sm('SM_KW_TacEmblem_Diamond', P(-52.5 + 0.475, 0.0, 1.92), yaw=-90.0, label='Emblem_RedBack_InnerDiamond', folder=F)
+sm('SM_KW_TacEmblem_Diamond', P(0.0, -48.3 + 0.475, 1.92), yaw=0.0, label='Emblem_NorthWall_Diamond', folder=F)
+sm('SM_KW_TacEmblem_DoubleChevron', P(0.0, 48.3 + 0.475, 1.92), yaw=0.0, label='Emblem_SouthWall_OuterChevron', folder=F)
+sm('SM_KW_TacEmblem_DoubleChevron', P(0.0, 48.3 - 0.475, 1.92), yaw=180.0, label='Emblem_SouthWall_InnerChevron', folder=F)
+sm('SM_KW_TacEmblem_Diamond', P(69.3 - 0.475, 0.0, 1.92), yaw=90.0, label='Emblem_BlueBack_Diamond', folder=F)
+sm('SM_KW_TacEmblem_DoubleV', P(-69.3 - 0.475, 0.0, 1.92), yaw=90.0, label='Emblem_RedBack_OuterV', folder=F)
+sm('SM_KW_TacEmblem_Diamond', P(-69.3 + 0.475, 0.0, 1.92), yaw=-90.0, label='Emblem_RedBack_InnerDiamond', folder=F)
 
 # Central bunker wall emblems (centered vertically well below the 295 cm top edge, matching reference faces!)
-sm('SM_KW_TacEmblem_DoubleDiamond', P(-5.46, -10.08 + 0.425, 1.50), yaw=0.0, label='Emblem_BunkerNW_DoubleDiamond', folder=F)
-sm('SM_KW_TacEmblem_DoubleV', P(5.46, 10.08 + 0.425, 1.50), yaw=0.0, label='Emblem_BunkerSE_OuterDoubleV', folder=F)
-sm('SM_KW_TacEmblem_DoubleV', P(5.46, 10.08 - 0.425, 1.50), yaw=180.0, label='Emblem_BunkerSE_InnerDoubleV', folder=F)
+sm('SM_KW_TacEmblem_DoubleDiamond', P(-7.35, -13.44 + 0.425, 1.50), yaw=0.0, label='Emblem_BunkerNW_DoubleDiamond', folder=F)
+sm('SM_KW_TacEmblem_DoubleV', P(7.35, 13.44 + 0.425, 1.50), yaw=0.0, label='Emblem_BunkerSE_OuterDoubleV', folder=F)
+sm('SM_KW_TacEmblem_DoubleV', P(7.35, 13.44 - 0.425, 1.50), yaw=180.0, label='Emblem_BunkerSE_InnerDoubleV', folder=F)
 
 # ================================================================== 5. recessed base spawn pads & 14 tactical turrets
 F = 'Arena/Bases'
-SPAWN_YS = (-10.08, -5.04, 0.0, 5.04, 10.08)  # 5 evenly spaced square spawn pads along each back wall
+SPAWN_YS = (-12.6, -6.3, 0.0, 6.3, 12.6)  # 5 evenly spaced square spawn pads along each back wall
 for team, sg in ((RED, -1), (BLUE, 1)):
-    sx = sg * 48.72  # U = +-11.6 * TILE
+    sx = sg * 64.8  # 4.5 m inside the +-69.3 m back wall
     for idx, sy in enumerate(SPAWN_YS):
         sm('SM_KW_TacSpawnPad', P(sx, sy, 0.0), label='SpawnPad_%s_%d' % (team, idx + 1), folder=F, shadow=True)
     # Sleek armored team Ancient Core inside base (between spawn row and center court)
-    sm('SM_KW_TacCore', P(sg * 43.2, 0.0, 0.0), yaw=0.0 if sg < 0 else 180.0, label='Base_Core_' + team, folder=F, mats=team_mats(team))
-    blocker('cyl', P(sg * 43.2, 0.0, 0.0), (450, 450, 360), label='Block_Core_' + team)
+    sm('SM_KW_TacCore', P(sg * 57.6, 0.0, 0.0), yaw=0.0 if sg < 0 else 180.0, label='Base_Core_' + team, folder=F, mats=team_mats(team))
+    blocker('cyl', P(sg * 57.6, 0.0, 0.0), (450, 450, 360), label='Block_Core_' + team)
 
 # All 14 Tactical Red-and-Navy Stepped Turrets (exact 180-deg symmetry matching reference image 14 for 14!)
 F = 'Arena/Turrets'
 TURRETS_HALF = [
-    ('BaseInnerN',  -42.0,  -8.8),  # (1) Inside Red base north -> KW.Turret.Red.1
-    ('BaseInnerS',  -42.0,   8.8),  # (2) Inside Red base south -> KW.Turret.Red.2
-    ('BaseOuterN',  -29.4,  -6.8),  # (3) Outside Red bent upper bulkhead
-    ('BaseOuterS',  -32.4,   9.8),  # (4) Outside Red straight lower bulkhead
-    ('FlankMidW',   -23.5, -14.2),  # (5) Mid-west open flank court
-    ('SpurPocketN',  -1.4, -19.2),  # (6) Pocket tucked left of North Spur
-    ('BossGuardN',   11.6, -18.2),  # (7) Guarding NE Boss Alcove approach
+    ('BaseInnerN',  -56.0, -11.5),  # (1) Inside Red base north -> KW.Turret.Red.1
+    ('BaseInnerS',  -56.0,  11.5),  # (2) Inside Red base south -> KW.Turret.Red.2
+    ('BaseOuterN',  -39.0,  -9.2),  # (3) Outside Red bent upper bulkhead
+    ('BaseOuterS',  -43.2,  13.0),  # (4) Outside Red straight lower bulkhead
+    ('FlankMidW',   -31.4, -19.0),  # (5) Mid-west open flank court
+    ('SpurPocketN',  -1.8, -25.8),  # (6) Pocket tucked left of North Spur
+    ('BossGuardN',   15.6, -24.5),  # (7) Guarding NE Boss Alcove approach
 ]
 for tag, tx, tz in TURRETS_HALF:
     # Red / NW half
@@ -308,14 +308,14 @@ for tag, tx, tz in TURRETS_HALF:
 
 # ================================================================== 6. neutral camp coordinates (floor stays 100% clean — zero floor rings!)
 CAMPS = [
-    ('NWScouts',       -24.8, -19.2, 1),
-    ('SWSpiders',      -22.0,  16.5, 1),
-    ('NEBandits',       22.0, -16.5, 1),
-    ('SESpiders',       24.8,  19.2, 1),
-    ('NMidBruisers',    -6.4, -21.8, 2),
-    ('SMidGolems',       6.4,  21.8, 2),
-    ('WAncientRonin',  -15.0,  26.8, 3),
-    ('EAncientStalkers', 15.0, -26.8, 3),
+    ('NWScouts',       -33.2, -25.6, 1),
+    ('SWSpiders',      -29.5,  22.2, 1),
+    ('NEBandits',       29.5, -22.2, 1),
+    ('SESpiders',       33.2,  25.6, 1),
+    ('NMidBruisers',    -8.6, -29.2, 2),
+    ('SMidGolems',       8.6,  29.2, 2),
+    ('WAncientRonin',  -20.2,  36.0, 3),
+    ('EAncientStalkers', 20.2, -36.0, 3),
 ]
 
 # ================================================================== 7. clean studio daylight sky & lighting
@@ -345,7 +345,7 @@ def dir_light(label, yaw, pitch, lux, color, shadows):
 KEY = dir_light('Key_Directional', -134.0, -40.0, 4.6, '#FFF8F2', True)
 KEY.light_component.set_editor_property('light_source_angle', 1.4)
 try:
-    KEY.light_component.set_editor_property('dynamic_shadow_distance_movable_light', 26000.0)
+    KEY.light_component.set_editor_property('dynamic_shadow_distance_movable_light', 34000.0)
     KEY.light_component.set_editor_property('dynamic_shadow_cascades', 4)
     KEY.light_component.set_editor_property('cascade_distribution_exponent', 2.2)
     KEY.light_component.set_editor_property('shadow_bias', 0.35)
@@ -387,7 +387,7 @@ def setp(obj, names, value):
 
 setp(fc, 'fog_density', 0.0004)
 setp(fc, 'fog_height_falloff', 0.25)
-setp(fc, 'start_distance', 14000.0)
+setp(fc, 'start_distance', 20000.0)
 setp(fc, 'fog_max_opacity', 0.14)
 setp(fc, ['fog_inscattering_luminance', 'fog_inscattering_color'], lin('#8C98A8'))
 setp(fc, ['enable_volumetric_fog', 'volumetric_fog', 'b_enable_volumetric_fog'], False)
@@ -440,43 +440,46 @@ _finish(ppv, 'PostProcess_Unbound', F)
 for t, sg in ((RED, -1), (BLUE, 1)):
     # 5 Hero Spawns directly on the 5 crimson-framed square pads along each back wall
     for idx, sy in enumerate(SPAWN_YS):
-        marker('KW.HeroSpawn.%s.%d' % (t, idx + 1), sg * 48.72, sy, 0.10, yaw=0.0 if sg < 0 else 180.0)
-    marker('KW.Core.' + t, sg * 43.2, 0.0, 0.0)
-    marker('KW.Fountain.' + t, sg * 38.2, 0.0, 0.0)
-    marker('KW.Turret.%s.1' % t, sg * 42.0, -8.8 if sg < 0 else 8.8, 0.0)
-    marker('KW.Turret.%s.2' % t, sg * 42.0, 8.8 if sg < 0 else -8.8, 0.0)
-    marker('KW.Portal.' + t, sg * 43.8, 5.4 if t == RED else -5.4, 0.0)
-    marker('KW.Teleport.%s.Base' % t, sg * 43.8, -5.4 if t == RED else 5.4, 0.0)
-    marker('KW.Teleport.%s.Mid' % t, sg * 22.0, 0.0, 0.0)
+        marker('KW.HeroSpawn.%s.%d' % (t, idx + 1), sg * 64.8, sy, 0.10, yaw=0.0 if sg < 0 else 180.0)
+    marker('KW.Core.' + t, sg * 57.6, 0.0, 0.0)
+    marker('KW.Fountain.' + t, sg * 51.2, 0.0, 0.0)
+    marker('KW.Turret.%s.1' % t, sg * 56.0, -11.5 if sg < 0 else 11.5, 0.0)
+    marker('KW.Turret.%s.2' % t, sg * 56.0, 11.5 if sg < 0 else -11.5, 0.0)
+    marker('KW.Portal.' + t, sg * 58.0, 7.2 if t == RED else -7.2, 0.0)
+    # Teleportation pads placed cleanly in CORNERS (NEVER in center or middle lane!):
+    # Red: Base NW corner (-52.8, -14.8) <-> Arena NW outer corner (-18.2, -43.6)
+    # Blue: Base SE corner (+52.8, +14.8) <-> Arena SE outer corner (+18.2, +43.6)
+    marker('KW.Teleport.%s.Base' % t, sg * 52.8, -14.8 if t == RED else 14.8, 0.0)
+    marker('KW.Teleport.%s.Mid' % t, sg * 18.2, -43.6 if t == RED else 43.6, 0.0)
     # 7 Minion Spawns cleanly inside/at base gateway facing the arena
-    for n, rz in enumerate((-3.2, -1.6, 0.0, 1.6, 3.2, -4.4, 4.4)):
-        marker('KW.MinionSpawn.%s.%d' % (t, n + 1), sg * 32.5, rz, 0.0, yaw=0.0 if sg < 0 else 180.0)
-    marker('KW.MinionGoal.' + t, -sg * 37.5, 0.0, 0.0)
-    marker('KW.Shop.' + t, sg * 47.0, -12.4 if t == RED else 12.4, 0.0)
+    for n, rz in enumerate((-4.0, -2.0, 0.0, 2.0, 4.0, -5.6, 5.6)):
+        marker('KW.MinionSpawn.%s.%d' % (t, n + 1), sg * 44.0, rz, 0.0, yaw=0.0 if sg < 0 else 180.0)
+    marker('KW.MinionGoal.' + t, -sg * 50.0, 0.0, 0.0)
+    marker('KW.Shop.' + t, sg * 62.5, -14.8 if t == RED else 14.8, 0.0)
 
 for n, (sx, sz) in enumerate(((-1, -1), (1, -1), (-1, 1), (1, 1))):
-    marker('KW.Pillar.%d' % (n + 1), sx * 4.8, sz * 5.8, 0.0)
+    marker('KW.Pillar.%d' % (n + 1), sx * 6.4, sz * 7.8, 0.0)
 for cid, cx, cz, tier in CAMPS:
     marker('KW.Camp.' + cid, cx, cz, 0.0)
 
-marker('KW.Boss.NorthTitan',  28.2, -28.2, 0.0)
-marker('KW.Boss.SouthWarlord', -28.2,  28.2, 0.0)
-marker('KW.Boss.Calamity',     0.0,   0.0, 0.0)
-marker('KW.Rune.North',        9.5, -25.0, 0.0)
-marker('KW.Rune.South',       -9.5,  25.0, 0.0)
-marker('KW.SecretShop.West',  -9.5, -30.5, 0.0)
-marker('KW.SecretShop.East',   9.5,  30.5, 0.0)
-marker('KW.CameraBounds.Min', -54.0, -38.0, 0.0)
-marker('KW.CameraBounds.Max',  54.0,  38.0, 0.0)
+marker('KW.Boss.NorthTitan',   36.6, -36.6, 0.0)
+marker('KW.Boss.SouthWarlord', -36.6,  36.6, 0.0)
+marker('KW.Boss.Calamity',      0.0,   0.0, 0.0)
+marker('KW.Rune.North',        12.8, -33.5, 0.0)
+marker('KW.Rune.South',       -12.8,  33.5, 0.0)
+marker('KW.SecretShop.West',   -6.5, -42.5, 0.0)
+marker('KW.SecretShop.East',    6.5,  42.5, 0.0)
+marker('KW.CameraBounds.Min', -71.5, -51.0, 0.0)
+marker('KW.CameraBounds.Max',  71.5,  51.0, 0.0)
 
-ps = eas.spawn_actor_from_class(unreal.PlayerStart, P(-38.2, 0.0, 1.2), unreal.Rotator(yaw=0.0))
+ps = eas.spawn_actor_from_class(unreal.PlayerStart, P(-51.2, 0.0, 1.2), unreal.Rotator(yaw=0.0))
 ps.set_editor_property('player_start_tag', unreal.Name('Red'))
 _finish(ps, 'PlayerStart_Red_Fountain', 'Markers')
 
 # ================================================================== 9. navigation
-# Volume encloses ALL walls, both protruding Boss Alcoves (+-35.5 m) and all blocker heights (<= 5.2 m) with generous margin.
+# Volume encloses ALL walls, both protruding Boss Alcoves (+-42.5 m) and all blocker heights (<= 5.2 m) with generous margin.
 nav = eas.spawn_actor_from_class(unreal.NavMeshBoundsVolume, unreal.Vector(0, 0, 400))
-nav.set_actor_scale3d(unreal.Vector(58.0, 44.0, 6.0))  # default brush 200 uu -> +-5800 x +-4400 x (-200..1000)
+nav.set_actor_scale3d(unreal.Vector(76.0, 56.0, 6.0))  # default brush 200 uu -> +-7600 x +-5600 x (-200..1000)
 _finish(nav, 'NavMeshBounds_Arena', 'Navigation')
 o, e = nav.get_actor_bounds(False)
 log('navbounds origin', o, 'extent', e)

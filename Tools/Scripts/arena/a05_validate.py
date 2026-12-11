@@ -52,23 +52,35 @@ def at(tag):
     return tags[tag][0].get_actor_location()
 
 
-# spot-check Tactical Coliseum v2 coordinates (cm)
-spec = {'KW.Core.Red': (-4320, 0), 'KW.Core.Blue': (4320, 0), 'KW.Fountain.Red': (-3820, 0), 'KW.Fountain.Blue': (3820, 0),
-        'KW.Turret.Red.1': (-4200, -880), 'KW.Turret.Blue.2': (4200, -880), 'KW.Rune.North': (950, -2500), 'KW.Rune.South': (-950, 2500),
-        'KW.SecretShop.West': (-950, -3050), 'KW.SecretShop.East': (950, 3050), 'KW.Boss.NorthTitan': (2820, -2820),
-        'KW.Boss.SouthWarlord': (-2820, 2820), 'KW.Pillar.1': (-480, -580), 'KW.Portal.Red': (-4380, 540), 'KW.Portal.Blue': (4380, -540),
-        'KW.Teleport.Red.Base': (-4380, -540), 'KW.Teleport.Blue.Base': (4380, 540), 'KW.MinionGoal.Red': (3750, 0),
-        'KW.CameraBounds.Min': (-5400, -3800), 'KW.CameraBounds.Max': (5400, 3800)}
+# spot-check expanded Tactical Coliseum v2 coordinates (cm, 138.6 m x 96.6 m)
+spec = {'KW.Core.Red': (-5760, 0), 'KW.Core.Blue': (5760, 0), 'KW.Fountain.Red': (-5120, 0), 'KW.Fountain.Blue': (5120, 0),
+        'KW.Turret.Red.1': (-5600, -1150), 'KW.Turret.Blue.2': (5600, -1150), 'KW.Rune.North': (1280, -3350), 'KW.Rune.South': (-1280, 3350),
+        'KW.SecretShop.West': (-650, -4250), 'KW.SecretShop.East': (650, 4250), 'KW.Boss.NorthTitan': (3660, -3660),
+        'KW.Boss.SouthWarlord': (-3660, 3660), 'KW.Pillar.1': (-640, -780), 'KW.Portal.Red': (-5800, 720), 'KW.Portal.Blue': (5800, -720),
+        'KW.Teleport.Red.Base': (-5280, -1480), 'KW.Teleport.Blue.Base': (5280, 1480),
+        'KW.Teleport.Red.Mid': (-1820, -4360), 'KW.Teleport.Blue.Mid': (1820, 4360),
+        'KW.MinionGoal.Red': (5000, 0),
+        'KW.CameraBounds.Min': (-7150, -5100), 'KW.CameraBounds.Max': (7150, 5100)}
 for tg, (x, y) in spec.items():
     if tg in tags:
         l = at(tg)
         check(abs(l.x - x) < 1 and abs(l.y - y) < 1, 'position %s = (%.0f, %.0f)' % (tg, l.x, l.y))
 
+# Explicitly verify NO teleport pad sits in the center or middle lane (all 4 placed cleanly in corners!)
+for tg in ('KW.Teleport.Red.Mid', 'KW.Teleport.Blue.Mid'):
+    if tg in tags:
+        l = at(tg)
+        check(abs(l.x) >= 1500 and abs(l.y) >= 3500, 'teleport corner placement (off center/mid) %s = (%.0f, %.0f)' % (tg, l.x, l.y))
+for tg in ('KW.Teleport.Red.Base', 'KW.Teleport.Blue.Base'):
+    if tg in tags:
+        l = at(tg)
+        check(abs(l.x) >= 4800 and abs(l.y) >= 1200, 'base corner teleport placement %s = (%.0f, %.0f)' % (tg, l.x, l.y))
+
 navvols = [a for a in actors if isinstance(a, unreal.NavMeshBoundsVolume)]
 check(len(navvols) == 1, 'one NavMeshBoundsVolume')
 if navvols:
     o, e = navvols[0].get_actor_bounds(False)
-    check(e.x >= 5000 and e.y >= 3600 and o.z + e.z >= 800, 'nav bounds cover the deck and blocker heights (extent %.0f x %.0f x %.0f)' % (e.x, e.y, e.z))
+    check(e.x >= 7000 and e.y >= 5000 and o.z + e.z >= 800, 'nav bounds cover the deck and blocker heights (extent %.0f x %.0f x %.0f)' % (e.x, e.y, e.z))
 ppv = [a for a in actors if isinstance(a, unreal.PostProcessVolume)]
 check(len(ppv) == 1 and ppv[0].get_editor_property('unbound'), 'unbound PostProcessVolume')
 check(any(isinstance(a, unreal.PlayerStart) for a in actors), 'PlayerStart present')
@@ -103,7 +115,8 @@ def path(a, b, reach=0):
 
 start = at('KW.Fountain.Red') + unreal.Vector(0, 0, 60)
 goals = ['KW.Fountain.Blue', 'KW.Boss.NorthTitan', 'KW.Boss.SouthWarlord', 'KW.Boss.Calamity', 'KW.Rune.North', 'KW.Rune.South',
-         'KW.SecretShop.West', 'KW.SecretShop.East', 'KW.Teleport.Blue.Mid', 'KW.Teleport.Red.Base', 'KW.Portal.Red', 'KW.MinionGoal.Red',
+         'KW.SecretShop.West', 'KW.SecretShop.East', 'KW.Teleport.Red.Mid', 'KW.Teleport.Blue.Mid', 'KW.Teleport.Red.Base',
+         'KW.Teleport.Blue.Base', 'KW.Portal.Red', 'KW.MinionGoal.Red',
          'KW.MinionGoal.Blue'] + [t for t in required if t.startswith('KW.Camp.')]
 for g in goals:
     valid, n, length = path(start, at(g) + unreal.Vector(0, 0, 60), REACH.get(g, 0))
@@ -116,7 +129,7 @@ for tg in ('KW.Turret.Red.1', 'KW.Turret.Blue.2', 'KW.Core.Blue', 'KW.Core.Red')
     on = pr is not None and (pr - l).length() < 30 if isinstance(pr, unreal.Vector) else False
     check(not on, 'no nav mesh inside %s blocker' % tg)
 
-for x, z in ((0, -35.7), (0, 35.7), (-52.5, 0), (52.5, 0), (-51.5, -35.5), (51.5, 35.5), (-5.5, -10.1), (5.5, 10.1)):
+for x, z in ((0, -48.3), (0, 48.3), (-69.3, 0), (69.3, 0), (-68.5, -47.5), (68.5, 47.5), (-7.35, -13.44), (7.35, 13.44)):
     l = unreal.Vector(x * 100, z * 100, 40)
     pr = unreal.NavigationSystemV1.project_point_to_navigation(world, l, None, None, unreal.Vector(20, 20, 150))
     check(not isinstance(pr, unreal.Vector), 'perimeter/wall is not walkable at (%.1f, %.1f)' % (x, z))
