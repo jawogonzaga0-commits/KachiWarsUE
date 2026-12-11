@@ -13,6 +13,7 @@
 #include "KWNeutralUnit.h"
 #include "KWOnlineSubsystem.h"
 #include "KWFogOfWar.h"
+#include "KWRiverSplash.h"
 #include "KWSettingsSubsystem.h"
 #include "UI/KWHUD.h"
 #include "EnhancedInputComponent.h"
@@ -221,6 +222,7 @@ void AKWPlayerController::BeginPlay()
 			}
 		}
 		UpdateMouseLockMode(true);
+		AKWRiverSplashManager::EnsureForWorld(GetWorld());
 	}
 	if (AKWCameraPawn* Cam = GetCameraPawn())
 	{

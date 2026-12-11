@@ -437,26 +437,26 @@ def b_terrain_half(k):
               bev=3.0, top_slot='RockCap', top_angle=48.0)
 
 
-@builder('SM_KW3L_RiverWater', [S_RIVER_WATER], collision='complex')
+@builder('SM_KW3L_RiverWater', [S_RIVER_WATER], collision=None)
 def b_river_water(k):
-    """Opaque walkable luminous teal-aqua diagonal river surface at Z=-180.0 (zero translucent overdraw).
+    """Opaque continuous shallow Dota 2 river water surface at Z_WATER=-66.0 (12 cm ankle-deep over Z_RIVER=-78.0!).
 
-    Pivot: world (0, 0, 0). Contoured strictly inside the NW/SE curved corner road decks (u in [-7850, +7850]).
-    Top strictly at Z=-180.0 (thickness 4 cm: -184..-180) so heroes & NavMesh walk smoothly on the water.
+    Pivot: world (0, 0, 0). Visual water sheet (collision=None; SM_KW3L_RiverBed provides walkable Z=-78 floor so
+    heroes & minions wade ankle-deep directly in the continuous shallow stream with zero translucent overdraw!).
     """
     poly = river_contour_polygon_xy(u_end=7850.0, v_wide=1230.0, v_narrow=670.0)
-    k.extrude('RiverWater', poly, 4.0, TF(z=Z_RIVER - 4.0), bev=0.0)
+    k.extrude('RiverWater', poly, 4.0, TF(z=Z_WATER - 4.0), bev=0.0)
 
 
-@builder('SM_KW3L_RiverBed', [S_ROCK_WALL, S_PIT_FLOOR], collision=None)
+@builder('SM_KW3L_RiverBed', [S_ROCK_WALL, S_PIT_FLOOR], collision='complex')
 def b_river_bed(k):
-    """Dark obsidian river sub-trough sitting cleanly below Z=-184 (no interior floating bars).
+    """Walkable shallow Dota 2 riverbed floor at Z_RIVER=-78.0 (12 cm below Z_WATER=-66.0).
 
-    Pivot: world (0, 0, 0). Visual framing mesh (collision=None; SM_KW3L_RiverWater provides walkable Z=-180 floor;
-    SM_KW3L_TerrainHalf provides clean chamfered riverbank coping along RIVER_BANK_UV).
+    Pivot: world (0, 0, 0). Complex collision provides smooth walkable NavMesh straight through the continuous river!
     """
     poly = river_contour_polygon_xy(u_end=7900.0, v_wide=1240.0, v_narrow=680.0)
-    k.extrude('RockWall', poly, 76.0, TF(z=Z_RIVER_BED), bev=0.0, top_slot='PitFloor', top_angle=10.0)
+    k.extrude('RockWall', poly, abs(Z_RIVER_BED) - abs(Z_RIVER), TF(z=Z_RIVER_BED), bev=0.0,
+              top_slot='PitFloor', top_angle=10.0)
 
 
 @builder('SM_KW3L_MidBridge', [S_LANE_ROAD, S_ROCK_WALL, S_ROCK_CAP, S_TRACE_SW, S_TRACE_NE], collision='complex')
@@ -546,16 +546,54 @@ def b_corner_bridge(k):
     k.ring('TraceNE', 1389.0, 1411.0, 1.8, TF(z=1.5), steps=12, degrees=45.0, offset=225.0)
 
 
-@builder('SM_KW3L_Ramp_RiverMid', [S_LANE_ROAD, S_ROCK_WALL, S_ROCK_CAP], collision='complex')
+@builder('SM_KW3L_Ramp_RiverMid', [S_LANE_ROAD, S_ROCK_WALL, S_ROCK_CAP, S_TRACE_CYAN], collision='complex')
 def b_ramp_river_mid(k):
-    """Wide matte obsidian Mid river ramp descending Z=0 -> Z=-180 over 580 cm (width 1120 cm)."""
-    k.ramp_wedge('LaneRoad', 'RockWall', 'RockCap', 580.0, 1120.0, 180.0)
+    """Wide Dota 2-style stepped stone Mid-lane stairs descending gently from Z=0 into the shallow river (Z=-78).
+
+    Gentle 8.2-deg slope (length 540 cm, width 1120 cm, drop 78 cm). Bottom lip enters right beneath Z_WATER=-66
+    so the stairs transition seamlessly into the continuous ankle-deep river!
+    """
+    drop = abs(Z_RIVER)  # 78.0 cm
+    length = 540.0
+    width = 1120.0
+    # Smooth walkable ramp wedge underneath (butter-smooth NavMesh & foot motion!)
+    k.ramp_wedge('LaneRoad', 'RockWall', 'RockCap', length, width, drop,
+                 center_trace_slot=None)
+
+    # 8 crisp weathered Dota 2 stone stair treads laid cleanly along the gentle slope
+    steps = 8
+    step_dx = length / float(steps)
+    for i in range(steps):
+        sx = (i + 0.5) * step_dx
+        sz = drop * (1.0 - (i + 0.5) / float(steps))
+        k.box('RockWall', step_dx * 0.94, width - 58.0, 7.5,
+              TF(x=sx, y=0.0, z=sz - 2.6), bev=1.2, center=True, top_slot='LaneRoad', top_angle=35.0)
+
+    # Weathered Dota 2 stone shoulder retaining piers framing the top & bottom of the Mid stairs + subtle brazier caps
+    for sy in (-1.0, 1.0):
+        ry = sy * (width * 0.5 - 12.0)
+        k.box('RockWall', 96.0, 82.0, 62.0, TF(x=18.0, y=ry, z=drop - 8.0),
+              bev=5.0, top_slot='RockCap', top_angle=48.0)
+        # Subtle Dota 2 stair brazier accent atop each top shoulder pier (keeps stone treads 100% clean)
+        k.box('Trace', 46.0, 38.0, 4.0, TF(x=18.0, y=ry, z=drop + 54.0), bev=0.0)
+        k.box('RockWall', 74.0, 68.0, 38.0, TF(x=length - 45.0, y=ry, z=4.0),
+              bev=4.0, top_slot='RockCap', top_angle=48.0)
 
 
 @builder('SM_KW3L_Ramp_RiverJungle', [S_LANE_ROAD, S_ROCK_WALL, S_ROCK_CAP], collision='complex')
 def b_ramp_river_jungle(k):
-    """Matte obsidian jungle-to-river ramp descending Z=0 -> Z=-180 over 560 cm (width 580 cm)."""
-    k.ramp_wedge('LaneRoad', 'RockWall', 'RockCap', 560.0, 580.0, 180.0)
+    """Gentle Dota 2 jungle-to-river ramp descending Z=0 -> Z_RIVER (-78) over 500 cm (width 580 cm)."""
+    drop = abs(Z_RIVER)  # 78.0 cm
+    length = 500.0
+    width = 580.0
+    k.ramp_wedge('LaneRoad', 'RockWall', 'RockCap', length, width, drop)
+    steps = 6
+    step_dx = length / float(steps)
+    for i in range(steps):
+        sx = (i + 0.5) * step_dx
+        sz = drop * (1.0 - (i + 0.5) / float(steps))
+        k.box('LaneRoad', step_dx * 0.90, width - 52.0, 4.5,
+              TF(x=sx, y=0.0, z=sz - 1.8), bev=1.0, center=True)
 
 
 @builder('SM_KW3L_Ramp_Base', [S_BASE_TOP, S_BASE_BODY, S_BASE_TRIM, S_BASE_GLOW], collision='complex')
@@ -837,12 +875,12 @@ def b_boss_pit_north(k):
     Outer radius: 805 cm (fits cleanly inside the 800 cm basin), inner floor radius: 540 cm, max height: 285 cm.
     Collision='complex': open center floor (Z=+3) is 100% walkable; 90 cm stone tier risers naturally block walls!
     """
-    # Recessed circular matte obsidian arena floor (flush Z=+3 over river floor)
-    k.cyl('PitFloor', 555.0, 3.0, TF(z=0.0), steps=28)
+    # Dry recessed stone/earth arena floor (+15 cm above Z_RIVER=-78 -> Z=-63, +3 cm dry above shallow water!)
+    k.cyl('PitFloor', 555.0, 15.0, TF(z=0.0), steps=28)
     # Subtle glowing teal-cyan emblem ring + minimalist inner crescent glyph on pit floor
-    k.ring('Trace', 310.0, 332.0, 2.0, TF(z=3.0), steps=28)
-    k.ring('Trace', 165.0, 182.0, 2.0, TF(z=3.0), steps=20, degrees=220.0, offset=70.0)
-    k.box('Trace', 175.0, 16.0, 2.0, TF(x=90.0, z=3.0), bev=0.0)
+    k.ring('Trace', 310.0, 332.0, 2.0, TF(z=15.0), steps=28)
+    k.ring('Trace', 165.0, 182.0, 2.0, TF(z=15.0), steps=20, degrees=220.0, offset=70.0)
+    k.box('Trace', 175.0, 16.0, 2.0, TF(x=90.0, z=15.0), bev=0.0)
 
     # 3 Stepped Semicircular Amphitheater Stone Tiers (offset=58, degrees=244 -> -58..+58 around +X WIDE OPEN!)
     tier_prof = [
@@ -888,11 +926,11 @@ def b_boss_pit_south(k):
     Outer radius: 770 cm, inner floor radius: 540 cm, alcove rim height: 265 cm, dragon crest peak: 565 cm.
     Headroom beneath overhanging dragon head/jaw over pit floor is >= 315 cm (> 2x AgentHeight -> 100% walkable!).
     """
-    # Recessed circular matte obsidian arena floor (flush Z=+3 over river floor)
-    k.cyl('PitFloor', 555.0, 3.0, TF(z=0.0), steps=28)
+    # Dry recessed stone/earth arena floor (+15 cm above Z_RIVER=-78 -> Z=-63, +3 cm dry above shallow water!)
+    k.cyl('PitFloor', 555.0, 15.0, TF(z=0.0), steps=28)
     # Subtle glowing floor rune rings
-    k.ring('Trace', 325.0, 348.0, 2.0, TF(z=3.0), steps=28)
-    k.ring('Trace', 175.0, 192.0, 2.0, TF(z=3.0), steps=20)
+    k.ring('Trace', 325.0, 348.0, 2.0, TF(z=15.0), steps=28)
+    k.ring('Trace', 175.0, 192.0, 2.0, TF(z=15.0), steps=20)
 
     # 2-Tier Sculpted Curved Obsidian Alcove Wall (offset=62, degrees=236 -> -62..+62 around +X WIDE OPEN!)
     alcove_prof = [
@@ -1161,9 +1199,21 @@ def b_secret_shop_alcove(k):
 
 @builder('SM_KW3L_RunePedestal', [S_PIT_FLOOR, S_ROCK_CAP, S_TRACE_RIVER], collision=None)
 def b_rune_pedestal(k):
-    """Clean minimalist circular obsidian river rune medallion (radius 130 cm, height 10 cm) for Power Runes."""
-    k.prism('RockCap', 130.0, 118.0, 8.0, 12, TF(z=0.0), bev=1.5, top_slot='PitFloor', top_angle=20.0)
-    k.ring('Trace', 78.0, 96.0, 2.5, TF(z=8.0), steps=20)
+    """Circular weathered stone river rune medallion (height 16 cm -> +4 cm above shallow Z_WATER=-66!)."""
+    k.prism('RockCap', 130.0, 118.0, 16.0, 12, TF(z=0.0), bev=2.0, top_slot='PitFloor', top_angle=20.0)
+    k.ring('Trace', 78.0, 96.0, 2.5, TF(z=16.0), steps=20)
+
+
+@builder('SM_KW3L_WaterRippleDisc', [('Ripple', M3 + 'M_KW3L_WaterRipple')], collision=None)
+def b_water_ripple_disc(k):
+    """Ultra-lean 2-tri 100x100 cm UV-mapped flat quad for AKWRiverSplashManager RingISM (WebGPU-fast!)."""
+    k.rect('Ripple', 100.0, 100.0, TF())
+
+
+@builder('SM_KW3L_WaterDrop', [('Splash', M3 + 'M_KW3L_WaterSplash')], collision=None)
+def b_water_drop(k):
+    """Ultra-lean 8-tri 12 cm water splash droplet octahedron for AKWRiverSplashManager SplashISM."""
+    k.octa('Splash', 6.5, 9.0, TF(z=9.0))
 
 
 # ==============================================================================

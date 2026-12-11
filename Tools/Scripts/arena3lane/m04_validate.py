@@ -187,14 +187,17 @@ check(not holo_foliage_hits, f'ZERO legacy M_KW3L_HoloFoliage references ({holo_
 check(not translucent_hits, f'ZERO translucent overdraw materials on level meshes ({translucent_hits[:5]})')
 check(not legacy_bloat, f'ZERO legacy Orbital/SkyTower/CyberTree/ShieldFoliage bloat ({legacy_bloat[:5]})')
 
-# Verify Pure Nature tree ISMs are present, non-Nanite, and strictly outside the river
+# Verify Pure Nature tree ISMs are present, non-Nanite, zero masked shadows, and strictly outside the river
 tree_ism_actors = [a for a in actors if a.get_actor_label().startswith('ISM_PureNature_')]
 tree_inst_count = 0
 tree_river_bad = []
+masked_shadow_bad = []
 for ta in tree_ism_actors:
     ismc = ta.get_component_by_class(unreal.InstancedStaticMeshComponent)
     if ismc is None:
         continue
+    if bool(getp(ismc, 'cast_shadow', False)):
+        masked_shadow_bad.append(ta.get_actor_label())
     cnt = int(ismc.get_instance_count())
     tree_inst_count += cnt
     for ii in range(cnt):
@@ -206,6 +209,12 @@ for ta in tree_ism_actors:
 check(len(tree_ism_actors) == 4 and tree_inst_count >= 100,
       f'Pure Nature tree ISMs present (actors={len(tree_ism_actors)}, instances={tree_inst_count})')
 check(not tree_river_bad, f'ZERO Pure Nature trees submerged/inside river ({tree_river_bad[:5]})')
+check(not masked_shadow_bad, f'ZERO alpha-masked tree shadow casters for WebGPU ({masked_shadow_bad})')
+check(not any(a.get_actor_label() == 'Bridge_MidRiver' for a in actors),
+      'Continuous Dota 2 shallow river (Bridge_MidRiver removed)')
+check(any(a.get_actor_label() == 'Ramp_MidRiver_Red_SW' for a in actors)
+      and any(a.get_actor_label() == 'Ramp_MidRiver_Blue_NE' for a in actors),
+      'Dota 2 Mid-lane river stairs present on both SW and NE banks')
 
 log('WEBGPU_STATS', f'actors={len(actors)}', f'lights={total_lights}',
     f'ism_comps={ism_count}', f'ism_instances={ism_total_instances}', f'trees={tree_inst_count}', f'foliage={len(foliage_actors)}')

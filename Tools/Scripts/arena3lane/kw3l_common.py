@@ -34,10 +34,11 @@ asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
 
 SQRT2 = math.sqrt(2.0)
 
-# Elevations (cm)
-Z_RIVER_BED = -260.0
-Z_PLASMA = -194.0
-Z_RIVER = -180.0
+# Elevations (cm) — Dota 2 shallow continuous river (78 cm valley, 12 cm ankle-deep water!)
+Z_RIVER_BED = -140.0
+Z_PLASMA = -78.0
+Z_RIVER = -78.0
+Z_WATER = -66.0
 Z_LANE = 0.0
 Z_BASE = 120.0
 Z_CLIFF = 220.0
@@ -84,12 +85,13 @@ COLORS = {
     'direCrimson': '#FF7A38',      # backward-compat alias -> NE base Warm Amber accent
     'direBlue': '#FFB067',         # backward-compat alias -> NE base bright amber core
 
-    # Natural Pure Nature stylized turquoise-teal river & crisp sunlit foam
-    'riverDeep': '#145263',
-    'riverMid': '#248494',
-    'riverGlow': '#46BCC2',
-    'riverBright': '#72DEDD',
-    'riverFoam': '#DCF7F5',
+    # Dota 2 shallow clear river palette (visible mossy pebble bed through slate-teal water + crisp shoreline foam)
+    'riverDeep': '#194955',
+    'riverMid': '#266A75',
+    'riverGlow': '#3F9498',
+    'riverBright': '#6BC2C2',
+    'riverFoam': '#DCF6F4',
+    'riverBed': '#685F4B',
     'traceRiverTeal': '#45D0CE',
 
     # Backward-compatible shared neutral & accent keys (mapped to minimalist obsidian palette)
@@ -348,9 +350,9 @@ def get_all_markers():
     m.append(('KW.SecretShop.West', (-4500, -1400, 220), 45.0))
     m.append(('KW.SecretShop.East', (4500, 1400, 220), -135.0))
 
-    # 2 Fortified Sunken River Boss Containment Pits (Z=-180)
-    m.append(('KW.Boss.NorthTitan', (-2800, -2800, -180), 45.0))
-    m.append(('KW.Boss.SouthWarlord', (2800, 2800, -180), -135.0))
+    # 2 Fortified Shallow River Boss Containment Pits (Z_RIVER = -78)
+    m.append(('KW.Boss.NorthTitan', (-2800, -2800, -78), 45.0))
+    m.append(('KW.Boss.SouthWarlord', (2800, 2800, -78), -135.0))
 
     # 8 High-Tech Jungle Neutral Camps
     camps = [
@@ -366,11 +368,11 @@ def get_all_markers():
     for cid, pos in camps:
         m.append((f'KW.Camp3L.{cid}', pos, 0.0))
 
-    # 2 Power Rune Shrines (in sunken river Z=-180)
-    m.append(('KW.Rune.North', (-1200, -1200, -180), 45.0))
-    m.append(('KW.Rune.South', (1200, 1200, -180), -135.0))
+    # 2 Power Rune Shrines (in shallow river Z_RIVER = -78)
+    m.append(('KW.Rune.North', (-1200, -1200, -78), 45.0))
+    m.append(('KW.Rune.South', (1200, 1200, -78), -135.0))
 
-    # 3-Lane Waypoints (Top, Mid, Bot)
+    # 3-Lane Waypoints (Top, Mid, Bot — Mid.1 sits directly in the continuous shallow river!)
     lanes = [
         ('Top.0', (-5600, 4200, 120), -90.0),
         ('Top.1', (-6200, 0, 0), -90.0),
@@ -378,7 +380,7 @@ def get_all_markers():
         ('Top.3', (0, -6200, 0), 0.0),
         ('Top.4', (4200, -5600, 120), 0.0),
         ('Mid.0', (-4500, 4500, 120), -45.0),
-        ('Mid.1', (0, 0, -180), -45.0),
+        ('Mid.1', (0, 0, -78), -45.0),
         ('Mid.2', (4500, -4500, 120), -45.0),
         ('Bot.0', (-4200, 5600, 120), 0.0),
         ('Bot.1', (0, 6200, 0), 0.0),

@@ -1,17 +1,14 @@
-"""3-Lane Arena Step 1: Author WebGPU-optimized Pure Nature soil/moss terrain, rippled/foamed
-river water, tree bark & masked leaf canopy materials, minimalist obsidian base architecture,
-and FogOfWar decal material under /Game/KachiWars/Arena3Lane/Materials/.
+"""3-Lane Arena Step 1: Author WebGPU-optimized Dota 2-style Pure Nature terrain, clear shallow
+river water, 1-sampler tree bark/leaves, 0-texture water interaction VFX materials, minimalist
+obsidian bases, and FogOfWar decal under /Game/KachiWars/Arena3Lane/Materials/.
 
-Master Materials (8 WebGPU-optimized + 1 Deferred Decal FogOfWar):
-  - M_KW3L_NaturalGround  (Opaque DefaultLit, world-aligned Pure Nature soil/moss/rock blend + slope moss)
-  - M_KW3L_ObsidianStone  (Opaque DefaultLit, 0-texture sleek matte obsidian for bases, towers & perimeter)
-  - M_KW3L_BlueprintVoid  (Opaque DefaultLit, 0-texture deep charcoal void + thin procedural world-XY grid)
-  - M_KW3L_MinimalRiver   (Opaque DefaultLit, dual-panning Pure Nature Water01_n ripples + bank foam/caustics)
-  - M_KW3L_MinimalGlow    (Opaque Unlit,      0-texture crisp emissive lane/base traces & spire beacons)
-  - M_KW3L_MinimalBrush   (Opaque DefaultLit, matte deep forest emerald stealth grass w/ rim lift)
-  - M_KW3L_TreeTrunk      (Opaque DefaultLit, Pure Nature bark albedo + normal)
-  - M_KW3L_TreeLeaves     (Masked DefaultLit, TwoSided Pure Nature alpha-cutout canopy w/ crown sun gradient)
-  - M_FogOfWar            (Deferred Decal,    FogTexture parameter matching AKWFogOfWarManager PF_B8G8R8A8)
+WebGPU Optimizations:
+  - M_KW3L_NaturalGround : 3 texture samplers max (shared normal map; Radiant vs Dire biome instances)
+  - M_KW3L_MinimalRiver  : 100% BLEND_OPAQUE shallow clear riverbed-through-water look + dual ripples + edge foam
+  - M_KW3L_TreeTrunk     : 1 texture sampler (no distant bark normal map)
+  - M_KW3L_TreeLeaves    : 1 texture sampler BLEND_MASKED TwoSided (no distant leaf normal map)
+  - M_KW3L_WaterRipple   : 0-texture BLEND_ADDITIVE Unlit concentric ripple rings (PerInstanceCustomData alpha)
+  - M_KW3L_WaterSplash   : 0-texture BLEND_OPAQUE Unlit splash droplets
 
 Run: .\\Tools\\kw_run.ps1 py "C:/Users/My PC/Documents/Unreal Projects/KachiWarsUE/Tools/Scripts/arena3lane/m01_materials.py" -AllowRender
 """
@@ -176,13 +173,12 @@ class G:
 
 
 # ==============================================================================
-# 1. M_KW3L_NaturalGround — World-aligned Pure Nature Soil, Moss, Earth Path & Mossy Rock
+# 1. M_KW3L_NaturalGround — WebGPU-Lean 3-Sampler World-Aligned Pure Nature Soil/Moss/Rock
 # ==============================================================================
 def build_natural_ground():
-    """WebGPU-optimized Opaque DefaultLit natural terrain shader using Pure Nature surface maps.
-    Seamless world-XY tiling (zero UV stretch on procedural slabs, plateaus, ramps, and cliffs),
-    2-layer organic macro blend (soil <-> moss/grass or packed earth <-> dark soil), plus
-    optional VertexNormalWS.Z top-surface moss deposition on rock ledges & cliff caps.
+    """WebGPU-optimized Opaque DefaultLit terrain shader (only 3 texture samplers!).
+    Blends PrimaryAlbedo (soil/earth/stone) + SecondaryAlbedo (moss/grass/dirt) via macro
+    organic world-XY waves + upward-normal moss deposition, with ONE shared GroundNormal.
     """
     g = G(MAT3L + '/M_KW3L_NaturalGround',
           blend_mode=unreal.BlendMode.BLEND_OPAQUE,
@@ -192,25 +188,22 @@ def build_natural_ground():
     wx = g.mask(wp, 'r')
     wy = g.mask(wp, 'g')
     wz = g.mask(wp, 'b')
-    wxy = g.mask(wp, 'rg')
 
-    # Seamless world-space UVs (add subtle Z offset on steep cliff faces so vertical walls don't streak!)
-    tile_sz = g.scalar('TileSize', 640.0, 'Mapping')
-    sec_tile_sz = g.scalar('SecondaryTileSize', 760.0, 'Mapping')
-    uv_cliff_shift = g.mul(wz, g.scalar('CliffZUVScale', 0.45, 'Mapping'))
+    tile_sz = g.scalar('TileSize', 460.0, 'Mapping')
+    sec_tile_sz = g.scalar('SecondaryTileSize', 560.0, 'Mapping')
+    uv_cliff_shift = g.mul(wz, g.scalar('CliffZUVScale', 0.35, 'Mapping'))
     uv1 = g.div(g.append(g.add(wx, uv_cliff_shift), g.add(wy, uv_cliff_shift)), tile_sz)
     uv2 = g.div(g.append(g.add(wx, uv_cliff_shift), g.sub(wy, uv_cliff_shift)), sec_tile_sz)
 
-    # Pure Nature primary (soil/earth/stone) + secondary (moss/grass/compact dirt) textures
+    # Only 3 samplers total for fast WebGPU fragment performance across 80% of screen area!
     tex1_d = g.tex2d('PrimaryAlbedo', 'T_KW3L_Soil_D', MST.SAMPLERTYPE_COLOR, uv1)
-    tex1_n = g.tex2d('PrimaryNormal', 'T_KW3L_Soil_N', MST.SAMPLERTYPE_NORMAL, uv1)
     tex2_d = g.tex2d('SecondaryAlbedo', 'T_KW3L_Moss_D', MST.SAMPLERTYPE_COLOR, uv2)
-    tex2_n = g.tex2d('SecondaryNormal', 'T_KW3L_Moss_N', MST.SAMPLERTYPE_NORMAL, uv2)
+    tex_n = g.tex2d('GroundNormal', 'T_KW3L_Soil_N', MST.SAMPLERTYPE_NORMAL, uv1)
 
     col1 = g.mul((tex1_d, 'RGB'), g.vec('PrimaryTint', col('jungleFloor'), 'Color'))
     col2 = g.mul((tex2_d, 'RGB'), g.vec('SecondaryTint', col('jungleMoss'), 'Color'))
 
-    # Large-scale organic biome noise (breaks up any tile repetition across the 152m arena!)
+    # Large-scale organic biome drift (breaks up tiling cleanly across 152m)
     m1 = g.mul(
         g.sine(g.div(g.add(wx, g.mul(wy, g.const(0.67))), g.const(1750.0))),
         g.sine(g.div(g.sub(wy, g.mul(wx, g.const(0.53))), g.const(1480.0))),
@@ -221,8 +214,7 @@ def build_natural_ground():
     )
     macro_n = g.un('Saturate', g.add(g.mul(g.add(g.mul(m1, g.const(0.68)), g.mul(m2, g.const(0.32))), g.const(0.5)), g.const(0.5)))
 
-    # Blend amount + contrast + upward-facing slope moss deposition
-    blend_amt = g.scalar('BlendAmount', 0.52, 'Blend')
+    blend_amt = g.scalar('BlendAmount', 0.56, 'Blend')
     blend_bias = g.un('Saturate', g.add(g.mul(g.sub(macro_n, g.const(0.5)), g.scalar('BlendContrast', 1.65, 'Blend')), blend_amt))
 
     vn = g.e('VertexNormalWS')
@@ -233,35 +225,26 @@ def build_natural_ground():
     )
     final_blend = g.un('Saturate', g.op('Max', blend_bias, slope_moss))
 
-    # Subtle macro brightness drift + gentle chamfer/upward lift so terrain stays rich & legible
     albedo_drift = g.add(g.const(1.0), g.mul(g.sub(macro_n, g.const(0.5)), g.scalar('MacroVariation', 0.16, 'Surface')))
-    slope_lift = g.add(g.const(1.0), g.mul(g.sub(up, g.const(0.5)), g.scalar('SlopeContrast', 0.18, 'Surface')))
+    slope_lift = g.add(g.const(1.0), g.mul(g.sub(up, g.const(0.5)), g.scalar('SlopeContrast', 0.16, 'Surface')))
 
-    albedo = g.mul(g.lerp(col1, col2, final_blend), g.mul(albedo_drift, slope_lift))
-    g.out(albedo, MP.MP_BASE_COLOR)
+    g.out(g.mul(g.lerp(col1, col2, final_blend), g.mul(albedo_drift, slope_lift)), MP.MP_BASE_COLOR)
+    g.out(g.norm_strength((tex_n, 'RGB'), g.scalar('NormalStrength', 0.68, 'Surface')), MP.MP_NORMAL)
 
-    # Crisp blended normal map with adjustable WebGPU-safe strength
-    n_blend = g.lerp((tex1_n, 'RGB'), (tex2_n, 'RGB'), final_blend)
-    g.out(g.norm_strength(n_blend, g.scalar('NormalStrength', 0.65, 'Surface')), MP.MP_NORMAL)
-
-    # Matte natural soil/moss roughness with subtle damp patch variation
     r_base = g.lerp(g.scalar('PrimaryRoughness', 0.86, 'Surface'),
                     g.scalar('SecondaryRoughness', 0.84, 'Surface'), final_blend)
     r_var = g.mul(g.sub(macro_n, g.const(0.5)), g.scalar('RoughnessVariation', 0.08, 'Surface'))
-    g.out(g.clamp(g.add(r_base, r_var), 0.32, 0.96), MP.MP_ROUGHNESS)
+    g.out(g.clamp(g.add(r_base, r_var), 0.34, 0.96), MP.MP_ROUGHNESS)
     g.out(g.scalar('Metallic', 0.02, 'Surface'), MP.MP_METALLIC)
-    g.out(g.scalar('Specular', 0.30, 'Surface'), MP.MP_SPECULAR)
+    g.out(g.scalar('Specular', 0.28, 'Surface'), MP.MP_SPECULAR)
     g.out(g.const3(0.0, 0.0, 0.0), MP.MP_EMISSIVE_COLOR)
     return g.done()
 
 
 # ==============================================================================
-# 2. M_KW3L_ObsidianStone — 0-texture matte dark-obsidian/slate for Bases, Towers & Perimeter
+# 2. M_KW3L_ObsidianStone — 0-texture matte dark-obsidian for Bases, Towers & Perimeter
 # ==============================================================================
 def build_obsidian_stone():
-    """Minimalist matte obsidian/slate surface with 0 texture samples for architectural bases,
-    towers, and outer perimeter parapet so team bases pop cleanly against the Pure Nature forest.
-    """
     g = G(MAT3L + '/M_KW3L_ObsidianStone',
           blend_mode=unreal.BlendMode.BLEND_OPAQUE,
           shading_model=unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
@@ -343,19 +326,18 @@ def build_blueprint_void():
     g.out(g.scalar('Roughness', 0.94, 'Surface'), MP.MP_ROUGHNESS)
     g.out(g.const(0.0), MP.MP_METALLIC)
     g.out(g.scalar('Specular', 0.04, 'Surface'), MP.MP_SPECULAR)
-    g.out(g.mul(final_col, g.scalar('EmissiveLift', 0.85, 'Grid')), MP.MP_EMISSIVE_COLOR)
+    g.out(g.mul(final_col, g.scalar('EmissiveLift', 0.82, 'Grid')), MP.MP_EMISSIVE_COLOR)
     return g.done()
 
 
 # ==============================================================================
-# 4. M_KW3L_MinimalRiver — Pure Nature Dual-Panning Rippled & Foamed River Water (Opaque WebGPU)
+# 4. M_KW3L_MinimalRiver — Dota 2 Shallow Clear Riverbed-Through-Water (100% Opaque WebGPU!)
 # ==============================================================================
 def build_minimal_river():
-    """Opaque DefaultLit natural Pure Nature river water with ZERO translucent overdraw on WebGPU.
-    - Dual-layer panning Pure Nature ripple normal maps (T_KW3L_Water_N) flowing NW -> SE
-    - Natural aerated shoreline foam + subtle sunlit subsurface caustics (T_KW3L_Water_Foam)
-    - Clear forest-teal depth gradient (deep channel -> turquoise shallows -> white-aqua foam)
-    - Crisp water specular glints (Roughness 0.10..0.24) and restrained natural underwater glow.
+    """Opaque DefaultLit Dota 2-style shallow clear river water (ZERO translucent overdraw on WebGPU!).
+    - Shows warm pebbly/muddy riverbed softly through the shallow slate-teal water (stronger near banks/stairs!)
+    - Dual-layer downstream-panning Pure Nature ripple normals (T_KW3L_Water_N) catching sunlit glints
+    - Crisp subtle shoreline foam hugging bank edges & gentle open-channel sunlit caustics (T_KW3L_Water_Foam).
     """
     g = G(MAT3L + '/M_KW3L_MinimalRiver',
           blend_mode=unreal.BlendMode.BLEND_OPAQUE,
@@ -366,53 +348,58 @@ def build_minimal_river():
     wy = g.mask(wp, 'g')
     t = g.e('Time')
 
-    # River-aligned world coordinates: u = downstream (NW->SE), v = cross-channel
     inv_s2 = g.const(0.70710678)
     u = g.mul(g.add(wx, wy), inv_s2)
     v = g.mul(g.sub(wy, wx), inv_s2)
 
-    # Dual panning ripple normal layers from Pure Nature Water01_n
+    # Dual panning Pure Nature water ripple normals flowing downstream NW -> SE
     flow_spd = g.scalar('FlowSpeed', 0.055, 'River')
-    uv1_scale = g.scalar('RippleScaleA', 680.0, 'River')
-    uv2_scale = g.scalar('RippleScaleB', 410.0, 'River')
+    uv1_scale = g.scalar('RippleScaleA', 580.0, 'River')
+    uv2_scale = g.scalar('RippleScaleB', 340.0, 'River')
 
     uv_n1 = g.append(
         g.sub(g.div(u, uv1_scale), g.mul(t, flow_spd)),
-        g.add(g.div(v, uv1_scale), g.mul(t, g.mul(flow_spd, g.const(0.24)))),
+        g.add(g.div(v, uv1_scale), g.mul(t, g.mul(flow_spd, g.const(0.22)))),
     )
     uv_n2 = g.append(
         g.sub(g.div(u, uv2_scale), g.mul(t, g.mul(flow_spd, g.const(0.68)))),
-        g.sub(g.div(v, uv2_scale), g.mul(t, g.mul(flow_spd, g.const(0.38)))),
+        g.sub(g.div(v, uv2_scale), g.mul(t, g.mul(flow_spd, g.const(0.35)))),
     )
 
     n1 = g.tex2d('WaterNormalA', 'T_KW3L_Water_N', MST.SAMPLERTYPE_NORMAL, uv_n1)
     n2 = g.tex2d('WaterNormalB', 'T_KW3L_Water_N', MST.SAMPLERTYPE_NORMAL, uv_n2)
     n_mix = g.un('Normalize', g.add((n1, 'RGB'), (n2, 'RGB')))
-    g.out(g.norm_strength(n_mix, g.scalar('NormalStrength', 0.58, 'River')), MP.MP_NORMAL)
+    g.out(g.norm_strength(n_mix, g.scalar('NormalStrength', 0.64, 'River')), MP.MP_NORMAL)
 
-    # Pure Nature foam & caustic mask scrolling along flow
-    foam_scale = g.scalar('FoamScale', 580.0, 'River')
+    # Submerged riverbed soil/pebbles gently refracted by ripple normal XY (authentic shallow Dota 2 clarity!)
+    bed_tile = g.scalar('BedTileSize', 520.0, 'River')
+    refract = g.mul(g.mask(n_mix, 'rg'), g.const(0.035))
+    uv_bed = g.add(g.div(g.append(wx, wy), bed_tile), refract)
+    bed_tex = g.tex2d('RiverBedAlbedo', 'T_KW3L_Soil_D', MST.SAMPLERTYPE_COLOR, uv_bed)
+    bed_col = g.mul((bed_tex, 'RGB'), g.vec('BedColor', col('riverBed'), 'Color'))
+
+    # Shoreline foam & subtle open-water sunlit caustics
+    foam_scale = g.scalar('FoamScale', 500.0, 'River')
     uv_foam = g.append(
-        g.sub(g.div(u, foam_scale), g.mul(t, g.mul(flow_spd, g.const(0.45)))),
-        g.add(g.div(v, foam_scale), g.mul(g.sine(g.div(u, g.const(950.0))), g.const(0.12))),
+        g.sub(g.div(u, foam_scale), g.mul(t, g.mul(flow_spd, g.const(0.42)))),
+        g.add(g.div(v, foam_scale), g.mul(g.sine(g.div(u, g.const(850.0))), g.const(0.10))),
     )
     foam_tex = g.tex2d('WaterFoam', 'T_KW3L_Water_Foam', MST.SAMPLERTYPE_LINEAR_GRAYSCALE, uv_foam)
     foam_val = (foam_tex, 'R')
 
-    # Natural channel depth profile: deep emerald-teal center -> clearer shallows + gentle bank foam
+    # Shallow depth profile: near banks/Mid-stairs (|v| >= 440) riverbed peeks clearly through; center is serene teal
     abs_v = g.un('Abs', v)
-    bank_t = g.un('Saturate', g.div(abs_v, g.scalar('BankWidth', 960.0, 'River')))
+    bank_t = g.un('Saturate', g.div(abs_v, g.scalar('BankWidth', 760.0, 'River')))
     center = g.un('OneMinus', bank_t)
 
-    # Bank foam concentrates near outer channel edges (|v| > 380 cm) and boss pit basins
-    edge_band = g.un('Saturate', g.div(g.sub(abs_v, g.scalar('FoamStart', 380.0, 'River')),
-                                       g.scalar('FoamBand', 480.0, 'River')))
-    bank_foam = g.un('Saturate', g.mul(g.mul(foam_val, edge_band), g.scalar('FoamStrength', 0.72, 'River')))
-    # Subtle dappled sunlit caustics in open water
-    caustics = g.un('Saturate', g.mul(g.mul(foam_val, center), g.scalar('CausticStrength', 0.24, 'River')))
+    # Delicate shoreline foam strictly hugging the water-edge bank rim (not a wide painted band!)
+    edge_band = g.un('Saturate', g.div(g.sub(abs_v, g.scalar('FoamStart', 470.0, 'River')),
+                                       g.scalar('FoamBand', 320.0, 'River')))
+    bank_foam = g.un('Saturate', g.mul(g.mul(foam_val, edge_band), g.scalar('FoamStrength', 0.48, 'River')))
+    caustics = g.un('Saturate', g.mul(g.mul(foam_val, center), g.scalar('CausticStrength', 0.22, 'River')))
 
     fres = g.e('Fresnel')
-    g.c(g.const(3.2), fres, 'ExponentIn')
+    g.c(g.const(3.4), fres, 'ExponentIn')
 
     deep_col = g.vec('DeepColor', col('riverDeep'), 'Color')
     mid_col = g.vec('MidColor', col('riverMid'), 'Color')
@@ -420,32 +407,31 @@ def build_minimal_river():
     bright_col = g.vec('BrightColor', col('riverBright'), 'Color')
     foam_col = g.vec('FoamColor', col('riverFoam'), 'Color')
 
-    # Shallow turquoise near banks, rich deep teal in center, shimmering caustics & sky Fresnel
-    water_t = g.un('Saturate', g.add(
-        g.add(g.mul(bank_t, g.const(0.46)), g.mul(caustics, g.const(0.65))),
-        g.mul(fres, g.const(0.22)),
-    ))
-    water_base = g.lerp(deep_col, glow_col, water_t)
-    water_final = g.lerp(water_base, foam_col, bank_foam)
+    # Water body tint blended with visible submerged riverbed (Dota 2 shallow-stream look!)
+    water_tint = g.lerp(deep_col, glow_col, g.un('Saturate', g.add(g.mul(caustics, g.const(0.65)), g.mul(fres, g.const(0.28)))))
+    bed_vis = g.lerp(g.scalar('BedVisCenter', 0.26, 'River'),
+                     g.scalar('BedVisBank', 0.56, 'River'), bank_t)
+    shallow_col = g.lerp(water_tint, bed_col, bed_vis)
+    water_final = g.lerp(shallow_col, foam_col, bank_foam)
     g.out(water_final, MP.MP_BASE_COLOR)
 
-    # Crisp glassy water specular, rougher where bank foam sits
-    r_water = g.lerp(g.scalar('Roughness', 0.13, 'Surface'), g.const(0.58), bank_foam)
-    g.out(g.clamp(r_water, 0.08, 0.75), MP.MP_ROUGHNESS)
+    # Glossy clear water specular (rougher only on aerated edge foam)
+    r_water = g.lerp(g.scalar('Roughness', 0.11, 'Surface'), g.const(0.55), bank_foam)
+    g.out(g.clamp(r_water, 0.08, 0.72), MP.MP_ROUGHNESS)
     g.out(g.scalar('Metallic', 0.04, 'Surface'), MP.MP_METALLIC)
-    g.out(g.lerp(g.scalar('Specular', 0.74, 'Surface'), g.const(0.32), bank_foam), MP.MP_SPECULAR)
+    g.out(g.lerp(g.scalar('Specular', 0.78, 'Surface'), g.const(0.32), bank_foam), MP.MP_SPECULAR)
 
-    # Restrained natural underwater glow + subtle foam brightness (reads like real clear river water!)
-    em_t = g.un('Saturate', g.add(g.mul(caustics, g.const(0.75)), g.mul(bank_foam, g.const(0.60))))
+    # Gentle natural underwater clarity luminance (readable under Fog-of-War twilight too)
+    em_t = g.un('Saturate', g.add(g.mul(caustics, g.const(0.70)), g.mul(bank_foam, g.const(0.55))))
     em_col = g.lerp(mid_col, bright_col, em_t)
-    em_amt = g.lerp(g.scalar('EmissiveMin', 0.07, 'River'),
-                    g.scalar('EmissiveMax', 0.22, 'River'), em_t)
+    em_amt = g.lerp(g.scalar('EmissiveMin', 0.10, 'River'),
+                    g.scalar('EmissiveMax', 0.24, 'River'), em_t)
     g.out(g.mul(g.mul(em_col, em_amt), g.scalar('EmissiveScale', 1.0, 'River')), MP.MP_EMISSIVE_COLOR)
     return g.done()
 
 
 # ==============================================================================
-# 5. M_KW3L_MinimalGlow — 0-texture Opaque Unlit crisp circuit traces & spire glow
+# 5. M_KW3L_MinimalGlow — 0-texture Opaque Unlit crisp lane/base circuit traces
 # ==============================================================================
 def build_minimal_glow():
     g = G(MAT3L + '/M_KW3L_MinimalGlow',
@@ -474,7 +460,7 @@ def build_minimal_glow():
 
 
 # ==============================================================================
-# 6. M_KW3L_MinimalBrush — Opaque matte forest emerald Stealth Grass (zero translucent overdraw)
+# 6. M_KW3L_MinimalBrush — 0-texture Opaque forest emerald Stealth Grass
 # ==============================================================================
 def build_minimal_brush():
     g = G(MAT3L + '/M_KW3L_MinimalBrush',
@@ -506,7 +492,7 @@ def build_minimal_brush():
 
 
 # ==============================================================================
-# 7. M_KW3L_TreeTrunk — Pure Nature Opaque Tree Bark (WebGPU-safe)
+# 7. M_KW3L_TreeTrunk — WebGPU 1-Sampler Opaque Pure Nature Bark
 # ==============================================================================
 def build_tree_trunk():
     g = G(MAT3L + '/M_KW3L_TreeTrunk',
@@ -514,71 +500,112 @@ def build_tree_trunk():
           shading_model=unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
 
     tc = g.e('TextureCoordinate')
-    uv = g.mul(tc, g.scalar('UVScale', 1.0, 'Mapping'))
-    tex_d = g.tex2d('TrunkAlbedo', 'T_KW3L_PineTrunk_D', MST.SAMPLERTYPE_COLOR, uv)
-    tex_n = g.tex2d('TrunkNormal', 'T_KW3L_PineTrunk_N', MST.SAMPLERTYPE_NORMAL, uv)
-
-    albedo = g.mul((tex_d, 'RGB'), g.vec('BarkTint', lin('#C8BEB2'), 'Color'))
-    g.out(albedo, MP.MP_BASE_COLOR)
-    g.out(g.norm_strength((tex_n, 'RGB'), g.scalar('NormalStrength', 0.72, 'Surface')), MP.MP_NORMAL)
+    tex_d = g.tex2d('TrunkAlbedo', 'T_KW3L_PineTrunk_D', MST.SAMPLERTYPE_COLOR, tc)
+    g.out(g.mul((tex_d, 'RGB'), g.vec('BarkTint', lin('#C8BEB2'), 'Color')), MP.MP_BASE_COLOR)
     g.out(g.scalar('Roughness', 0.88, 'Surface'), MP.MP_ROUGHNESS)
     g.out(g.const(0.0), MP.MP_METALLIC)
-    g.out(g.scalar('Specular', 0.22, 'Surface'), MP.MP_SPECULAR)
+    g.out(g.scalar('Specular', 0.20, 'Surface'), MP.MP_SPECULAR)
     g.out(g.const3(0.0, 0.0, 0.0), MP.MP_EMISSIVE_COLOR)
     return g.done()
 
 
 # ==============================================================================
-# 8. M_KW3L_TreeLeaves — Pure Nature Two-Sided Alpha-Masked Leaf Canopy (WebGPU-safe)
+# 8. M_KW3L_TreeLeaves — WebGPU 1-Sampler Masked Two-Sided Pure Nature Canopy
 # ==============================================================================
 def build_tree_leaves():
-    """Single-pass BLEND_MASKED TwoSided foliage material (zero translucent sort/overdraw on WebGPU).
-    Pre-colored Pure Nature leaf atlas + VertexNormalWS.Z sun-crown lift + subtle canopy bounce so
-    trees read crisp, vibrant, and dimensional from the 45-degree MOBA camera even without Lumen GI.
-    """
     g = G(MAT3L + '/M_KW3L_TreeLeaves',
           blend_mode=unreal.BlendMode.BLEND_MASKED,
           shading_model=unreal.MaterialShadingModel.MSM_DEFAULT_LIT,
           two_sided=True,
-          opacity_mask_clip_value=0.36)
+          opacity_mask_clip_value=0.38)
 
     tc = g.e('TextureCoordinate')
     tex_d = g.tex2d('LeafAlbedo', 'T_KW3L_PineLeaves_D', MST.SAMPLERTYPE_COLOR, tc)
-    tex_n = g.tex2d('LeafNormal', 'T_KW3L_PineLeaves_N', MST.SAMPLERTYPE_NORMAL, tc)
 
-    # Subtle sunlit crown top vs deeper shaded underside
     vn = g.e('VertexNormalWS')
     up = g.un('Saturate', g.add(g.mul(g.mask(vn, 'b'), g.const(0.5)), g.const(0.5)))
 
-    # Subtle per-instance/world tonal variety so clusters of instanced trees look organically varied!
     wp = g.e('WorldPosition')
-    wx = g.mask(wp, 'r')
-    wy = g.mask(wp, 'g')
-    inst_var = g.mul(
-        g.sine(g.div(wx, g.const(1150.0))),
-        g.sine(g.div(wy, g.const(1150.0))),
-    )
+    inst_var = g.mul(g.sine(g.div(g.mask(wp, 'r'), g.const(1150.0))),
+                     g.sine(g.div(g.mask(wp, 'g'), g.const(1150.0))))
     var_mul = g.add(g.const(1.0), g.mul(inst_var, g.scalar('WorldHueVar', 0.10, 'Color')))
 
-    shadow_tint = g.vec('ShadowTint', lin('#769E82'), 'Color')
-    sun_tint = g.vec('SunTint', lin('#DCF0C4'), 'Color')
-    grad_tint = g.lerp(shadow_tint, sun_tint, up)
-
+    grad_tint = g.lerp(g.vec('ShadowTint', lin('#8EBC9A'), 'Color'),
+                       g.vec('SunTint', lin('#ECFCDA'), 'Color'), up)
     albedo = g.mul(g.mul((tex_d, 'RGB'), grad_tint), var_mul)
+
     g.out(albedo, MP.MP_BASE_COLOR)
     g.out((tex_d, 'A'), MP.MP_OPACITY_MASK)
-    g.out(g.norm_strength((tex_n, 'RGB'), g.scalar('NormalStrength', 0.42, 'Surface')), MP.MP_NORMAL)
     g.out(g.scalar('Roughness', 0.68, 'Surface'), MP.MP_ROUGHNESS)
     g.out(g.const(0.0), MP.MP_METALLIC)
-    g.out(g.scalar('Specular', 0.20, 'Surface'), MP.MP_SPECULAR)
-    # Soft sunlit leaf translucency bounce (keeps canopies luminous & readable without Lumen)
-    bounce = g.mul(albedo, g.mul(up, g.scalar('SubsurfaceLift', 0.08, 'Color')))
-    g.out(bounce, MP.MP_EMISSIVE_COLOR)
+    g.out(g.scalar('Specular', 0.18, 'Surface'), MP.MP_SPECULAR)
+    g.out(g.mul(albedo, g.mul(up, g.scalar('SubsurfaceLift', 0.12, 'Color'))), MP.MP_EMISSIVE_COLOR)
     return g.done()
 
 
 # ==============================================================================
-# 9. M_FogOfWar — Deferred Decal Fog of War overlay (intact contract w/ KWFogOfWar.cpp)
+# 9. M_KW3L_WaterRipple & M_KW3L_WaterSplash — 0-Texture WebGPU River Interaction VFX
+# ==============================================================================
+def build_water_ripple():
+    """0-texture Additive Unlit organic Dota 2 water ripple ring (PerInstanceCustomData[0] = fade)."""
+    g = G(MAT3L + '/M_KW3L_WaterRipple',
+          blend_mode=unreal.BlendMode.BLEND_ADDITIVE,
+          shading_model=unreal.MaterialShadingModel.MSM_UNLIT,
+          two_sided=True)
+
+    tc = g.e('TextureCoordinate')
+    u_c = g.sub(g.mask(tc, 'r'), g.const(0.5))
+    v_c = g.sub(g.mask(tc, 'g'), g.const(0.5))
+    r2 = g.add(g.mul(u_c, u_c), g.mul(v_c, v_c))
+    # Radius r in [0..1] from center to edge of quad
+    r = g.mul(g.un('SquareRoot', g.op('Max', r2, g.const(1e-5))), g.const(2.0))
+
+    # Organic world-space wave wobble so ripples feel like real disturbed water (not geometric neon rings)
+    wp = g.e('WorldPosition')
+    wx = g.mul(g.mask(wp, 'r'), g.const(0.032))
+    wy = g.mul(g.mask(wp, 'g'), g.const(0.037))
+    wob = g.add(g.const(0.76), g.mul(g.sine(g.add(wx, wy)), g.const(0.24)))
+    wob2 = g.add(g.const(0.80), g.mul(g.sine(g.sub(wx, wy)), g.const(0.20)))
+    breakup = g.mul(wob, wob2)
+
+    # Soft primary wave crest at r=0.78 + subtle trailing wake crest at r=0.48
+    d1 = g.un('Abs', g.sub(r, g.const(0.78)))
+    ring1 = g.power(g.un('OneMinus', g.un('Saturate', g.div(d1, g.const(0.21)))), g.const(2.3))
+
+    d2 = g.un('Abs', g.sub(r, g.const(0.48)))
+    ring2 = g.mul(g.power(g.un('OneMinus', g.un('Saturate', g.div(d2, g.const(0.20)))), g.const(2.5)), g.const(0.42))
+
+    # Smooth circle edge mask (0 outside r=0.98 so corners never clip square)
+    edge_clip = g.un('OneMinus', g.un('Saturate', g.div(g.sub(r, g.const(0.86)), g.const(0.12))))
+    ring_alpha = g.mul(g.mul(g.un('Saturate', g.add(ring1, ring2)), edge_clip), breakup)
+
+    # Per-instance fade via PerInstanceCustomData[0] (default 1.0)
+    fade_node = g.const(1.0)
+    if hasattr(unreal, 'MaterialExpressionPerInstanceCustomData'):
+        try:
+            fade_node = g.e('PerInstanceCustomData', data_index=0, default_value=1.0)
+        except Exception:
+            fade_node = g.const(1.0)
+
+    # Natural sunlit seafoam white-aqua strictly below bloom threshold (no neon glare!)
+    ripple_col = g.vec('RippleColor', lin('#B8E6E4'), 'Ripple')
+    strength = g.scalar('RippleIntensity', 0.44, 'Ripple')
+    g.out(g.mul(g.mul(ripple_col, strength), g.mul(ring_alpha, fade_node)), MP.MP_EMISSIVE_COLOR)
+    return g.done()
+
+
+def build_water_splash():
+    """0-texture Opaque Unlit sunlit water spray droplet for AKWRiverSplashManager SplashISM."""
+    g = G(MAT3L + '/M_KW3L_WaterSplash',
+          blend_mode=unreal.BlendMode.BLEND_OPAQUE,
+          shading_model=unreal.MaterialShadingModel.MSM_UNLIT)
+    splash_col = g.vec('SplashColor', lin('#CCE8EC'), 'Splash')
+    g.out(g.mul(splash_col, g.scalar('SplashIntensity', 0.72, 'Splash')), MP.MP_EMISSIVE_COLOR)
+    return g.done()
+
+
+# ==============================================================================
+# 10. M_FogOfWar — Deferred Decal Fog of War overlay (intact contract w/ KWFogOfWar.cpp)
 # ==============================================================================
 def build_fog_of_war():
     g = G(MAT3L + '/M_FogOfWar',
@@ -605,7 +632,7 @@ def build_fog_of_war():
 
 
 # ==============================================================================
-# Compile all 9 master materials
+# Compile all 11 master materials
 # ==============================================================================
 M_GROUND = build_natural_ground()
 M_STONE = build_obsidian_stone()
@@ -615,11 +642,12 @@ M_GLOW = build_minimal_glow()
 M_BRUSH = build_minimal_brush()
 M_TRUNK = build_tree_trunk()
 M_LEAVES = build_tree_leaves()
+M_RIPPLE = build_water_ripple()
+M_SPLASH = build_water_splash()
 M_FOW = build_fog_of_war()
 
 
 def mi(name, parent, scalars=None, vectors=None, textures=None):
-    """Create or update a MaterialInstanceConstant cleanly (clears stale overrides first)."""
     path = MAT3L + '/' + name
     if eal.does_asset_exist(path):
         inst = unreal.load_asset(path)
@@ -640,7 +668,7 @@ def mi(name, parent, scalars=None, vectors=None, textures=None):
 
 
 # ==============================================================================
-# A. Pure Nature Soil, Moss, Earth Lane, Mossy Rock & Backdrop Instances
+# A. Pure Nature Soil, Moss, Earth Lane, Radiant/Dire Dota 2 Stairs & Rock Instances
 # ==============================================================================
 mi('MI_KW3L_VoidGrid', M_VOID,
    {'GridSize': 900.0, 'LineWidth': 0.012, 'LineSoftness': 0.016,
@@ -648,90 +676,107 @@ mi('MI_KW3L_VoidGrid', M_VOID,
     'EmissiveLift': 0.82, 'Roughness': 0.94, 'Specular': 0.04},
    {'BgColor': col('voidBg'), 'GridColor': col('voidGrid')})
 
-# Packed natural compacted earth & fine-gravel trail for Top, Mid, Bot lanes (crisp detail, warm natural soil!)
 LANE_SCALARS = {
     'TileSize': 420.0, 'SecondaryTileSize': 580.0, 'CliffZUVScale': 0.25,
     'BlendAmount': 0.24, 'BlendContrast': 1.35, 'UpSlopeSecondary': 0.0,
-    'MacroVariation': 0.14, 'SlopeContrast': 0.12, 'NormalStrength': 0.72,
+    'MacroVariation': 0.14, 'SlopeContrast': 0.12, 'NormalStrength': 0.68,
     'PrimaryRoughness': 0.84, 'SecondaryRoughness': 0.86, 'RoughnessVariation': 0.07,
     'Metallic': 0.02, 'Specular': 0.28,
 }
 LANE_VECTORS = {
-    'PrimaryTint': lin('#C6B6A0'),     # Crisp compacted earthy taupe-sand soil (using detailed T_KW3L_Soil_D!)
-    'SecondaryTint': lin('#A89074'),   # Warm natural packed dirt accents
+    'PrimaryTint': lin('#C6B6A0'),
+    'SecondaryTint': lin('#A89074'),
 }
 LANE_TEXTURES = {
-    'PrimaryAlbedo': 'T_KW3L_Soil_D',     'PrimaryNormal': 'T_KW3L_Soil_N',
-    'SecondaryAlbedo': 'T_KW3L_PathSoil_D', 'SecondaryNormal': 'T_KW3L_PathSoil_N',
+    'PrimaryAlbedo': 'T_KW3L_Soil_D',
+    'SecondaryAlbedo': 'T_KW3L_PathSoil_D',
+    'GroundNormal': 'T_KW3L_Soil_N',
 }
 mi('MI_KW3L_LaneRoad', M_GROUND, LANE_SCALARS, LANE_VECTORS, LANE_TEXTURES)
 
-# Rich natural forest soil organically blended with lush Pure Nature moss/grass for Jungle floors & plateaus
+# Radiant (SW) sunlit mossy forest & warm earth (matches Dota 2 Radiant Mid bank!)
 JUNGLE_SCALARS = {
     'TileSize': 460.0, 'SecondaryTileSize': 560.0, 'CliffZUVScale': 0.35,
-    'BlendAmount': 0.58, 'BlendContrast': 1.65, 'UpSlopeSecondary': 0.18,
-    'MacroVariation': 0.18, 'SlopeContrast': 0.16, 'NormalStrength': 0.72,
+    'BlendAmount': 0.62, 'BlendContrast': 1.65, 'UpSlopeSecondary': 0.20,
+    'MacroVariation': 0.18, 'SlopeContrast': 0.16, 'NormalStrength': 0.68,
     'PrimaryRoughness': 0.88, 'SecondaryRoughness': 0.85, 'RoughnessVariation': 0.08,
     'Metallic': 0.01, 'Specular': 0.26,
 }
 JUNGLE_VECTORS = {
-    'PrimaryTint': lin('#A6907A'),     # Natural rich forest soil (calibrated for already-colored T_KW3L_Soil_D)
-    'SecondaryTint': lin('#86B874'),   # Lush natural Pure Nature forest moss/grass
+    'PrimaryTint': lin('#AE977D'),
+    'SecondaryTint': lin('#92C674'),
 }
 JUNGLE_TEXTURES = {
-    'PrimaryAlbedo': 'T_KW3L_Soil_D',  'PrimaryNormal': 'T_KW3L_Soil_N',
-    'SecondaryAlbedo': 'T_KW3L_Moss_D', 'SecondaryNormal': 'T_KW3L_Moss_N',
+    'PrimaryAlbedo': 'T_KW3L_Soil_D',
+    'SecondaryAlbedo': 'T_KW3L_Moss_D',
+    'GroundNormal': 'T_KW3L_Soil_N',
 }
 mi('MI_KW3L_JungleFloor', M_GROUND, JUNGLE_SCALARS, JUNGLE_VECTORS, JUNGLE_TEXTURES)
 
-# Sculpted weathered basalt rock walls with Pure Nature cliff-detail normal & natural moss on top ledges
+# Dota 2 Radiant (SW) & Dire (NE) Mid-Lane weathered stone stairs descending into the shallow river
+mi('MI_KW3L_RampStone_Radiant', M_GROUND,
+   {'TileSize': 380.0, 'SecondaryTileSize': 500.0, 'CliffZUVScale': 0.35,
+    'BlendAmount': 0.22, 'BlendContrast': 1.50, 'UpSlopeSecondary': 0.15,
+    'MacroVariation': 0.14, 'SlopeContrast': 0.20, 'NormalStrength': 0.78,
+    'PrimaryRoughness': 0.80, 'SecondaryRoughness': 0.84, 'RoughnessVariation': 0.06,
+    'Metallic': 0.03, 'Specular': 0.32},
+   {'PrimaryTint': lin('#D0C4A8'), 'SecondaryTint': lin('#8CB06E')},
+   {'PrimaryAlbedo': 'T_KW3L_Soil_D', 'SecondaryAlbedo': 'T_KW3L_Moss_D', 'GroundNormal': 'T_KW3L_RockDetail_N'})
+
+mi('MI_KW3L_RampStone_Dire', M_GROUND,
+   {'TileSize': 380.0, 'SecondaryTileSize': 500.0, 'CliffZUVScale': 0.35,
+    'BlendAmount': 0.20, 'BlendContrast': 1.50, 'UpSlopeSecondary': 0.15,
+    'MacroVariation': 0.14, 'SlopeContrast': 0.22, 'NormalStrength': 0.80,
+    'PrimaryRoughness': 0.78, 'SecondaryRoughness': 0.84, 'RoughnessVariation': 0.06,
+    'Metallic': 0.05, 'Specular': 0.34},
+   {'PrimaryTint': lin('#868E96'), 'SecondaryTint': lin('#627E66')},
+   {'PrimaryAlbedo': 'T_KW3L_Soil_D', 'SecondaryAlbedo': 'T_KW3L_Moss_D', 'GroundNormal': 'T_KW3L_RockDetail_N'})
+
 ROCKWALL_SCALARS = {
     'TileSize': 480.0, 'SecondaryTileSize': 580.0, 'CliffZUVScale': 0.65,
     'BlendAmount': 0.12, 'BlendContrast': 1.50, 'UpSlopeSecondary': 0.72,
-    'MacroVariation': 0.16, 'SlopeContrast': 0.26, 'NormalStrength': 0.82,
+    'MacroVariation': 0.16, 'SlopeContrast': 0.26, 'NormalStrength': 0.80,
     'PrimaryRoughness': 0.74, 'SecondaryRoughness': 0.82, 'RoughnessVariation': 0.08,
     'Metallic': 0.06, 'Specular': 0.34,
 }
 ROCKWALL_VECTORS = {
-    'PrimaryTint': lin('#8C99A8'),     # Crisp weathered slate-basalt cliff rock (readable under ACES & FoW!)
-    'SecondaryTint': lin('#86B274'),   # Natural forest moss draped across horizontal ledges
+    'PrimaryTint': lin('#8C99A8'),
+    'SecondaryTint': lin('#86B274'),
 }
 ROCKWALL_TEXTURES = {
-    'PrimaryAlbedo': 'T_KW3L_Soil_D',  'PrimaryNormal': 'T_KW3L_RockDetail_N',
-    'SecondaryAlbedo': 'T_KW3L_Moss_D', 'SecondaryNormal': 'T_KW3L_Moss_N',
+    'PrimaryAlbedo': 'T_KW3L_Soil_D',
+    'SecondaryAlbedo': 'T_KW3L_Moss_D',
+    'GroundNormal': 'T_KW3L_RockDetail_N',
 }
 mi('MI_KW3L_RockWall', M_GROUND, ROCKWALL_SCALARS, ROCKWALL_VECTORS, ROCKWALL_TEXTURES)
 
-# Mossy weathered rock caps crowning jungle plateaus and outcrops
 mi('MI_KW3L_RockCap', M_GROUND,
    {'TileSize': 480.0, 'SecondaryTileSize': 560.0, 'CliffZUVScale': 0.35,
     'BlendAmount': 0.68, 'BlendContrast': 1.60, 'UpSlopeSecondary': 0.58,
-    'MacroVariation': 0.16, 'SlopeContrast': 0.20, 'NormalStrength': 0.72,
+    'MacroVariation': 0.16, 'SlopeContrast': 0.20, 'NormalStrength': 0.70,
     'PrimaryRoughness': 0.72, 'SecondaryRoughness': 0.82, 'RoughnessVariation': 0.07,
     'Metallic': 0.04, 'Specular': 0.32},
    {'PrimaryTint': lin('#96A0AA'), 'SecondaryTint': lin('#8AB878')},
-   {'PrimaryAlbedo': 'T_KW3L_Soil_D', 'PrimaryNormal': 'T_KW3L_RockDetail_N',
-    'SecondaryAlbedo': 'T_KW3L_Moss_D', 'SecondaryNormal': 'T_KW3L_Moss_N'})
+   ROCKWALL_TEXTURES)
 
-# Damp dark river-edge mud & rocky soil for Boss Lisa / Boss Jensen pits & camp floors
 PIT_SCALARS = {
     'TileSize': 440.0, 'SecondaryTileSize': 540.0, 'CliffZUVScale': 0.35,
     'BlendAmount': 0.26, 'BlendContrast': 1.50, 'UpSlopeSecondary': 0.0,
-    'MacroVariation': 0.16, 'SlopeContrast': 0.14, 'NormalStrength': 0.76,
+    'MacroVariation': 0.16, 'SlopeContrast': 0.14, 'NormalStrength': 0.74,
     'PrimaryRoughness': 0.48, 'SecondaryRoughness': 0.62, 'RoughnessVariation': 0.10,
     'Metallic': 0.03, 'Specular': 0.46,
 }
 PIT_VECTORS = {
-    'PrimaryTint': lin('#94897B'),     # Damp river-bank earth/mud (visible & tactile even in boss basins!)
-    'SecondaryTint': lin('#74996A'),   # Damp riverbank moss
+    'PrimaryTint': lin('#94897B'),
+    'SecondaryTint': lin('#74996A'),
 }
 PIT_TEXTURES = {
-    'PrimaryAlbedo': 'T_KW3L_Soil_D',  'PrimaryNormal': 'T_KW3L_Soil_N',
-    'SecondaryAlbedo': 'T_KW3L_Moss_D', 'SecondaryNormal': 'T_KW3L_Moss_N',
+    'PrimaryAlbedo': 'T_KW3L_Soil_D',
+    'SecondaryAlbedo': 'T_KW3L_Moss_D',
+    'GroundNormal': 'T_KW3L_Soil_N',
 }
 mi('MI_KW3L_PitFloor', M_GROUND, PIT_SCALARS, PIT_VECTORS, PIT_TEXTURES)
 
-# Sleek dark obsidian perimeter wall frame
 mi('MI_KW3L_PerimeterFrame', M_STONE,
    {'Roughness': 0.56, 'RoughnessVariation': 0.04, 'AlbedoVariation': 0.035,
     'SlopeContrast': 0.28, 'Metallic': 0.20, 'Specular': 0.46},
@@ -755,42 +800,35 @@ mi('MI_KW3L_BrushDark', M_BRUSH,
    {'BaseColor': col('brushDark'), 'RimColor': col('brushRim')})
 
 # ==============================================================================
-# B. Pure Nature Tree Bark & Leaf Material Instances (6)
+# B. WebGPU 1-Sampler Pure Nature Tree Instances (6)
 # ==============================================================================
 mi('MI_KW3L_TreeTrunk_Pine', M_TRUNK,
-   {'UVScale': 1.0, 'NormalStrength': 0.74, 'Roughness': 0.88, 'Specular': 0.22},
-   {'BarkTint': lin('#C4B3A0')},
-   {'TrunkAlbedo': 'T_KW3L_PineTrunk_D', 'TrunkNormal': 'T_KW3L_PineTrunk_N'})
+   {'Roughness': 0.88, 'Specular': 0.20}, {'BarkTint': lin('#C4B3A0')},
+   {'TrunkAlbedo': 'T_KW3L_PineTrunk_D'})
 
 mi('MI_KW3L_TreeLeaves_Pine', M_LEAVES,
-   {'NormalStrength': 0.42, 'Roughness': 0.66, 'Specular': 0.22,
-    'WorldHueVar': 0.12, 'SubsurfaceLift': 0.13},
+   {'Roughness': 0.66, 'Specular': 0.20, 'WorldHueVar': 0.12, 'SubsurfaceLift': 0.13},
    {'ShadowTint': lin('#8EBC9A'), 'SunTint': lin('#ECFCDA')},
-   {'LeafAlbedo': 'T_KW3L_PineLeaves_D', 'LeafNormal': 'T_KW3L_PineLeaves_N'})
+   {'LeafAlbedo': 'T_KW3L_PineLeaves_D'})
 
 mi('MI_KW3L_TreeTrunk_Oak', M_TRUNK,
-   {'UVScale': 1.0, 'NormalStrength': 0.76, 'Roughness': 0.88, 'Specular': 0.22},
-   {'BarkTint': lin('#CBB6A0')},
-   {'TrunkAlbedo': 'T_KW3L_OakTrunk_D', 'TrunkNormal': 'T_KW3L_OakTrunk_N'})
+   {'Roughness': 0.88, 'Specular': 0.20}, {'BarkTint': lin('#CBB6A0')},
+   {'TrunkAlbedo': 'T_KW3L_OakTrunk_D'})
 
 mi('MI_KW3L_TreeLeaves_Oak', M_LEAVES,
-   {'NormalStrength': 0.45, 'Roughness': 0.64, 'Specular': 0.22,
-    'WorldHueVar': 0.12, 'SubsurfaceLift': 0.12},
+   {'Roughness': 0.64, 'Specular': 0.20, 'WorldHueVar': 0.12, 'SubsurfaceLift': 0.12},
    {'ShadowTint': lin('#92BE8E'), 'SunTint': lin('#F0FFD0')},
-   {'LeafAlbedo': 'T_KW3L_OakLeaves_D', 'LeafNormal': 'T_KW3L_OakLeaves_N'})
+   {'LeafAlbedo': 'T_KW3L_OakLeaves_D'})
 
 mi('MI_KW3L_TreeTrunk_Birch', M_TRUNK,
-   {'UVScale': 1.0, 'NormalStrength': 0.55, 'Roughness': 0.82, 'Specular': 0.26},
-   {'BarkTint': lin('#E2DED6')},
-   {'TrunkAlbedo': 'T_KW3L_BirchTrunk_D', 'TrunkNormal': 'T_KW3L_OakTrunk_N'})
+   {'Roughness': 0.82, 'Specular': 0.24}, {'BarkTint': lin('#E2DED6')},
+   {'TrunkAlbedo': 'T_KW3L_BirchTrunk_D'})
 
 mi('MI_KW3L_TreeLeaves_Birch', M_LEAVES,
-   {'NormalStrength': 0.42, 'Roughness': 0.62, 'Specular': 0.22,
-    'WorldHueVar': 0.14, 'SubsurfaceLift': 0.12},
+   {'Roughness': 0.62, 'Specular': 0.20, 'WorldHueVar': 0.14, 'SubsurfaceLift': 0.12},
    {'ShadowTint': lin('#9AC894'), 'SunTint': lin('#F4FFD8')},
-   {'LeafAlbedo': 'T_KW3L_BirchLeaves_D', 'LeafNormal': 'T_KW3L_BirchLeaves_N'})
+   {'LeafAlbedo': 'T_KW3L_BirchLeaves_D'})
 
-# Assign default Pure Nature trunk/leaf material instances directly onto the 4 imported tree StaticMeshes
 TREE_SLOT_MATS = {
     'SM_KW3L_Tree_PineA': {'Trunk': 'MI_KW3L_TreeTrunk_Pine', 'Leaves': 'MI_KW3L_TreeLeaves_Pine'},
     'SM_KW3L_Tree_PineB': {'Trunk': 'MI_KW3L_TreeTrunk_Pine', 'Leaves': 'MI_KW3L_TreeLeaves_Pine'},
@@ -811,127 +849,120 @@ for mesh_name, slot_map in TREE_SLOT_MATS.items():
         log('tree_mesh_mats', mesh_name, slot_map)
 
 # ==============================================================================
-# C. Backward-Compatible Material Instances (27, mapped cleanly to Pure Nature + Obsidian)
+# C. Backward-Compatible Material Instances + Dire Biome + Shallow Clear River
 # ==============================================================================
 mi('MI_KW3L_WetAlloy_Lane', M_GROUND, LANE_SCALARS, LANE_VECTORS, LANE_TEXTURES)
 mi('MI_KW3L_WetAlloy_Jungle', M_GROUND, JUNGLE_SCALARS, JUNGLE_VECTORS, JUNGLE_TEXTURES)
-mi('MI_KW3L_WetAlloy_JungleDire', M_GROUND, JUNGLE_SCALARS,
-   {'PrimaryTint': lin('#9C8672'), 'SecondaryTint': lin('#7CAE6C')}, JUNGLE_TEXTURES)
+# Dire (NE) moodier slate-moss forest floor (matching Dota 2 Dire biome contrast!)
+mi('MI_KW3L_WetAlloy_JungleDire', M_GROUND,
+   {**JUNGLE_SCALARS, 'BlendAmount': 0.48},
+   {'PrimaryTint': lin('#807B75'), 'SecondaryTint': lin('#688B6A')},
+   JUNGLE_TEXTURES)
 mi('MI_KW3L_WetAlloy_Cliff', M_GROUND, ROCKWALL_SCALARS, ROCKWALL_VECTORS, ROCKWALL_TEXTURES)
 
-# --- Radiant (SW / Red spawn) Base: Matte Cool Obsidian + Ice-Cyan (#38D4FF / #64E4FF)
+# --- Radiant (SW / Red spawn) Base
 mi('MI_KW3L_Radiant_Deck', M_STONE,
    {'Roughness': 0.62, 'RoughnessVariation': 0.04, 'AlbedoVariation': 0.040,
     'SlopeContrast': 0.18, 'Metallic': 0.16, 'Specular': 0.44},
    {'BaseColor': col('radiantDeck')})
-
 mi('MI_KW3L_Radiant_White', M_STONE,
    {'Roughness': 0.58, 'RoughnessVariation': 0.05, 'AlbedoVariation': 0.045,
     'SlopeContrast': 0.26, 'Metallic': 0.18, 'Specular': 0.46},
    {'BaseColor': col('radiantBody')})
-
 mi('MI_KW3L_Radiant_Gold', M_STONE,
    {'Roughness': 0.52, 'RoughnessVariation': 0.04, 'AlbedoVariation': 0.035,
     'SlopeContrast': 0.30, 'Metallic': 0.22, 'Specular': 0.50},
    {'BaseColor': col('radiantTrim')})
-
 mi('MI_KW3L_Radiant_Glow', M_GLOW,
    {'Intensity': 3.2, 'PulseAmp': 0.06, 'PulseSpeed': 0.85, 'FlowAmount': 0.0},
    {'Color': col('iceCyan')})
-
 mi('MI_KW3L_Radiant_TeamGlow', M_GLOW,
    {'Intensity': 3.6, 'PulseAmp': 0.07, 'PulseSpeed': 0.95, 'FlowAmount': 0.0},
    {'Color': col('iceCyanBright')})
-
 mi('MI_KW3L_Radiant_Conduit', M_GLOW,
    {'Intensity': 2.8, 'PulseAmp': 0.05, 'PulseSpeed': 0.80,
     'FlowAmount': 0.35, 'FlowSpeed': 0.35, 'FlowLength': 1400.0},
    {'Color': col('iceCyan')})
 
-# --- Dire (NE / Blue spawn) Base: Matte Dark Obsidian + Warm Amber-Orange (#FF7A38 / #FFB067)
+# --- Dire (NE / Blue spawn) Base
 mi('MI_KW3L_Dire_Deck', M_STONE,
    {'Roughness': 0.62, 'RoughnessVariation': 0.04, 'AlbedoVariation': 0.040,
     'SlopeContrast': 0.18, 'Metallic': 0.16, 'Specular': 0.44},
    {'BaseColor': col('direDeck')})
-
 mi('MI_KW3L_Dire_Obsidian', M_STONE,
    {'Roughness': 0.58, 'RoughnessVariation': 0.05, 'AlbedoVariation': 0.045,
     'SlopeContrast': 0.26, 'Metallic': 0.18, 'Specular': 0.46},
    {'BaseColor': col('direBody')})
-
 mi('MI_KW3L_Dire_Iron', M_STONE,
    {'Roughness': 0.52, 'RoughnessVariation': 0.04, 'AlbedoVariation': 0.035,
     'SlopeContrast': 0.30, 'Metallic': 0.22, 'Specular': 0.50},
    {'BaseColor': col('direTrim')})
-
 mi('MI_KW3L_Dire_Glow', M_GLOW,
    {'Intensity': 3.0, 'PulseAmp': 0.06, 'PulseSpeed': 0.85, 'FlowAmount': 0.0},
    {'Color': col('warmAmber')})
-
 mi('MI_KW3L_Dire_TeamGlow', M_GLOW,
    {'Intensity': 3.4, 'PulseAmp': 0.07, 'PulseSpeed': 0.95, 'FlowAmount': 0.0},
    {'Color': col('warmAmberBright')})
-
 mi('MI_KW3L_Dire_Conduit', M_GLOW,
    {'Intensity': 2.6, 'PulseAmp': 0.05, 'PulseSpeed': 0.80,
     'FlowAmount': 0.35, 'FlowSpeed': -0.35, 'FlowLength': 1400.0},
    {'Color': col('warmAmber')})
 
-# --- Pure Nature Rippled & Foamed River Water (100% Opaque, zero translucent overdraw)
+# --- Dota 2 Shallow Clear River Water (100% Opaque, visible riverbed + ripples + subtle edge foam)
 mi('MI_KW3L_PlasmaCoolant', M_RIVER,
-   {'FlowSpeed': 0.055, 'RippleScaleA': 640.0, 'RippleScaleB': 380.0,
-    'NormalStrength': 0.68, 'FoamScale': 540.0, 'BankWidth': 940.0,
-    'FoamStart': 360.0, 'FoamBand': 460.0, 'FoamStrength': 0.82, 'CausticStrength': 0.30,
+   {'FlowSpeed': 0.055, 'RippleScaleA': 580.0, 'RippleScaleB': 340.0,
+    'NormalStrength': 0.64, 'BedTileSize': 520.0,
+    'BedVisCenter': 0.26, 'BedVisBank': 0.56,
+    'FoamScale': 500.0, 'BankWidth': 760.0,
+    'FoamStart': 470.0, 'FoamBand': 320.0, 'FoamStrength': 0.48, 'CausticStrength': 0.22,
     'Roughness': 0.11, 'Metallic': 0.04, 'Specular': 0.78,
-    'EmissiveMin': 0.14, 'EmissiveMax': 0.30, 'EmissiveScale': 1.0},
+    'EmissiveMin': 0.10, 'EmissiveMax': 0.24, 'EmissiveScale': 1.0},
    {'DeepColor': col('riverDeep'), 'MidColor': col('riverMid'),
     'GlowColor': col('riverGlow'), 'BrightColor': col('riverBright'),
-    'FoamColor': col('riverFoam')},
+    'FoamColor': col('riverFoam'), 'BedColor': col('riverBed')},
    {'WaterNormalA': 'T_KW3L_Water_N', 'WaterNormalB': 'T_KW3L_Water_N',
-    'WaterFoam': 'T_KW3L_Water_Foam'})
+    'RiverBedAlbedo': 'T_KW3L_Soil_D', 'WaterFoam': 'T_KW3L_Water_Foam'})
 
 mi('MI_KW3L_EnergyBridge_Cyan', M_STONE,
    {'Roughness': 0.58, 'RoughnessVariation': 0.04, 'AlbedoVariation': 0.040,
     'SlopeContrast': 0.22, 'Metallic': 0.18, 'Specular': 0.46},
    {'BaseColor': col('radiantBody')})
-
 mi('MI_KW3L_EnergyDeck_River', M_GROUND, PIT_SCALARS, PIT_VECTORS, PIT_TEXTURES)
-
 mi('MI_KW3L_Foliage_Radiant', M_BRUSH,
    {'Roughness': 0.76, 'Metallic': 0.0, 'Specular': 0.24,
     'RimStrength': 0.44, 'FresnelExp': 2.2, 'RimEmissive': 0.06, 'Fade': 1.0},
    {'BaseColor': col('brushDark'), 'RimColor': col('brushRim')})
-
 mi('MI_KW3L_Foliage_Dire', M_BRUSH,
    {'Roughness': 0.76, 'Metallic': 0.0, 'Specular': 0.24,
     'RimStrength': 0.42, 'FresnelExp': 2.2, 'RimEmissive': 0.05, 'Fade': 1.0},
    {'BaseColor': lin('#224530'), 'RimColor': lin('#4E8B54')})
-
 mi('MI_KW3L_DarkAlloy', M_STONE,
    {'Roughness': 0.62, 'RoughnessVariation': 0.05, 'AlbedoVariation': 0.045,
     'SlopeContrast': 0.22, 'Metallic': 0.18, 'Specular': 0.44},
    {'BaseColor': col('darkAlloy')})
-
 mi('MI_KW3L_TreeBark', M_TRUNK,
-   {'UVScale': 1.0, 'NormalStrength': 0.72, 'Roughness': 0.88, 'Specular': 0.22},
-   {'BarkTint': lin('#C4B3A0')},
-   {'TrunkAlbedo': 'T_KW3L_PineTrunk_D', 'TrunkNormal': 'T_KW3L_PineTrunk_N'})
-
+   {'Roughness': 0.88, 'Specular': 0.20}, {'BarkTint': lin('#C4B3A0')},
+   {'TrunkAlbedo': 'T_KW3L_PineTrunk_D'})
 mi('MI_KW3L_SecretShop_Sign', M_GLOW,
    {'Intensity': 1.8, 'PulseAmp': 0.04, 'PulseSpeed': 0.65, 'FlowAmount': 0.0},
    {'Color': col('warmAmber')})
-
 mi('MI_KW3L_SecretShop_SignCyan', M_GLOW,
    {'Intensity': 1.8, 'PulseAmp': 0.04, 'PulseSpeed': 0.65, 'FlowAmount': 0.0},
    {'Color': col('iceCyan')})
-
 mi('MI_KW3L_Orbital_Metal', M_STONE,
    {'Roughness': 0.62, 'RoughnessVariation': 0.05, 'AlbedoVariation': 0.040,
     'SlopeContrast': 0.20, 'Metallic': 0.20, 'Specular': 0.44},
    {'BaseColor': lin('#384558')})
-
 mi('MI_KW3L_Orbital_Glow', M_GLOW,
    {'Intensity': 1.8, 'PulseAmp': 0.04, 'PulseSpeed': 0.50, 'FlowAmount': 0.0},
    {'Color': col('iceCyan')})
+
+# Purge the 7 obsolete normal maps now that zero materials reference them (saves ~5 MB in Wasm pak!)
+for obs in ('T_KW3L_Moss_N', 'T_KW3L_PathSoil_N', 'T_KW3L_PineTrunk_N', 'T_KW3L_PineLeaves_N',
+            'T_KW3L_OakTrunk_N', 'T_KW3L_OakLeaves_N', 'T_KW3L_BirchLeaves_N'):
+    op = TEX3L + '/' + obs
+    if eal.does_asset_exist(op):
+        eal.delete_asset(op)
+        log('purged_obsolete_tex', op)
 
 log('DONE m01_materials')

@@ -249,18 +249,25 @@ F = 'Arena3L/Terrain'
 sm('SM_KW3L_VoidBackdrop', V(0, 0, -320.0), scale=(3.8, 3.8, 1.0),
    label='Backdrop_BlueprintVoid', folder=F, shadow=False, collide=False)
 
-# SW (Red / Radiant) & NE (Blue / Dire) rounded-corner matte obsidian Z=0 half-slabs
+# SW (Red / Radiant — sunlit mossy Pure Nature) & NE (Blue / Dire — moodier slate-moss forest!) half-slabs
 sm('SM_KW3L_TerrainHalf', V(0, 0, 0), yaw=0.0, label='Terrain_HalfSlab_SW', folder=F, collide=True, shadow=False)
-sm('SM_KW3L_TerrainHalf', V(0, 0, 0), yaw=180.0, label='Terrain_HalfSlab_NE', folder=F, collide=True, shadow=False)
+sm('SM_KW3L_TerrainHalf', V(0, 0, 0), yaw=180.0, label='Terrain_HalfSlab_NE', folder=F, collide=True, shadow=False,
+   mats={'JungleFloor': 'MI_KW3L_WetAlloy_JungleDire'})
 
-# Luminous opaque teal-aqua diagonal river (Z=-180 walkable) + sculpted dark sub-trough & bank ledges
-sm('SM_KW3L_RiverWater', V(0, 0, 0), label='River_WaterSurface', folder=F, collide=True, shadow=False)
-sm('SM_KW3L_RiverBed', V(0, 0, 0), label='River_BedFrame', folder=F, collide=False, shadow=False)
+# Continuous unbroken shallow Dota 2 river (Z_WATER=-66 visual surface, Z_RIVER=-78 walkable riverbed -> 12 cm ankle-deep!)
+sm('SM_KW3L_RiverWater', V(0, 0, 0), label='River_WaterSurface', folder=F, collide=False, shadow=False)
+sm('SM_KW3L_RiverBed', V(0, 0, 0), label='River_BedFrame', folder=F, collide=True, shadow=False)
 
-# Solid opaque matte dark-slate Mid-Lane Bridge crossing smoothly OVER the teal river at Z=0
-# (Casts crisp shadow onto river water; soffit at Z=-86 blocks sub-bridge NavMesh so Mid.1 projects cleanly to Z=0!)
-sm('SM_KW3L_MidBridge', V(0, 0, 0), yaw=-45.0, label='Bridge_MidRiver', folder=F, collide=True, shadow=True,
-   mats={'TraceSW': 'MI_KW3L_TraceCyan', 'TraceNE': 'MI_KW3L_TraceAmber'})
+# Wide Dota 2-style stepped stone Mid-Lane stairs descending smoothly into the continuous shallow river!
+# (NO mid-lane bridge land — heroes & minions wade directly across the continuous shallow river!)
+rx_mid_sw, ry_mid_sw = uv_to_xy(0.0, 1120.0)
+rx_mid_ne, ry_mid_ne = uv_to_xy(0.0, -1120.0)
+sm('SM_KW3L_Ramp_RiverMid', V(rx_mid_sw, ry_mid_sw, Z_RIVER), yaw=-45.0,
+   label='Ramp_MidRiver_Red_SW', folder=F, collide=True, shadow=False,
+   mats={'LaneRoad': 'MI_KW3L_RampStone_Radiant', 'Trace': 'MI_KW3L_TraceCyan'})
+sm('SM_KW3L_Ramp_RiverMid', V(rx_mid_ne, ry_mid_ne, Z_RIVER), yaw=135.0,
+   label='Ramp_MidRiver_Blue_NE', folder=F, collide=True, shadow=False,
+   mats={'LaneRoad': 'MI_KW3L_RampStone_Dire', 'Trace': 'MI_KW3L_TraceAmber'})
 
 # Solid opaque 90-degree curved NW (Top-Left) & SE (Bottom-Right) corner highway decks (C1-tangent at R=1400)
 sm('SM_KW3L_CornerBridge', V(-4800.0, -4800.0, 0.0), yaw=0.0, label='Bridge_TopCorner_NW', folder=F,
@@ -270,12 +277,16 @@ sm('SM_KW3L_CornerBridge', V(4800.0, 4800.0, 0.0), yaw=180.0, label='Bridge_BotC
    collide=True, shadow=False,
    mats={'TraceSW': 'MI_KW3L_TraceAmber', 'TraceNE': 'MI_KW3L_TraceCyan'})
 
-# 8 Clean Walkable Matte Obsidian River Access Ramps (u = +-6600, +-2150; v = +-1100; Z=0 -> Z=-180)
+# 8 Gentle Walkable Shallow River Access Ramps (u = +-6600, +-2150; v = +-1100; Z=0 -> Z_RIVER=-78)
 for u_pos, tag_u in ((-6600.0, 'OuterNW'), (-2150.0, 'InnerNW'), (2150.0, 'InnerSE'), (6600.0, 'OuterSE')):
-    for side, sv, yaw in (('Red', 1100.0, -45.0), ('Blue', -1100.0, 135.0)):
+    for side, sv, yaw, rmat in (
+        ('Red', 1100.0, -45.0, 'MI_KW3L_RampStone_Radiant'),
+        ('Blue', -1100.0, 135.0, 'MI_KW3L_RampStone_Dire'),
+    ):
         rx, ry = uv_to_xy(u_pos, sv)
         sm('SM_KW3L_Ramp_RiverJungle', V(rx, ry, Z_RIVER), yaw=yaw,
-           label=f'Ramp_River_{tag_u}_{side}', folder=F, collide=True, shadow=False)
+           label=f'Ramp_River_{tag_u}_{side}', folder=F, collide=True, shadow=False,
+           mats={'LaneRoad': rmat})
 
 # ==============================================================================
 # 2. THREE MINIMALIST MATTE SLATE LANES (TOP, MID, BOT) — ISM ROAD DECKS + TRACES
@@ -291,20 +302,20 @@ def _road_tf(x1, y1, x2, y2):
     return TF((x1 + x2) * 0.5, (y1 + y2) * 0.5, 0.1, yaw=yaw, s=(ln / 100.0, 1.0, 1.0))
 
 
-# SW Ice-Cyan half of all 3 lanes (seamless C1 tangency into NW/SE CornerBridges and MidBridge!)
+# SW Ice-Cyan half of all 3 lanes (Mid stops cleanly at top of SW Dota 2 river stairs!)
 roads_sw_tfs = [
     _road_tf(-6200.0, 3040.0, -6200.0, -4820.0),   # Top West leg (SW Base -> NW CornerBridge)
     _road_tf(-3040.0, 6200.0, 4820.0, 6200.0),    # Bot South leg (SW Base -> SE CornerBridge)
-    _road_tf(-3760.0, 3760.0, -810.0, 810.0),     # Mid SW diagonal (SW Base -> MidBridge)
+    _road_tf(-3760.0, 3760.0, -792.0, 792.0),     # Mid SW diagonal (SW Base -> SW Mid River Stairs)
 ]
 spawn_ism('SM_KW3L_RoadSegment', roads_sw_tfs, 'ISM_LaneRoads_SW_Cyan', folder=F,
           mats={'Trace': 'MI_KW3L_TraceCyan'}, shadow=False, collide=False)
 
-# NE Warm Amber-Orange half of all 3 lanes
+# NE Warm Amber-Orange half of all 3 lanes (Mid starts cleanly at top of NE Dota 2 river stairs!)
 roads_ne_tfs = [
     _road_tf(-4820.0, -6200.0, 3040.0, -6200.0),  # Top North leg (NW CornerBridge -> NE Base)
     _road_tf(6200.0, 4820.0, 6200.0, -3040.0),    # Bot East leg (SE CornerBridge -> NE Base)
-    _road_tf(810.0, -810.0, 3760.0, -3760.0),     # Mid NE diagonal (MidBridge -> NE Base)
+    _road_tf(792.0, -792.0, 3760.0, -3760.0),     # Mid NE diagonal (NE Mid River Stairs -> NE Base)
 ]
 spawn_ism('SM_KW3L_RoadSegment', roads_ne_tfs, 'ISM_LaneRoads_NE_Amber', folder=F,
           mats={'Trace': 'MI_KW3L_TraceAmber'}, shadow=False, collide=False)
@@ -339,7 +350,7 @@ for i in range(seg_count):
     perim_tfs.append(TF(-7680.0, c_pos, 0.0, yaw=90.0, s=(seg_sx, 1.0, 1.0)))    # West edge  (NW curve -> SW bastion)
     perim_tfs.append(TF(c_neg, 7680.0, 0.0, yaw=180.0, s=(seg_sx, 1.0, 1.0)))    # South edge (SE curve -> SW bastion)
     perim_tfs.append(TF(7680.0, c_neg, 0.0, yaw=-90.0, s=(seg_sx, 1.0, 1.0)))    # East edge  (SE curve -> NE bastion)
-spawn_ism('SM_KW3L_PerimeterWall', perim_tfs, 'ISM_PerimeterWalls', folder=F_PERIM, collide=True, shadow=True)
+spawn_ism('SM_KW3L_PerimeterWall', perim_tfs, 'ISM_PerimeterWalls', folder=F_PERIM, collide=True, shadow=False)
 
 # Airtight hidden perimeter blockers (4 straight edges + 6 rounded corner chord blockers matching R_in=2780)
 blocker('box', V(0.0, -7680.0, -260.0), (15600.0, 240.0, 1000.0), label='Block_Perim_North')
@@ -451,9 +462,9 @@ for tag, (tx, ty, tz), tyaw in get_all_markers():
         tower_tfs_blue.append(TF(tx, ty, tz, yaw=tyaw))
 
 spawn_ism('SM_KW3L_TowerPedestal', tower_tfs_red, 'ISM_TowerPedestals_Red_Cyan', folder=F_TOW,
-          mats=RADIANT_MATS, shadow=True, collide=False)
+          mats=RADIANT_MATS, shadow=False, collide=False)
 spawn_ism('SM_KW3L_TowerPedestal', tower_tfs_blue, 'ISM_TowerPedestals_Blue_Amber', folder=F_TOW,
-          mats=DIRE_MATS, shadow=True, collide=False)
+          mats=DIRE_MATS, shadow=False, collide=False)
 
 # ==============================================================================
 # 6. SCULPTED MINIMALIST JUNGLE QUADRANTS: PLATEAUS, RAMPS, WALLS & CAMP RINGS
@@ -550,7 +561,7 @@ for (bx, by, bz), byaw, bsc in rock_blocks_red:
     rock_block_tfs.append(TF(bx, by, bz, yaw=byaw, s=bsc))
     rock_block_tfs.append(TF(-bx, -by, bz, yaw=byaw + 180.0, s=bsc))
 spawn_ism('SM_KW3L_RockBlock', rock_block_tfs, 'ISM_JungleRockBlocks',
-          folder=F_JNG, collide=True, shadow=True)
+          folder=F_JNG, collide=True, shadow=False, cull=18000.0)
 
 # ==============================================================================
 # 7. ICONIC LANDMARKS: TWIN BOSS PITS, 8 RECESSED CAMP ALCOVES, SECRET SHOPS, RUNES
@@ -760,8 +771,9 @@ for idx, (sp, tx, ty, tz, tsc) in enumerate(TREES_RED):
     tree_tfs_by_species[sp].append(TF(-tx, -ty, tz, yaw=yaw_b, s=(sc_b, sc_b, sc_b)))
 
 for sp, (mesh_name, ism_label, mat_map) in TREE_SPECIES_CFG.items():
+    # WebGPU optimization: shadow=False on alpha-masked tree ISMs -> ZERO masked shadow-pass rasterization!
     spawn_ism(mesh_name, tree_tfs_by_species[sp], ism_label, folder=F_TREES,
-              mats=mat_map, shadow=True, collide=False, nav=False)
+              mats=mat_map, shadow=False, collide=False, nav=False)
 
 # ==============================================================================
 # 9. WEBGPU NATURAL-DIORAMA LIGHTING & POST-PROCESS (2 LIGHTS TOTAL, ZERO VOLUMETRIC/LUMEN)
@@ -781,7 +793,7 @@ kc.set_editor_property('light_color', hexcolor('#FFF5E6'))
 kc.set_editor_property('cast_shadows', True)
 kc.set_editor_property('atmosphere_sun_light', False)
 setp(kc, 'light_source_angle', 2.4)
-setp(kc, 'dynamic_shadow_distance_movable_light', 36000.0)
+setp(kc, 'dynamic_shadow_distance_movable_light', 15000.0)
 setp(kc, 'dynamic_shadow_cascades', 2)
 setp(kc, 'cascade_distribution_exponent', 2.2)
 setp(kc, 'shadow_bias', 0.42)

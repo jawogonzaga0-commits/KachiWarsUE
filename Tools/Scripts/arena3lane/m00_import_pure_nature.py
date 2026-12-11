@@ -1,8 +1,10 @@
-"""3-Lane Arena Step 0: Import WebGPU-optimized Pure Nature textures (soil, moss, water, bark, leaves)
-and 4 single-LOD Pure Nature tree StaticMeshes into /Game/KachiWars/Arena3Lane/{Textures,Meshes}/.
+"""3-Lane Arena Step 0: Import WebGPU-optimized Pure Nature textures (13 lean 256-512px textures)
+and 4 ultra-lean single-LOD Pure Nature tree StaticMeshes into /Game/KachiWars/Arena3Lane/{Textures,Meshes}/.
 
-All imported StaticMeshes have Nanite disabled (100% WebGPU/Wasm safe) and clean Trunk/Leaves slots.
-All Unity OpenGL normal maps have flip_green_channel=True for UE DirectX tangent-space lighting.
+WebGPU Optimizations:
+  - Lean texture footprint (512px albedos, 256px normals/foam/bark -> ~1.5 MB PNG total, 7 unused normals purged)
+  - Single-LOD low-poly tree meshes (PineA 858, PineB 872, Oak LOD2 446, Birch LOD1 358 tris; nanite=False)
+  - Unity OpenGL normal maps flipped cleanly (flip_green_channel=True) for UE DirectX tangent-space lighting.
 
 Run: .\\Tools\\kw_run.ps1 py "C:/Users/My PC/Documents/Unreal Projects/KachiWarsUE/Tools/Scripts/arena3lane/m00_import_pure_nature.py"
 """
@@ -24,29 +26,33 @@ ensure_dir(MESH3L)
 
 # (filename, asset_name, kind: 'D' color | 'N' unity-normal | 'G' grayscale, clamp_uv)
 TEXTURES = [
-    # Soil, Moss, Path Earth & Rock Detail
+    # Soil, Moss, Path Earth & Rock Detail (shared normals cut terrain samplers 4 -> 3!)
     ('T_KW3L_Soil_D.png',        'T_KW3L_Soil_D',        'D', False),
     ('T_KW3L_Soil_N.png',        'T_KW3L_Soil_N',        'N', False),
     ('T_KW3L_Moss_D.png',        'T_KW3L_Moss_D',        'D', False),
-    ('T_KW3L_Moss_N.png',        'T_KW3L_Moss_N',        'N', False),
     ('T_KW3L_PathSoil_D.png',    'T_KW3L_PathSoil_D',    'D', False),
-    ('T_KW3L_PathSoil_N.png',    'T_KW3L_PathSoil_N',    'N', False),
     ('T_KW3L_RockDetail_N.png',  'T_KW3L_RockDetail_N',  'N', False),
-    # Water Normal & Foam/Caustic Mask
+    # Water Normal & Foam/Caustic Mask (256x256 WebGPU-lean)
     ('T_KW3L_Water_N.png',       'T_KW3L_Water_N',       'N', False),
     ('T_KW3L_Water_Foam.png',    'T_KW3L_Water_Foam',    'G', False),
-    # Pure Nature Tree Bark & Leaf Atlases
+    # Pure Nature Tree Bark & Leaf Atlases (1-sampler WebGPU foliage shaders, zero per-pixel tree normals!)
     ('T_KW3L_PineTrunk_D.png',   'T_KW3L_PineTrunk_D',   'D', False),
-    ('T_KW3L_PineTrunk_N.png',   'T_KW3L_PineTrunk_N',   'N', False),
     ('T_KW3L_PineLeaves_D.png',  'T_KW3L_PineLeaves_D',  'D', True),
-    ('T_KW3L_PineLeaves_N.png',  'T_KW3L_PineLeaves_N',  'N', True),
     ('T_KW3L_OakTrunk_D.png',    'T_KW3L_OakTrunk_D',    'D', False),
-    ('T_KW3L_OakTrunk_N.png',    'T_KW3L_OakTrunk_N',    'N', False),
     ('T_KW3L_OakLeaves_D.png',   'T_KW3L_OakLeaves_D',   'D', True),
-    ('T_KW3L_OakLeaves_N.png',   'T_KW3L_OakLeaves_N',   'N', True),
     ('T_KW3L_BirchTrunk_D.png',  'T_KW3L_BirchTrunk_D',  'D', False),
     ('T_KW3L_BirchLeaves_D.png', 'T_KW3L_BirchLeaves_D', 'D', True),
-    ('T_KW3L_BirchLeaves_N.png', 'T_KW3L_BirchLeaves_N', 'N', True),
+]
+
+# Remove obsolete normal maps no longer referenced by WebGPU-lean shaders
+OBSOLETE_TEXTURES = [
+    'T_KW3L_Moss_N',
+    'T_KW3L_PathSoil_N',
+    'T_KW3L_PineTrunk_N',
+    'T_KW3L_PineLeaves_N',
+    'T_KW3L_OakTrunk_N',
+    'T_KW3L_OakLeaves_N',
+    'T_KW3L_BirchLeaves_N',
 ]
 
 TREE_GLBS = [
@@ -80,7 +86,7 @@ def import_asset(src_file, dest_path, dest_name):
     return list(task.imported_object_paths or [])
 
 
-# 1. Import all 20 WebGPU-sized Pure Nature textures
+# 1. Import all 13 WebGPU-lean Pure Nature textures
 for fname, aname, kind, clamp_uv in TEXTURES:
     src = os.path.join(PN_TEX_DIR, fname)
     if not os.path.isfile(src):
@@ -98,7 +104,7 @@ for fname, aname, kind, clamp_uv in TEXTURES:
     elif kind == 'N':
         tex.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_NORMALMAP)
         tex.set_editor_property('srgb', False)
-        tex.set_editor_property('flip_green_channel', True)  # Unity OpenGL Y+ normal -> UE DirectX Y-
+        tex.set_editor_property('flip_green_channel', True)
         tex.set_editor_property('lod_group', unreal.TextureGroup.TEXTUREGROUP_WORLD_NORMAL_MAP)
     elif kind == 'G':
         tex.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_GRAYSCALE)
@@ -112,7 +118,6 @@ for fname, aname, kind, clamp_uv in TEXTURES:
     log('PN_TEX', aname, f'{tex.blueprint_get_size_x()}x{tex.blueprint_get_size_y()}', kind, 'clamp' if clamp_uv else 'wrap')
 
 # 2. Import 4 single-LOD Pure Nature tree GLBs into /Game/KachiWars/Arena3Lane/Meshes/
-# Import into a temp subfolder first so Interchange auto-generated placeholder materials stay isolated and get cleaned!
 TEMP_IMPORT = MESH3L + '/_PNImportTmp'
 ensure_dir(TEMP_IMPORT)
 sme = _sme()
@@ -122,7 +127,6 @@ for fname, aname in TREE_GLBS:
     if not os.path.isfile(src):
         raise RuntimeError(f'Missing Pure Nature tree GLB: {src}')
 
-    # Clear temp subfolder before each import
     for existing_asset in list(eal.list_assets(TEMP_IMPORT, recursive=True, include_folder=False) or []):
         eal.delete_asset(existing_asset.split('.')[0])
 
@@ -151,7 +155,6 @@ for fname, aname in TREE_GLBS:
         raise RuntimeError(f'Failed to move {sm_pkg} -> {target_path}')
 
     sm = unreal.load_asset(target_path)
-    # Disable Nanite unconditionally (WebGPU/Wasm safe!)
     ns = sm.get_editor_property('nanite_settings')
     ns.set_editor_property('enabled', False)
     sm.set_editor_property('nanite_settings', ns)
@@ -162,7 +165,6 @@ for fname, aname in TREE_GLBS:
         except Exception:
             pass
 
-    # Clear references to temp placeholder materials before deleting temp folder
     slots = list(sm.get_editor_property('static_materials') or [])
     slot_names = []
     for s in slots:
@@ -171,7 +173,6 @@ for fname, aname in TREE_GLBS:
     sm.set_editor_property('static_materials', slots)
     eal.save_asset(target_path, only_if_is_dirty=False)
 
-    # Delete leftover placeholder materials from temp folder
     for leftover in list(eal.list_assets(TEMP_IMPORT, recursive=True, include_folder=False) or []):
         eal.delete_asset(leftover.split('.')[0])
 
@@ -180,7 +181,6 @@ for fname, aname in TREE_GLBS:
         f'extent=({bounds.box_extent.x*2:.0f},{bounds.box_extent.y*2:.0f},{bounds.box_extent.z*2:.0f})cm',
         f'originZ={bounds.origin.z:.0f}')
 
-# Remove temp folder if empty
 try:
     eal.delete_directory(TEMP_IMPORT)
 except Exception:
