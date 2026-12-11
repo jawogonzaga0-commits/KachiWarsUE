@@ -758,6 +758,26 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 								continue;
 							}
 						}
+						else if (!bIsThreeLaneMap)
+						{
+							// Clip Classic Coliseum minimap fog cleanly to the expanded 138.6 m x 96.6 m octagon + NE/SW Boss Alcoves
+							const double MidX = 0.5 * (WX0 + WX1);
+							const double MidY = 0.5 * (WY0 + WY1);
+							const double Ax = FMath::Abs(MidX);
+							const double Ay = FMath::Abs(MidY);
+							const double DOct = FMath::Max3(Ax - 4830.0, Ay - 4830.0, (Ax + Ay - 6720.0) * 0.70710678);
+							const double DBase = FMath::Max(Ax - 6930.0, Ay - 1890.0);
+							const double UNe = ((MidX - 3360.0) - (MidY + 3360.0)) * 0.70710678;
+							const double VNe = FMath::Abs(((MidX - 3360.0) + (MidY + 3360.0)) * 0.70710678);
+							const double DAlcNE = FMath::Max(FMath::Max(-180.0 - UNe, UNe - 840.0), FMath::Max(VNe - 560.0, (UNe + VNe - 1080.0) * 0.70710678));
+							const double USw = (-(MidX + 3360.0) + (MidY - 3360.0)) * 0.70710678;
+							const double VSw = FMath::Abs((-(MidX + 3360.0) - (MidY - 3360.0)) * 0.70710678);
+							const double DAlcSW = FMath::Max(FMath::Max(-180.0 - USw, USw - 840.0), FMath::Max(VSw - 560.0, (USw + VSw - 1080.0) * 0.70710678));
+							if (FMath::Min(FMath::Min(DOct, DBase), FMath::Min(DAlcNE, DAlcSW)) > 90.0)
+							{
+								continue;
+							}
+						}
 						const FVector2f P0 = WorldToMinimap(FVector(WX0, WY0, 0.0));
 						const FVector2f P1 = WorldToMinimap(FVector(WX1, WY1, 0.0));
 						const float Rx0 = FMath::Clamp(FMath::Min(P0.X, P1.X), MinimapRect.Min.X, MinimapRect.Max.X);
@@ -766,12 +786,17 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 						const float Ry1 = FMath::Clamp(FMath::Max(P0.Y, P1.Y), MinimapRect.Min.Y, MinimapRect.Max.Y);
 						if (Rx1 > Rx0 + 0.1f && Ry1 > Ry0 + 0.1f)
 						{
+							const bool bClassicMap = !bTropicalNow && !bIsSkybridgeMap && !bIsThreeLaneMap;
 							const float FogAlpha = bTropicalNow
 								? ((Vis == AKWFogOfWarManager::VisUnexplored) ? 0.42f : 0.24f)
-								: ((Vis == AKWFogOfWarManager::VisUnexplored) ? 0.88f : 0.64f);
+								: (bClassicMap
+									? ((Vis == AKWFogOfWarManager::VisUnexplored) ? 0.68f : 0.42f)
+									: ((Vis == AKWFogOfWarManager::VisUnexplored) ? 0.88f : 0.64f));
 							const FLinearColor FogTint = bTropicalNow
 								? FLinearColor(0.02f, 0.08f, 0.16f, FogAlpha)
-								: FLinearColor(0.005f, 0.012f, 0.03f, FogAlpha);
+								: (bClassicMap
+									? FLinearColor(0.015f, 0.032f, 0.068f, FogAlpha)
+									: FLinearColor(0.005f, 0.012f, 0.03f, FogAlpha));
 							D.Rect(Rx0, Ry0, Rx1 - Rx0, Ry1 - Ry0, FogTint);
 						}
 					}

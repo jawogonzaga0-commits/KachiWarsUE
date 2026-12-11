@@ -3828,11 +3828,11 @@ void AKWGameMode::SetupMatch()
 			}
 			else
 			{
-				// Classic Coliseum: full Dota-style dark Fog of War with tactical bunker wall LOS occlusion
-				FogOfWarManager->HeroVisionRadiusCm = 1400.f;
-				FogOfWarManager->MinionVisionRadiusCm = 850.f;
-				FogOfWarManager->TowerVisionRadiusCm = 1400.f;
-				FogOfWarManager->CoreVisionRadiusCm = 1500.f;
+				// Expanded Classic Coliseum (138.6 m x 96.6 m): tactical Fog of War with scaled vision radii & wall LOS occlusion
+				FogOfWarManager->HeroVisionRadiusCm = 1750.f;
+				FogOfWarManager->MinionVisionRadiusCm = 1000.f;
+				FogOfWarManager->TowerVisionRadiusCm = 1750.f;
+				FogOfWarManager->CoreVisionRadiusCm = 2400.f;
 				FogOfWarManager->InitBounds(CameraBounds.Min - FVector2D(200.f, 200.f), CameraBounds.Max + FVector2D(200.f, 200.f));
 			}
 			// League-style brush: oval zones that match each placed grass/bush mesh, then circle fallbacks for bare markers

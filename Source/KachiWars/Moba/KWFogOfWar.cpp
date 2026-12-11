@@ -1166,7 +1166,7 @@ bool AKWFogOfWarManager::HasTrueSightAt(uint8 Team, const FVector& WorldLoc) con
 	return false;
 }
 
-void AKWFogOfWarManager::StampVisionSource(uint8 Team, const FVector& SourceLoc, float ViewerZ, float RadiusCm)
+void AKWFogOfWarManager::StampVisionSource(uint8 Team, const FVector& SourceLoc, float ViewerZ, float RadiusCm, float SelfFootprintCm)
 {
 	if (Team > KWTeam::Blue || RadiusCm <= 1.f)
 	{
@@ -1187,6 +1187,7 @@ void AKWFogOfWarManager::StampVisionSource(uint8 Team, const FVector& SourceLoc,
 	const int32 MaxGY = FMath::Clamp(SourceGY + RadCellsY, 0, GridSize - 1);
 
 	const double RadiusSq = (double)RadiusCm * (double)RadiusCm;
+	const double SelfFootprintSq = (SelfFootprintCm > 0.f) ? ((double)SelfFootprintCm * (double)SelfFootprintCm) : -1.0;
 	const float MaxAllowedZ = ViewerZ + HighGroundThresholdCm;
 	const int8 SourcePit = FindPitIndexAt(FVector2D(SourceLoc.X, SourceLoc.Y));
 	const FVector2D SourceXY(SourceLoc.X, SourceLoc.Y);
@@ -1208,7 +1209,8 @@ void AKWFogOfWarManager::StampVisionSource(uint8 Team, const FVector& SourceLoc,
 			}
 
 			const FVector2D CellXY = CellToWorldCenter(GX, GY);
-			if (FVector2D::DistSquared(SourceXY, CellXY) > RadiusSq)
+			const double CellDistSq = FVector2D::DistSquared(SourceXY, CellXY);
+			if (CellDistSq > RadiusSq)
 			{
 				continue;
 			}
@@ -1221,7 +1223,8 @@ void AKWFogOfWarManager::StampVisionSource(uint8 Team, const FVector& SourceLoc,
 			}
 
 			// High-Ground LOS Blocking: low-ground units cannot see cells higher than ViewerZ + 90 cm
-			if (HeightGrid[Idx] > MaxAllowedZ)
+			// (skip height check inside a structure's own blocker footprint so Cores & Turrets never blindfold themselves)
+			if (HeightGrid[Idx] > MaxAllowedZ && CellDistSq > SelfFootprintSq)
 			{
 				continue;
 			}
@@ -1242,8 +1245,11 @@ void AKWFogOfWarManager::StampVisionSource(uint8 Team, const FVector& SourceLoc,
 					const int32 RIdx = RY * GridSize + RX;
 					if (HeightGrid[RIdx] > MaxAllowedZ)
 					{
-						bOccluded = true;
-						break;
+						if (SelfFootprintSq <= 0.0 || FVector2D::DistSquared(SourceXY, CellToWorldCenter(RX, RY)) > SelfFootprintSq)
+						{
+							bOccluded = true;
+							break;
+						}
 					}
 					const int8 RPit = CellPitIndex[RIdx];
 					if (RPit != NoPitIndex && RPit != SourcePit)
@@ -1297,6 +1303,7 @@ void AKWFogOfWarManager::UpdateVisibility()
 			}
 
 			float VisionRadius = 0.f;
+			float SelfFootprint = 0.f;
 			switch (U->GetKind())
 			{
 			case EKWUnitKind::Hero:
@@ -1306,8 +1313,12 @@ void AKWFogOfWarManager::UpdateVisibility()
 				VisionRadius = MinionVisionRadiusCm;
 				break;
 			case EKWUnitKind::Structure:
-				VisionRadius = Cast<AKWCore>(U) ? CoreVisionRadiusCm : TowerVisionRadiusCm;
+			{
+				const bool bIsCore = Cast<AKWCore>(U) != nullptr;
+				VisionRadius = bIsCore ? CoreVisionRadiusCm : TowerVisionRadiusCm;
+				SelfFootprint = bIsCore ? 340.f : 230.f;
 				break;
+			}
 			default:
 				break;
 			}
@@ -1316,7 +1327,7 @@ void AKWFogOfWarManager::UpdateVisibility()
 			{
 				// Use GetFeetLocation().Z so ground elevation (-180 river / 0 lane / +120 base / +220 cliff) drives high-ground LOS accurately
 				const FVector FeetLoc = U->GetFeetLocation();
-				StampVisionSource(Team, FeetLoc, (float)FeetLoc.Z, VisionRadius);
+				StampVisionSource(Team, FeetLoc, (float)FeetLoc.Z, VisionRadius, SelfFootprint);
 			}
 		}
 	}
@@ -1778,36 +1789,41 @@ void AKWFogOfWarManager::UploadFogTexture()
 				float ArenaMask = 1.f;
 				if (bClassicOctagonMask)
 				{
-					// Classic Coliseum (L_Arena) exact 12-vertex stepped octagon + NE/SW Boss Alcoves:
-					// keeps full Dota-dark FoW inside the crimson perimeter walls while eliminating the pitch-black
-					// rectangular FoW slab bleeding outside the walls onto the clean studio backdrop floor.
+					// Expanded Classic Coliseum (L_Arena, 138.6 m x 96.6 m) exact 12-vertex stepped octagon + NE/SW octagonal Boss Alcoves:
+					// keeps clean tactical FoW strictly inside the crimson perimeter walls with zero bleed onto the studio backdrop.
 					const float Ax = FMath::Abs(WorldX);
 					const float Ay = FMath::Abs(WorldY);
-					const float DOct = FMath::Max3(Ax - 3570.f, Ay - 3570.f, (Ax + Ay - 5040.f) * 0.70710678f);
-					const float DBase = FMath::Max(Ax - 5250.f, Ay - 1470.f);
-					const float DAlcNE = FMath::Sqrt(FMath::Square(WorldX - 2520.f) + FMath::Square(WorldY + 2520.f)) - 860.f;
-					const float DAlcSW = FMath::Sqrt(FMath::Square(WorldX + 2520.f) + FMath::Square(WorldY - 2520.f)) - 860.f;
+					const float DOct = FMath::Max3(Ax - 4830.f, Ay - 4830.f, (Ax + Ay - 6720.f) * 0.70710678f);
+					const float DBase = FMath::Max(Ax - 6930.f, Ay - 1890.f);
+					const float UNe = ((WorldX - 3360.f) - (WorldY + 3360.f)) * 0.70710678f;
+					const float VNe = FMath::Abs(((WorldX - 3360.f) + (WorldY + 3360.f)) * 0.70710678f);
+					const float DAlcNE = FMath::Max(FMath::Max(-180.f - UNe, UNe - 840.f), FMath::Max(VNe - 560.f, (UNe + VNe - 1080.f) * 0.70710678f));
+					const float USw = (-(WorldX + 3360.f) + (WorldY - 3360.f)) * 0.70710678f;
+					const float VSw = FMath::Abs((-(WorldX + 3360.f) - (WorldY - 3360.f)) * 0.70710678f);
+					const float DAlcSW = FMath::Max(FMath::Max(-180.f - USw, USw - 840.f), FMath::Max(VSw - 560.f, (USw + VSw - 1080.f) * 0.70710678f));
 					const float DArena = FMath::Min(FMath::Min(DOct, DBase), FMath::Min(DAlcNE, DAlcSW));
-					ArenaMask = 1.f - FMath::SmoothStep(35.f, 145.f, DArena);
+					ArenaMask = 1.f - FMath::SmoothStep(-35.f, 35.f, DArena);
 				}
+				const float MaxUnexploredAlpha = bClassicOctagonMask ? 182.f : 248.f;
+				const float MaxShroudAlpha = bClassicOctagonMask ? 124.f : 204.f;
 				if (VisNorm <= ShroudNorm)
 				{
-					// Dota 2 / LoL heavy dark Fog of War: Unexplored (248 = 97% pitch-dark) -> Explored Shroud (204 = 80% deep shadow)
-					FogOpacity = FMath::Lerp(248.f, 204.f, VisNorm * InvShroudNorm) * ArenaMask;
+					// Tactical Fog of War: Unexplored -> Explored Shroud
+					FogOpacity = FMath::Lerp(MaxUnexploredAlpha, MaxShroudAlpha, VisNorm * InvShroudNorm) * ArenaMask;
 				}
 				else
 				{
-					// Explored Shroud (204) -> Currently Visible (0) with crisp vision-circle edge
+					// Explored Shroud -> Currently Visible (0) with crisp vision-circle edge
 					const float EdgeT = FMath::Pow(FMath::Clamp((VisNorm - ShroudNorm) * InvVisSpan, 0.f, 1.f), 0.85f);
-					FogOpacity = FMath::Lerp(204.f, 0.f, EdgeT) * ArenaMask;
+					FogOpacity = FMath::Lerp(MaxShroudAlpha, 0.f, EdgeT) * ArenaMask;
 				}
 			}
 
 			const int32 PIdx = (Y0 + GX) * 4;
-			// PF_B8G8R8A8: tropical coastal slate-navy on Unite vs deep Dota midnight ink-navy on classic maps
-			Pixels[PIdx + 0] = bTropicalSoftFog ? 48 : 12; // B
-			Pixels[PIdx + 1] = bTropicalSoftFog ? 24 : 5;  // G
-			Pixels[PIdx + 2] = bTropicalSoftFog ? 8  : 2;  // R
+			// PF_B8G8R8A8: tropical coastal slate-navy on Unite, deep tactical navy on Classic Coliseum, midnight ink on 3-Lane/Skybridge
+			Pixels[PIdx + 0] = bTropicalSoftFog ? 48 : (bClassicOctagonMask ? 32 : 12); // B
+			Pixels[PIdx + 1] = bTropicalSoftFog ? 24 : (bClassicOctagonMask ? 16 : 5);  // G
+			Pixels[PIdx + 2] = bTropicalSoftFog ? 8  : (bClassicOctagonMask ? 8  : 2);  // R
 			Pixels[PIdx + 3] = (uint8)FMath::Clamp(FMath::RoundToInt(FogOpacity), 0, 255); // A
 		}
 	}

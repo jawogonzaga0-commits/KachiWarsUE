@@ -260,7 +260,7 @@ protected:
 	void SetupFogTextureAndOverlay();
 	void UpdateOverlayTransform();
 	void UpdateVisibility();
-	void StampVisionSource(uint8 Team, const FVector& SourceLoc, float ViewerZ, float RadiusCm);
+	void StampVisionSource(uint8 Team, const FVector& SourceLoc, float ViewerZ, float RadiusCm, float SelfFootprintCm = 0.f);
 	void UpdateLocalActorVisibility(uint8 LocalTeam, bool bRevealAll);
 	/** Client: make the brush your own hero stands in see-through (League-style), restore it when you leave. */
 	void UpdateLocalGrassFade();
