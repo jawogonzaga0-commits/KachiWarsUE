@@ -92,6 +92,26 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Balance") float GetSkillDamageScale() const { return RepSkillDamageScale; }
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Balance") float GetMaxHpCap() const;
 	static constexpr float SynergyRadiusCm = 1600.f;
+
+	// ---------------- Kachi Seraphina revamped passives & Divine Team Defense ----------------
+	/** True when this hero's team has both an AGI hero and a POW (STR) hero on its side. */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Seraphina") bool HasTeamAgiAndPowAllies() const;
+	/** Grant massive flat Defense (+9999 Armor & equivalent Magic mitigation) for Duration seconds (Seraphina Ult). */
+	void GrantDivineDefense(float BonusDefense, float Duration);
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Seraphina") bool HasDivineDefense() const { return DivineDefenseRemaining > 0.f && DivineDefenseBonus > 0.f; }
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Seraphina") float GetDivineDefenseBonus() const { return DivineDefenseRemaining > 0.f ? DivineDefenseBonus : 0.f; }
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Seraphina") float GetDivineDefenseRemaining() const { return DivineDefenseRemaining; }
+	/** Stacking +3% Defense per enemy hit received on Seraphina (up to 20 stacks = +60% Defense). */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Seraphina") int32 GetSeraphinaDefStacks() const { return SeraphinaDefStackTimer > 0.f ? SeraphinaDefStacks : 0; }
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Seraphina") float GetSeraphinaDefStackTimer() const { return SeraphinaDefStackTimer; }
+	/** Extra regenerative power (+20% when hit multiple times, +20% during 3s 1-HP fatal survival surge). */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Seraphina") float GetSeraphinaRegenPowerBonus() const;
+	/** Passive: 1-hit or fatal attack always leaves Seraphina at 1 HP and triggers +20% regenerative surge for 3s. */
+	bool IsSeraphinaFatalGraceActive() const { return SeraphinaFatalGraceRemaining > 0.f; }
+	bool CanTriggerSeraphinaFatalSurvive() const;
+	void TriggerSeraphinaFatalSurvive();
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Seraphina") float GetSeraphinaFatalRegenRemaining() const { return SeraphinaFatalRegenRemaining; }
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Seraphina") float GetSeraphinaFatalCooldownRemaining() const { return SeraphinaFatalCooldownRemaining; }
 	AKWHeroAIController* GetHeroController() const;
 	/** Power-rune buffs (spec §6): Haste (+240 MS, +45 %, 20 s) and Double Damage (+80 % base ATK, 25 s). Seconds left (0 = none). */
 	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetHasteRemaining() const { return HasteRemaining; }
@@ -286,6 +306,13 @@ protected:
 	float HideCorpseTimer = 0.f;
 	UPROPERTY(Replicated) float HasteRemaining = 0.f;
 	UPROPERTY(Replicated) float DoubleDamageRemaining = 0.f;
+	UPROPERTY(Replicated) float DivineDefenseBonus = 0.f;
+	UPROPERTY(Replicated) float DivineDefenseRemaining = 0.f;
+	UPROPERTY(Replicated) int32 SeraphinaDefStacks = 0;
+	UPROPERTY(Replicated) float SeraphinaDefStackTimer = 0.f;
+	UPROPERTY(Replicated) float SeraphinaFatalRegenRemaining = 0.f;
+	UPROPERTY(Replicated) float SeraphinaFatalCooldownRemaining = 0.f;
+	float SeraphinaFatalGraceRemaining = 0.f;
 	float HotRemaining = 0.f;
 	float HotRate = 0.f;
 

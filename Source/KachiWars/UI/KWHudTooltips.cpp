@@ -565,6 +565,29 @@ void AKWHUD::PaintHeroStatusTooltip(FKWDraw& D, const AKWHeroCharacter* Hero, co
 	{
 		StatusPills.Add({ FString::Printf(TEXT("STUNNED (%.1fs)"), Hero->GetStunRemaining()), Hex(TEXT("EF4444")), White, true });
 	}
+	if (Hero->HasDivineDefense())
+	{
+		StatusPills.Add({ FString::Printf(TEXT("DIVINE DEF +%d (%.1fs)"), FMath::RoundToInt(Hero->GetDivineDefenseBonus()), Hero->GetDivineDefenseRemaining()), Gold, Ink, true });
+	}
+	if (Hero->GetDefenseBreakStacks() > 0)
+	{
+		StatusPills.Add({ FString::Printf(TEXT("DEF BREAK -%d%% (%.1fs)"), FMath::RoundToInt(Hero->GetDefenseBreakPct() * 100.f), Hero->GetDefenseBreakRemaining()), Orange, Ink, true });
+	}
+	if (Def.Id == TEXT("seraphina"))
+	{
+		if (Hero->GetSeraphinaDefStacks() > 0)
+		{
+			StatusPills.Add({ FString::Printf(TEXT("PRISM DEF +%d%% (%d HITS)"), Hero->GetSeraphinaDefStacks() * 3, Hero->GetSeraphinaDefStacks()), Gold, Ink, true });
+		}
+		if (Hero->GetSeraphinaFatalRegenRemaining() > 0.f)
+		{
+			StatusPills.Add({ FString::Printf(TEXT("1-HP REGEN SURGE +20%% (%.1fs)"), Hero->GetSeraphinaFatalRegenRemaining()), Emerald, Ink, true });
+		}
+		else if (Hero->CanTriggerSeraphinaFatalSurvive())
+		{
+			StatusPills.Add({ TEXT("PASSIVE: 1-HP GRACE READY"), Gold, Ink, false });
+		}
+	}
 	if (Hero->IsAwakened())
 	{
 		StatusPills.Add({ FString::Printf(TEXT("AWAKENED (%.1fs)"), Hero->GetAwakeningRemaining()), Cyan, Ink, true });
@@ -1353,7 +1376,19 @@ void AKWHUD::PaintSkillTooltip(FKWDraw& D, FName ClassId, const FKWSkillDef& Sk,
 	}
 	if (Sk.HealAmount > 0.f)
 	{
-		EffectPills.Add({ FString::Printf(TEXT("HEAL %d"), ScaleSelfEffect(Sk.HealAmount)), HpGreen, Ink, true });
+		EffectPills.Add({ FString::Printf(TEXT("%s %d"), Sk.bGlobalHeal ? TEXT("GLOBAL HEAL") : TEXT("HEAL"), ScaleSelfEffect(Sk.HealAmount)), HpGreen, Ink, true });
+	}
+	if (Sk.TeamDefenseBonus > 0.f && Sk.TeamDefenseDuration > 0.f)
+	{
+		EffectPills.Add({ FString::Printf(TEXT("TEAM DEF +%d (%.0fs)"), FMath::RoundToInt(Sk.TeamDefenseBonus), Sk.TeamDefenseDuration), Gold, Ink, true });
+	}
+	if (Sk.DefenseBreakPctPerHit > 0.f)
+	{
+		EffectPills.Add({ FString::Printf(TEXT("DEF BREAK -%d%%/HIT"), FMath::RoundToInt(Sk.DefenseBreakPctPerHit * 100.f)), Orange, Ink, true });
+	}
+	if (Sk.bSynergyFullReset)
+	{
+		EffectPills.Add({ TEXT("AGI+POW: 100% CD RESET (2-5 HITS)"), Cyan, Ink, true });
 	}
 	if (Sk.bGrantsOverdrive)
 	{

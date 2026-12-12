@@ -54,6 +54,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|Unit") bool IsTargetable() const;
 	UFUNCTION(BlueprintCallable, Category = "KW|Unit") bool IsStunned() const { return HasAuthority() ? (StunRemaining > 0.f) : (bRepStunned || StunRemaining > 0.f); }
 	UFUNCTION(BlueprintCallable, Category = "KW|Unit") float GetStunRemaining() const { return StunRemaining; }
+	/** Stacking Defense Break debuff (-4% Defense per stack, e.g. from Kachi Seraphina's Radiant Dash & hits). */
+	void ApplyDefenseBreak(int32 AddStacks = 1, float Duration = 6.f);
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unit") int32 GetDefenseBreakStacks() const { return DefenseBreakRemaining > 0.f ? DefenseBreakStacks : 0; }
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unit") float GetDefenseBreakPct() const { return DefenseBreakRemaining > 0.f ? FMath::Min(0.60f, DefenseBreakStacks * 0.04f) : 0.f; }
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unit") float GetDefenseBreakRemaining() const { return DefenseBreakRemaining; }
 	/** Mark unit as actively fighting in battle (reveals through Fog edge & Stealth Grass for DurationSec). */
 	void NotifyBattleReveal(float DurationSec = 2.4f);
 	UFUNCTION(BlueprintCallable, Category = "KW|Unit") bool IsBattleRevealed() const { return BattleRevealRemaining > 0.f; }
@@ -170,6 +175,8 @@ protected:
 	UPROPERTY(ReplicatedUsing = OnRep_Vitals) float RepShield = 0.f;
 	UPROPERTY(ReplicatedUsing = OnRep_Stunned) bool bRepStunned = false;
 	UPROPERTY(ReplicatedUsing = OnRep_StunRemaining) float StunRemaining = 0.f;
+	UPROPERTY(Replicated) int32 DefenseBreakStacks = 0;
+	UPROPERTY(Replicated) float DefenseBreakRemaining = 0.f;
 	UPROPERTY(Replicated) float BattleRevealRemaining = 0.f;
 	bool bStealthGrassRing = false;
 

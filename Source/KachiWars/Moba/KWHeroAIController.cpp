@@ -1219,11 +1219,15 @@ bool AKWHeroAIController::TrySupportSkills(AKWHeroCharacter* PriorityAlly)
 		{
 			continue;
 		}
+		if (Def.Shape == EKWSkillShape::DashCorridor)
+		{
+			continue; // Opener dash skills (e.g. Seraphina E Radiant Dash) are cast offensively at enemies, not toward allies.
+		}
 		if (Def.Range > 0.f && !bSupport)
 		{
 			continue; // damage + heal ground skills are cast at enemies by TryUseSkills
 		}
-		const float HealR = Def.Range > 0.f ? KW_M(Def.Range + 0.5f) : FMath::Max(KW_M(Def.Radius), KW_M(6.5f));
+		const float HealR = Def.bGlobalHeal ? BIG_NUMBER : (Def.Range > 0.f ? KW_M(Def.Range + 0.5f) : FMath::Max(KW_M(Def.Radius), KW_M(6.5f)));
 		AKWHeroCharacter* BestAlly = nullptr;
 		float BestNeed = 0.f;
 		auto ConsiderAlly = [&](AKWHeroCharacter* Cand)
@@ -1261,8 +1265,22 @@ bool AKWHeroAIController::TrySupportSkills(AKWHeroCharacter* PriorityAlly)
 		}
 		if (BestAlly)
 		{
-			const FVector At = Def.Range > 0.f ? BestAlly->GetActorLocation() : Hero->GetActorLocation();
-			if (Hero->CastSlot(Slot, At, Def.Range > 0.f ? BestAlly : nullptr))
+			FVector At = Def.Range > 0.f ? BestAlly->GetActorLocation() : Hero->GetActorLocation();
+			AKWUnitBase* CastUnit = (Def.Range > 0.f && !Def.bGlobalHeal) ? BestAlly : nullptr;
+			if (Def.bGlobalHeal && Def.Range > 0.f)
+			{
+				// Global heal + nearby enemy damage: aim at a nearby enemy in range if one exists so both damage and global heal land!
+				if (AKWHeroCharacter* NearEnemy = PickHeroTarget(KW_M(Def.Range)))
+				{
+					At = NearEnemy->GetActorLocation();
+					CastUnit = NearEnemy;
+				}
+				else
+				{
+					At = Hero->GetActorLocation() + Hero->GetActorForwardVector() * KW_M(2.f);
+				}
+			}
+			if (Hero->CastSlot(Slot, At, CastUnit))
 			{
 				return true;
 			}

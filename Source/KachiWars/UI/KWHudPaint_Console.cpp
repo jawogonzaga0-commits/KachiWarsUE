@@ -621,37 +621,80 @@ void AKWHUD::PaintConsole(FKWDraw& D)
 		D.Text(TEXT("RECALLING TO BASE"), D.Size.X * 0.5f, RY + 2.f, Font(TEXT("Black"), 8.f), Cyan, EAlign::Center);
 		D.L = BaseL;
 	}
-	// ---------- Live Mixed-Type Pairing Synergy & Off-Spec Penalty pills above the console ----------
+	// ---------- Live Mixed-Type Pairing Synergy, Off-Spec & Seraphina Status pills above the console ----------
+	int32 ConsolePillRows = 0;
 	if (!H->IsDead())
 	{
 		float PillX = HdrX;
-		const float PillY = HdrY - 24.f;
+		float PillY = HdrY - 24.f;
+		const float PillMaxX = HdrX + HdrW;
 		const FSlateFontInfo PF = Font(TEXT("Black"), 7.4f);
+		auto DrawConsolePill = [&](const FString& Txt, const FLinearColor& BgC, const FLinearColor& BorderC, const FLinearColor& TextC)
+		{
+			const FVector2f Sz = D.Measure(Txt, PF);
+			const float PW = Sz.X + 16.f;
+			if (ConsolePillRows == 0)
+			{
+				ConsolePillRows = 1;
+			}
+			else if (PillX > HdrX + 1.f && PillX + PW > PillMaxX)
+			{
+				PillX = HdrX;
+				PillY -= 21.f;
+				++ConsolePillRows;
+			}
+			D.L = BaseL;
+			D.Chamfer(PillX, PillY, PW, 18.f, 5.f, 5.f, 0.f, 0.f, BgC);
+			D.ChamferStroke(PillX, PillY, PW, 18.f, 5.f, 5.f, 0.f, 0.f, BorderC, 1.15f);
+			D.L = BaseL + 2;
+			D.TextV(Txt, PillX + 8.f, PillY + 9.5f, PF, TextC);
+			PillX += PW + 6.f;
+		};
 		if (H->HasPairingSynergy())
 		{
-			const FString SynTxt = FString::Printf(TEXT("\u2605 %s  \u00B7  %s"), *H->GetPairingSynergyLabel(), *H->GetPairingSynergyDetail());
-			const FVector2f Sz = D.Measure(SynTxt, PF);
-			const float PW = Sz.X + 18.f;
-			D.L = BaseL;
-			D.Chamfer(PillX, PillY, PW, 18.f, 5.f, 5.f, 0.f, 0.f, Hex(TEXT("072E29"), 0.94f));
-			D.ChamferStroke(PillX, PillY, PW, 18.f, 5.f, 5.f, 0.f, 0.f, Hex(TEXT("34D399"), 0.90f), 1.1f);
-			D.L = BaseL + 2;
-			D.TextV(SynTxt, PillX + 9.f, PillY + 9.5f, PF, Hex(TEXT("A7F3D0")));
-			PillX += PW + 6.f;
+			DrawConsolePill(FString::Printf(TEXT("\u2605 %s  \u00B7  %s"), *H->GetPairingSynergyLabel(), *H->GetPairingSynergyDetail()),
+				Hex(TEXT("072E29"), 0.94f), Hex(TEXT("34D399"), 0.90f), Hex(TEXT("A7F3D0")));
 		}
 		const int32 OffCnt = H->GetOffSpecItemCount();
 		if (OffCnt > 0)
 		{
 			const int32 PenPct = FMath::RoundToInt(H->GetOffSpecDamagePenaltyPct() * 100.f);
-			const FString WarnTxt = FString::Printf(TEXT("\u26A0 OFF-SPEC (%d) -%d%% DMG"), OffCnt, PenPct);
-			const FVector2f Sz = D.Measure(WarnTxt, PF);
-			const float PW = Sz.X + 16.f;
-			D.L = BaseL;
-			D.Chamfer(PillX, PillY, PW, 18.f, 5.f, 5.f, 0.f, 0.f, Hex(TEXT("3B1016"), 0.94f));
-			D.ChamferStroke(PillX, PillY, PW, 18.f, 5.f, 5.f, 0.f, 0.f, Hex(TEXT("FF5A5F"), 0.92f), 1.1f);
-			D.L = BaseL + 2;
-			D.TextV(WarnTxt, PillX + 8.f, PillY + 9.5f, PF, Hex(TEXT("FCA5A5")));
-			PillX += PW + 6.f;
+			DrawConsolePill(FString::Printf(TEXT("\u26A0 OFF-SPEC (%d) -%d%% DMG"), OffCnt, PenPct),
+				Hex(TEXT("3B1016"), 0.94f), Hex(TEXT("FF5A5F"), 0.92f), Hex(TEXT("FCA5A5")));
+		}
+		if (H->HasDivineDefense())
+		{
+			DrawConsolePill(FString::Printf(TEXT("\u26E8 TEAM DEF +%d (%.1fs)"), FMath::RoundToInt(H->GetDivineDefenseBonus()), H->GetDivineDefenseRemaining()),
+				Hex(TEXT("422C04"), 0.96f), Hex(TEXT("FFE27A"), 0.98f), Hex(TEXT("FEF08A")));
+		}
+		if (Def.Id == TEXT("seraphina"))
+		{
+			if (H->GetSeraphinaFatalRegenRemaining() > 0.f)
+			{
+				DrawConsolePill(FString::Printf(TEXT("1-HP REGEN +20%% (%.1fs)"), H->GetSeraphinaFatalRegenRemaining()),
+					Hex(TEXT("064E3B"), 0.96f), Hex(TEXT("34D399"), 0.96f), Hex(TEXT("A7F3D0")));
+			}
+			else if (H->CanTriggerSeraphinaFatalSurvive())
+			{
+				DrawConsolePill(TEXT("1-HP GRACE READY"), Hex(TEXT("3A2906"), 0.94f), Hex(TEXT("FBBF24"), 0.92f), Hex(TEXT("FDE68A")));
+			}
+			const int32 DefSt = H->GetSeraphinaDefStacks();
+			if (DefSt > 0)
+			{
+				const FString StTxt = DefSt >= 2
+					? FString::Printf(TEXT("DEF +%d%% \u00B7 REGEN +20%%"), DefSt * 3)
+					: FString::Printf(TEXT("DEF +%d%%"), DefSt * 3);
+				DrawConsolePill(StTxt, Hex(TEXT("1E293B"), 0.94f), Hex(TEXT("FBBF24"), 0.90f), Hex(TEXT("FDE68A")));
+			}
+			if (H->HasTeamAgiAndPowAllies())
+			{
+				DrawConsolePill(TEXT("AGI+POW: 100% CD RESET"), Hex(TEXT("0B2C44"), 0.94f), Hex(TEXT("38BDF8"), 0.92f), Hex(TEXT("BAE6FD")));
+			}
+		}
+		if (H->GetDefenseBreakStacks() > 0)
+		{
+			DrawConsolePill(FString::Printf(TEXT("DEF BREAK -%d%%"), FMath::RoundToInt(H->GetDefenseBreakPct() * 100.f)),
+				Hex(TEXT("3B1707"), 0.95f), Hex(TEXT("F59E0B"), 0.95f), Hex(TEXT("FDE68A")));
 		}
 		D.L = BaseL;
 	}
@@ -660,7 +703,7 @@ void AKWHUD::PaintConsole(FKWDraw& D)
 		const FString S = SkillPoints > 1 ? FString::Printf(TEXT("+%d SKILL POINTS  \u00B7  CLICK [+] OR CTRL + Q W E D R F"), SkillPoints) : TEXT("SKILL POINT AVAILABLE  \u00B7  CLICK [+] OR CTRL + Q W E D R F");
 		const FSlateFontInfo RF = Font(TEXT("Black"), 8.f);
 		const FVector2f Sz = D.Measure(S, RF);
-		const float RX = RowX, RY = (H->HasPairingSynergy() || H->GetOffSpecItemCount() > 0) ? (HdrY - 45.f) : (HdrY - 24.f);
+		const float RX = RowX, RY = HdrY - 24.f - ConsolePillRows * 21.f;
 		D.Chamfer(RX + 230.f, RY, Sz.X + 24.f, 18.f, 6.f, 6.f, 0.f, 0.f, WithA(Gold, 0.92f));
 		D.L = BaseL + 2;
 		D.TextV(S, RX + 242.f, RY + 9.5f, RF, Ink);
@@ -1214,10 +1257,12 @@ void AKWHUD::PaintHeroCard(FKWDraw& D)
 			D.TextV(Label, Bx + 4.f, Y + 26.5f, BF, Ink);
 			Bx += Sz.X + 11.f;
 		};
+		if (H->HasDivineDefense()) Buff(TEXT("DEF+9999"), Gold);
 		if (H->IsAwakened()) Buff(TEXT("AWAKENED"), Cyan);
 		if (AKWBossDropItem::HasAegisRevive(H)) Buff(TEXT("AEGIS"), Gold);
 		if (H->GetOverdriveRemaining() > 0.f) Buff(TEXT("OVERDRIVE"), Gold);
 		if (H->IsLimitBreakActive()) Buff(TEXT("LIMIT"), Hex(TEXT("FF5A5F")));
+		if (H->GetDefenseBreakStacks() > 0) Buff(TEXT("DEF-BRK"), Orange);
 		if (H->IsStunned()) Buff(TEXT("STUN"), Hex(TEXT("FF3B4E")));
 		if (H->IsInFountain()) Buff(TEXT("FOUNTAIN"), Emerald);
 		D.L = BaseL;

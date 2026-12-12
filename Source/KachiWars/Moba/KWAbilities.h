@@ -95,6 +95,9 @@ protected:
 	void ExecuteCorridor(AKWHeroCharacter* Hero);
 	void ExecuteSkyImpact();
 	void ApplySelfEffects(AKWHeroCharacter* Hero, int32 Rank);
+	void TrySeraphinaSynergyReset(AKWHeroCharacter* Hero, int32 EnemiesHit);
+	void SpawnSeraphinaCastVfx(AKWHeroCharacter* Hero, float HitDelaySec);
+	void SpawnSeraphinaImpactVfx(AKWHeroCharacter* Hero, const FVector& Ground, float RadiusCm);
 	float ComputeDamage(const AKWHeroCharacter* Hero, int32 Rank) const;
 	void DamageUnit(AKWHeroCharacter* Hero, AKWUnitBase* Target, float Damage, const FVector& Center);
 

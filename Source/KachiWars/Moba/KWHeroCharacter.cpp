@@ -200,6 +200,12 @@ void AKWHeroCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 	DOREPLIFETIME(AKWHeroCharacter, bInFountain);
 	DOREPLIFETIME(AKWHeroCharacter, HasteRemaining);
 	DOREPLIFETIME(AKWHeroCharacter, DoubleDamageRemaining);
+	DOREPLIFETIME(AKWHeroCharacter, DivineDefenseBonus);
+	DOREPLIFETIME(AKWHeroCharacter, DivineDefenseRemaining);
+	DOREPLIFETIME(AKWHeroCharacter, SeraphinaDefStacks);
+	DOREPLIFETIME(AKWHeroCharacter, SeraphinaDefStackTimer);
+	DOREPLIFETIME(AKWHeroCharacter, SeraphinaFatalRegenRemaining);
+	DOREPLIFETIME(AKWHeroCharacter, SeraphinaFatalCooldownRemaining);
 	DOREPLIFETIME(AKWHeroCharacter, Kills);
 	DOREPLIFETIME(AKWHeroCharacter, Deaths);
 	DOREPLIFETIME(AKWHeroCharacter, Assists);
@@ -1012,6 +1018,107 @@ float AKWHeroCharacter::GetMaxHpCap() const
 	return UKWItemData::GetArchetypeMaxHpCap(ClassDef.Classification, Level);
 }
 
+bool AKWHeroCharacter::HasTeamAgiAndPowAllies() const
+{
+	const UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
+	if (!Events)
+	{
+		return false;
+	}
+	bool bHasAgi = (ClassDef.Classification == EKWHeroAttr::Agility);
+	bool bHasPow = (ClassDef.Classification == EKWHeroAttr::Strength);
+	for (const AKWHeroCharacter* Ally : Events->GetHeroes())
+	{
+		if (!Ally || Ally == this || Ally->GetTeam() != TeamId)
+		{
+			continue;
+		}
+		const EKWHeroAttr AllyAttr = Ally->GetClassDef().Classification;
+		if (AllyAttr == EKWHeroAttr::Agility)
+		{
+			bHasAgi = true;
+		}
+		else if (AllyAttr == EKWHeroAttr::Strength)
+		{
+			bHasPow = true;
+		}
+		if (bHasAgi && bHasPow)
+		{
+			return true;
+		}
+	}
+	return bHasAgi && bHasPow;
+}
+
+void AKWHeroCharacter::GrantDivineDefense(float BonusDefense, float Duration)
+{
+	if (bDead || BonusDefense <= 0.f || Duration <= 0.f)
+	{
+		return;
+	}
+	DivineDefenseBonus = FMath::Max(DivineDefenseBonus, BonusDefense);
+	DivineDefenseRemaining = FMath::Max(DivineDefenseRemaining, Duration);
+	RecomputeStats();
+	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+	{
+		Events->SpawnVfx(TEXT("NS_Shield"), GetFeetLocation(), FRotator::ZeroRotator,
+			KWColors::Hex(TEXT("FBBF24")), GetVfxBodyScale() * 1.15f, GetUnitRadius() * 2.0f, nullptr, Duration);
+		Events->SpawnVfx(TEXT("NS_PowerEnhancement"), GetFeetLocation(), FRotator::ZeroRotator,
+			KWColors::Hex(TEXT("FFE27A")), 0.85f, GetUnitRadius() * 2.4f);
+	}
+	if (HasAuthority())
+	{
+		ForceNetUpdate();
+	}
+}
+
+float AKWHeroCharacter::GetSeraphinaRegenPowerBonus() const
+{
+	if (ClassDef.Id != TEXT("seraphina"))
+	{
+		return 0.f;
+	}
+	float Bonus = 0.f;
+	if (SeraphinaDefStackTimer > 0.f && SeraphinaDefStacks >= 2)
+	{
+		Bonus += 0.20f;
+	}
+	if (SeraphinaFatalRegenRemaining > 0.f)
+	{
+		Bonus += 0.20f;
+	}
+	return Bonus;
+}
+
+bool AKWHeroCharacter::CanTriggerSeraphinaFatalSurvive() const
+{
+	return ClassDef.Id == TEXT("seraphina") && !bDead && SeraphinaFatalCooldownRemaining <= 0.f;
+}
+
+void AKWHeroCharacter::TriggerSeraphinaFatalSurvive()
+{
+	if (ClassDef.Id != TEXT("seraphina") || bDead)
+	{
+		return;
+	}
+	SeraphinaFatalRegenRemaining = 3.0f;
+	SeraphinaFatalGraceRemaining = 0.45f;
+	SeraphinaFatalCooldownRemaining = 15.0f;
+	RecomputeStats();
+	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+	{
+		Events->SpawnVfx(TEXT("NS_PowerEnhancement"), GetFeetLocation(), FRotator::ZeroRotator,
+			KWColors::Hex(TEXT("FFE27A")), 1.25f, GetUnitRadius() * 3.0f);
+		Events->SpawnVfx(TEXT("NS_Respawn"), GetFeetLocation(), FRotator::ZeroRotator,
+			KWColors::Hex(TEXT("34D399")), 0.95f, GetUnitRadius() * 2.5f);
+	}
+	NotifyOwnerToast(FText::FromString(TEXT("DIVINE GRACE: SURVIVED AT 1 HP  \u00B7  +20% REGEN (3s)!")));
+	if (HasAuthority())
+	{
+		ForceNetUpdate();
+	}
+}
+
 void AKWHeroCharacter::UpdatePairingSynergy(float DeltaSeconds)
 {
 	if (!HasAuthority() || bDead)
@@ -1093,7 +1200,15 @@ void AKWHeroCharacter::RecomputeStats()
 	const float MaxHP = FMath::Min(HpCap, C.BaseHP + CurStr * 22.f + It.Hp);
 	const float MaxMP = C.BaseMP + CurInt * 15.f + It.Mp;
 	const float ArmCap = UKWItemData::GetArchetypeMaxArmorCap(Arch, Level);
-	const float Armor = FMath::Min(ArmCap, C.BaseArmor + CurAgi * 0.25f + It.Armor);
+	float Armor = FMath::Min(ArmCap, C.BaseArmor + CurAgi * 0.25f + It.Armor);
+	if (ClassDef.Id == TEXT("seraphina") && SeraphinaDefStackTimer > 0.f && SeraphinaDefStacks > 0)
+	{
+		Armor *= (1.f + 0.03f * (float)SeraphinaDefStacks);
+	}
+	if (DivineDefenseRemaining > 0.f && DivineDefenseBonus > 0.f)
+	{
+		Armor += DivineDefenseBonus;
+	}
 	float AsBonus = CurAgi * 0.012f + It.AttackSpeed + SynAsBonus;
 	if (OverdriveRemaining > 0.f) AsBonus += 0.35f;
 	if (LimitBreakRemaining > 0.f) AsBonus += 0.20f;
@@ -1119,7 +1234,8 @@ void AKWHeroCharacter::RecomputeStats()
 	if (MaxHP > OldMax && OldMax > 0.f) SetHealth(OldHealth + (MaxHP - OldMax)); else SetHealth(FMath::Min(OldHealth, MaxHP));
 	if (MaxMP > OldMaxMana && OldMaxMana > 0.f) SetMana(OldMana + (MaxMP - OldMaxMana)); else SetMana(FMath::Min(OldMana, MaxMP));
 	// Passive HP Regeneration decreased to 10% (UKWItemData::GlobalHpRegenScale = 0.10f)
-	const float HpRegenVal = (C.HpRegen + CurStr * 0.18f + It.HpRegen) * UKWItemData::GlobalHpRegenScale;
+	// Seraphina's regenerative passive boosts HP regen by +20% when hit multiple times and during her 3s 1-HP surge.
+	const float HpRegenVal = (C.HpRegen + CurStr * 0.18f + It.HpRegen) * UKWItemData::GlobalHpRegenScale * (1.f + GetSeraphinaRegenPowerBonus());
 	A->SetNumericAttributeBase(UKWAttributeSet::GetHealthRegenAttribute(), HpRegenVal);
 	A->SetNumericAttributeBase(UKWAttributeSet::GetManaRegenAttribute(), C.MpRegen + CurInt * 0.14f + It.MpRegen);
 	A->SetNumericAttributeBase(UKWAttributeSet::GetAttackDamageAttribute(), Atk);
@@ -1228,7 +1344,8 @@ void AKWHeroCharacter::Awaken(float Seconds, float StatPct)
 	{
 		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 		{
-			AuraVfx = Events->SpawnVfxAttached(TEXT("NS_SupercyanAura_Loop"), GetRootComponent(), KWColors::Hex(TEXT("00E5FF")), 1.f, GetUnitRadius() * 2.5f);
+			const FLinearColor AuraCol = (ClassDef.Id == TEXT("seraphina")) ? KWColors::Hex(TEXT("FBBF24")) : KWColors::Hex(TEXT("00E5FF"));
+			AuraVfx = Events->SpawnVfxAttached(TEXT("NS_SupercyanAura_Loop"), GetRootComponent(), AuraCol, 1.f, GetUnitRadius() * 2.5f);
 		}
 	}
 }
@@ -1451,6 +1568,22 @@ void AKWHeroCharacter::OnDamaged(const FKWDamageEvent& Event)
 		&& (Event.Amount > 0.f || Event.ShieldAbsorbed > 0.f))
 	{
 		CancelScoreChannel(true);
+	}
+	// Kachi Seraphina Passive — Prism Resilience: each enemy hit grants +3% Defense (stacking up to 20x / +60%, 6s)
+	// and hitting her multiple times (2+ hits) boosts her Regenerative Power by +20%.
+	if (HasAuthority() && !bDead && ClassDef.Id == TEXT("seraphina")
+		&& Event.Type != EKWDamageType::Heal && Event.Instigator && Event.Instigator->GetTeam() != TeamId
+		&& (Event.Amount > 0.f || Event.ShieldAbsorbed > 0.f))
+	{
+		const int32 PrevStacks = (SeraphinaDefStackTimer > 0.f) ? SeraphinaDefStacks : 0;
+		SeraphinaDefStacks = FMath::Clamp(PrevStacks + 1, 1, 20);
+		SeraphinaDefStackTimer = 6.0f;
+		RecomputeStats();
+		if (PrevStacks < 2 && SeraphinaDefStacks >= 2)
+		{
+			NotifyOwnerToast(FText::FromString(TEXT("PRISM RESILIENCE: +3% DEF/HIT  \u00B7  +20% REGEN POWER!")));
+		}
+		ForceNetUpdate();
 	}
 }
 
@@ -1692,6 +1825,9 @@ void AKWHeroCharacter::Die(AKWUnitBase* Killer)
 	OverdriveRemaining = AwakeningRemaining = LimitBreakRemaining = 0.f;
 	GuardRemaining = PerfectParryRemaining = IFramesRemaining = InvulnRemaining = UnstoppableRemaining = 0.f;
 	HasteRemaining = DoubleDamageRemaining = HotRemaining = 0.f;
+	DivineDefenseBonus = DivineDefenseRemaining = 0.f;
+	SeraphinaDefStacks = 0;
+	SeraphinaDefStackTimer = SeraphinaFatalRegenRemaining = SeraphinaFatalGraceRemaining = 0.f;
 	if (ClassRing) ClassRing->SetVisibility(false);
 	if (HasteVfx) { HasteVfx->DeactivateImmediate(); HasteVfx->ReleaseToPool(); HasteVfx = nullptr; }
 	if (DoubleDamageVfx) { DoubleDamageVfx->DeactivateImmediate(); DoubleDamageVfx->ReleaseToPool(); DoubleDamageVfx = nullptr; }
@@ -1762,6 +1898,9 @@ void AKWHeroCharacter::Respawn(const FVector& Location, const FRotator& Rotation
 	bOnJumpPad = false;
 	bIsJumpingFromPad = false;
 	JumpPadCooldownRemaining = 0.f;
+	DivineDefenseBonus = DivineDefenseRemaining = 0.f;
+	SeraphinaDefStacks = 0;
+	SeraphinaDefStackTimer = SeraphinaFatalRegenRemaining = SeraphinaFatalGraceRemaining = SeraphinaFatalCooldownRemaining = 0.f;
 	if (ClassRing) ClassRing->SetVisibility(true);
 	TeleportTo(Location, Rotation, false, true);
 	RecomputeStats();
@@ -1835,6 +1974,51 @@ void AKWHeroCharacter::UpdateBuffs(float Dt)
 			DoubleDamageRemaining = 0.f;
 			bRecompute = true;
 			if (DoubleDamageVfx) { DoubleDamageVfx->Deactivate(); DoubleDamageVfx->ReleaseToPool(); DoubleDamageVfx = nullptr; }
+		}
+	}
+	// Kachi Seraphina Ultimate (+9999 Team Defense for 3s) & Innate Passives (stacking +3% DEF/hit + 1-HP 20% 3s regen surge)
+	if (DivineDefenseRemaining > 0.f)
+	{
+		DivineDefenseRemaining -= Dt;
+		if (DivineDefenseRemaining <= 0.f)
+		{
+			DivineDefenseRemaining = 0.f;
+			DivineDefenseBonus = 0.f;
+			bRecompute = true;
+		}
+	}
+	if (SeraphinaDefStackTimer > 0.f)
+	{
+		SeraphinaDefStackTimer -= Dt;
+		if (SeraphinaDefStackTimer <= 0.f)
+		{
+			SeraphinaDefStackTimer = 0.f;
+			SeraphinaDefStacks = 0;
+			bRecompute = true;
+		}
+	}
+	if (SeraphinaFatalGraceRemaining > 0.f)
+	{
+		SeraphinaFatalGraceRemaining = FMath::Max(0.f, SeraphinaFatalGraceRemaining - Dt);
+	}
+	if (SeraphinaFatalCooldownRemaining > 0.f)
+	{
+		SeraphinaFatalCooldownRemaining = FMath::Max(0.f, SeraphinaFatalCooldownRemaining - Dt);
+	}
+	if (SeraphinaFatalRegenRemaining > 0.f)
+	{
+		const float Step = FMath::Min(Dt, SeraphinaFatalRegenRemaining);
+		SeraphinaFatalRegenRemaining -= Step;
+		// Active regenerative surge: restores 20% Max HP smoothly over 3 seconds (in addition to +20% regenerative power).
+		const float SurgeHeal = GetMaxHealth() * 0.20f * (Step / 3.0f);
+		if (SurgeHeal > 0.f)
+		{
+			Heal(SurgeHeal, this, false);
+		}
+		if (SeraphinaFatalRegenRemaining <= 0.f)
+		{
+			SeraphinaFatalRegenRemaining = 0.f;
+			bRecompute = true;
 		}
 	}
 	// Heal over time (healing potion)

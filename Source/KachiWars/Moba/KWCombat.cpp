@@ -333,8 +333,9 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 		}
 	}
 
-	// 11. Mitigation (with optional fractional defense penetration on positive Armor / Magic Resist)
-	const float Pen = FMath::Clamp(Spec.ArmorPenPct, 0.f, 1.f);
+	// 11. Mitigation (with optional fractional defense penetration + stacking Defense Break on positive Armor / Magic Resist)
+	const float DefBreak = Target->GetDefenseBreakPct();
+	const float Pen = FMath::Clamp(1.f - (1.f - FMath::Clamp(Spec.ArmorPenPct, 0.f, 1.f)) * (1.f - DefBreak), 0.f, 1.f);
 	switch (Spec.Type)
 	{
 	case EKWDamageType::Physical:
@@ -347,8 +348,21 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 	}
 	case EKWDamageType::Magical:
 	{
-		const float RawMR = FMath::Clamp(TA->GetMagicResist(), 0.f, 0.8f);
-		Amount *= 1.f - RawMR * (1.f - Pen);
+		if (TargetHero && TargetHero->HasDivineDefense())
+		{
+			// Seraphina Ult +9999 Team Defense protects against both Physical and Magical damage for 3 seconds.
+			const float EffDivDef = TargetHero->GetDivineDefenseBonus() * (1.f - Pen);
+			Amount *= ArmorMultiplier(EffDivDef);
+		}
+		else
+		{
+			const float RawMR = FMath::Clamp(TA->GetMagicResist(), 0.f, 0.8f);
+			Amount *= 1.f - RawMR * (1.f - Pen);
+			if (TargetHero && TargetHero->GetSeraphinaDefStacks() > 0)
+			{
+				Amount /= (1.f + 0.03f * (float)TargetHero->GetSeraphinaDefStacks());
+			}
+		}
 		break;
 	}
 	default:
@@ -367,17 +381,37 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 		Ev.ShieldAbsorbed = Absorbed;
 	}
 
-	// Health
+	// Health (Kachi Seraphina Passive — Divine Grace: 1-hit or fatal attack leaves 1 HP + 20% regen surge for 3s)
 	const float OldHealth = TA->GetHealth();
-	const float NewHealth = FMath::Max(0.f, OldHealth - Amount);
-	Target->SetHealth(NewHealth);
-	Ev.Amount = OldHealth - NewHealth;
-	Ev.bKilled = NewHealth <= 0.f;
-	if (!Ev.bParried && Ev.PopupText.IsEmpty() && Ev.bGuarded)
+	float NewHealth = FMath::Max(0.f, OldHealth - Amount);
+	bool bDivineGraceSaved = false;
+	if (TargetHero && TargetHero->GetClassDef().Id == TEXT("seraphina") && NewHealth <= 0.f)
 	{
-		Ev.PopupText = NSLOCTEXT("KW", "Guard", "GUARD");
+		if (TargetHero->IsSeraphinaFatalGraceActive())
+		{
+			NewHealth = 1.f;
+			bDivineGraceSaved = true;
+		}
+		else if (TargetHero->CanTriggerSeraphinaFatalSurvive())
+		{
+			NewHealth = 1.f;
+			bDivineGraceSaved = true;
+			Ev.PopupText = NSLOCTEXT("KW", "DivineGrace", "DIVINE GRACE! 1 HP");
+			Ev.PopupColor = KWColors::Hex(TEXT("FFE27A"));
+			TargetHero->TriggerSeraphinaFatalSurvive();
+		}
 	}
-	Ev.PopupColor = Ev.bGuarded ? KWColors::Hex(TEXT("94A3B8")) : PopupColor(Spec.Type, Ev.bCrit);
+	Target->SetHealth(NewHealth);
+	Ev.Amount = FMath::Max(0.f, OldHealth - NewHealth);
+	Ev.bKilled = NewHealth <= 0.f;
+	if (!bDivineGraceSaved)
+	{
+		if (!Ev.bParried && Ev.PopupText.IsEmpty() && Ev.bGuarded)
+		{
+			Ev.PopupText = NSLOCTEXT("KW", "Guard", "GUARD");
+		}
+		Ev.PopupColor = Ev.bGuarded ? KWColors::Hex(TEXT("94A3B8")) : PopupColor(Spec.Type, Ev.bCrit);
+	}
 
 	// 14. Limit Break gains + creep-taxed lifesteal + bookkeeping
 	const float Dealt = Ev.Amount + Ev.ShieldAbsorbed;
@@ -428,6 +462,23 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 	{
 		Target->Die(Source);
 		return Ev;
+	}
+
+	// Kachi Seraphina Defense Break (-4% Defense each hit): Radiant Dash (E) & Purifier Beam (D) open Defense Break,
+	// and every follow-up hit from Seraphina on a Defense-Broken target adds another -4% stack (up to 15 stacks / -60%, 6s).
+	if (SourceHero && SourceHero->GetClassDef().Id == TEXT("seraphina")
+		&& Target->GetTeam() != SourceHero->GetTeam() && Target->GetKind() != EKWUnitKind::Structure)
+	{
+		const bool bOpensDefBreak = (Spec.Slot == EKWSkillSlot::E || Spec.Slot == EKWSkillSlot::D);
+		if (bOpensDefBreak || Target->GetDefenseBreakStacks() > 0)
+		{
+			Target->ApplyDefenseBreak(1, 6.0f);
+			if (Events)
+			{
+				Events->SpawnVfx(TEXT("NS_HitImpact"), Target->GetActorLocation() + FVector(0, 0, 30.f),
+					FRotator::ZeroRotator, KWColors::Hex(TEXT("F59E0B")), 0.65f, 65.f);
+			}
+		}
 	}
 
 	// CC

@@ -253,6 +253,16 @@ struct KACHIWARS_API FKWSkillDef : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float LimitBreakBonusPct = 0.f;
 	/** Grants the 5.5 s Overdrive buff (+35 % AS, +1.2 m/s). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bGrantsOverdrive = false;
+	/** When true (Kachi Seraphina revamp), heals ALL living allied heroes globally across the entire map while damaging nearby enemies. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bGlobalHeal = false;
+	/** Bonus flat Defense (+Armor & equivalent Magic mitigation) granted globally to all living allies (e.g. Seraphina Ult +9999 for 3 s). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float TeamDefenseBonus = 0.f;
+	/** Duration (seconds) of TeamDefenseBonus. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float TeamDefenseDuration = 0.f;
+	/** Fractional Defense Break applied per hit on enemies struck (e.g. 0.04 = -4% Defense per hit, stacking). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float DefenseBreakPctPerHit = 0.f;
+	/** When true (Seraphina Synergy Reset), hitting 2-5+ enemies while having both AGI & POW (STR) allies on her team reduces cooldown by 100%. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bSynergyFullReset = false;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 UnlockLevel = 1;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 MaxRank = 5;
 	/** Hero level needed for rank N (index N-1). */

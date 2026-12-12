@@ -379,19 +379,41 @@ const TArray<FKWSkillDef>& UKWHeroData::GetClassSkills(FName ClassId)
 				TEXT("Catapults up to 10m toward the target zone and slams down after 0.36s with seismic Physical force, knocking back foes and stunning all targets in an 8.2m radius for 2.2s.")),
 			WithDesc(Row(S::F, TEXT("planet_disaster"), TEXT("Planet Disaster"), TEXT("meteor_crash"), TEXT("PowerSmash"), Pu, TEXT("fire"), 290, 64.f, 12.f, 7.5f, 740, 320, TEXT("22618A"), 0, 4.8f, 0, 2.3f, 0, 600, 14.f),
 				TEXT("Calls down a cataclysmic planetary impact after 0.36s that deals Pure fire damage, knocks back 4.8m and stuns foes for 2.3s, raises a heavy shield, and Awakens Aegis for 14s (+30% Limit Break).")) });
+		auto MakeSeraphinaSkill = [](FKWSkillDef Sk, bool bGlobalHeal, float DefBreakPerHit, float TeamDefBonus, float TeamDefDur, const TCHAR* Desc)
+		{
+			Sk.bGlobalHeal = bGlobalHeal;
+			Sk.DefenseBreakPctPerHit = DefBreakPerHit;
+			Sk.TeamDefenseBonus = TeamDefBonus;
+			Sk.TeamDefenseDuration = TeamDefDur;
+			Sk.bSynergyFullReset = true;
+			Sk.Description = FText::FromString(Desc);
+			return Sk;
+		};
 		Kits.Add(FName(TEXT("seraphina")), TArray<FKWSkillDef>{
-			WithDesc(Row(S::Q, TEXT("holy_emission"), TEXT("Holy Emission"), TEXT("recovery_field"), TEXT("PunchCombo"), Ma, TEXT("holy"), 75, 6.2f, 12.f, 5.2f, 195, 78, TEXT("FBBF24"), 0, 0, 0, 0, 215),
-				TEXT("Detonates a burst of radiant light at the target zone, dealing Magical holy damage to enemies while healing Seraphina and nearby allied heroes.")),
-			WithDesc(Row(S::W, TEXT("recovery_field"), TEXT("Recovery Field"), TEXT("recovery_field"), TEXT("Uppercut"), Ma, TEXT("holy"), 90, 10.5f, 0.f, 6.8f, 140, 55, TEXT("FBBF24"), 0, 0, 0, 0, 430),
-				TEXT("Consecrates a wide 6.8m sanctuary around Seraphina, searing nearby foes with Magical damage while delivering a major heal to herself and nearby allies.")),
-			WithDesc(Row(S::E, TEXT("holy_shield"), TEXT("Holy Shield"), TEXT("guardian_shield"), TEXT("Idle"), Ma, TEXT("holy"), 85, 11.f, 0.f, 5.4f, 150, 60, TEXT("FBBF24"), 0, 0, 0, 0, 140, 400),
-				TEXT("Invokes a prism barrier around Seraphina that damages adjacent enemies, restores HP to self and nearby allies, and wraps her in a durable 6.5s holy shield.")),
-			WithDesc(Row(S::D, TEXT("purifier_beam"), TEXT("Purifier Beam"), TEXT("orbital_beam"), TEXT("KickHigh"), Ma, TEXT("holy"), 105, 11.5f, 14.f, 4.8f, 325, 122, TEXT("FBBF24"), 0, 0, 0, 0, 185),
-				TEXT("Calls down a focused 14m beam of sacred light at the target area, dealing high Magical holy damage while healing Seraphina and nearby allied heroes.")),
-			WithDesc(Row(S::R, TEXT("light_in_full_bloom"), TEXT("Light In Full Bloom"), TEXT("recovery_field"), TEXT("PowerSmash"), Ma, TEXT("holy"), 195, 26.f, 13.f, 8.5f, 480, 195, TEXT("FBBF24"), 0, 0, 0, 1.5f, 640),
-				TEXT("Unleashes a massive 8.5m burst of radiant blossoms at the target area, dealing Magical damage, stunning enemies for 1.5s, and restoring heavy HP to Seraphina and nearby allies.")),
-			WithDesc(Row(S::F, TEXT("holy_redemption"), TEXT("Holy Redemption"), TEXT("recovery_field"), TEXT("PowerSmash"), Pu, TEXT("holy"), 290, 62.f, 0.f, 7.5f, 660, 280, TEXT("FBBF24"), 0, 0, 0, 0, 950, 680, 14.f),
-				TEXT("Ascends in divine radiance, blasting nearby foes for Pure damage while unleashing a massive team heal, raising a heavy shield, and Awakening for 14s (+30% Limit Break).")) });
+			MakeSeraphinaSkill(
+				Row(S::Q, TEXT("holy_emission"), TEXT("Holy Emission"), TEXT("recovery_field"), TEXT("PunchCombo"), Ma, TEXT("holy"), 75, 6.2f, 12.f, 5.2f, 195, 78, TEXT("FBBF24"), 0, 0, 0, 1.25f, 215),
+				true, 0.f, 0.f, 0.f,
+				TEXT("Detonates a radiant holy burst at the target zone, dealing Magical damage and AoE STUNNING enemies for 1.25s while GLOBALLY healing all living allies map-wide. Hitting 2-5 enemies with both AGI & POW (STR) allies on your side resets cooldown by 100%.")),
+			MakeSeraphinaSkill(
+				Row(S::W, TEXT("recovery_field"), TEXT("Recovery Field"), TEXT("recovery_field"), TEXT("Uppercut"), Ma, TEXT("holy"), 90, 10.5f, 0.f, 6.8f, 140, 55, TEXT("FBBF24"), 0, 0, 0, 0, 430),
+				true, 0.f, 0.f, 0.f,
+				TEXT("Consecrates a 6.8m sanctuary that sears nearby enemies for Magical damage while unleashing a major GLOBAL heal to Seraphina and every living ally across the map. Hitting 2-5 enemies with AGI & POW (STR) allies on your side resets cooldown by 100%.")),
+			MakeSeraphinaSkill(
+				Row(S::E, TEXT("radiant_dash"), TEXT("Radiant Dash"), TEXT("blade_slash"), TEXT("SpinKick"), Ma, TEXT("holy"), 80, 8.5f, 10.5f, 4.8f, 175, 68, TEXT("FBBF24"), 7.5f, 0, 0, 0, 140, 340),
+				true, 0.04f, 0.f, 0.f,
+				TEXT("Opener prism dash 7.5m through enemies, dealing Magical damage, raising a 6.5s holy shield, healing allies globally, and inflicting -4% Defense Break on each hit (stacks up to -60% for 6s on every follow-up hit). Resets CD by 100% on 2-5 hits with AGI & POW allies.")),
+			MakeSeraphinaSkill(
+				Row(S::D, TEXT("purifier_beam"), TEXT("Purifier Beam"), TEXT("orbital_beam"), TEXT("KickHigh"), Ma, TEXT("holy"), 105, 11.5f, 14.f, 4.8f, 325, 122, TEXT("FBBF24"), 0, 0, 0, 0, 185),
+				true, 0.04f, 0.f, 0.f,
+				TEXT("Calls down a 14m celestial laser onto enemies for high Magical damage and -4% Defense Break per hit while GLOBALLY healing all living allies map-wide. Hitting 2-5 enemies with AGI & POW (STR) allies on your side resets cooldown by 100%.")),
+			MakeSeraphinaSkill(
+				Row(S::R, TEXT("light_in_full_bloom"), TEXT("Light In Full Bloom"), TEXT("recovery_field"), TEXT("PowerSmash"), Ma, TEXT("holy"), 195, 26.f, 13.f, 8.5f, 480, 195, TEXT("FBBF24"), 0, 0, 0, 1.5f, 640),
+				true, 0.f, 9999.f, 3.0f,
+				TEXT("Unleashes an 8.5m radiant blossom that deals heavy Magical damage, AoE stuns enemies for 1.5s, GLOBALLY heals all allies, and grants the ENTIRE TEAM +9999 Defense for 3.0s. Hitting 2-5 enemies with AGI & POW (STR) allies on your side resets cooldown by 100%.")),
+			MakeSeraphinaSkill(
+				Row(S::F, TEXT("holy_redemption"), TEXT("Holy Redemption"), TEXT("recovery_field"), TEXT("PowerSmash"), Pu, TEXT("holy"), 290, 62.f, 0.f, 7.5f, 660, 280, TEXT("FBBF24"), 0, 0, 0, 0, 950, 680, 14.f),
+				true, 0.f, 9999.f, 3.0f,
+				TEXT("Ascends in divine radiance: blasts nearby foes for Pure damage, unleashes a massive GLOBAL team heal, grants the ENTIRE TEAM +9999 Defense for 3.0s, raises a heavy shield, and Awakens for 14s (+30% Limit Break). Resets CD by 100% on 2-5 hits with AGI & POW allies.")) });
 		Kits.Add(FName(TEXT("vex")), TArray<FKWSkillDef>{
 			WithDesc(Row(S::Q, TEXT("storm_tornado"), TEXT("Storm Tornado"), TEXT("cyclone_vortex"), TEXT("PunchCombo"), Ma, TEXT("wind"), 85, 6.5f, 13.f, 5.4f, 245, 98, TEXT("8B5CF6"), 0, 0, 3.6f),
 				TEXT("Conjures a whirling astral vortex at the target point, dealing Magical wind damage and pulling enemies 3.6m into the eye of the storm.")),

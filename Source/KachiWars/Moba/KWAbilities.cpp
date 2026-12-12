@@ -302,13 +302,14 @@ void UKWAbility_BasicAttack::OnHit(AKWHeroCharacter* Hero)
 	if (Hero->GetAttackRangeCm() >= 600.f)
 	{
 		UKWProjectilePool::Fire(Hero, T, Spec, Hero->GetClassDef().Color);
-		if (Hero->IsGunHero())
+		if (Hero->IsGunHero() || Hero->GetClassDef().Id == TEXT("seraphina"))
 		{
 			if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(Hero))
 			{
 				const FVector Muzzle = Hero->GetWeaponTipLocation();
+				const FLinearColor FlareCol = (Hero->GetClassDef().Id == TEXT("seraphina")) ? KWColors::Hex(TEXT("FDE68A")) : Hero->GetClassDef().Color;
 				Events->SpawnVfx(TEXT("NS_HitImpact"), Muzzle, (T->GetActorLocation() - Muzzle).Rotation(),
-					Hero->GetClassDef().Color, 0.55f, 45.f);
+					FlareCol, 0.55f, 45.f);
 			}
 		}
 		if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(Hero))
@@ -440,7 +441,133 @@ bool UKWAbility_Skill::BeginAction(AKWHeroCharacter* Hero)
 	// Match v1.3.8: play each character's full skill montage (Q/W/E/D/R/F & GunSkill/GunUlt) without MoveLock cutting off follow-through.
 	PlayAction(Hero, MontageToPlay, NAME_None, FallbackForArchetype(Def.AnimArchetype), MontageRate);
 	Hero->SkillAnimLockUntil = 0.0;
+	if (Hero->GetClassDef().Id == TEXT("seraphina"))
+	{
+		SpawnSeraphinaCastVfx(Hero, FallbackHitDelay);
+	}
 	return true;
+}
+
+void UKWAbility_Skill::SpawnSeraphinaCastVfx(AKWHeroCharacter* Hero, float HitDelaySec)
+{
+	UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(Hero);
+	if (!Events || !Hero)
+	{
+		return;
+	}
+	const FVector StaffTip = Hero->GetWeaponTipLocation();
+	const FVector Ground = CastTarget - FVector(0.f, 0.f, Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	const float RadiusCm = KW_M(FMath::Max(3.f, Def.Radius));
+	const float Delay = FMath::Clamp(HitDelaySec, 0.16f, 0.45f);
+	const FLinearColor SolarGold = KWColors::Hex(TEXT("FDE68A"));
+	const FLinearColor PureGold = KWColors::Hex(TEXT("FBBF24"));
+
+	// Prism Radiant Staff cast flare on every skill cast
+	Events->SpawnVfx(TEXT("NS_HitImpact"), StaffTip, (CastTarget - StaffTip).Rotation(), SolarGold, 0.72f, 55.f);
+
+	if (Slot == EKWSkillSlot::Q)
+	{
+		// Holy Emission: launch radiant prism orb from staff tip to target stun zone
+		Events->SpawnVfx(TEXT("NS_BasicProjectile"), StaffTip, (Ground - StaffTip).Rotation(), SolarGold, 1.30f, 80.f, &Ground, Delay);
+	}
+	else if (Slot == EKWSkillSlot::D)
+	{
+		// Purifier Beam: sacred sky-lock ring + overhead celestial charge orb
+		const FVector SkyOrigin = Ground + FVector(0.f, 0.f, 1550.f);
+		Events->SpawnVfx(TEXT("NS_BossTelegraph_Circle"), Ground, FRotator::ZeroRotator, SolarGold, 1.f, RadiusCm, nullptr, Delay);
+		Events->SpawnVfx(TEXT("NS_GpuLaserCharge"), SkyOrigin, (Ground - SkyOrigin).Rotation(), KWColors::Hex(TEXT("FFFBEB")), 1.85f, 0.f, &Ground, Delay);
+	}
+	else if (Slot == EKWSkillSlot::R)
+	{
+		// Light In Full Bloom: wide 8.5m golden mandala telegraph + prism orb arc
+		Events->SpawnVfx(TEXT("NS_BossTelegraph_Circle"), Ground, FRotator::ZeroRotator, PureGold, 1.f, RadiusCm, nullptr, Delay);
+		Events->SpawnVfx(TEXT("NS_BasicProjectile"), StaffTip, (Ground - StaffTip).Rotation(), PureGold, 1.50f, 95.f, &Ground, Delay);
+	}
+}
+
+void UKWAbility_Skill::SpawnSeraphinaImpactVfx(AKWHeroCharacter* Hero, const FVector& Ground, float RadiusCm)
+{
+	UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(Hero);
+	if (!Events || !Hero)
+	{
+		return;
+	}
+	const FLinearColor Gold = KWColors::Hex(TEXT("FBBF24"));
+	const FLinearColor SolarWhite = KWColors::Hex(TEXT("FFFBEB"));
+	const FLinearColor Emerald = KWColors::Hex(TEXT("34D399"));
+	const FLinearColor PrismCyan = KWColors::Hex(TEXT("67E8F9"));
+
+	switch (Slot)
+	{
+	case EKWSkillSlot::Q:
+		// Holy Emission: golden starburst + radiant stun mandala + rising holy pillar
+		Events->SpawnVfx(TEXT("NS_BossTelegraph_Circle"), Ground, FRotator::ZeroRotator, Gold, 1.f, RadiusCm, nullptr, 0.75f);
+		Events->SpawnVfx(TEXT("NS_PowerEnhancement"), Ground, FRotator::ZeroRotator, Gold, 1.25f, RadiusCm);
+		Events->SpawnVfx(TEXT("NS_Parry"), Ground, FRotator::ZeroRotator, PrismCyan, 1.15f, RadiusCm * 0.7f);
+		break;
+	case EKWSkillSlot::W:
+		// Recovery Field: wide consecrated emerald-gold sanctuary ring + restorative vortex + blessing pillar
+		Events->SpawnVfx(TEXT("NS_BossTelegraph_Circle"), Ground, FRotator::ZeroRotator, Emerald, 1.f, RadiusCm, nullptr, 1.85f);
+		Events->SpawnVfx(TEXT("NS_CycloneVortex"), Ground, FRotator::ZeroRotator, Gold, 0.95f, RadiusCm);
+		Events->SpawnVfx(TEXT("NS_Respawn"), Ground, FRotator::ZeroRotator, SolarWhite, 1.10f, RadiusCm * 0.45f);
+		break;
+	case EKWSkillSlot::D:
+	{
+		// Purifier Beam: vertical orbital sky-beam laser plunging straight down from +1700 cm onto target
+		const FVector SkyTop = Ground + FVector(0.f, 0.f, 1700.f);
+		Events->SpawnVfx(TEXT("NS_GpuLaser"), SkyTop, (Ground - SkyTop).Rotation(), SolarWhite, 2.35f, 0.f, &Ground, 0.78f);
+		Events->SpawnVfx(TEXT("NS_Respawn"), Ground, FRotator::ZeroRotator, Gold, 1.35f, RadiusCm * 0.85f);
+		Events->SpawnVfx(TEXT("NS_CritImpact"), Ground + FVector(0.f, 0.f, 30.f), FRotator::ZeroRotator, Gold, 1.45f, RadiusCm * 0.55f);
+		break;
+	}
+	case EKWSkillSlot::R:
+		// Light In Full Bloom: massive 8.5m golden blossom vortex + sanctuary burst + twin pillars
+		Events->SpawnVfx(TEXT("NS_BossTelegraph_Circle"), Ground, FRotator::ZeroRotator, Gold, 1.f, RadiusCm, nullptr, 1.65f);
+		Events->SpawnVfx(TEXT("NS_CycloneVortex"), Ground, FRotator::ZeroRotator, KWColors::Hex(TEXT("FDE68A")), 1.15f, RadiusCm);
+		Events->SpawnVfx(TEXT("NS_PowerEnhancement"), Ground, FRotator::ZeroRotator, Gold, 1.65f, RadiusCm);
+		Events->SpawnVfx(TEXT("NS_Respawn"), Ground, FRotator::ZeroRotator, SolarWhite, 1.50f, RadiusCm * 0.65f);
+		break;
+	case EKWSkillSlot::F:
+	{
+		// Holy Redemption: grand divine ascension sky-pillar + 7.5m golden sanctuary supernova
+		const FVector SkyTop = Ground + FVector(0.f, 0.f, 1900.f);
+		Events->SpawnVfx(TEXT("NS_GpuLaser"), SkyTop, (Ground - SkyTop).Rotation(), SolarWhite, 2.75f, 0.f, &Ground, 1.05f);
+		Events->SpawnVfx(TEXT("NS_BossTelegraph_Circle"), Ground, FRotator::ZeroRotator, Gold, 1.f, RadiusCm, nullptr, 2.10f);
+		Events->SpawnVfx(TEXT("NS_PowerEnhancement"), Ground, FRotator::ZeroRotator, KWColors::Hex(TEXT("FDE68A")), 1.85f, RadiusCm);
+		Events->SpawnVfx(TEXT("NS_Respawn"), Ground, FRotator::ZeroRotator, Emerald, 1.45f, RadiusCm * 0.65f);
+		break;
+	}
+	default:
+		Events->SpawnVfx(Def.Vfx, Ground, Hero->GetActorRotation(), Def.VfxColor, 1.f, RadiusCm);
+		break;
+	}
+}
+
+void UKWAbility_Skill::TrySeraphinaSynergyReset(AKWHeroCharacter* Hero, int32 EnemiesHit)
+{
+	if (!Hero || !Def.bSynergyFullReset || Hero->GetClassDef().Id != TEXT("seraphina"))
+	{
+		return;
+	}
+	// Synergy Cooldown Reset: hitting 2 to 5+ enemies while having both an AGI and a POW (STR) hero on Seraphina's side resets cooldown by 100%.
+	if (EnemiesHit >= 2 && Hero->HasTeamAgiAndPowAllies())
+	{
+		Hero->StartCooldown(Slot, 0.f);
+		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(Hero))
+		{
+			Events->SpawnVfx(TEXT("NS_PowerEnhancement"), Hero->GetFeetLocation(), FRotator::ZeroRotator,
+				KWColors::Hex(TEXT("FFE27A")), 0.95f, Hero->GetUnitRadius() * 2.6f);
+			FKWDamageEvent PopupEv;
+			PopupEv.Instigator = Hero;
+			PopupEv.Target = Hero;
+			PopupEv.Type = EKWDamageType::Heal;
+			PopupEv.Slot = Slot;
+			PopupEv.Location = Hero->GetPopupLocation() + FVector(0.f, 0.f, 28.f);
+			PopupEv.PopupText = NSLOCTEXT("KW", "SeraphinaCdReset", "CD RESET 100%!");
+			PopupEv.PopupColor = KWColors::Hex(TEXT("FFE27A"));
+			Events->BroadcastDamage(PopupEv);
+		}
+	}
 }
 
 void UKWAbility_Skill::DamageUnit(AKWHeroCharacter* Hero, AKWUnitBase* Target, float Damage, const FVector& Center)
@@ -466,21 +593,58 @@ void UKWAbility_Skill::DamageUnit(AKWHeroCharacter* Hero, AKWUnitBase* Target, f
 void UKWAbility_Skill::ApplySelfEffects(AKWHeroCharacter* Hero, int32 Rank)
 {
 	const float Amp = 1.f + Hero->GetAttributes()->GetSpellAmp();
+	const float RegenPowerMult = 1.f + Hero->GetSeraphinaRegenPowerBonus();
 	auto Scale = [Rank, Amp](float Base) { return (Base + (Rank - 1) * FMath::RoundToFloat(Base * 0.22f)) * Amp; };
+	UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(Hero);
 	if (Def.HealAmount > 0.f)
 	{
-		const float H = Scale(Def.HealAmount);
+		const float H = Scale(Def.HealAmount) * RegenPowerMult;
 		Hero->Heal(H, Hero);
-		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(Hero))
+		if (Events)
 		{
+			const bool bGlobal = Def.bGlobalHeal;
+			const float HealRadius = FMath::Max(KW_M(Def.Radius), KW_M(6.5f));
+			if (Hero->GetClassDef().Id == TEXT("seraphina"))
+			{
+				Events->SpawnVfx(TEXT("NS_PowerEnhancement"), Hero->GetFeetLocation(), FRotator::ZeroRotator,
+					KWColors::Hex(TEXT("34D399")), 0.65f, Hero->GetUnitRadius() * 2.2f);
+			}
 			for (AKWUnitBase* U : Events->GetUnits())
 			{
 				if (U && U != Hero && U->IsHero() && U->GetTeam() == Hero->GetTeam() && U->IsTargetable()
-					&& Hero->DistanceTo2D(U) <= FMath::Max(KW_M(Def.Radius), KW_M(6.5f)))
+					&& (bGlobal || Hero->DistanceTo2D(U) <= HealRadius))
 				{
-					U->Heal(H * 0.72f, Hero);
+					U->Heal(H * (bGlobal ? 0.85f : 0.72f), Hero);
+					if (bGlobal)
+					{
+						Events->SpawnVfx(TEXT("NS_PowerEnhancement"), U->GetFeetLocation(), FRotator::ZeroRotator,
+							KWColors::Hex(TEXT("34D399")), 0.68f, U->GetUnitRadius() * 2.2f);
+					}
 				}
 			}
+		}
+	}
+	if (Def.TeamDefenseBonus > 0.f && Def.TeamDefenseDuration > 0.f)
+	{
+		Hero->GrantDivineDefense(Def.TeamDefenseBonus, Def.TeamDefenseDuration);
+		if (Events)
+		{
+			for (AKWHeroCharacter* Ally : Events->GetHeroes())
+			{
+				if (Ally && Ally != Hero && Ally->GetTeam() == Hero->GetTeam() && Ally->IsTargetable())
+				{
+					Ally->GrantDivineDefense(Def.TeamDefenseBonus, Def.TeamDefenseDuration);
+				}
+			}
+			FKWDamageEvent DefEv;
+			DefEv.Instigator = Hero;
+			DefEv.Target = Hero;
+			DefEv.Type = EKWDamageType::Heal;
+			DefEv.Slot = Slot;
+			DefEv.Location = Hero->GetPopupLocation() + FVector(0.f, 0.f, 18.f);
+			DefEv.PopupText = NSLOCTEXT("KW", "TeamDef9999", "TEAM DEF +9999 (3s)!");
+			DefEv.PopupColor = KWColors::Hex(TEXT("FBBF24"));
+			Events->BroadcastDamage(DefEv);
 		}
 	}
 	if (Def.ShieldAmount > 0.f)
@@ -520,6 +684,12 @@ void UKWAbility_Skill::ExecuteCircle(AKWHeroCharacter* Hero, const FVector& Cent
 	const FVector Ground = Center - FVector(0, 0, Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 	static const FName MeteorName(TEXT("NS_MeteorCrash"));
 	static const FName ProjectileName(TEXT("NS_BasicProjectile"));
+	if (Hero->GetClassDef().Id == TEXT("seraphina"))
+	{
+		SpawnSeraphinaImpactVfx(Hero, bSelf ? Hero->GetFeetLocation() : Ground, RadiusCm);
+		TrySeraphinaSynergyReset(Hero, Hits.Num());
+		return;
+	}
 	if (bSelf && Slot == EKWSkillSlot::F && Def.Vfx.ToString().EndsWith(TEXT("_Loop")))
 	{
 		// Awakening aura loops are attached by AKWHeroCharacter::Awaken; the cast itself gets a ground burst.
@@ -578,6 +748,7 @@ void UKWAbility_Skill::ExecuteCorridor(AKWHeroCharacter* Hero)
 	TArray<AKWUnitBase*> Near;
 	Events->QueryEnemies(Hero->GetTeam(), Start, Len + KW_M(3.2f) + RadiusCm, Near, true);
 	const float Damage = ComputeDamage(Hero, CastRank);
+	int32 EnemiesHit = 0;
 	for (AKWUnitBase* U : Near)
 	{
 		const FVector Rel = (U->GetActorLocation() - Start) * FVector(1, 1, 0);
@@ -587,6 +758,7 @@ void UKWAbility_Skill::ExecuteCorridor(AKWHeroCharacter* Hero)
 		const bool bAtEnd = FVector::Dist2D(U->GetActorLocation(), End) <= RadiusCm + U->GetUnitRadius();
 		if (bInCorridor || bAtEnd)
 		{
+			++EnemiesHit;
 			DamageUnit(Hero, U, Damage, Start);
 		}
 	}
@@ -594,6 +766,12 @@ void UKWAbility_Skill::ExecuteCorridor(AKWHeroCharacter* Hero)
 	const FVector Feet(0, 0, Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 	const FVector EndGround = End - Feet;
 	Events->SpawnVfx(Def.Vfx, Start - Feet, Dir.Rotation(), Def.VfxColor, 1.f, RadiusCm, &EndGround);
+	if (Hero->GetClassDef().Id == TEXT("seraphina"))
+	{
+		Events->SpawnVfx(TEXT("NS_FlashStep"), Start - Feet, Dir.Rotation(), KWColors::Hex(TEXT("FDE68A")), 1.1f, RadiusCm * 0.75f, &EndGround);
+		Events->SpawnVfx(TEXT("NS_Parry"), EndGround, Dir.Rotation(), KWColors::Hex(TEXT("67E8F9")), 1.15f, RadiusCm * 0.8f);
+		TrySeraphinaSynergyReset(Hero, EnemiesHit);
+	}
 }
 
 void UKWAbility_Skill::ExecuteSkyImpact()

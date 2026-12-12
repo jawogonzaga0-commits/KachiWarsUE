@@ -112,6 +112,8 @@ void AKWUnitBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 	DOREPLIFETIME(AKWUnitBase, RepShield);
 	DOREPLIFETIME(AKWUnitBase, bRepStunned);
 	DOREPLIFETIME(AKWUnitBase, StunRemaining);
+	DOREPLIFETIME(AKWUnitBase, DefenseBreakStacks);
+	DOREPLIFETIME(AKWUnitBase, DefenseBreakRemaining);
 	DOREPLIFETIME(AKWUnitBase, BattleRevealRemaining);
 }
 
@@ -405,8 +407,29 @@ void AKWUnitBase::AddShield(float Amount, float Duration)
 	{
 		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 		{
-			ShieldVfx = Events->SpawnVfxAttached(TEXT("NS_Shield"), GetRootComponent(), KWColors::Hex(TEXT("00E5FF")), GetVfxBodyScale(), GetUnitRadius() * 1.6f, ShieldRemaining);
+			const AKWHeroCharacter* SelfHero = Cast<AKWHeroCharacter>(this);
+			const bool bGoldenShield = SelfHero && (SelfHero->GetClassDef().Id == TEXT("seraphina") || SelfHero->HasDivineDefense());
+			const FLinearColor ShieldCol = bGoldenShield ? KWColors::Hex(TEXT("FBBF24")) : KWColors::Hex(TEXT("00E5FF"));
+			ShieldVfx = Events->SpawnVfxAttached(TEXT("NS_Shield"), GetRootComponent(), ShieldCol, GetVfxBodyScale(), GetUnitRadius() * 1.6f, ShieldRemaining);
 		}
+	}
+}
+
+void AKWUnitBase::ApplyDefenseBreak(int32 AddStacks, float Duration)
+{
+	if (bDead || bPooled || AddStacks <= 0 || Duration <= 0.f)
+	{
+		return;
+	}
+	if (DefenseBreakRemaining <= 0.f)
+	{
+		DefenseBreakStacks = 0;
+	}
+	DefenseBreakStacks = FMath::Clamp(DefenseBreakStacks + AddStacks, 1, 15);
+	DefenseBreakRemaining = FMath::Max(DefenseBreakRemaining, Duration);
+	if (HasAuthority())
+	{
+		ForceNetUpdate();
 	}
 }
 
@@ -472,6 +495,8 @@ void AKWUnitBase::SetDeadState(bool bNewDead)
 		ClearFacingTarget();
 		ForcedMoveRemaining = 0.f;
 		ShieldRemaining = 0.f;
+		DefenseBreakStacks = 0;
+		DefenseBreakRemaining = 0.f;
 		AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetShieldAttribute(), 0.f);
 		SyncReplicatedVitals();
 		if (ShieldVfx) { ShieldVfx->ReleaseToPool(); ShieldVfx = nullptr; }
@@ -1121,6 +1146,14 @@ void AKWUnitBase::Tick(float DeltaSeconds)
 	if (BattleRevealRemaining > 0.f)
 	{
 		BattleRevealRemaining = FMath::Max(0.f, BattleRevealRemaining - DeltaSeconds);
+	}
+	if (DefenseBreakRemaining > 0.f)
+	{
+		DefenseBreakRemaining = FMath::Max(0.f, DefenseBreakRemaining - DeltaSeconds);
+		if (DefenseBreakRemaining <= 0.f)
+		{
+			DefenseBreakStacks = 0;
+		}
 	}
 	if (!HasAuthority())
 	{
