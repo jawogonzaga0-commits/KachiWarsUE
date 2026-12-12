@@ -667,6 +667,21 @@ void AKWHUD::PaintConsole(FKWDraw& D)
 			DrawConsolePill(FString::Printf(TEXT("\u26E8 TEAM DEF +%d (%.1fs)"), FMath::RoundToInt(H->GetDivineDefenseBonus()), H->GetDivineDefenseRemaining()),
 				Hex(TEXT("422C04"), 0.96f), Hex(TEXT("FFE27A"), 0.98f), Hex(TEXT("FEF08A")));
 		}
+		if (H->HasFortressStance())
+		{
+			DrawConsolePill(FString::Printf(TEXT("\u26E8 FORTRESS -35%% DMG (%.1fs)"), H->GetFortressDrRemaining()),
+				Hex(TEXT("451A03"), 0.96f), Hex(TEXT("F59E0B"), 0.96f), Hex(TEXT("FDE68A")));
+		}
+		if (H->GetDamageReflectPct() > 0.01f)
+		{
+			DrawConsolePill(FString::Printf(TEXT("THORNMAIL %d%%"), FMath::RoundToInt(H->GetDamageReflectPct() * 100.f)),
+				Hex(TEXT("3B1016"), 0.94f), Hex(TEXT("EF4444"), 0.90f), Hex(TEXT("FCA5A5")));
+		}
+		if (H->GetNearbyAllyAuraArmor() >= 1.f)
+		{
+			DrawConsolePill(FString::Printf(TEXT("GUARDIAN AURA +%d ARM"), FMath::RoundToInt(H->GetNearbyAllyAuraArmor())),
+				Hex(TEXT("06362C"), 0.94f), Hex(TEXT("2DD4BF"), 0.90f), Hex(TEXT("99F6E4")));
+		}
 		if (Def.Id == TEXT("seraphina"))
 		{
 			if (H->GetSeraphinaFatalRegenRemaining() > 0.f)

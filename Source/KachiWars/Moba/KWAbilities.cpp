@@ -274,15 +274,21 @@ bool UKWAbility_BasicAttack::BeginAction(AKWHeroCharacter* Hero)
 	Hero->TrackFacing(T, 0.55f);
 	const float Interval = Hero->GetAttributes()->GetAttackInterval();
 	const float Rate = FMath::Clamp(Hero->GetClassDef().AttackCD / FMath::Max(0.2f, Interval), 1.f, 2.5f);
+	const FName HeroId = Hero->GetClassDef().Id;
+	const bool bTitan = (HeroId == TEXT("titan"));
+	const bool bBrutus = (HeroId == TEXT("brutus"));
 	const bool bGun = Hero->IsGunHero();
 	const bool bRanged = Hero->GetAttackRangeCm() >= 600.f;
 	const int32 Combo = Hero->BasicComboIndex++;
-	bKick = !bRanged && (Combo % 2 == 1);
+	bKick = !bRanged && !bTitan && !bBrutus && (Combo % 2 == 1);
 	static const FName Sections[] = { TEXT("A1"), TEXT("A2"), TEXT("A3") };
 	FallbackHitDelay = FMath::Clamp((bGun ? 0.11f : 0.25f) / Rate, 0.08f, 0.25f);
 	SafetyHitDelay = 0.6f;
+	const FName BasicMontage = bGun ? FName(TEXT("AM_Kachi_GunAttack"))
+		: (bTitan ? FName(TEXT("AM_Kachi_TitanBasic"))
+			: (bBrutus ? FName(TEXT("AM_Kachi_BrutusBasic")) : FName(TEXT("AM_Kachi_BasicAttack"))));
 	// v1.3.8 basic attack feel: play the full A1/A2/A3 attack montage cleanly without MoveCancel cutting swings off mid-animation.
-	PlayAction(Hero, bGun ? TEXT("AM_Kachi_GunAttack") : TEXT("AM_Kachi_BasicAttack"), Sections[Combo % 3],
+	PlayAction(Hero, BasicMontage, Sections[Combo % 3],
 		bKick ? AnimAttack2 : AnimAttack1, Rate * (bGun ? 1.15f : 1.25f));
 	return true;
 }
@@ -319,11 +325,35 @@ void UKWAbility_BasicAttack::OnHit(AKWHeroCharacter* Hero)
 		return;
 	}
 	const FKWDamageEvent Ev = UKWCombat::ApplyDamage(Hero, T, Spec);
+	const FName HeroId = Hero->GetClassDef().Id;
 	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(Hero))
 	{
 		const FVector P = T->GetActorLocation() + FVector(0, 0, 20.f);
+		const FLinearColor HitCol = Ev.bCrit ? KWColors::Hex(TEXT("FFC83D"))
+			: (HeroId == TEXT("titan") ? KWColors::Hex(TEXT("10B981"))
+				: (HeroId == TEXT("brutus") ? KWColors::Hex(TEXT("FF2E63")) : KWColors::Hex(TEXT("FF5A5F"))));
 		Events->SpawnVfx(Ev.bCrit ? TEXT("NS_CritImpact") : TEXT("NS_HitImpact"), P, (P - Hero->GetActorLocation()).Rotation(),
-			Ev.bCrit ? KWColors::Hex(TEXT("FFC83D")) : KWColors::Hex(TEXT("FF5A5F")), Ev.bCrit ? 1.3f : 1.f, 80.f);
+			HitCol, Ev.bCrit ? 1.3f : 1.f, 80.f);
+
+		// Kachi Titan Passive — Hydraulic Momentum: every 3rd melee punch (A3 Double-Fist Crush) unleashes a 3.6m seismic cleave shockwave!
+		if (HeroId == TEXT("titan") && ((Hero->BasicComboIndex - 1) % 3) == 2)
+		{
+			const FVector ImpactGround = T->GetFeetLocation();
+			Events->SpawnVfx(TEXT("NS_TitanSeismicSlam"), ImpactGround, Hero->GetActorRotation(), KWColors::Hex(TEXT("10B981")), 0.65f, KW_M(3.6f));
+			TArray<AKWUnitBase*> Splash;
+			Events->QueryEnemies(Hero->GetTeam(), T->GetActorLocation(), KW_M(3.6f), Splash, true);
+			for (AKWUnitBase* Other : Splash)
+			{
+				if (Other && Other != T && Other->IsTargetable() && Other->GetKind() != EKWUnitKind::Structure)
+				{
+					FKWDamageSpec CleaveSpec;
+					CleaveSpec.RawAmount = Hero->GetAttributes()->GetAttackDamage() * 0.35f;
+					CleaveSpec.Type = EKWDamageType::Physical;
+					CleaveSpec.Slot = EKWSkillSlot::Basic;
+					UKWCombat::ApplyDamage(Hero, Other, CleaveSpec);
+				}
+			}
+		}
 	}
 }
 
@@ -588,17 +618,29 @@ void UKWAbility_Skill::DamageUnit(AKWHeroCharacter* Hero, AKWUnitBase* Target, f
 		Spec.KnockOrigin = Center;
 	}
 	UKWCombat::ApplyDamage(Hero, Target, Spec);
+	// Apply skill-driven Defense Break stacks (e.g. Brutus D Sunder Cleave: -16% = 4 stacks of -4% Defense Break for 6s)
+	if (Def.DefenseBreakPctPerHit > 0.f && Hero->GetClassDef().Id != TEXT("seraphina")
+		&& Target && !Target->IsDead() && Target->GetKind() != EKWUnitKind::Structure)
+	{
+		const int32 Stacks = FMath::Max(1, FMath::RoundToInt(Def.DefenseBreakPctPerHit / 0.04f));
+		Target->ApplyDefenseBreak(Stacks, 6.0f);
+		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(Hero))
+		{
+			Events->SpawnVfx(TEXT("NS_CritImpact"), Target->GetActorLocation() + FVector(0.f, 0.f, 30.f),
+				FRotator::ZeroRotator, KWColors::Hex(TEXT("F59E0B")), 0.85f, 80.f);
+		}
+	}
 }
 
 void UKWAbility_Skill::ApplySelfEffects(AKWHeroCharacter* Hero, int32 Rank)
 {
 	const float Amp = 1.f + Hero->GetAttributes()->GetSpellAmp();
-	const float RegenPowerMult = 1.f + Hero->GetSeraphinaRegenPowerBonus();
+	const float HealPowerMult = 1.f + Hero->GetTotalHealPowerBonus();
 	auto Scale = [Rank, Amp](float Base) { return (Base + (Rank - 1) * FMath::RoundToFloat(Base * 0.22f)) * Amp; };
 	UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(Hero);
 	if (Def.HealAmount > 0.f)
 	{
-		const float H = Scale(Def.HealAmount) * RegenPowerMult;
+		const float H = Scale(Def.HealAmount) * HealPowerMult;
 		Hero->Heal(H, Hero);
 		if (Events)
 		{
@@ -649,7 +691,7 @@ void UKWAbility_Skill::ApplySelfEffects(AKWHeroCharacter* Hero, int32 Rank)
 	}
 	if (Def.ShieldAmount > 0.f)
 	{
-		Hero->AddShield(Scale(Def.ShieldAmount), 6.5f);
+		Hero->AddShield(Scale(Def.ShieldAmount) * HealPowerMult, 6.5f);
 	}
 	if (Def.bGrantsOverdrive)
 	{
@@ -688,6 +730,34 @@ void UKWAbility_Skill::ExecuteCircle(AKWHeroCharacter* Hero, const FVector& Cent
 	{
 		SpawnSeraphinaImpactVfx(Hero, bSelf ? Hero->GetFeetLocation() : Ground, RadiusCm);
 		TrySeraphinaSynergyReset(Hero, Hits.Num());
+		return;
+	}
+	if (Hero->GetClassDef().Id == TEXT("titan"))
+	{
+		const FVector Anchor = bSelf ? Hero->GetFeetLocation() : Ground;
+		Events->SpawnVfx(Def.Vfx, Anchor, Hero->GetActorRotation(), Def.VfxColor, (Slot == EKWSkillSlot::R || Slot == EKWSkillSlot::F) ? 1.35f : 1.05f, RadiusCm);
+		if (Slot == EKWSkillSlot::E)
+		{
+			Events->SpawnVfx(TEXT("NS_Parry"), Anchor, Hero->GetActorRotation(), KWColors::Hex(TEXT("10B981")), 1.25f, RadiusCm * 0.85f);
+		}
+		else if (Slot == EKWSkillSlot::R || Slot == EKWSkillSlot::F)
+		{
+			Events->SpawnVfx(TEXT("NS_GroundSmash"), Anchor, FRotator::ZeroRotator, KWColors::Hex(TEXT("F59E0B")), 1.35f, RadiusCm);
+		}
+		return;
+	}
+	if (Hero->GetClassDef().Id == TEXT("brutus"))
+	{
+		const FVector Anchor = bSelf ? Hero->GetFeetLocation() : Ground;
+		Events->SpawnVfx(Def.Vfx, Anchor, Hero->GetActorRotation(), Def.VfxColor, (Slot == EKWSkillSlot::R || Slot == EKWSkillSlot::F) ? 1.35f : 1.1f, RadiusCm);
+		if (Slot == EKWSkillSlot::R)
+		{
+			Events->SpawnVfx(TEXT("NS_GroundSmash"), Anchor, FRotator::ZeroRotator, KWColors::Hex(TEXT("FF2E63")), 1.35f, RadiusCm);
+		}
+		else if (Slot == EKWSkillSlot::F)
+		{
+			Events->SpawnVfx(TEXT("NS_BrutusCrimsonCleave"), Anchor, Hero->GetActorRotation(), KWColors::Hex(TEXT("F59E0B")), 1.35f, RadiusCm);
+		}
 		return;
 	}
 	if (bSelf && Slot == EKWSkillSlot::F && Def.Vfx.ToString().EndsWith(TEXT("_Loop")))
@@ -766,6 +836,14 @@ void UKWAbility_Skill::ExecuteCorridor(AKWHeroCharacter* Hero)
 	const FVector Feet(0, 0, Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 	const FVector EndGround = End - Feet;
 	Events->SpawnVfx(Def.Vfx, Start - Feet, Dir.Rotation(), Def.VfxColor, 1.f, RadiusCm, &EndGround);
+	if (Hero->GetClassDef().Id == TEXT("brutus"))
+	{
+		Events->SpawnVfx(TEXT("NS_BrutusCrimsonCleave"), EndGround, Dir.Rotation(), KWColors::Hex(TEXT("FF2E63")), 1.15f, RadiusCm);
+	}
+	else if (Hero->GetClassDef().Id == TEXT("titan"))
+	{
+		Events->SpawnVfx(TEXT("NS_TitanSeismicSlam"), EndGround, Dir.Rotation(), KWColors::Hex(TEXT("F59E0B")), 0.85f, RadiusCm);
+	}
 	if (Hero->GetClassDef().Id == TEXT("seraphina"))
 	{
 		Events->SpawnVfx(TEXT("NS_FlashStep"), Start - Feet, Dir.Rotation(), KWColors::Hex(TEXT("FDE68A")), 1.1f, RadiusCm * 0.75f, &EndGround);

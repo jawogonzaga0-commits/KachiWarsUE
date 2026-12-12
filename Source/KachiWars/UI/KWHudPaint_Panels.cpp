@@ -31,6 +31,10 @@ FString KWItemStatLine(const FKWItemStats& S)
 	if (S.Mp) P.Add(FString::Printf(TEXT("+%d MP"), FMath::RoundToInt(S.Mp)));
 	if (S.MpRegen) P.Add(FString::Printf(TEXT("+%.0f MP/s"), S.MpRegen));
 	if (S.MagicResist) P.Add(FString::Printf(TEXT("+%d%% MR"), FMath::RoundToInt(S.MagicResist * 100.f)));
+	if (S.HealPower) P.Add(FString::Printf(TEXT("+%d%% HEAL"), FMath::RoundToInt(S.HealPower * 100.f)));
+	if (S.Tenacity) P.Add(FString::Printf(TEXT("+%d%% TEN"), FMath::RoundToInt(S.Tenacity * 100.f)));
+	if (S.DamageReflect) P.Add(FString::Printf(TEXT("%d%% THORN"), FMath::RoundToInt(S.DamageReflect * 100.f)));
+	if (S.AllyAuraArmor) P.Add(FString::Printf(TEXT("+%d AURA ARM"), FMath::RoundToInt(S.AllyAuraArmor)));
 	return FString::Join(P, TEXT("  "));
 }
 
@@ -566,13 +570,15 @@ void AKWHUD::PaintShop(FKWDraw& D)
 	const float SecretPulse = 0.55f + 0.45f * FMath::Sin((float)Now() * 5.2f);
 	const FLinearColor SecretNeon = Lerp(Hex(TEXT("A855F7")), Cyan, 0.38f * SecretPulse);
 
-	// 9 compact tabs: 0:ALL, 1:CORE ★, 2:T1, 3:T2, 4:T3, 5:T4, 6:T5, 7:T6, 8:USE (Secret Shop items auto-surfaced in ALL!)
-	static const TCHAR* TabNames[9] = {
-		TEXT("ALL"), TEXT("CORE \u2605"), TEXT("T1"), TEXT("T2"), TEXT("T3"), TEXT("T4"), TEXT("T5"), TEXT("T6"), TEXT("USE")
+	// 11 compact tabs: 0:ALL, 1:CORE ★, 2:TANK, 3:SUP, 4:T1, 5:T2, 6:T3, 7:T4, 8:T5, 9:T6, 10:USE
+	static const TCHAR* TabNames[11] = {
+		TEXT("ALL"), TEXT("CORE \u2605"), TEXT("TANK"), TEXT("SUP"), TEXT("T1"), TEXT("T2"), TEXT("T3"), TEXT("T4"), TEXT("T5"), TEXT("T6"), TEXT("USE")
 	};
-	const FLinearColor TabCols[9] = {
+	const FLinearColor TabCols[11] = {
 		Cyan,
 		Gold,
+		Hex(TEXT("FF5A36")),
+		Hex(TEXT("34D399")),
 		Hex(TEXT("38BDF8")),
 		Hex(TEXT("FBBF24")),
 		Hex(TEXT("E879F9")),
@@ -581,7 +587,7 @@ void AKWHUD::PaintShop(FKWDraw& D)
 		Hex(TEXT("FF2D55")),
 		Emerald
 	};
-	ShopTab = FMath::Clamp(ShopTab, 0, 8);
+	ShopTab = FMath::Clamp(ShopTab, 0, 10);
 
 	TArray<const FKWItemDef*> TabDefs;
 	for (const FKWItemDef& Def : UKWItemData::GetItems())
@@ -589,15 +595,17 @@ void AKWHUD::PaintShop(FKWDraw& D)
 		bool bInclude = false;
 		switch (ShopTab)
 		{
-		case 0: bInclude = true; break; // ALL (includes T1..T6, Core, Use, and Secret Shop items)
-		case 1: bInclude = UKWItemData::IsCoreItem(Def); break; // CORE ★ (10 upgradeable Lv.1-5 Core items)
-		case 2: bInclude = !UKWItemData::IsSecretItem(Def) && Def.Tier == 1; break; // T1
-		case 3: bInclude = !UKWItemData::IsSecretItem(Def) && Def.Tier == 2; break; // T2
-		case 4: bInclude = !UKWItemData::IsSecretItem(Def) && Def.Tier == 3; break; // T3
-		case 5: bInclude = !UKWItemData::IsSecretItem(Def) && Def.Tier == 4; break; // T4
-		case 6: bInclude = !UKWItemData::IsSecretItem(Def) && Def.Tier == 5; break; // T5
-		case 7: bInclude = !UKWItemData::IsSecretItem(Def) && Def.Tier == 6; break; // T6
-		case 8: bInclude = Def.Shop == TEXT("consumables"); break; // USE
+		case 0:  bInclude = true; break; // ALL
+		case 1:  bInclude = UKWItemData::IsCoreItem(Def); break; // CORE ★
+		case 2:  bInclude = !UKWItemData::IsSecretItem(Def) && UKWItemData::IsTankItem(Def); break; // TANK
+		case 3:  bInclude = !UKWItemData::IsSecretItem(Def) && UKWItemData::IsSupportItem(Def); break; // SUP
+		case 4:  bInclude = !UKWItemData::IsSecretItem(Def) && Def.Tier == 1; break; // T1
+		case 5:  bInclude = !UKWItemData::IsSecretItem(Def) && Def.Tier == 2; break; // T2
+		case 6:  bInclude = !UKWItemData::IsSecretItem(Def) && Def.Tier == 3; break; // T3
+		case 7:  bInclude = !UKWItemData::IsSecretItem(Def) && Def.Tier == 4; break; // T4
+		case 8:  bInclude = !UKWItemData::IsSecretItem(Def) && Def.Tier == 5; break; // T5
+		case 9:  bInclude = !UKWItemData::IsSecretItem(Def) && Def.Tier == 6; break; // T6
+		case 10: bInclude = Def.Shop == TEXT("consumables"); break; // USE
 		default: break;
 		}
 		if (bInclude)
@@ -660,15 +668,15 @@ void AKWHUD::PaintShop(FKWDraw& D)
 	ShopScrollDownRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	DrawPanel(D, X, Y, W, Hh, 18.f, TabCols[ShopTab]);
 
-	// 9 Compact Tabs (ALL | CORE ★ | T1 | T2 | T3 | T4 | T5 | T6 | USE)
+	// 11 Compact Tabs (ALL | CORE ★ | TANK | SUP | T1 | T2 | T3 | T4 | T5 | T6 | USE)
 	ShopTabRects.Reset();
 	float Tx = X + 20.f;
-	const FSlateFontInfo TabF = Font(TEXT("Black"), 7.8f);
-	for (int32 I = 0; I < 9; ++I)
+	const FSlateFontInfo TabF = Font(TEXT("Black"), 7.5f);
+	for (int32 I = 0; I < 11; ++I)
 	{
 		const FString TabLabel = TabNames[I];
 		const FVector2f Sz = D.Measure(TabLabel, TabF);
-		const float TabW = FMath::Max(54.f, Sz.X + 22.f);
+		const float TabW = FMath::Max(44.f, Sz.X + 18.f);
 		const FBox2f R(FVector2f(Tx, Y + 56.f), FVector2f(Tx + TabW, Y + 83.f));
 		ShopTabRects.Add(R);
 		const bool bSel = I == ShopTab;
@@ -681,9 +689,9 @@ void AKWHUD::PaintShop(FKWDraw& D)
 			D.ChamferStroke(R.Min.X, R.Min.Y, R.GetSize().X, R.GetSize().Y, 7.f, 0.f, 0.f, 0.f, WithA(Gold, 0.85f), 1.2f);
 		}
 		D.L = BaseL + 2;
-		const FLinearColor TabTxtCol = bSel ? (I == 7 ? White : Ink) : (bCoreTab ? Gold : Silver);
+		const FLinearColor TabTxtCol = bSel ? (I == 9 ? White : Ink) : (bCoreTab ? Gold : Silver);
 		D.TextV(TabLabel, R.GetCenter().X, R.GetCenter().Y, TabF, TabTxtCol, EAlign::Center);
-		Tx = R.Max.X + 6.f;
+		Tx = R.Max.X + 5.f;
 	}
 	// Secret Shop active badge on right side of tab bar when near Secret Shop
 	if (bInSecretShop)
@@ -733,15 +741,17 @@ void AKWHUD::PaintShop(FKWDraw& D)
 		FString Tip;
 		switch (ShopTab)
 		{
-		case 0: Tip = FString::Printf(TEXT("FULL PC WORTH CATALOG (%d ITEMS)  \u00B7  T1\u2013T6 Auto-Forge Builds, Core Lv.1-5 Gear, Supplies & Secret Prototypes  (Scroll wheel to browse)"), TabDefs.Num()); break;
-		case 1: Tip = TEXT("CORE GEAR (UPGRADEABLE LV.1 \u2192 LV.5)  \u00B7  Click any owned Core item below to upgrade in-slot (+35% stats per level, up to MAX LV 5!)"); break;
-		case 2: Tip = FString::Printf(TEXT("TIER 1 STARTER PARTS (%d)  \u00B7  Build foundations & upgradeable Core gear  \u00B7  Your Hero: %s"), TabDefs.Num(), *UKWHeroData::GetAttrFullName(HeroAttr)); break;
-		case 3: Tip = TEXT("TIER 2 MID-RANGE PC BUILDS  \u00B7  Auto-forged from Tier 1 parts (owned parts auto-discount!)"); break;
-		case 4: Tip = TEXT("TIER 3 FLAGSHIP RIGS  \u00B7  Upgraded from Tier 2 builds + Tier 1 components"); break;
-		case 5: Tip = TEXT("TIER 4 EXASCALE BUILDS  \u00B7  Late-game powerhouses forged from Tier 3 Flagships"); break;
-		case 6: Tip = TEXT("TIER 5 OMEGA ARCHITECTURE  \u00B7  Apex hyper-scaled builds forged from Tier 4 Exascale rigs"); break;
-		case 7: Tip = TEXT("TIER 6 SINGULARITY ULTIMATES  \u00B7  Pinnacle endgame PC Worth builds forged from Tier 5 Omega rigs"); break;
-		case 8: Tip = TEXT("PC WORTH SUPPLIES & CONSUMABLES  \u00B7  Healing Paste, Energy Drinks, Overclock Chips, Recall & Vision Wards"); break;
+		case 0:  Tip = FString::Printf(TEXT("FULL PC WORTH CATALOG (%d ITEMS)  \u00B7  T1\u2013T6 Auto-Forge Builds, Tank, Support, Core Lv.1-5 & Secret Prototypes"), TabDefs.Num()); break;
+		case 1:  Tip = TEXT("CORE GEAR (UPGRADEABLE LV.1 \u2192 LV.5)  \u00B7  Includes Sanctuary Med-Hub & Fortress Surge Module (+35% stats per level!)"); break;
+		case 2:  Tip = FString::Printf(TEXT("TANK FRONTLINE ARMORY (%d ITEMS)  \u00B7  Thornmail Reflect, Fortress Unstoppable DR (-35%% DMG), Tenacity & Guardian Armor Auras"), TabDefs.Num()); break;
+		case 3:  Tip = FString::Printf(TEXT("SUPPORT SANCTUARY ARMORY (%d ITEMS)  \u00B7  Heal/Shield Power Amp, Team Sanctuary Wave, Rescue Cleanse & Guardian Auras (0%% Off-Spec Penalty)"), TabDefs.Num()); break;
+		case 4:  Tip = FString::Printf(TEXT("TIER 1 STARTER PARTS (%d)  \u00B7  Build foundations & upgradeable Core gear  \u00B7  Your Hero: %s"), TabDefs.Num(), *UKWHeroData::GetAttrFullName(HeroAttr)); break;
+		case 5:  Tip = TEXT("TIER 2 MID-RANGE PC BUILDS  \u00B7  Auto-forged from Tier 1 parts (owned parts auto-discount!)"); break;
+		case 6:  Tip = TEXT("TIER 3 FLAGSHIP RIGS  \u00B7  Upgraded from Tier 2 builds + Tier 1 components"); break;
+		case 7:  Tip = TEXT("TIER 4 EXASCALE BUILDS  \u00B7  Late-game powerhouses forged from Tier 3 Flagships"); break;
+		case 8:  Tip = TEXT("TIER 5 OMEGA ARCHITECTURE  \u00B7  Apex hyper-scaled builds forged from Tier 4 Exascale rigs"); break;
+		case 9:  Tip = TEXT("TIER 6 SINGULARITY ULTIMATES  \u00B7  Pinnacle endgame PC Worth builds forged from Tier 5 Omega rigs"); break;
+		case 10: Tip = TEXT("PC WORTH SUPPLIES & CONSUMABLES  \u00B7  Healing Paste, Energy Drinks, Overclock Chips, Recall & Vision Wards"); break;
 		default: break;
 		}
 		D.Text(Tip, X + 22.f, Y + 91.f, Font(TEXT("Bold"), 7.0f), WithA(TabCols[ShopTab], 0.96f));
@@ -1019,6 +1029,9 @@ void AKWHUD::PaintShop(FKWDraw& D)
 		else if (Def.ActiveId == TEXT("overclock")) { SubLine = FString::Printf(TEXT("ACTIVE  \u00B7  Overclock Boost (%.0fs CD)"), Def.ActiveCooldown); }
 		else if (Def.ActiveId == TEXT("town_portal")) { SubLine = FString::Printf(TEXT("ACTIVE  \u00B7  Base Teleport (%.0fs CD)"), Def.ActiveCooldown); }
 		else if (Def.ActiveId == TEXT("place_ward")) { SubLine = TEXT("ACTIVE  \u00B7  Deploy Vision Ward"); }
+		else if (Def.ActiveId == TEXT("team_barrier")) { SubLine = FString::Printf(TEXT("ACTIVE  \u00B7  Sanctuary Team Heal+Shield (%.0fs CD)"), Def.GetActiveCooldownAtLevel(StatPreviewLvl)); }
+		else if (Def.ActiveId == TEXT("cleanse_haste")) { SubLine = FString::Printf(TEXT("ACTIVE  \u00B7  Rescue Cleanse+Team Haste (%.0fs CD)"), Def.GetActiveCooldownAtLevel(StatPreviewLvl)); }
+		else if (Def.ActiveId == TEXT("fortress_stance")) { SubLine = FString::Printf(TEXT("ACTIVE  \u00B7  Fortress Unstoppable -35%% DMG (%.0fs CD)"), Def.GetActiveCooldownAtLevel(StatPreviewLvl)); }
 		else if (Def.Charges > 0) { SubLine = FString::Printf(TEXT("SUPPLY  \u00B7  %d %s"), Def.Charges, Def.Charges == 1 ? TEXT("Charge") : TEXT("Charges")); }
 		else { SubLine = TEXT("Hover for full item specs"); }
 		const FSlateFontInfo SubF = Font(TEXT("Medium"), bTwoCol ? 6.5f : 7.4f);

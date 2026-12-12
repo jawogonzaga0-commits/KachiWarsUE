@@ -158,10 +158,15 @@ void UKWAutoShotSubsystem::AimNextPortrait()
 		Dist = 264.f; // full floating golden halo + angelic wings
 		AimZ = 16.f;
 	}
-	else if (Cid == TEXT("ignis"))
+	else if (Cid == TEXT("ignis") || Cid == TEXT("brutus"))
 	{
-		Dist = 258.f; // full flame demon horn tips + ember crown
+		Dist = 258.f; // full flame demon / gladiator bull-horn tips + crest
 		AimZ = 13.f;
+	}
+	else if (Cid == TEXT("titan"))
+	{
+		Dist = 238.f; // full hydraulic juggernaut visor crest + broad piston pauldrons
+		AimZ = 10.f;
 	}
 	else if (Cid == TEXT("freya"))
 	{

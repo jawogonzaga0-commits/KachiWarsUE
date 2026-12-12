@@ -112,6 +112,18 @@ public:
 	void TriggerSeraphinaFatalSurvive();
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Seraphina") float GetSeraphinaFatalRegenRemaining() const { return SeraphinaFatalRegenRemaining; }
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Seraphina") float GetSeraphinaFatalCooldownRemaining() const { return SeraphinaFatalCooldownRemaining; }
+
+	// ---------------- Support & Tank item actives, auras & passives ----------------
+	/** Grant Fortress Mode (Unstoppable + 35% Damage Reduction) for Duration seconds (Tank item active). */
+	void GrantFortressStance(float Duration);
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Items") bool HasFortressStance() const { return FortressDrRemaining > 0.f; }
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Items") float GetFortressDrRemaining() const { return FortressDrRemaining; }
+	/** Combined outgoing Heal & Shield amplification fraction (Support items + Seraphina regen power). */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Items") float GetTotalHealPowerBonus() const;
+	/** Combined Thornmail Physical/Basic damage reflection fraction (0..0.50). */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Items") float GetDamageReflectPct() const;
+	/** Live Guardian Aura Armor received from self or nearby Support/Tank allies within 12m. */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Items") float GetNearbyAllyAuraArmor() const { return NearbyAllyAuraArmor; }
 	AKWHeroAIController* GetHeroController() const;
 	/** Power-rune buffs (spec §6): Haste (+240 MS, +45 %, 20 s) and Double Damage (+80 % base ATK, 25 s). Seconds left (0 = none). */
 	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetHasteRemaining() const { return HasteRemaining; }
@@ -313,6 +325,8 @@ protected:
 	UPROPERTY(Replicated) float SeraphinaFatalRegenRemaining = 0.f;
 	UPROPERTY(Replicated) float SeraphinaFatalCooldownRemaining = 0.f;
 	float SeraphinaFatalGraceRemaining = 0.f;
+	UPROPERTY(Replicated) float FortressDrRemaining = 0.f;
+	UPROPERTY(Replicated) float NearbyAllyAuraArmor = 0.f;
 	float HotRemaining = 0.f;
 	float HotRate = 0.f;
 

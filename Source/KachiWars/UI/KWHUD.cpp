@@ -117,7 +117,7 @@ void AKWHUD::BeginPlay()
 	BannerQueue.Reserve(8);
 	ShopRowRects.Reserve(32);
 	ShopRowIds.Reserve(32);
-	ShopTabRects.Reserve(9);
+	ShopTabRects.Reserve(11);
 	for (int32 I = 0; I < 3; ++I) { JumpPadBtnRects[I] = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector); }
 	BuildGuideRowRects.Reserve(12);
 	BuildGuideRowIds.Reserve(12);
@@ -166,13 +166,15 @@ void AKWHUD::BeginPlay()
 		bShopOpen = Show.Contains(TEXT("shop"));
 		if (Show.Contains(TEXT("shop_all")) || Show.Contains(TEXT("shop_secret"))) { bShopOpen = true; ShopTab = 0; bShopTabAutoPicked = true; }
 		else if (Show.Contains(TEXT("shop_core"))) { bShopOpen = true; ShopTab = 1; bShopTabAutoPicked = true; }
-		else if (Show.Contains(TEXT("shop_t1")) || Show.Contains(TEXT("shop_str"))) { bShopOpen = true; ShopTab = 2; bShopTabAutoPicked = true; }
-		else if (Show.Contains(TEXT("shop_t2")) || Show.Contains(TEXT("shop_agi"))) { bShopOpen = true; ShopTab = 3; bShopTabAutoPicked = true; }
-		else if (Show.Contains(TEXT("shop_t3")) || Show.Contains(TEXT("shop_int"))) { bShopOpen = true; ShopTab = 4; bShopTabAutoPicked = true; }
-		else if (Show.Contains(TEXT("shop_t4")) || Show.Contains(TEXT("shop_fusions")) || Show.Contains(TEXT("shop_upgrades")) || Show.Contains(TEXT("shop_builds"))) { bShopOpen = true; ShopTab = 5; bShopTabAutoPicked = true; }
-		else if (Show.Contains(TEXT("shop_t5"))) { bShopOpen = true; ShopTab = 6; bShopTabAutoPicked = true; }
-		else if (Show.Contains(TEXT("shop_t6"))) { bShopOpen = true; ShopTab = 7; bShopTabAutoPicked = true; }
-		else if (Show.Contains(TEXT("shop_use")) || Show.Contains(TEXT("shop_cons"))) { bShopOpen = true; ShopTab = 8; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_tank"))) { bShopOpen = true; ShopTab = 2; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_sup")) || Show.Contains(TEXT("shop_support"))) { bShopOpen = true; ShopTab = 3; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_t1")) || Show.Contains(TEXT("shop_str"))) { bShopOpen = true; ShopTab = 4; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_t2")) || Show.Contains(TEXT("shop_agi"))) { bShopOpen = true; ShopTab = 5; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_t3")) || Show.Contains(TEXT("shop_int"))) { bShopOpen = true; ShopTab = 6; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_t4")) || Show.Contains(TEXT("shop_fusions")) || Show.Contains(TEXT("shop_upgrades")) || Show.Contains(TEXT("shop_builds"))) { bShopOpen = true; ShopTab = 7; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_t5"))) { bShopOpen = true; ShopTab = 8; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_t6"))) { bShopOpen = true; ShopTab = 9; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_use")) || Show.Contains(TEXT("shop_cons"))) { bShopOpen = true; ShopTab = 10; bShopTabAutoPicked = true; }
 		if (Show.Contains(TEXT("nobuildguide"))) { bBuildGuideOpen = false; }
 		else if (Show.Contains(TEXT("buildguide"))) { bBuildGuideOpen = true; }
 		bEndForced = Show.Contains(TEXT("end"));
@@ -286,10 +288,11 @@ void AKWHUD::LoadTextures()
 		B.DrawAs = ESlateBrushDrawType::Image;
 		PortraitBrushes.Add(FName(Name), B);
 	}
-	// Load 3D-model bust portraits for all 10 Kachi classes (showing real head armor, eye shades/visors, halos, horns, pauldrons)
+	// Load 3D-model bust portraits for all 12 Kachi classes (showing real head armor, eye shades/visors, halos, horns, pauldrons)
 	static const TCHAR* GClassPortraitIds[] = {
 		TEXT("kachi"), TEXT("ryuji"), TEXT("aegis"), TEXT("seraphina"), TEXT("vex"),
-		TEXT("nova"), TEXT("kage"), TEXT("freya"), TEXT("ignis"), TEXT("volt")
+		TEXT("nova"), TEXT("kage"), TEXT("freya"), TEXT("ignis"), TEXT("volt"),
+		TEXT("titan"), TEXT("brutus")
 	};
 	for (const TCHAR* Cid : GClassPortraitIds)
 	{
@@ -421,9 +424,19 @@ void AKWHUD::Tick(float DeltaSeconds)
 	}
 	if (!bMenuSynced)
 	{
-		if (const AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
+		if (AKWGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AKWGameMode>() : nullptr)
 		{
 			MenuSelectedClass = GM->GetSelectedPlayerClass();
+			FString ForcedMenuCls;
+			if (FParse::Value(FCommandLine::Get(), TEXT("KWMenuClass="), ForcedMenuCls) && !ForcedMenuCls.IsEmpty())
+			{
+				const FName ForcedId = UKWHeroData::GetClassDef(FName(*ForcedMenuCls.TrimStartAndEnd().ToLower())).Id;
+				if (!ForcedId.IsNone())
+				{
+					MenuSelectedClass = ForcedId;
+					GM->SetMenuPreviewClass(MenuSelectedClass);
+				}
+			}
 			MenuKillLimit = GM->KillLimit;
 			MenuTeamSize = GM->TeamSize;
 			MenuAiDifficulty = GM->GetAiDifficulty();
@@ -1202,7 +1215,7 @@ const FSlateBrush* AKWHUD::GetPortraitBrushForClass(FName ClassId, bool bDead) c
 		{ TEXT("kachi"), TEXT("Normal") }, { TEXT("ryuji"), TEXT("Angry") }, { TEXT("aegis"), TEXT("StinkEye") },
 		{ TEXT("seraphina"), TEXT("Smiling") }, { TEXT("vex"), TEXT("SmugGrin") }, { TEXT("nova"), TEXT("Happy") },
 		{ TEXT("kage"), TEXT("PlayfulWink") }, { TEXT("freya"), TEXT("Surprise") }, { TEXT("ignis"), TEXT("Laughing") },
-		{ TEXT("volt"), TEXT("Happy") } };
+		{ TEXT("volt"), TEXT("Happy") }, { TEXT("titan"), TEXT("StinkEye") }, { TEXT("brutus"), TEXT("Angry") } };
 	if (const FName* E = Map.Find(ClassId))
 	{
 		Expr = *E;
@@ -1282,6 +1295,8 @@ void AKWHUD::GetClassGearNames(FName ClassId, FString& OutWeapon, FString& OutAr
 		{ TEXT("freya"), { TEXT("Cryo-Crystal Frost Lance"), TEXT("Glacier Warden Crown & Cape") } },
 		{ TEXT("ignis"), { TEXT("Inferno Molten Greatsword"), TEXT("Warlord Horned Plate & Flame Cape") } },
 		{ TEXT("volt"), { TEXT("Arc-Pulse Cannon & Orbit Drone"), TEXT("Tactician Circuit Harness") } },
+		{ TEXT("titan"), { TEXT("Dual Hydraulic Seismic Power-Fists"), TEXT("Juggernaut Piston Exo-Frame & Reactors") } },
+		{ TEXT("brutus"), { TEXT("Double-Bladed Plasma Greataxe & Ripper Claw"), TEXT("Horned Gladiator Warlord Plate & War-Cape") } },
 	};
 	if (const TPair<FString, FString>* F = Fallback.Find(ClassId))
 	{

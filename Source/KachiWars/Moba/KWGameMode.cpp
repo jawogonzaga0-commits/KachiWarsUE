@@ -174,6 +174,8 @@ namespace
 		if (Low == TEXT("chronos")) return TEXT("vex");
 		if (Low == TEXT("viper")) return TEXT("kage");
 		if (Low == TEXT("frost")) return TEXT("freya");
+		if (Low == TEXT("juggernaut")) return TEXT("titan");
+		if (Low == TEXT("executioner") || Low == TEXT("berserker")) return TEXT("brutus");
 		return UKWHeroData::GetClassDef(FName(*Low)).Id;
 	}
 
@@ -4455,8 +4457,8 @@ void AKWGameMode::SpawnHeroes()
 	// healer and one ranged caster (a different player class takes its slot from the pool; drafts skip used classes):
 	//   Red  (player side): Kachi Blaze (melee striker), Ignis (STR warlord),  Seraphina (healer),   Volt (ranged tactician)
 	//   Blue:               Viper (blade assassin),      Aegis (STR vanguard), Frost (mage w/ heal), Nova (ranged sniper)
-	static const FName AllyDraft[] = { TEXT("ignis"), TEXT("seraphina"), TEXT("volt") };
-	static const FName EnemyDraft[] = { TEXT("kage"), TEXT("aegis"), TEXT("freya"), TEXT("nova") };
+	static const FName AllyDraft[] = { TEXT("titan"), TEXT("seraphina"), TEXT("volt"), TEXT("ignis") };
+	static const FName EnemyDraft[] = { TEXT("brutus"), TEXT("aegis"), TEXT("freya"), TEXT("nova"), TEXT("kage") };
 	const FName PlayerClass = UKWHeroData::GetClassDef(SelectedPlayerClass).Id;
 	TArray<FName> Used = { PlayerClass };
 	TArray<FName> Pool;

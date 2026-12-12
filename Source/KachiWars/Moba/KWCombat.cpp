@@ -269,6 +269,11 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 		Ev.bGuarded = true;
 		PostMitigationMult *= 0.4f;
 	}
+	// Tank Item Active — Fortress Mode: 35% Damage Reduction while Unstoppable Fortress Stance is active.
+	if (TargetHero && TargetHero->HasFortressStance())
+	{
+		PostMitigationMult *= 0.65f;
+	}
 	// Tower No-Minion Backdoor Fortification: 70% reduced damage taken from all sources when no live enemy minions are nearby.
 	if (const AKWDefenseTower* TargetTower = Cast<AKWDefenseTower>(Target))
 	{
@@ -304,6 +309,13 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 	if (SourceHero && Spec.Slot == EKWSkillSlot::F && SourceHero->IsLimitBreakActive())
 	{
 		Amount *= 1.30f;
+	}
+	// Kachi Brutus Passive — Executioner's Bloodlust: +25% bonus execute damage (+35% on D/R) vs targets below 40% HP!
+	if (SourceHero && SourceHero->GetClassDef().Id == TEXT("brutus")
+		&& Target->GetKind() != EKWUnitKind::Structure && Target->GetHealthPct() <= 0.40f)
+	{
+		const float ExecMult = (Spec.Slot == EKWSkillSlot::D || Spec.Slot == EKWSkillSlot::R) ? 1.35f : 1.25f;
+		Amount *= ExecMult;
 	}
 
 	// Wall slam (+15 % damage, 1.0 s stun)
@@ -413,13 +425,17 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 		Ev.PopupColor = Ev.bGuarded ? KWColors::Hex(TEXT("94A3B8")) : PopupColor(Spec.Type, Ev.bCrit);
 	}
 
-	// 14. Limit Break gains + creep-taxed lifesteal + bookkeeping
+	// 14. Limit Break gains + creep-taxed lifesteal + Brutus Bloodlust + bookkeeping
 	const float Dealt = Ev.Amount + Ev.ShieldAbsorbed;
-	if (SourceHero && SourceHero->GetAttributes() && Ev.Amount > 0.f && Target->GetKind() != EKWUnitKind::Structure)
+	if (!Spec.bIsReflectedDamage && SourceHero && SourceHero->GetAttributes() && Ev.Amount > 0.f && Target->GetKind() != EKWUnitKind::Structure)
 	{
 		const UKWAttributeSet* SA = SourceHero->GetAttributes();
 		const bool bSpellDamage = !Spec.bBasicAttack;
-		const float RawRate = bSpellDamage ? SA->GetSpellLifesteal() : SA->GetLifesteal();
+		float RawRate = bSpellDamage ? SA->GetSpellLifesteal() : SA->GetLifesteal();
+		if (SourceHero->GetClassDef().Id == TEXT("brutus") && Target->IsHero())
+		{
+			RawRate += 0.12f; // Executioner's Bloodlust: 12% hero-damage siphon
+		}
 		if (RawRate > 0.f)
 		{
 			const float CreepMult = GetCreepLifestealMultiplier(Target, bSpellDamage);
@@ -447,6 +463,34 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 
 	Broadcast();
 	Target->OnDamaged(Ev);
+
+	// Tank Item Passive — Thornmail Reflection: reflects a percentage of incoming Physical / Basic damage back to attackers as Magical damage.
+	if (!Spec.bIsReflectedDamage && TargetHero && !TargetHero->IsDead()
+		&& Source && Source != Target && Source->GetTeam() != Target->GetTeam()
+		&& Source->IsTargetable() && Source->GetKind() != EKWUnitKind::Structure
+		&& (Spec.bBasicAttack || Spec.Type == EKWDamageType::Physical))
+	{
+		const float ReflectPct = TargetHero->GetDamageReflectPct();
+		if (ReflectPct > 0.f)
+		{
+			const float ArmorBonus = TargetHero->GetAttributes() ? TargetHero->GetAttributes()->GetArmor() * 0.55f : 0.f;
+			const float ReflectAmt = Spec.RawAmount * ReflectPct + ArmorBonus;
+			if (ReflectAmt >= 5.f)
+			{
+				FKWDamageSpec ThornSpec;
+				ThornSpec.RawAmount = ReflectAmt;
+				ThornSpec.Type = EKWDamageType::Magical;
+				ThornSpec.Slot = EKWSkillSlot::Basic;
+				ThornSpec.bIsReflectedDamage = true;
+				UKWCombat::ApplyDamage(TargetHero, Source, ThornSpec);
+				if (Events)
+				{
+					Events->SpawnVfx(TEXT("NS_HitImpact"), Source->GetActorLocation() + FVector(0.f, 0.f, 25.f),
+						FRotator::ZeroRotator, KWColors::Hex(TEXT("EF4444")), 0.55f, 55.f);
+				}
+			}
+		}
+	}
 
 	// Wall slam into a destructible pillar: the pillar takes part of the impact (pure) — pillars crack under repeated slams.
 	if (SlamPillar && SlamPillar->IsTargetable() && Source)

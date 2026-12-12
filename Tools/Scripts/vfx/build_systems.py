@@ -59,9 +59,8 @@ def build(name, folder=ROOT, asset_name=None, save=True):
     s.user_vars(user_defaults(spec))
     spec["fn"](s, spec["cycle"], spec["looping"])
     b = spec["bounds"]
-    s.system_data({"bFixedBounds": True,
-                   "FixedBounds": {"min": {"x": -b[0], "y": -b[1], "z": -200}, "max": {"x": b[0], "y": b[1], "z": b[2]}, "isValid": True},
-                   "MaxPoolSize": 16})
+    s.system_data({"bFixedBounds": True, "MaxPoolSize": 16})
+    s.system_data({"FixedBounds": {"min": {"x": -b[0], "y": -b[1], "z": -200}, "max": {"x": b[0], "y": b[1], "z": b[2]}, "isValid": True}})
     if not save:
         return s
     s.save()

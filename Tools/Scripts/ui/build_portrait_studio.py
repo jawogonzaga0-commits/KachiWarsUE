@@ -25,6 +25,8 @@ CLASSES = [
     ("freya",     264, ( 40, 230, 255), (0.01, 0.55,  0.85)),
     ("ignis",     282, (255, 115,  30), (0.88, 0.16,  0.01)),
     ("volt",      266, (  0, 235, 255), (0.00, 0.65,  0.88)),
+    ("titan",     288, ( 16, 225, 145), (0.04, 0.72,  0.42)),
+    ("brutus",    284, (255,  46,  99), (0.78, 0.04,  0.22)),
 ]
 
 S.fresh_level(LEVEL)
@@ -45,7 +47,7 @@ if not backdrop_mat:
 
 SPACING = 900.0
 for i, (cid, h, acc_rgb, team_lin) in enumerate(CLASSES):
-    x = (i - 4.5) * SPACING
+    x = (i - (len(CLASSES) - 1) * 0.5) * SPACING
 
     # 1. Character facing -Y with slight dynamic 3/4 turn (-98 deg) so visors, eye shades, helmets, horns, halos pop
     S.showcase(cid, (x, 0, 0), yaw=-98.0, height=h, team=team_lin, gear=True)

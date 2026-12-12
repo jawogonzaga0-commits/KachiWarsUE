@@ -206,6 +206,8 @@ void AKWHeroCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 	DOREPLIFETIME(AKWHeroCharacter, SeraphinaDefStackTimer);
 	DOREPLIFETIME(AKWHeroCharacter, SeraphinaFatalRegenRemaining);
 	DOREPLIFETIME(AKWHeroCharacter, SeraphinaFatalCooldownRemaining);
+	DOREPLIFETIME(AKWHeroCharacter, FortressDrRemaining);
+	DOREPLIFETIME(AKWHeroCharacter, NearbyAllyAuraArmor);
 	DOREPLIFETIME(AKWHeroCharacter, Kills);
 	DOREPLIFETIME(AKWHeroCharacter, Deaths);
 	DOREPLIFETIME(AKWHeroCharacter, Assists);
@@ -1119,6 +1121,36 @@ void AKWHeroCharacter::TriggerSeraphinaFatalSurvive()
 	}
 }
 
+void AKWHeroCharacter::GrantFortressStance(float Duration)
+{
+	if (bDead || Duration <= 0.f)
+	{
+		return;
+	}
+	FortressDrRemaining = FMath::Max(FortressDrRemaining, Duration);
+	UnstoppableRemaining = FMath::Max(UnstoppableRemaining, Duration);
+	if (AbilitySystem)
+	{
+		AbilitySystem->SetLooseGameplayTagCount(KWTags::Buff_Unstoppable, 1);
+	}
+	ClearStun();
+	if (HasAuthority())
+	{
+		ForceNetUpdate();
+	}
+}
+
+float AKWHeroCharacter::GetTotalHealPowerBonus() const
+{
+	const float ItemHeal = Items ? FMath::Clamp(Items->GetItemStats().HealPower, 0.f, 1.50f) : 0.f;
+	return ItemHeal + GetSeraphinaRegenPowerBonus();
+}
+
+float AKWHeroCharacter::GetDamageReflectPct() const
+{
+	return Items ? FMath::Clamp(Items->GetItemStats().DamageReflect, 0.f, 0.50f) : 0.f;
+}
+
 void AKWHeroCharacter::UpdatePairingSynergy(float DeltaSeconds)
 {
 	if (!HasAuthority() || bDead)
@@ -1134,15 +1166,22 @@ void AKWHeroCharacter::UpdatePairingSynergy(float DeltaSeconds)
 
 	const uint8 SelfBit = HeroAttrBit(ClassDef.Classification);
 	uint8 NewMask = 0;
+	float BestAuraArmor = Items ? Items->GetItemStats().AllyAuraArmor : 0.f;
 	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 	{
 		const FVector MyLoc = GetActorLocation();
 		const float RadSq = FMath::Square(SynergyRadiusCm);
+		const float AuraRadSq = FMath::Square(KW_M(12.f));
 		for (AKWHeroCharacter* Ally : Events->GetHeroes())
 		{
 			if (!Ally || Ally == this || Ally->IsDead() || Ally->GetTeam() != TeamId)
 			{
 				continue;
+			}
+			const float DistSq = FVector::DistSquared2D(MyLoc, Ally->GetActorLocation());
+			if (DistSq <= AuraRadSq && Ally->GetItems())
+			{
+				BestAuraArmor = FMath::Max(BestAuraArmor, Ally->GetItems()->GetItemStats().AllyAuraArmor);
 			}
 			const uint8 AllyBit = HeroAttrBit(Ally->GetClassDef().Classification);
 			if (AllyBit == 0 || AllyBit == SelfBit)
@@ -1150,15 +1189,17 @@ void AKWHeroCharacter::UpdatePairingSynergy(float DeltaSeconds)
 				// Same archetype (e.g. INT + INT) grants ZERO pairing synergy!
 				continue;
 			}
-			if (FVector::DistSquared2D(MyLoc, Ally->GetActorLocation()) <= RadSq)
+			if (DistSq <= RadSq)
 			{
 				NewMask |= AllyBit;
 			}
 		}
 	}
-	if (NewMask != PairingSynergyMask)
+	const bool bAuraChanged = !FMath::IsNearlyEqual(BestAuraArmor, NearbyAllyAuraArmor, 0.25f);
+	if (NewMask != PairingSynergyMask || bAuraChanged)
 	{
 		PairingSynergyMask = NewMask;
+		NearbyAllyAuraArmor = BestAuraArmor;
 		RecomputeStats();
 		ForceNetUpdate();
 	}
@@ -1200,7 +1241,7 @@ void AKWHeroCharacter::RecomputeStats()
 	const float MaxHP = FMath::Min(HpCap, C.BaseHP + CurStr * 22.f + It.Hp);
 	const float MaxMP = C.BaseMP + CurInt * 15.f + It.Mp;
 	const float ArmCap = UKWItemData::GetArchetypeMaxArmorCap(Arch, Level);
-	float Armor = FMath::Min(ArmCap, C.BaseArmor + CurAgi * 0.25f + It.Armor);
+	float Armor = FMath::Min(ArmCap, C.BaseArmor + CurAgi * 0.25f + It.Armor + NearbyAllyAuraArmor);
 	if (ClassDef.Id == TEXT("seraphina") && SeraphinaDefStackTimer > 0.f && SeraphinaDefStacks > 0)
 	{
 		Armor *= (1.f + 0.03f * (float)SeraphinaDefStacks);
@@ -1247,9 +1288,10 @@ void AKWHeroCharacter::RecomputeStats()
 	A->SetNumericAttributeBase(UKWAttributeSet::GetCooldownReductionAttribute(), FMath::Min(UKWItemData::GetArchetypeMaxCdrCap(Arch), It.Cdr));
 	A->SetNumericAttributeBase(UKWAttributeSet::GetSpellAmpAttribute(), FMath::Min(UKWItemData::GetArchetypeMaxSpellAmpCap(Arch), CurInt * 0.0020f + It.SpellAmp));
 	const float IntMr = FMath::Min(0.20f, CurInt * 0.0006f);
-	const float RawMr = 1.f - (1.f - 0.25f) * (1.f - IntMr) * (1.f - It.MagicResist);
+	const float AuraMr = FMath::Clamp(NearbyAllyAuraArmor * 0.005f, 0.f, 0.25f);
+	const float RawMr = 1.f - (1.f - 0.25f) * (1.f - IntMr) * (1.f - It.MagicResist) * (1.f - AuraMr);
 	A->SetNumericAttributeBase(UKWAttributeSet::GetMagicResistAttribute(), FMath::Min(UKWItemData::GetArchetypeMaxMrCap(Arch), RawMr));
-	const float StrTenacity = FMath::Min(UKWItemData::GetArchetypeMaxTenacityCap(Arch), CurStr * 0.0012f);
+	const float StrTenacity = FMath::Min(UKWItemData::GetArchetypeMaxTenacityCap(Arch), CurStr * 0.0012f + It.Tenacity);
 	A->SetNumericAttributeBase(UKWAttributeSet::GetTenacityAttribute(), StrTenacity);
 	A->SetNumericAttributeBase(UKWAttributeSet::GetMoveSpeedAttribute(), MoveCm);
 	GetCharacterMovement()->MaxWalkSpeed = MoveCm;
@@ -1828,6 +1870,7 @@ void AKWHeroCharacter::Die(AKWUnitBase* Killer)
 	DivineDefenseBonus = DivineDefenseRemaining = 0.f;
 	SeraphinaDefStacks = 0;
 	SeraphinaDefStackTimer = SeraphinaFatalRegenRemaining = SeraphinaFatalGraceRemaining = 0.f;
+	FortressDrRemaining = 0.f;
 	if (ClassRing) ClassRing->SetVisibility(false);
 	if (HasteVfx) { HasteVfx->DeactivateImmediate(); HasteVfx->ReleaseToPool(); HasteVfx = nullptr; }
 	if (DoubleDamageVfx) { DoubleDamageVfx->DeactivateImmediate(); DoubleDamageVfx->ReleaseToPool(); DoubleDamageVfx = nullptr; }
@@ -1901,6 +1944,7 @@ void AKWHeroCharacter::Respawn(const FVector& Location, const FRotator& Rotation
 	DivineDefenseBonus = DivineDefenseRemaining = 0.f;
 	SeraphinaDefStacks = 0;
 	SeraphinaDefStackTimer = SeraphinaFatalRegenRemaining = SeraphinaFatalGraceRemaining = SeraphinaFatalCooldownRemaining = 0.f;
+	FortressDrRemaining = 0.f;
 	if (ClassRing) ClassRing->SetVisibility(true);
 	TeleportTo(Location, Rotation, false, true);
 	RecomputeStats();
@@ -2004,6 +2048,10 @@ void AKWHeroCharacter::UpdateBuffs(float Dt)
 	if (SeraphinaFatalCooldownRemaining > 0.f)
 	{
 		SeraphinaFatalCooldownRemaining = FMath::Max(0.f, SeraphinaFatalCooldownRemaining - Dt);
+	}
+	if (FortressDrRemaining > 0.f)
+	{
+		FortressDrRemaining = FMath::Max(0.f, FortressDrRemaining - Dt);
 	}
 	if (SeraphinaFatalRegenRemaining > 0.f)
 	{

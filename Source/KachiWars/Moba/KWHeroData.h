@@ -14,7 +14,7 @@ class KACHIWARS_API UKWHeroData : public UBlueprintFunctionLibrary
 	GENERATED_BODY()
 
 public:
-	/** The 10 class forms (spec §3 table) in roster order: kachi, ryuji, aegis, seraphina, vex, nova, kage, freya, ignis, volt. */
+	/** The 12 class forms in roster order: kachi, ryuji, aegis, seraphina, vex, nova, kage, freya, ignis, volt, titan, brutus. */
 	static const TArray<FKWHeroClassDef>& GetClasses();
 	UFUNCTION(BlueprintCallable, Category = "KW|Data") static FKWHeroClassDef GetClassDef(FName ClassId);
 

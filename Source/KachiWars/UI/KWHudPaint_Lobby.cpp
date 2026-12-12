@@ -1175,18 +1175,19 @@ void AKWHUD::PaintHeroSelect(FKWDraw& D)
 		D.TextV(TEXT("\u00D7"), HeroSearchClearRect.GetCenter().X, HeroSearchClearRect.GetCenter().Y, Font(TEXT("Black"), 10.f), Light, EAlign::Center);
 	}
 
-	// ---- 2x5 KACHI HERO PORTRAIT GRID ----
+	// ---- 2x6 KACHI HERO PORTRAIT GRID (scales cleanly for 10 or 12 classes) ----
 	const float GridTop = 172.f;
-	const float TileGapX = 18.f, TileGapY = 18.f;
-	const float TileW = (CenterW - TileGapX * 4.f) / 5.f;
+	const int32 GridCount = AllClasses.Num();
+	const int32 GridCols = (GridCount > 10) ? 6 : 5;
+	const float TileGapX = (GridCols > 5) ? 12.f : 18.f, TileGapY = 18.f;
+	const float TileW = (CenterW - TileGapX * (float)(GridCols - 1)) / (float)GridCols;
 	const float TileH = 216.f;
 	const FString SearchLow = HeroSearchInput.TrimStartAndEnd().ToLower();
-	const int32 GridCount = FMath::Min(10, AllClasses.Num());
 	for (int32 I = 0; I < GridCount; ++I)
 	{
 		const FKWHeroClassDef& C = AllClasses[I];
-		const int32 Col = I % 5;
-		const int32 Row = I / 5;
+		const int32 Col = I % GridCols;
+		const int32 Row = I / GridCols;
 		const float TX = CenterX + Col * (TileW + TileGapX);
 		const float TY = GridTop + Row * (TileH + TileGapY);
 		const FBox2f TileR(FVector2f(TX, TY), FVector2f(TX + TileW, TY + TileH));

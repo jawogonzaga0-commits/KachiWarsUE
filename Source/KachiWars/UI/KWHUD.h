@@ -358,7 +358,7 @@ protected:
 	FName HeroSelectPreviewClass = NAME_None;
 	double LastHeroClickTime = -100.0;
 	FName LastHeroClickId = NAME_None;
-	int32 ShopTab = 0; // 0=ALL, 1=CORE*, 2=T1, 3=T2, 4=T3, 5=T4, 6=T5, 7=T6, 8=USE
+	int32 ShopTab = 0; // 0=ALL, 1=CORE*, 2=TANK, 3=SUP, 4=T1, 5=T2, 6=T3, 7=T4, 8=T5, 9=T6, 10=USE
 	int32 ShopScrollRow = 0;
 	int32 ShopMaxScrollRow = 0;
 	bool bShopTabAutoPicked = false;

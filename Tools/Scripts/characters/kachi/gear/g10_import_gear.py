@@ -180,10 +180,17 @@ def import_palette(cid, png):
 
 def do_materials():
     ensure_dir(G + "/Materials"); ensure_dir(G + "/Textures")
-    texs = {cid: import_palette(cid, e["palette"]) for cid, e in man["classes"].items()}
-    mo = build_master("M_KachiGear", False)
-    me = build_master("M_KachiGearEnergy", True)
-    for cid in man["classes"]:
+    mo_path = G + "/Materials/M_KachiGear"
+    me_path = G + "/Materials/M_KachiGearEnergy"
+    is_subset = len(only) < len(man["classes"])
+    texs = {cid: import_palette(cid, man["classes"][cid]["palette"]) for cid in only}
+    if is_subset and eal.does_asset_exist(mo_path) and eal.does_asset_exist(me_path):
+        mo = unreal.load_asset(mo_path)
+        me = unreal.load_asset(me_path)
+    else:
+        mo = build_master("M_KachiGear", False)
+        me = build_master("M_KachiGearEnergy", True)
+    for cid in only:
         ensure_dir(G + "/" + cid)
         for nm, parent in (("MI_KachiGear_" + cid, mo), ("MI_KachiGearEnergy_" + cid, me)):
             path = G + "/" + cid + "/" + nm
@@ -193,7 +200,7 @@ def do_materials():
             mel.set_material_instance_texture_parameter_value(mi, "Palette", texs[cid])
             mel.update_material_instance(mi)
             eal.save_asset(path)
-    log("material instances done")
+    log("material instances done", only)
 
 
 # ------------------------------------------------------------------------------------------------ meshes

@@ -161,7 +161,7 @@ class System:
         return tool("GetSystemSummary", system=ref(self.path))
 
     def remove_emitter(self, name):
-        tool("RemoveEmitter", emitterToRemove=sref(self.path, name))
+        tool("RemoveEmitter", emitterRef=sref(self.path, name))
 
     def add_emitter(self, name, template="Minimal"):
         if "/" not in template:
@@ -176,10 +176,10 @@ class System:
         tool("SetSystemData", system=ref(self.path), systemData={"propertyValues": json.dumps(props)})
 
     def emitter_data(self, emitter, props):
-        tool("SetEmitterData", emitter=sref(self.path, emitter), emitterData={"propertyValues": json.dumps(props)})
+        tool("SetEmitterData", emitterRef=sref(self.path, emitter), emitterData={"propertyValues": json.dumps(props)})
 
     def renderer_data(self, emitter, idx, props):
-        tool("SetRendererData", renderer=sref(self.path, emitter, renderer=idx), rendererData={"propertyValues": json.dumps(props)})
+        tool("SetRendererData", rendererRef=sref(self.path, emitter, renderer=idx), rendererData={"propertyValues": json.dumps(props)})
 
     def get_renderer_data(self, emitter, idx):
         d = tool("GetRendererData", rendererRef=sref(self.path, emitter, renderer=idx))
@@ -190,7 +190,7 @@ class System:
         return r["rendererIndex"]
 
     def remove_renderer(self, emitter, idx):
-        tool("RemoveRenderer", rendererToRemove=sref(self.path, emitter, renderer=idx))
+        tool("RemoveRenderer", rendererRef=sref(self.path, emitter, renderer=idx))
 
     def user_vars(self, specs):
         """specs: list of (name, value_dict) e.g. ('User.Color', COL(..))"""
@@ -206,7 +206,7 @@ class System:
         return t["moduleName"]
 
     def remove_module(self, emitter, script, module):
-        tool("RemoveModule", moduleToRemove=sref(self.path, emitter, script, module))
+        tool("RemoveModule", moduleRef=sref(self.path, emitter, script, module))
 
     def enable_module(self, emitter, script, module, on=True):
         tool("SetModuleEnabled", moduleRef=sref(self.path, emitter, script, module), bEnabled=on)

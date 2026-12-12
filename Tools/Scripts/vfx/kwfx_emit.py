@@ -160,7 +160,8 @@ def E(s, name, *, r="sprite", mat="MI_KW_Glow", mesh=None, local=False, gpu=Fals
         if r == "mesh":
             idx = s.add_renderer(name, "NiagaraMeshRendererProperties")
             mp = mesh if mesh.startswith("/Engine") else f"{MESH}/{mesh}"
-            rd = {"Meshes": [{"mesh": ref(obj_path(mp))}], "bOverrideMaterials": True,
+            s.renderer_data(name, idx, {"bOverrideMaterials": True})
+            rd = {"Meshes": [{"mesh": ref(obj_path(mp))}],
                   "OverrideMaterials": [{"explicitMat": ref(obj_path(f"{MAT}/{mat}"))}], "SortOrderHint": sort,
                   "bCastShadows": False}
             if facing_vel:
@@ -174,7 +175,8 @@ def E(s, name, *, r="sprite", mat="MI_KW_Glow", mesh=None, local=False, gpu=Fals
                                         "bCastShadows": False})
         elif r == "light":
             idx = s.add_renderer(name, "NiagaraLightRendererProperties")
-            rd = {"bUseInverseSquaredFalloff": False, "DefaultExponent": light_exp or 2.0, "bAffectsTranslucency": False}
+            s.renderer_data(name, idx, {"bUseInverseSquaredFalloff": False})
+            rd = {"DefaultExponent": light_exp or 2.0, "bAffectsTranslucency": False}
             s.renderer_data(name, idx, rd)
         elif r == "decal":
             idx = s.add_renderer(name, "NiagaraDecalRendererProperties")

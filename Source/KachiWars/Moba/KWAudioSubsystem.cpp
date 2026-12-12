@@ -48,7 +48,8 @@ namespace
 
 	const TCHAR* GHeroIds[] = {
 		TEXT("kachi"), TEXT("ryuji"), TEXT("aegis"), TEXT("seraphina"), TEXT("vex"),
-		TEXT("nova"), TEXT("kage"), TEXT("freya"), TEXT("ignis"), TEXT("volt")
+		TEXT("nova"), TEXT("kage"), TEXT("freya"), TEXT("ignis"), TEXT("volt"),
+		TEXT("titan"), TEXT("brutus")
 	};
 
 	const TCHAR* GVoiceEvents[] = {
@@ -700,6 +701,14 @@ void UKWAudioSubsystem::PlayHeroBasicAttack(FName ClassId, const FVector& Locati
 	{
 		PlayWorldSfx(bCrit ? TEXT("thud_impact") : TEXT("metal_hit"), Location, Jitter * 0.95f, Vol);
 	}
+	else if (Id == TEXT("titan"))
+	{
+		PlayWorldSfx(bCrit ? TEXT("thud_impact") : TEXT("punch_2"), Location, Jitter * 0.82f, Vol * 1.05f);
+	}
+	else if (Id == TEXT("brutus"))
+	{
+		PlayWorldSfx(bCrit ? TEXT("sword_clash") : TEXT("sword_hit"), Location, Jitter * 0.84f, Vol * 1.05f);
+	}
 	else if (Id == TEXT("ignis"))
 	{
 		PlayWorldSfx(TEXT("explosion_1"), Location, Jitter * 1.18f, Vol * 0.78f);
@@ -911,7 +920,7 @@ void UKWAudioSubsystem::PlaySkillAudio(FName ClassId, EKWSkillSlot Slot, const F
 	}
 	else if (Arch == TEXT("guardian_shield"))
 	{
-		if (HeroId == TEXT("aegis") || Elem == TEXT("kinetic"))
+		if (HeroId == TEXT("aegis") || HeroId == TEXT("titan") || Elem == TEXT("kinetic"))
 		{
 			PlayWorldSfx(TEXT("metal_hit"), Location, FMath::FRandRange(0.92f, 1.02f), 0.90f * Scale);
 			ScheduleDelayedSfx(TEXT("thud_impact"), Location, 0.03f, 0.94f, 0.85f * Scale);
@@ -955,10 +964,10 @@ void UKWAudioSubsystem::PlaySkillAudio(FName ClassId, EKWSkillSlot Slot, const F
 			PlayWorldSfx(TEXT("ice_cracking"), Location, 1.02f, 0.85f * Scale);
 			ScheduleDelayedSfx(TEXT("shattering_ice"), Location, 0.12f, 1.04f, 0.78f * Scale);
 		}
-		else if (HeroId == TEXT("ryuji"))
+		else if (HeroId == TEXT("ryuji") || HeroId == TEXT("brutus"))
 		{
-			PlayWorldSfx(TEXT("slash_hit"), Location, 1.02f, 0.88f * Scale);
-			ScheduleDelayedSfx(TEXT("sword_clash"), Location, 0.09f, 1.06f, 0.82f * Scale);
+			PlayWorldSfx(TEXT("slash_hit"), Location, HeroId == TEXT("brutus") ? 0.82f : 1.02f, 0.92f * Scale);
+			ScheduleDelayedSfx(TEXT("sword_clash"), Location, 0.09f, HeroId == TEXT("brutus") ? 0.85f : 1.06f, 0.86f * Scale);
 		}
 		else if (HeroId == TEXT("kage") || Elem == TEXT("shadow"))
 		{

@@ -3,12 +3,13 @@
 # Re-runnable / idempotent.
 # Run: & "<project>\Tools\kw_run.ps1" py "<project>\Tools\Scripts\ui_icons\import_hero_skill_icons.py"
 import os
+import sys
 import unreal
 
 SRC_DIR = os.path.normpath(os.path.join(unreal.Paths.project_dir(), "SourceArt", "SkillIcons", "HeroSkills"))
 DEST_DIR = "/Game/KachiWars/UI/SkillIcons/HeroSkills"
 
-CLASS_IDS = [
+ALL_CLASS_IDS = [
     "kachi",
     "ryuji",
     "aegis",
@@ -19,7 +20,11 @@ CLASS_IDS = [
     "freya",
     "ignis",
     "volt",
+    "titan",
+    "brutus",
 ]
+args = [a for a in sys.argv[1:] if a in ALL_CLASS_IDS]
+CLASS_IDS = args or ALL_CLASS_IDS
 
 SLOTS = ["q", "w", "e", "d", "r", "f"]
 

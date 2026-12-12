@@ -37,6 +37,14 @@ struct KACHIWARS_API FKWItemStats
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Str = 0.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Agi = 0.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Int = 0.f;
+	/** Outgoing heal & shield amplification fraction (Support items, e.g. 0.25 = +25% heal & shield power). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float HealPower = 0.f;
+	/** Flat Tenacity bonus fraction (Tank items, stacks toward archetype Tenacity cap). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Tenacity = 0.f;
+	/** Thornmail reflection fraction (Tank items, reflects incoming Physical/Basic damage back to attackers as Magical damage). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float DamageReflect = 0.f;
+	/** Guardian Aura Armor granted to nearby allied heroes within 12m (plus AllyAuraArmor * 0.5% Magic Resist). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float AllyAuraArmor = 0.f;
 
 	void Accumulate(const FKWItemStats& O);
 };
@@ -65,7 +73,7 @@ struct KACHIWARS_API FKWItemDef : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FKWItemStats Stats;
 	/** Charges for consumables (0 = not consumable). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 Charges = 0;
-	/** Active ability id: blink | heal_potion | mana_drink | overclock | town_portal | place_ward (NAME_None = passive only). */
+	/** Active ability id: blink | heal_potion | mana_drink | overclock | town_portal | place_ward | team_barrier | cleanse_haste | fortress_stance (NAME_None = passive only). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName ActiveId;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float ActiveCooldown = 0.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FLinearColor Color = FLinearColor::White;
@@ -75,6 +83,9 @@ struct KACHIWARS_API FKWItemDef : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 MaxUpgradeLevel = 1;
 	/** Bonus Unite scoring speed fraction at Lv.1 (e.g. 0.20 = +20% faster dunking; scales with upgrade level). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float ScoreSpeedBonus = 0.f;
+	/** Dedicated role tags for quick Shop filtering (TANK / SUP tabs). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bIsSupportItem = false;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bIsTankItem = false;
 
 	bool IsFusion() const { return Components.Num() > 0; }
 	/** Stats scaled cleanly by 1.0 + 0.35 * (Level - 1) with safe caps on CDR/MR/Crit and gentle CritMult scaling. */
@@ -115,6 +126,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|Items") static bool IsCoreItemById(FName ItemId);
 	/** True for Jungle Secret-Shop items (distinguishes Secret Tier=4 from T4 PC Worth builds). */
 	static bool IsSecretItem(const FKWItemDef& D) { return D.Shop == TEXT("secret"); }
+	/** True for Support-role items (Heal/Shield Power, Cleanse/Barrier actives, Guardian Aura). */
+	static bool IsSupportItem(const FKWItemDef& D);
+	/** True for Tank-role frontline items (Thornmail, Fortress DR, Armor/HP/Tenacity). */
+	static bool IsTankItem(const FKWItemDef& D);
 	/** All upgradeable Core item definitions in catalog order. */
 	static TArray<const FKWItemDef*> GetCoreItems();
 	/** Compact tier tag ("T1".."T6", "CORE", "USE", "SECRET"). */

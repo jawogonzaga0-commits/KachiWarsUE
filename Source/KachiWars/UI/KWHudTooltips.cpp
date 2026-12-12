@@ -345,6 +345,9 @@ namespace
 		if (ActiveId == TEXT("overclock"))    return TEXT("Overclock Surge");
 		if (ActiveId == TEXT("town_portal"))  return TEXT("Express RMA Recall");
 		if (ActiveId == TEXT("place_ward"))   return TEXT("Deploy Observer Ward");
+		if (ActiveId == TEXT("team_barrier")) return TEXT("Sanctuary Wave (12m Team Heal & Shield)");
+		if (ActiveId == TEXT("cleanse_haste")) return TEXT("Rescue Cleanse (Purge Stun + Team Haste & Shield)");
+		if (ActiveId == TEXT("fortress_stance")) return TEXT("Fortress Mode (Unstoppable + 35% DR + Shield)");
 		return ActiveId.ToString();
 	}
 
@@ -434,6 +437,10 @@ namespace
 		AddInt(B.Str - A.Str, TEXT("STR"));
 		AddInt(B.Agi - A.Agi, TEXT("AGI"));
 		AddInt(B.Int - A.Int, TEXT("INT"));
+		AddPct(B.HealPower - A.HealPower, TEXT("HEAL PWR"));
+		AddPct(B.Tenacity - A.Tenacity, TEXT("TEN"));
+		AddPct(B.DamageReflect - A.DamageReflect, TEXT("THORN"));
+		AddInt(B.AllyAuraArmor - A.AllyAuraArmor, TEXT("AURA ARM"));
 		const float SpdGain = Def.GetScoreSpeedBonusAtLevel(ToLevel) - Def.GetScoreSpeedBonusAtLevel(FromLevel);
 		AddPct(SpdGain, TEXT("SCORE SPD"));
 		const float CdDrop = Def.GetActiveCooldownAtLevel(FromLevel) - Def.GetActiveCooldownAtLevel(ToLevel);

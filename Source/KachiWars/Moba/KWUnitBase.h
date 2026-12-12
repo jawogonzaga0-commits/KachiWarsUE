@@ -56,6 +56,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|Unit") float GetStunRemaining() const { return StunRemaining; }
 	/** Stacking Defense Break debuff (-4% Defense per stack, e.g. from Kachi Seraphina's Radiant Dash & hits). */
 	void ApplyDefenseBreak(int32 AddStacks = 1, float Duration = 6.f);
+	void ClearDefenseBreak() { DefenseBreakStacks = 0; DefenseBreakRemaining = 0.f; }
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unit") int32 GetDefenseBreakStacks() const { return DefenseBreakRemaining > 0.f ? DefenseBreakStacks : 0; }
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unit") float GetDefenseBreakPct() const { return DefenseBreakRemaining > 0.f ? FMath::Min(0.60f, DefenseBreakStacks * 0.04f) : 0.f; }
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unit") float GetDefenseBreakRemaining() const { return DefenseBreakRemaining; }

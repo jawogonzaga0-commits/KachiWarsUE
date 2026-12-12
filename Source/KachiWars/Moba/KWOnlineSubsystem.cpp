@@ -1035,6 +1035,8 @@ namespace
 		if (Low == TEXT("chronos")) return TEXT("vex");
 		if (Low == TEXT("viper")) return TEXT("kage");
 		if (Low == TEXT("frost")) return TEXT("freya");
+		if (Low == TEXT("juggernaut")) return TEXT("titan");
+		if (Low == TEXT("executioner") || Low == TEXT("berserker")) return TEXT("brutus");
 		return UKWHeroData::GetClassDef(FName(*Low)).Id;
 	}
 

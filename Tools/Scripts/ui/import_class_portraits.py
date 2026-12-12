@@ -6,7 +6,7 @@ import unreal
 
 SRC_DIR = r"C:\Users\My PC\Documents\Unreal Projects\KachiWarsUE\Tools\Assets\Portraits"
 DEST_DIR = "/Game/KachiWars/UI/Portraits"
-CLASSES = ["kachi", "ryuji", "aegis", "seraphina", "vex", "nova", "kage", "freya", "ignis", "volt"]
+CLASSES = ["kachi", "ryuji", "aegis", "seraphina", "vex", "nova", "kage", "freya", "ignis", "volt", "titan", "brutus"]
 
 eal = unreal.EditorAssetLibrary
 tools = unreal.AssetToolsHelpers.get_asset_tools()

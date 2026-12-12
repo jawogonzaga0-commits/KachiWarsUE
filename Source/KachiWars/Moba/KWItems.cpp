@@ -19,6 +19,10 @@ void FKWItemStats::Accumulate(const FKWItemStats& O)
 	Str += O.Str;
 	Agi += O.Agi;
 	Int += O.Int;
+	HealPower += O.HealPower;
+	Tenacity += O.Tenacity;
+	DamageReflect = FMath::Min(0.50f, DamageReflect + O.DamageReflect);
+	AllyAuraArmor = FMath::Max(AllyAuraArmor, O.AllyAuraArmor);
 }
 
 FKWItemStats FKWItemDef::GetStatsAtLevel(int32 Level) const
@@ -54,6 +58,10 @@ FKWItemStats FKWItemDef::GetStatsAtLevel(int32 Level) const
 	Out.Str *= Mult;
 	Out.Agi *= Mult;
 	Out.Int *= Mult;
+	Out.HealPower = FMath::Min(0.90f, Out.HealPower * Mult);
+	Out.Tenacity = FMath::Min(0.35f, Out.Tenacity * Mult);
+	Out.DamageReflect = FMath::Min(0.45f, Out.DamageReflect * Mult);
+	Out.AllyAuraArmor *= Mult;
 	return Out;
 }
 
@@ -104,6 +112,10 @@ float FKWItemDef::GetActiveCooldownAtLevel(int32 Level) const
 	if (Id == TEXT("blink_charm") || ActiveId == TEXT("blink"))
 	{
 		return FMath::Max(4.f, ActiveCooldown - 1.5f * (float)Steps);
+	}
+	if (ActiveId == TEXT("team_barrier") || ActiveId == TEXT("fortress_stance") || ActiveId == TEXT("cleanse_haste"))
+	{
+		return FMath::Max(16.f, ActiveCooldown - 2.0f * (float)Steps);
 	}
 	return ActiveCooldown;
 }
@@ -494,6 +506,132 @@ const TArray<FKWItemDef>& UKWItemData::GetItems()
 	}
 
 	// =========================================================================
+	// SUPPORT ROLE PC PARTS & TEAM SANCTUARY BUILDS (T1..T6 + CORE LV.1-5, Universal 0% Off-Spec Penalty)
+	// =========================================================================
+	{
+		FKWItemDef D = MakeItem(TEXT("sup_t1_med_ups"), TEXT("UPS Med-Relay"), TEXT("UPS"), TEXT("basic"), 1, 3400, TEXT("34D399"), TEXT("Emergency medical UPS relay for supports. +180 HP, +220 MP, +6 MP/s, +10% CDR, +12% Heal & Shield Power."), EKWHeroAttr::None);
+		D.Stats.Hp = 180.f; D.Stats.Mp = 220.f; D.Stats.MpRegen = 6.f; D.Stats.Cdr = 0.10f; D.Stats.HealPower = 0.12f;
+		D.bIsSupportItem = true;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("sup_t1_aegis_link"), TEXT("ECC Guardian Link"), TEXT("ECC"), TEXT("basic"), 1, 3800, TEXT("2DD4BF"), TEXT("Team defensive memory relay. +220 HP, +160 MP, +6 ARM, +10% MR. Guardian Aura: nearby allies (12m) gain +8 ARM & +4% MR."), EKWHeroAttr::None);
+		D.Stats.Hp = 220.f; D.Stats.Mp = 160.f; D.Stats.Armor = 6.f; D.Stats.MagicResist = 0.10f; D.Stats.AllyAuraArmor = 8.f;
+		D.bIsSupportItem = true;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("sup_core_sanctuary_hub"), TEXT("Sanctuary Med-Hub"), TEXT("SAN"), TEXT("core"), 1, 4600, TEXT("10B981"), TEXT("Upgradeable Support Core (Lv.1-5). +200 HP, +240 MP, +10% CDR, +15% Heal/Shield Power. Active (Sanctuary Wave): heals & shields self + allies within 12m (28s -> 20s CD at Lv.5)."), EKWHeroAttr::None);
+		D.Stats.Hp = 200.f; D.Stats.Mp = 240.f; D.Stats.Cdr = 0.10f; D.Stats.HealPower = 0.15f;
+		D.ActiveId = TEXT("team_barrier"); D.ActiveCooldown = 28.f;
+		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5; D.bIsSupportItem = true;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("sup_t2_prism_beacon"), TEXT("Prism Support Beacon"), TEXT("PRB"), TEXT("tier2"), 2, 10800, TEXT("34D399"), TEXT("UPS Med-Relay + ECC Guardian Link + 3,600 g. +520 HP, +550 MP, +14 MP/s, +14 ARM, +16% MR, +16% CDR, +22% Heal/Shield Power, +14 Aura ARM. Active (Sanctuary Wave, 26s CD)."), EKWHeroAttr::None);
+		D.Components = { TEXT("sup_t1_med_ups"), TEXT("sup_t1_aegis_link") };
+		D.RecipeFee = 3600;
+		D.Stats.Hp = 520.f; D.Stats.Mp = 550.f; D.Stats.MpRegen = 14.f; D.Stats.Armor = 14.f; D.Stats.MagicResist = 0.16f; D.Stats.Cdr = 0.16f; D.Stats.HealPower = 0.22f; D.Stats.AllyAuraArmor = 14.f;
+		D.ActiveId = TEXT("team_barrier"); D.ActiveCooldown = 26.f; D.bIsSupportItem = true;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("sup_t3_cleanse_router"), TEXT("Zero-Lag Rescue Array"), TEXT("ZLR"), TEXT("tier3"), 3, 18600, TEXT("2DD4BF"), TEXT("Prism Support Beacon + 64GB DDR5 RAM Kit + 3,800 g. +820 HP, +900 MP, +22 MP/s, +22 ARM, +22% MR, +25% CDR, +32% Heal/Shield Power, +20 Aura ARM. Active (Rescue Cleanse): cleanses stun/debuffs + team shield & haste (28s CD)."), EKWHeroAttr::None);
+		D.Components = { TEXT("sup_t2_prism_beacon"), TEXT("chrono_gem") };
+		D.RecipeFee = 3800;
+		D.Stats.Hp = 820.f; D.Stats.Mp = 900.f; D.Stats.MpRegen = 22.f; D.Stats.Armor = 22.f; D.Stats.MagicResist = 0.22f; D.Stats.Cdr = 0.25f; D.Stats.HealPower = 0.32f; D.Stats.AllyAuraArmor = 20.f;
+		D.ActiveId = TEXT("cleanse_haste"); D.ActiveCooldown = 28.f; D.bIsSupportItem = true;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("sup_t4_valkyrie_rack"), TEXT("Valkyrie Support Rack"), TEXT("VSR"), TEXT("tier4"), 4, 28400, TEXT("6EE7B7"), TEXT("Tier 4 Exascale Support: Zero-Lag Rescue Array + Surge Firewall + 5,300 g. +1,250 HP, +1,350 MP, +32 MP/s, +32 ARM, +30% MR, +32% CDR, +45% Heal/Shield Power, +28 Aura ARM. Active (Sanctuary Wave, 24s CD)."), EKWHeroAttr::None);
+		D.Components = { TEXT("sup_t3_cleanse_router"), TEXT("spellweaver_cloak") };
+		D.RecipeFee = 5300;
+		D.Stats.Hp = 1250.f; D.Stats.Mp = 1350.f; D.Stats.MpRegen = 32.f; D.Stats.Armor = 32.f; D.Stats.MagicResist = 0.30f; D.Stats.Cdr = 0.32f; D.Stats.HealPower = 0.45f; D.Stats.AllyAuraArmor = 28.f;
+		D.ActiveId = TEXT("team_barrier"); D.ActiveCooldown = 24.f; D.bIsSupportItem = true;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("sup_t5_seraph_mainframe"), TEXT("Seraphim Support Core"), TEXT("SSC"), TEXT("tier5"), 5, 40800, TEXT("FDE047"), TEXT("Tier 5 Omega Support: Valkyrie Support Rack + UPS Med-Relay + 9,000 g. +1,750 HP, +1,850 MP, +44 MP/s, +44 ARM, +36% MR, +38% CDR, +60% Heal/Shield Power, +36 Aura ARM. Active (Rescue Cleanse, 24s CD)."), EKWHeroAttr::None);
+		D.Components = { TEXT("sup_t4_valkyrie_rack"), TEXT("sup_t1_med_ups") };
+		D.RecipeFee = 9000;
+		D.Stats.Hp = 1750.f; D.Stats.Mp = 1850.f; D.Stats.MpRegen = 44.f; D.Stats.Armor = 44.f; D.Stats.MagicResist = 0.36f; D.Stats.Cdr = 0.38f; D.Stats.HealPower = 0.60f; D.Stats.AllyAuraArmor = 36.f;
+		D.ActiveId = TEXT("cleanse_haste"); D.ActiveCooldown = 24.f; D.bIsSupportItem = true;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("sup_t6_genesis_sanctuary"), TEXT("Genesis Sanctuary Array"), TEXT("GSA"), TEXT("tier6"), 6, 55000, TEXT("FBBF24"), TEXT("Tier 6 Singularity Support Ultimate: Seraphim Support Core + ECC Guardian Link + 10,400 g. +2,300 HP, +2,500 MP, +60 MP/s, +58 ARM, +42% MR, +45% CDR, +80% Heal/Shield Power, +48 Aura ARM. Active (Sanctuary Wave, 20s CD)."), EKWHeroAttr::None);
+		D.Components = { TEXT("sup_t5_seraph_mainframe"), TEXT("sup_t1_aegis_link") };
+		D.RecipeFee = 10400;
+		D.Stats.Hp = 2300.f; D.Stats.Mp = 2500.f; D.Stats.MpRegen = 60.f; D.Stats.Armor = 58.f; D.Stats.MagicResist = 0.42f; D.Stats.Cdr = 0.45f; D.Stats.HealPower = 0.80f; D.Stats.AllyAuraArmor = 48.f;
+		D.ActiveId = TEXT("team_barrier"); D.ActiveCooldown = 20.f; D.bIsSupportItem = true;
+		Items.Add(D);
+	}
+
+	// =========================================================================
+	// TANK FRONTLINE PC PARTS & THORNMAIL / FORTRESS BUILDS (T1..T6 + CORE LV.1-5, STR Focus)
+	// =========================================================================
+	{
+		FKWItemDef D = MakeItem(TEXT("tank_t1_thorn_heatsink"), TEXT("Spiked Heatsink Plate"), TEXT("THN"), TEXT("basic"), 1, 3900, TEXT("EF4444"), TEXT("Spiked reactive tank armor. +14 STR, +320 HP, +16 ARM. Thornmail: reflects 16% of incoming Physical/Basic damage back to attackers as Magical damage."), EKWHeroAttr::Strength);
+		D.Stats.Str = 14.f; D.Stats.Hp = 320.f; D.Stats.Armor = 16.f; D.Stats.DamageReflect = 0.16f;
+		D.bIsTankItem = true;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("tank_t1_cryo_bulkhead"), TEXT("Cryo-Steel Bulkhead"), TEXT("BLK"), TEXT("basic"), 1, 4200, TEXT("38BDF8"), TEXT("Cryo-reinforced anti-CC tank plating. +12 STR, +360 HP, +10 ARM, +14% MR, +10% Tenacity (reduces stun duration)."), EKWHeroAttr::Strength);
+		D.Stats.Str = 12.f; D.Stats.Hp = 360.f; D.Stats.Armor = 10.f; D.Stats.MagicResist = 0.14f; D.Stats.Tenacity = 0.10f;
+		D.bIsTankItem = true;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("tank_core_fortress_module"), TEXT("Fortress Surge Module"), TEXT("FRT"), TEXT("core"), 1, 4800, TEXT("F59E0B"), TEXT("Upgradeable Tank Core (Lv.1-5). +16 STR, +420 HP, +14 ARM, +12% MR, +10% Tenacity. Active (Fortress Mode): Unstoppable + 35% Damage Reduction + Shield for 3.5s (30s -> 22s CD at Lv.5)."), EKWHeroAttr::Strength);
+		D.Stats.Str = 16.f; D.Stats.Hp = 420.f; D.Stats.Armor = 14.f; D.Stats.MagicResist = 0.12f; D.Stats.Tenacity = 0.10f;
+		D.ActiveId = TEXT("fortress_stance"); D.ActiveCooldown = 30.f;
+		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5; D.bIsTankItem = true;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("tank_t2_thornmail_chassis"), TEXT("Thornmail Armored Tower"), TEXT("TMT"), TEXT("tier2"), 2, 11800, TEXT("DC2626"), TEXT("Spiked Heatsink Plate + M.2 Armor Heatsink + 3,400 g. +28 STR, +820 HP, +36 ARM, +14% MR, +12% Tenacity. Thornmail: reflects 24% Physical/Basic damage."), EKWHeroAttr::Strength);
+		D.Components = { TEXT("tank_t1_thorn_heatsink"), TEXT("mithril_shield") };
+		D.RecipeFee = 3400;
+		D.Stats.Str = 28.f; D.Stats.Hp = 820.f; D.Stats.Armor = 36.f; D.Stats.MagicResist = 0.14f; D.Stats.Tenacity = 0.12f; D.Stats.DamageReflect = 0.24f;
+		D.bIsTankItem = true;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("tank_t3_cryo_bulwark"), TEXT("Cryo-Fortress Chassis"), TEXT("CFC"), TEXT("tier3"), 3, 19400, TEXT("0EA5E9"), TEXT("Thornmail Armored Tower + Cryo-Steel Bulkhead + 3,400 g. +46 STR, +1,450 HP, +54 ARM, +26% MR, +18% Tenacity, 30% Thornmail, +14 Aura ARM. Active (Fortress Mode, 28s CD)."), EKWHeroAttr::Strength);
+		D.Components = { TEXT("tank_t2_thornmail_chassis"), TEXT("tank_t1_cryo_bulkhead") };
+		D.RecipeFee = 3400;
+		D.Stats.Str = 46.f; D.Stats.Hp = 1450.f; D.Stats.Armor = 54.f; D.Stats.MagicResist = 0.26f; D.Stats.Tenacity = 0.18f; D.Stats.DamageReflect = 0.30f; D.Stats.AllyAuraArmor = 14.f;
+		D.ActiveId = TEXT("fortress_stance"); D.ActiveCooldown = 28.f; D.bIsTankItem = true;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("tank_t4_obsidian_bastion"), TEXT("Obsidian Citadel Rig"), TEXT("OCR"), TEXT("tier4"), 4, 29800, TEXT("F97316"), TEXT("Tier 4 Exascale Tank: Cryo-Fortress Chassis + 1000W Gold PSU + 6,200 g. +68 STR, +2,350 HP, +78 ARM, +34% MR, +24% Tenacity, 34% Thornmail, +20 Aura ARM. Active (Fortress Mode, 26s CD)."), EKWHeroAttr::Strength);
+		D.Components = { TEXT("tank_t3_cryo_bulwark"), TEXT("stone_of_health") };
+		D.RecipeFee = 6200;
+		D.Stats.Str = 68.f; D.Stats.Hp = 2350.f; D.Stats.Armor = 78.f; D.Stats.MagicResist = 0.34f; D.Stats.Tenacity = 0.24f; D.Stats.DamageReflect = 0.34f; D.Stats.AllyAuraArmor = 20.f;
+		D.ActiveId = TEXT("fortress_stance"); D.ActiveCooldown = 26.f; D.bIsTankItem = true;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("tank_t5_leviathan_hull"), TEXT("Leviathan Dreadnought"), TEXT("LVD"), TEXT("tier5"), 5, 42600, TEXT("FB7185"), TEXT("Tier 5 Omega Tank: Obsidian Citadel Rig + Spiked Heatsink Plate + 8,900 g. +95 STR, +3,450 HP, +108 ARM, +42% MR, +30% Tenacity, 38% Thornmail, +28 Aura ARM. Active (Fortress Mode, 24s CD)."), EKWHeroAttr::Strength);
+		D.Components = { TEXT("tank_t4_obsidian_bastion"), TEXT("tank_t1_thorn_heatsink") };
+		D.RecipeFee = 8900;
+		D.Stats.Str = 95.f; D.Stats.Hp = 3450.f; D.Stats.Armor = 108.f; D.Stats.MagicResist = 0.42f; D.Stats.Tenacity = 0.30f; D.Stats.DamageReflect = 0.38f; D.Stats.AllyAuraArmor = 28.f;
+		D.ActiveId = TEXT("fortress_stance"); D.ActiveCooldown = 24.f; D.bIsTankItem = true;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("tank_t6_immortal_colossus"), TEXT("Immortal Titan Bastion"), TEXT("ITB"), TEXT("tier6"), 6, 57800, TEXT("FF2D55"), TEXT("Tier 6 Singularity Tank Ultimate: Leviathan Dreadnought + Cryo-Steel Bulkhead + 11,000 g. +130 STR, +4,900 HP, +145 ARM, +50% MR, +35% Tenacity, 45% Thornmail, +38 Aura ARM. Active (Fortress Mode, 22s CD)."), EKWHeroAttr::Strength);
+		D.Components = { TEXT("tank_t5_leviathan_hull"), TEXT("tank_t1_cryo_bulkhead") };
+		D.RecipeFee = 11000;
+		D.Stats.Str = 130.f; D.Stats.Hp = 4900.f; D.Stats.Armor = 145.f; D.Stats.MagicResist = 0.50f; D.Stats.Tenacity = 0.35f; D.Stats.DamageReflect = 0.45f; D.Stats.AllyAuraArmor = 38.f;
+		D.ActiveId = TEXT("fortress_stance"); D.ActiveCooldown = 22.f; D.bIsTankItem = true;
+		Items.Add(D);
+	}
+
+	// =========================================================================
 	// SECRET-TIER BLACK-MARKET CYBER ITEMS (Unlocked ONLY inside Jungle Secret Shops!)
 	// =========================================================================
 	{
@@ -546,6 +684,19 @@ bool UKWItemData::IsCoreItemById(FName ItemId)
 {
 	const FKWItemDef* D = Find(ItemId);
 	return D && IsCoreItem(*D);
+}
+
+bool UKWItemData::IsSupportItem(const FKWItemDef& D)
+{
+	return D.bIsSupportItem || D.Stats.HealPower > 0.f || D.ActiveId == TEXT("team_barrier") || D.ActiveId == TEXT("cleanse_haste")
+		|| D.Id == TEXT("ward_cam") || D.Id == TEXT("core_energy_amp") || D.Id == TEXT("mana_crystal");
+}
+
+bool UKWItemData::IsTankItem(const FKWItemDef& D)
+{
+	return D.bIsTankItem || D.Stats.DamageReflect > 0.f || D.Stats.Tenacity > 0.f || D.ActiveId == TEXT("fortress_stance")
+		|| D.AttrFocus == EKWHeroAttr::Strength || D.Id == TEXT("mithril_shield") || D.Id == TEXT("stone_of_health")
+		|| D.Id == TEXT("core_score_shield") || D.Id == TEXT("core_focus_band");
 }
 
 TArray<const FKWItemDef*> UKWItemData::GetCoreItems()
@@ -610,6 +761,9 @@ FKWItemStats UKWItemData::GetEffectiveStatsForHero(const FKWItemDef& Item, int32
 		S.AttackSpeed *= 0.45f;
 		S.Crit *= 0.45f;
 		S.CritMult = 0.f;
+		S.Tenacity *= 0.45f;
+		S.DamageReflect *= 0.45f;
+		S.AllyAuraArmor *= 0.50f;
 		break;
 	case EKWHeroAttr::Agility:
 		S.Str *= 0.50f;
@@ -622,6 +776,9 @@ FKWItemStats UKWItemData::GetEffectiveStatsForHero(const FKWItemDef& Item, int32
 		S.Cdr *= 0.50f;
 		S.Mp *= 0.50f;
 		S.MpRegen *= 0.50f;
+		S.Tenacity *= 0.50f;
+		S.DamageReflect *= 0.50f;
+		S.AllyAuraArmor *= 0.50f;
 		break;
 	case EKWHeroAttr::Strength:
 		S.Agi *= 0.50f;
@@ -789,12 +946,27 @@ const TArray<FName>& UKWItemData::GetBotBuild(FName ClassId)
 		TEXT("pcworth_t5_chronos_overdrive"), TEXT("pcworth_t5_lightspeed_apex"),
 		TEXT("pcworth_t6_tachyon_striker"), TEXT("pcworth_t6_infinity_esports")
 	};
+	static const TArray<FName> TankBastion = {
+		TEXT("greater_healing_potion"), TEXT("boots_of_speed"), TEXT("tank_core_fortress_module"), TEXT("tank_t1_thorn_heatsink"), TEXT("mithril_shield"),
+		TEXT("tank_t2_thornmail_chassis"), TEXT("tank_t1_cryo_bulkhead"), TEXT("tank_t3_cryo_bulwark"), TEXT("champion_belt"), TEXT("titan_gauntlet"),
+		TEXT("colossus_heart"), TEXT("stone_of_health"), TEXT("tank_t4_obsidian_bastion"), TEXT("pcworth_juggernaut_rig"),
+		TEXT("tank_t5_leviathan_hull"), TEXT("pcworth_t4_behemoth_rack"),
+		TEXT("tank_t6_immortal_colossus"), TEXT("pcworth_t5_aegis_fortress"), TEXT("pcworth_t6_singularity_monolith")
+	};
+	static const TArray<FName> SupportSanctuary = {
+		TEXT("greater_healing_potion"), TEXT("boots_of_speed"), TEXT("sup_core_sanctuary_hub"), TEXT("sup_t1_med_ups"), TEXT("sup_t1_aegis_link"),
+		TEXT("sup_t2_prism_beacon"), TEXT("chrono_gem"), TEXT("sup_t3_cleanse_router"), TEXT("staff_of_wizardry"), TEXT("ethereal_scepter"),
+		TEXT("spellweaver_cloak"), TEXT("sup_t4_valkyrie_rack"), TEXT("pcworth_quantum_cluster"),
+		TEXT("sup_t5_seraph_mainframe"), TEXT("pcworth_t4_tensor_superpod"),
+		TEXT("sup_t6_genesis_sanctuary"), TEXT("pcworth_t5_neural_nexus"), TEXT("pcworth_t6_asi_mainframe")
+	};
 	static const TArray<FName> StrVanguard = {
 		TEXT("greater_healing_potion"), TEXT("boots_of_speed"), TEXT("champion_belt"), TEXT("titan_gauntlet"), TEXT("colossus_heart"),
-		TEXT("stone_of_health"), TEXT("pcworth_juggernaut_rig"), TEXT("mithril_shield"), TEXT("warriors_axe"), TEXT("imperial_sword"), TEXT("pcworth_warlord_rig"),
-		TEXT("pcworth_t4_behemoth_rack"), TEXT("pcworth_t4_liquid_titan"),
-		TEXT("pcworth_t5_aegis_fortress"), TEXT("pcworth_t5_omega_warframe"),
-		TEXT("pcworth_t6_singularity_monolith"), TEXT("pcworth_t6_sovereign_colossus")
+		TEXT("tank_t1_thorn_heatsink"), TEXT("mithril_shield"), TEXT("tank_t2_thornmail_chassis"), TEXT("warriors_axe"), TEXT("imperial_sword"),
+		TEXT("pcworth_warlord_rig"), TEXT("tank_t1_cryo_bulkhead"), TEXT("tank_t3_cryo_bulwark"),
+		TEXT("pcworth_t4_liquid_titan"), TEXT("tank_t4_obsidian_bastion"),
+		TEXT("pcworth_t5_omega_warframe"), TEXT("tank_t5_leviathan_hull"),
+		TEXT("pcworth_t6_sovereign_colossus"), TEXT("tank_t6_immortal_colossus")
 	};
 	static const TArray<FName> IntArchmage = {
 		TEXT("greater_healing_potion"), TEXT("boots_of_speed"), TEXT("staff_of_wizardry"), TEXT("chrono_gem"), TEXT("ethereal_scepter"),
@@ -803,11 +975,19 @@ const TArray<FName>& UKWItemData::GetBotBuild(FName ClassId)
 		TEXT("pcworth_t5_neural_nexus"), TEXT("pcworth_t5_quantum_citadel"),
 		TEXT("pcworth_t6_asi_mainframe"), TEXT("pcworth_t6_eternal_protocol")
 	};
-	if (ClassId == TEXT("aegis") || ClassId == TEXT("ignis"))
+	if (ClassId == TEXT("aegis") || ClassId == TEXT("titan"))
+	{
+		return TankBastion;
+	}
+	if (ClassId == TEXT("ignis") || ClassId == TEXT("brutus"))
 	{
 		return StrVanguard;
 	}
-	if (ClassId == TEXT("seraphina") || ClassId == TEXT("vex") || ClassId == TEXT("freya") || ClassId == TEXT("volt"))
+	if (ClassId == TEXT("seraphina"))
+	{
+		return SupportSanctuary;
+	}
+	if (ClassId == TEXT("vex") || ClassId == TEXT("freya") || ClassId == TEXT("volt"))
 	{
 		return IntArchmage;
 	}
@@ -820,13 +1000,29 @@ const TArray<FName>& UKWItemData::GetBotBuild(FName ClassId)
 
 const TArray<FKWBuildGuideStage>& UKWItemData::GetRecommendedBuildStages(FName ClassId)
 {
+	static const TArray<FKWBuildGuideStage> TankBastionStages = {
+		{ TEXT("STAGE 1  \u00B7  TANK STARTER & CORE"), { TEXT("tank_core_fortress_module"), TEXT("tank_t1_thorn_heatsink"), TEXT("tank_t1_cryo_bulkhead") } },
+		{ TEXT("STAGE 2  \u00B7  THORNMAIL & CHASSIS (T2)"), { TEXT("tank_t2_thornmail_chassis"), TEXT("colossus_heart") } },
+		{ TEXT("STAGE 3  \u00B7  CRYO-FORTRESS RIG (T3)"), { TEXT("tank_t3_cryo_bulwark"), TEXT("pcworth_juggernaut_rig") } },
+		{ TEXT("STAGE 4  \u00B7  OBSIDIAN CITADEL (T4)"), { TEXT("tank_t4_obsidian_bastion"), TEXT("pcworth_t4_behemoth_rack") } },
+		{ TEXT("STAGE 5  \u00B7  LEVIATHAN OMEGA (T5)"), { TEXT("tank_t5_leviathan_hull"), TEXT("pcworth_t5_aegis_fortress") } },
+		{ TEXT("STAGE 6  \u00B7  IMMORTAL TITAN (T6)"), { TEXT("tank_t6_immortal_colossus"), TEXT("pcworth_t6_singularity_monolith") } }
+	};
+	static const TArray<FKWBuildGuideStage> SupportStages = {
+		{ TEXT("STAGE 1  \u00B7  SUPPORT STARTER & CORE"), { TEXT("sup_core_sanctuary_hub"), TEXT("sup_t1_med_ups"), TEXT("sup_t1_aegis_link") } },
+		{ TEXT("STAGE 2  \u00B7  PRISM BEACON BUILD (T2)"), { TEXT("sup_t2_prism_beacon"), TEXT("ethereal_scepter") } },
+		{ TEXT("STAGE 3  \u00B7  RESCUE CLEANSE ARRAY (T3)"), { TEXT("sup_t3_cleanse_router"), TEXT("pcworth_quantum_cluster") } },
+		{ TEXT("STAGE 4  \u00B7  VALKYRIE SUPPORT (T4)"), { TEXT("sup_t4_valkyrie_rack"), TEXT("pcworth_t4_tensor_superpod") } },
+		{ TEXT("STAGE 5  \u00B7  SERAPHIM CORE (T5)"), { TEXT("sup_t5_seraph_mainframe"), TEXT("pcworth_t5_neural_nexus") } },
+		{ TEXT("STAGE 6  \u00B7  GENESIS SANCTUARY (T6)"), { TEXT("sup_t6_genesis_sanctuary"), TEXT("pcworth_t6_asi_mainframe") } }
+	};
 	static const TArray<FKWBuildGuideStage> StrStages = {
-		{ TEXT("STAGE 1  \u00B7  STARTER PARTS"), { TEXT("boots_of_speed"), TEXT("champion_belt"), TEXT("titan_gauntlet") } },
-		{ TEXT("STAGE 2  \u00B7  MID-RANGE PC BUILD (T2)"), { TEXT("colossus_heart"), TEXT("imperial_sword") } },
-		{ TEXT("STAGE 3  \u00B7  FLAGSHIP UPGRADE (T3)"), { TEXT("pcworth_juggernaut_rig"), TEXT("pcworth_warlord_rig") } },
-		{ TEXT("STAGE 4  \u00B7  EXASCALE TIER 4 (T4)"), { TEXT("pcworth_t4_behemoth_rack"), TEXT("pcworth_t4_liquid_titan") } },
-		{ TEXT("STAGE 5  \u00B7  OMEGA TIER 5 (T5)"), { TEXT("pcworth_t5_aegis_fortress"), TEXT("pcworth_t5_omega_warframe") } },
-		{ TEXT("STAGE 6  \u00B7  SINGULARITY ULTIMATE (T6)"), { TEXT("pcworth_t6_singularity_monolith"), TEXT("pcworth_t6_sovereign_colossus") } }
+		{ TEXT("STAGE 1  \u00B7  BRUISER STARTER PARTS"), { TEXT("boots_of_speed"), TEXT("champion_belt"), TEXT("tank_t1_thorn_heatsink") } },
+		{ TEXT("STAGE 2  \u00B7  MID-RANGE PC BUILD (T2)"), { TEXT("imperial_sword"), TEXT("tank_t2_thornmail_chassis") } },
+		{ TEXT("STAGE 3  \u00B7  FLAGSHIP UPGRADE (T3)"), { TEXT("pcworth_warlord_rig"), TEXT("tank_t3_cryo_bulwark") } },
+		{ TEXT("STAGE 4  \u00B7  EXASCALE TIER 4 (T4)"), { TEXT("pcworth_t4_liquid_titan"), TEXT("tank_t4_obsidian_bastion") } },
+		{ TEXT("STAGE 5  \u00B7  OMEGA TIER 5 (T5)"), { TEXT("pcworth_t5_omega_warframe"), TEXT("tank_t5_leviathan_hull") } },
+		{ TEXT("STAGE 6  \u00B7  SINGULARITY ULTIMATE (T6)"), { TEXT("pcworth_t6_sovereign_colossus"), TEXT("tank_t6_immortal_colossus") } }
 	};
 	static const TArray<FKWBuildGuideStage> AgiStrikerStages = {
 		{ TEXT("STAGE 1  \u00B7  STARTER PARTS"), { TEXT("boots_of_speed"), TEXT("crimson_claws"), TEXT("gloves_of_haste") } },
@@ -853,11 +1049,19 @@ const TArray<FKWBuildGuideStage>& UKWItemData::GetRecommendedBuildStages(FName C
 		{ TEXT("STAGE 6  \u00B7  SINGULARITY ULTIMATE (T6)"), { TEXT("pcworth_t6_asi_mainframe"), TEXT("pcworth_t6_eternal_protocol") } }
 	};
 
-	if (ClassId == TEXT("aegis") || ClassId == TEXT("ignis"))
+	if (ClassId == TEXT("aegis") || ClassId == TEXT("titan"))
+	{
+		return TankBastionStages;
+	}
+	if (ClassId == TEXT("ignis") || ClassId == TEXT("brutus"))
 	{
 		return StrStages;
 	}
-	if (ClassId == TEXT("seraphina") || ClassId == TEXT("vex") || ClassId == TEXT("freya") || ClassId == TEXT("volt"))
+	if (ClassId == TEXT("seraphina"))
+	{
+		return SupportStages;
+	}
+	if (ClassId == TEXT("vex") || ClassId == TEXT("freya") || ClassId == TEXT("volt"))
 	{
 		return IntStages;
 	}

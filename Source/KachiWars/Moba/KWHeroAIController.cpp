@@ -1546,14 +1546,57 @@ void AKWHeroAIController::Think()
 	const FVector Fountain = Hero->GetFountainLocation();
 	UKWItemComponent* Items = Hero->GetItems();
 
-	// 0. Shopping (in range) and potions.
+	// 0. Shopping (in range), healing potions & Support/Tank item actives.
 	TryShop(Now);
-	if (Items && Hp < 0.45f && !Hero->IsInFountain())
+	if (Items && !Hero->IsInFountain())
 	{
-		const int32 Potion = Items->FindActiveSlot(TEXT("heal_potion"));
-		if (Potion != INDEX_NONE)
+		if (Hp < 0.45f)
 		{
-			Items->UseItemSlot(Potion);
+			const int32 Potion = Items->FindActiveSlot(TEXT("heal_potion"));
+			if (Potion != INDEX_NONE)
+			{
+				Items->UseItemSlot(Potion);
+			}
+		}
+		if (Hero->GetSecondsSinceHeroDamage() < 2.5f)
+		{
+			if (Hp < 0.72f)
+			{
+				const int32 FortSlot = Items->FindActiveSlot(TEXT("fortress_stance"));
+				if (FortSlot != INDEX_NONE)
+				{
+					Items->UseItemSlot(FortSlot);
+				}
+			}
+			const int32 BarrSlot = Items->FindActiveSlot(TEXT("team_barrier"));
+			if (BarrSlot != INDEX_NONE)
+			{
+				bool bNeedTeamBarrier = (Hp < 0.70f);
+				if (!bNeedTeamBarrier)
+				{
+					for (AKWHeroCharacter* Ally : Events->GetHeroes())
+					{
+						if (Ally && Ally != Hero && Ally->GetTeam() == Team && !Ally->IsDead()
+							&& Ally->GetHealthPct() < 0.72f && Hero->DistanceTo2D(Ally) <= KW_M(12.f))
+						{
+							bNeedTeamBarrier = true;
+							break;
+						}
+					}
+				}
+				if (bNeedTeamBarrier)
+				{
+					Items->UseItemSlot(BarrSlot);
+				}
+			}
+			if (Hp < 0.65f || Hero->GetDefenseBreakStacks() > 0)
+			{
+				const int32 CleanseSlot = Items->FindActiveSlot(TEXT("cleanse_haste"));
+				if (CleanseSlot != INDEX_NONE)
+				{
+					Items->UseItemSlot(CleanseSlot);
+				}
+			}
 		}
 	}
 	if (Hero->IsRecalling())

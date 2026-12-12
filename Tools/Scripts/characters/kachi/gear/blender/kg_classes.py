@@ -27,6 +27,10 @@ HERO = {  # heroModels.js HERO_VISUAL_PRESETS (+ class names used in Unreal; all
                   weapon="Volcanic Magma Greatsword", armor="Molten Horned Flame Pauldrons, Magma Chest Harness & Ember Bracers"),
     "volt": dict(name="Kachi Volt", primary="#00E5FF", secondary="#0C304A", accent="#22C55E", metal="#224766", cloth="#0B2336",
                  weapon="Pulse Drone Cannon & Hovering Micro-Drone", armor="PC Worth Cyan Exo-Harness, HUD Visor & PCB Drone Backpack"),
+    "titan": dict(name="Kachi Titan", primary="#10B981", secondary="#1E293B", accent="#F59E0B", metal="#334155", cloth="#0F172A",
+                  weapon="Dual Hydraulic Seismic Power-Fists & Wrist Gyros", armor="Juggernaut Piston Exo-Frame, Battle Visor & Twin Reactors"),
+    "brutus": dict(name="Kachi Brutus", primary="#881337", secondary="#271019", accent="#FF2E63", metal="#44252E", cloth="#4C0519",
+                   weapon="Double-Bladed Plasma Greataxe & Ripper Claw-Vambrace", armor="Horned Gladiator Warlord Plate, Spiked Pauldron & War-Cape"),
 }
 CLASS_IDS = list(HERO.keys())
 
@@ -586,6 +590,158 @@ def build(class_id):
         sc.add(bl, box(0.022, 0.03, 0.84, 0.003), mg, (0, 0, -0.56))
         sc.weapon_tip = ("MagmaGreatsword", (0.0, 0.0, -1.235))
 
+    elif class_id == "titan":
+        slate, steel = m.armor("#1E293B", 0.42, 0.66), m.armor("#334155", 0.36, 0.76)
+        jade, gold = m.armor("#065F46", 0.40, 0.58), m.armor("#D97706", 0.34, 0.78)
+        emGlow, ambGlow = m.emis("#10B981", 1.78), m.emis("#F59E0B", 1.65)
+        hd = A("head")
+        # Angular Juggernaut battle-helm with glowing emerald brow visor, low chin respirator & twin crest fins
+        sc.add(hd, plate(0.19, 0.044, 0.072, 0.018, 0.006), slate, (0, 0.156, -0.094), (0.12, 0, 0))
+        sc.add(hd, plate(0.16, 0.018, 0.024, 0.006, 0.002), emGlow, (0, 0.135, -0.122))
+        sc.add(hd, plate(0.105, 0.026, 0.034, 0.010, 0.004), steel, (0, 0.022, -0.098), (-0.22, 0, 0))
+        sc.add(hd, box(0.048, 0.007, 0.010, 0.002), ambGlow, (0, 0.022, -0.114))
+        for s in (-1, 1):
+            sc.add(hd, plate(0.024, 0.098, 0.088, 0.012, 0.004), jade, (s * 0.112, 0.112, -0.024))
+            sc.add(hd, plate(0.020, 0.078, 0.138, 0.010, 0.004), gold, (s * 0.048, 0.205, -0.025), (-0.12, 0, s * -0.12))
+            sc.add(hd, cylinder(0.015, 0.015, 0.014, 20), emGlow, (s * 0.126, 0.112, -0.024), (0, 0, PI / 2))
+        uc = A("upperChest")
+        add_harness(sc, uc, A("chest"), slate, gold, emGlow, heavy=True)
+        # Twin Back-Mounted Seismic Hydraulic Capacitor Reactors + Spinning Turbine
+        bp = sc.group(uc, (0, 0.078, 0.148))
+        sc.add(bp, plate(0.27, 0.21, 0.096, 0.028, 0.01), slate)
+        for s in (-1, 1):
+            sc.add(bp, cylinder(0.036, 0.040, 0.24, 24), steel, (s * 0.095, 0.035, 0.042))
+            sc.add(bp, cylinder(0.024, 0.024, 0.17, 20), emGlow, (s * 0.095, 0.035, 0.068))
+            sc.add(bp, torus(0.042, 0.007, 8, 32), gold, (s * 0.095, 0.11, 0.042), (PI / 2, 0, 0))
+            sc.add(bp, torus(0.042, 0.007, 8, 32), gold, (s * 0.095, -0.04, 0.042), (PI / 2, 0, 0))
+            sc.add(bp, cylinder(0.018, 0.024, 0.08, 16), gold, (s * 0.095, 0.185, 0.028), (0.28, 0, s * -0.18))
+            sc.add(bp, sphere(0.019, 16, 8), ambGlow, (s * 0.104, 0.228, 0.040))
+        turb = piece(sc, bp, "SeismicTurbine", "back", (0, 0.02, 0.064), None, spin=((0, 0, 1), 165.0))
+        sc.add(turb, torus(0.056, 0.009, 10, 40), gold)
+        sc.add(turb, octahedron(0.028), emGlow)
+        for i in range(4):
+            a = i * PI / 2
+            sc.add(turb, box(0.016, 0.048, 0.012, 0.002), emGlow, (0.042 * math.cos(a), 0.042 * math.sin(a), 0), (0, 0, a))
+        # Massive Mechanical Arms: Triple-Layered Piston Pauldrons + Heavy Hydraulic Bracers + Oversized Dual Power-Fists
+        for s, side in sides:
+            ua = A(side + "UpperArm")
+            add_pauldron(sc, ua, s, jade, gold, emGlow, scale=1.38, layered=True)
+            # Hydraulic piston shock-struts mounted above each pauldron
+            sc.add(ua, cylinder(0.018, 0.020, 0.13, 18), steel, (s * 0.072, 0.125, -0.025), (0.15, 0, s * -0.45))
+            sc.add(ua, cylinder(0.012, 0.012, 0.10, 16), ambGlow, (s * 0.092, 0.165, -0.025), (0.15, 0, s * -0.45))
+            la = A(side + "LowerArm")
+            add_bracer(sc, la, s, slate, gold, emGlow, len_=0.168, rWrist=0.048, rElbow=0.056)
+            # External dual hydraulic actuator rods hugging the armored forearm
+            for zoff in (-0.048, 0.048):
+                sc.add(la, cylinder(0.012, 0.012, 0.165, 16), gold, (s * 0.105, 0.018, zoff), (0, 0, PI / 2))
+                sc.add(la, cylinder(0.008, 0.008, 0.105, 12), emGlow, (s * 0.155, 0.018, zoff), (0, 0, PI / 2))
+            # Spinning Kinetic Wrist Gyro-Ring
+            gy = piece(sc, la, "PistonGyro_" + side[0].upper(), "lowerarm_" + side[0], (s * 0.175, 0, 0), (0, PI / 2, 0),
+                       spin=((0, 0, 1), s * 220.0))
+            sc.add(gy, torus(0.076, 0.009, 10, 48), emGlow if s > 0 else ambGlow)
+            for k in range(4):
+                ang = k * PI / 2
+                sc.add(gy, box(0.018, 0.018, 0.022, 0.003), gold, (0.078 * math.cos(ang), 0.078 * math.sin(ang), 0))
+            # Oversized Hydraulic Seismic Power-Fist (Dual-Armed Melee Weapon!)
+            ha = A(side + "Hand")
+            pf = piece(sc, ha, "PistonGauntlet_" + side[0].upper(), "weapon_" + side[0], (s * 0.062, 0.002, 0), weapon=True)
+            # Heavy armored fist chassis block + outer slam shield
+            sc.add(pf, plate(0.155, 0.125, 0.145, 0.026, 0.008), slate, (s * 0.055, 0.012, 0))
+            sc.add(pf, plate(0.135, 0.032, 0.135, 0.018, 0.006), jade, (s * 0.052, 0.080, 0))
+            sc.add(pf, plate(0.042, 0.138, 0.158, 0.018, 0.006), gold, (s * 0.138, 0.010, 0))
+            # Glowing emerald seismic core on top of gauntlet + forearm cuff ring
+            sc.add(pf, hex_plate(0.068, 0.058, 0.022, 0.005), emGlow, (s * 0.048, 0.098, 0), (PI / 2, 0, 0))
+            sc.add(pf, cylinder(0.066, 0.072, 0.045, 28, True, thickness=0.008), steel, (-s * 0.042, 0.005, 0), (0, 0, PI / 2))
+            # 4 Heavy Spiked Hydraulic Impact Knuckle Rams on the striking face
+            for kz in (-0.048, -0.016, 0.016, 0.048):
+                sc.add(pf, cylinder(0.015, 0.011, 0.052, 14), gold, (s * 0.172, 0.014, kz), (0, 0, s * -PI / 2))
+                sc.add(pf, octahedron(0.016), emGlow, (s * 0.200, 0.014, kz), None, (1.3, 1.0, 0.9))
+            # Twin side piston cylinders powering each fist
+            for pz in (-0.076, 0.076):
+                sc.add(pf, cylinder(0.018, 0.018, 0.13, 16), steel, (s * 0.038, 0.028, pz), (0, 0, PI / 2))
+                sc.add(pf, cylinder(0.011, 0.011, 0.085, 14), ambGlow, (s * 0.105, 0.028, pz), (0, 0, PI / 2))
+            add_greave(sc, A(side + "LowerLeg"), s, slate, gold, emGlow, ridge=jade)
+        add_belt(sc, A("hips"), slate, gold, emGlow, tassets=True, tasset_h=0.18, tasset_mat=jade)
+        sc.weapon_tip = ("PistonGauntlet_R", (0.21, 0.014, 0.0))
+
+    elif class_id == "brutus":
+        iron, burg = m.armor("#271019", 0.46, 0.64), m.armor("#881337", 0.42, 0.56)
+        brass, darkSt = m.armor("#D97706", 0.34, 0.80), m.armor("#18181B", 0.50, 0.58)
+        crimGlow, goldGlow = m.emis("#FF2E63", 1.82), m.emis("#F59E0B", 1.68)
+        hd = A("head")
+        # Fierce Horned Gladiator Executioner Helm + Sweeping Bull Horns + Crimson Slit Visor
+        sc.add(hd, plate(0.185, 0.044, 0.070, 0.016, 0.005), iron, (0, 0.150, -0.095), (0.14, 0, 0))
+        sc.add(hd, plate(0.148, 0.016, 0.022, 0.006, 0.002), crimGlow, (0, 0.125, -0.122))
+        sc.add(hd, plate(0.026, 0.095, 0.158, 0.012, 0.005), burg, (0, 0.210, -0.028), (-0.16, 0, 0))
+        sc.add(hd, box(0.010, 0.020, 0.132, 0.002), crimGlow, (0, 0.258, -0.028), (-0.16, 0, 0))
+        for s in (-1, 1):
+            sc.add(hd, plate(0.026, 0.088, 0.072, 0.010, 0.004), brass, (s * 0.108, 0.092, -0.032))
+            # Sweeping seamless double-segmented gladiator war-horns
+            sc.add(hd, cone(0.026, 0.135, 16), darkSt, (s * 0.098, 0.184, -0.038), (-0.22, 0, s * -0.72))
+            sc.add(hd, torus(0.024, 0.005, 8, 24), crimGlow, (s * 0.088, 0.172, -0.035), (PI / 2 - 0.22, 0, s * -0.72))
+            sc.add(hd, torus(0.018, 0.0045, 8, 24), brass, (s * 0.136, 0.215, -0.052), (PI / 2 - 0.30, 0, s * -0.45))
+            sc.add(hd, cone(0.017, 0.115, 14), brass, (s * 0.150, 0.258, -0.068), (-0.34, 0, s * -0.18))
+        uc = A("upperChest")
+        add_harness(sc, uc, A("chest"), iron, brass, crimGlow, heavy=True)
+        # Glowing crimson X-slash berserker chest core vents
+        for s in (-1, 1):
+            sc.add(uc, box(0.115, 0.014, 0.014, 0.003), crimGlow, (s * 0.055, 0.072, -0.154), (0, 0, s * -0.52))
+            sc.add(uc, box(0.052, 0.13, 0.026, 0.006), brass, (s * 0.076, 0.078, 0.145))
+        # Flowing Tattered Gladiator War-Cape (cloth chain)
+        chain(sc, "upperChest", "WarCape", "spine_05", (0, 0.095, 0.125), 4, 0.24, 0.34, 0.175,
+              m.makeCloth("#6B0F26", 0.64), crimGlow, curve=0.045, tilt=0.14, flare=0.018)
+        # Asymmetrical Gladiator Arms: Colossal Spiked Left Pauldron + Agile Right Berserker Pauldron
+        ua_l = A("leftUpperArm")
+        add_pauldron(sc, ua_l, -1, burg, brass, crimGlow, scale=1.42, layered=True)
+        for sp_y, sp_z, rz in ((0.145, 0.0, 0.56), (0.125, -0.058, 0.72), (0.125, 0.058, 0.72)):
+            sc.add(ua_l, cone(0.026, 0.165, 14), darkSt, (-0.088, sp_y, sp_z), (0, 0, rz))
+            sc.add(ua_l, cone(0.012, 0.068, 10), crimGlow, (-0.128, sp_y + 0.055, sp_z), (0, 0, rz))
+        ua_r = A("rightUpperArm")
+        add_pauldron(sc, ua_r, 1, iron, brass, goldGlow, scale=1.18, layered=True)
+        sc.add(ua_r, cone(0.024, 0.135, 14), brass, (0.076, 0.130, 0), (0, 0, -0.58))
+        for s, side in sides:
+            add_bracer(sc, A(side + "LowerArm"), s, iron, brass, crimGlow, len_=0.155, rWrist=0.042, rElbow=0.048)
+            add_greave(sc, A(side + "LowerLeg"), s, iron, brass, crimGlow, ridge=burg)
+        add_belt(sc, A("hips"), iron, brass, crimGlow, tassets=True, tasset_h=0.175, tasset_mat=burg)
+        # Left Arm Melee Weapon: Spiked Gladiator Ripper Claw-Vambrace
+        claw = piece(sc, A("leftHand"), "RipperClaw_L", "weapon_l", (-0.055, -0.008, 0.0), None, weapon=True)
+        sc.add(claw, plate(0.115, 0.048, 0.125, 0.018, 0.005), iron, (-0.025, 0.038, 0))
+        sc.add(claw, plate(0.095, 0.024, 0.105, 0.012, 0.004), brass, (-0.025, 0.064, 0))
+        sc.add(claw, hex_plate(0.036, 0.042, 0.018, 0.004), crimGlow, (-0.025, 0.078, 0), (PI / 2, 0, 0))
+        for cz in (-0.042, 0.0, 0.042):
+            c_blade = ribbon([(0.0, 0.0), (0.028, 0.04), (0.032, 0.22), (0.008, 0.36), (-0.012, 0.24), (-0.004, 0.06)], 0.010, 0.002)
+            sc.add(claw, c_blade, darkSt, (-0.078, 0.036, cz), (0, 0, PI / 2))
+            sc.add(claw, box(0.28, 0.008, 0.008, 0.0015), crimGlow, (-0.21, 0.044, cz))
+        # Right Arm Melee Weapon: Colossal Double-Bladed Plasma Executioner Greataxe + Spinning Saw-Core Rotor
+        axe = piece(sc, A("rightHand"), "ExecutionerGreataxe", "weapon_r", (0.055, -0.014, 0.0), (0.06, 0, 0), weapon=True)
+        # Thick 1.48m forged war-haft + brass grip rings + spiked pommel
+        sc.add(axe, cylinder(0.021, 0.024, 1.48, 20), darkSt, (0, 0, -0.38), (PI / 2, 0, 0))
+        for z in (0.14, 0.05, -0.04, -0.68, -0.96):
+            sc.add(axe, torus(0.025, 0.005, 8, 24), brass, (0, 0, z))
+        sc.add(axe, cone(0.034, 0.11, 12), brass, (0, 0, 0.40), (PI / 2, 0, 0))
+        sc.add(axe, cone(0.038, 0.22, 10), crimGlow, (0, 0, -1.22), (-PI / 2, 0, 0))
+        # Heavy Axe Head oriented vertically in the swing plane (matches Ignis/Freya cleave alignment!)
+        ahead = sc.group(axe, (0, 0, -0.88), (0, 0, PI / 2))
+        sc.add(ahead, plate(0.11, 0.092, 0.24, 0.020, 0.006), iron, (0, 0, 0))
+        sc.add(ahead, plate(0.088, 0.104, 0.18, 0.014, 0.005), brass, (0, 0, 0))
+        # Symmetrical Twin Sweeping Crescent Executioner Blades (both sides of haft!)
+        blade_shape = [(0.04, -0.10), (0.18, -0.22), (0.29, -0.14), (0.33, 0.02), (0.28, 0.18), (0.16, 0.26), (0.04, 0.12)]
+        edge_shape  = [(0.17, -0.22), (0.30, -0.15), (0.355, 0.02), (0.30, 0.19), (0.15, 0.27), (0.14, 0.21), (0.26, 0.14), (0.295, 0.02), (0.255, -0.11), (0.15, -0.17)]
+        for s in (-1, 1):
+            b_pts = [(s * x, y) for x, y in blade_shape]
+            e_pts = [(s * x, y) for x, y in edge_shape]
+            sc.add(ahead, ribbon(b_pts, 0.024, 0.005), iron, (0, 0, 0), (-PI / 2, 0, 0))
+            sc.add(ahead, ribbon(e_pts, 0.012, 0.002), crimGlow, (0, 0, 0), (-PI / 2, 0, 0))
+            sc.add(ahead, box(0.16, 0.032, 0.022, 0.004), goldGlow, (s * 0.145, 0, 0))
+        # Spinning Plasma Saw-Core Rotor embedded in the center of the Executioner Axe Head!
+        rotor = piece(sc, ahead, "AxeCoreRotor", "weapon_r", (0, 0, 0), (PI / 2, 0, 0), spin=((0, 0, 1), 240.0), weapon=True)
+        sc.add(rotor, torus(0.085, 0.012, 10, 48), crimGlow)
+        sc.add(rotor, octahedron(0.038), goldGlow)
+        for i in range(6):
+            ang = i * PI / 3
+            sc.add(rotor, cone(0.016, 0.045, 6), brass, (0.095 * math.cos(ang), 0.095 * math.sin(ang), 0), (0, 0, ang - PI / 2))
+        sc.weapon_tip = ("ExecutionerGreataxe", (0.0, 0.0, -1.28))
+
     else:  # volt
         tnavy, tsteel = m.armor("#0C304A", 0.42, 0.58), m.armor("#1E4E70", 0.38, 0.68)
         cyan, pcb = m.emis("#00E5FF", 1.62), m.emis("#22C55E", 1.52)
@@ -653,6 +809,8 @@ EMBLEM = {
     "freya": [[(12, 2), (17, 12), (12, 22), (7, 12)], [(2, 12), (12, 8.6), (22, 12), (12, 15.4)]],
     "ignis": [[(12, 2), (15.5, 6.5), (18, 10.5), (18.3, 15), (16.5, 18.6), (12, 21), (7.5, 18.6), (5.7, 15), (6.3, 11), (9, 6), (10.4, 8.6), (11.6, 6.2)]],
     "kachi": [[(6, 10), (7, 7), (10, 6), (15, 6), (18, 7), (19, 10), (19, 14), (17.5, 18), (12, 20), (6.5, 18), (6, 14)]],
+    "titan": [[(5, 9), (7, 4), (17, 4), (19, 9), (19, 15), (15, 20), (9, 20), (5, 15)]],
+    "brutus": [[(11, 2), (13, 2), (13, 22), (11, 22)], [(13, 5), (21, 3), (22, 11), (13, 13)], [(11, 5), (3, 3), (2, 11), (11, 13)]],
 }
 
 

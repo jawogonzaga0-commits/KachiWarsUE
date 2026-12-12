@@ -1643,13 +1643,13 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 	D.L = BaseL + 1;
 	D.Rect(HeadX, FootY - 10.f, BtnW, 1.f, Hex(TEXT("D8E0E6"), 0.14f));
 	D.L = BaseL + 2;
-	D.TextV(TEXT("10 KACHI CLASSES  \u00B7  LIVE 3D COLISEUM"), HeadX, FootY + 12.f, Font(TEXT("Medium"), 8.f), Hex(TEXT("8FB3CC")));
+	D.TextV(FString::Printf(TEXT("%d KACHI CLASSES  \u00B7  LIVE 3D COLISEUM"), Classes.Num()), HeadX, FootY + 12.f, Font(TEXT("Medium"), 8.f), Hex(TEXT("8FB3CC")));
 	D.TextV(TEXT("PC WORTH"), HeadX + BtnW, FootY + 12.f, Font(TEXT("Bold"), 8.f), Silver, EAlign::Right);
 
 	// =========================================================================
-	// 2. BOTTOM-RIGHT 10-CLASS KACHI QUICK SELECTOR DOCK (with STR / AGI / INT Classification)
+	// 2. BOTTOM-RIGHT 12-CLASS KACHI QUICK SELECTOR DOCK (with STR / AGI / INT Classification)
 	// =========================================================================
-	const float DW = 776.f, DH = 348.f;
+	const float DW = 844.f, DH = 348.f;
 	const float DX = D.Size.X - DW - 28.f;
 	const float DY = D.Size.Y - DH - 24.f;
 	const FLinearColor SelAttrCol = UKWHeroData::GetAttrColor(Sel.Classification);
@@ -1712,14 +1712,40 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 	}
 
 	// Weapon & Armor readout
+	const float StatX = DX + 554.f, StatW = DW - 572.f;
+	const float GearBoxW = FMath::Max(340.f, StatX - InfoX - 16.f);
 	D.L = BaseL + 1;
-	D.Chamfer(InfoX, DY + 63.f, 340.f, 40.f, 6.f, 2.f, 6.f, 2.f, Hex(TEXT("071A29"), 0.72f));
+	D.Chamfer(InfoX, DY + 63.f, GearBoxW, 40.f, 6.f, 2.f, 6.f, 2.f, Hex(TEXT("071A29"), 0.72f));
 	D.Rect(InfoX, DY + 63.f, 2.5f, 40.f, Sel.Color);
 	D.L = BaseL + 2;
+	const float MaxGearTextW = GearBoxW - 76.f;
+	auto FitGearLine = [&](const FString& RawTxt, const TCHAR* Face, float StartSz, FSlateFontInfo& OutFont) -> FString
+	{
+		float Sz = StartSz;
+		OutFont = Font(Face, Sz);
+		while (Sz > 6.4f && D.Measure(RawTxt, OutFont).X > MaxGearTextW)
+		{
+			Sz = FMath::Max(6.4f, Sz - 0.35f);
+			OutFont = Font(Face, Sz);
+		}
+		FString Fit = RawTxt;
+		if (D.Measure(Fit, OutFont).X > MaxGearTextW)
+		{
+			while (Fit.Len() > 6 && D.Measure(Fit + TEXT("..."), OutFont).X > MaxGearTextW)
+			{
+				Fit.LeftChopInline(1, EAllowShrinking::No);
+			}
+			Fit = Fit.TrimEnd() + TEXT("...");
+		}
+		return Fit;
+	};
+	FSlateFontInfo WeaponFont, ArmorFont;
+	const FString FitWeapon = FitGearLine(WeaponName, TEXT("Bold"), 7.9f, WeaponFont);
+	const FString FitArmor = FitGearLine(ArmorName, TEXT("Medium"), 7.7f, ArmorFont);
 	D.Text(TEXT("WEAPON"), InfoX + 10.f, DY + 67.f, Font(TEXT("Black"), 6.8f), Gold);
-	D.Text(WeaponName, InfoX + 66.f, DY + 66.f, Font(TEXT("Bold"), 7.9f), White);
+	D.Text(FitWeapon, InfoX + 66.f, DY + 66.f, WeaponFont, White);
 	D.Text(TEXT("ARMOR"), InfoX + 10.f, DY + 85.f, Font(TEXT("Black"), 6.8f), Cyan);
-	D.Text(ArmorName, InfoX + 66.f, DY + 84.f, Font(TEXT("Medium"), 7.7f), Hex(TEXT("B7D9F0")));
+	D.Text(FitArmor, InfoX + 66.f, DY + 84.f, ArmorFont, Hex(TEXT("B7D9F0")));
 
 	// 6 Active Skills preview strip (Q W E D R F) with per-hero skill icons & corner keybind badges
 	static const TCHAR* KeyLabels[6] = { TEXT("Q"), TEXT("W"), TEXT("E"), TEXT("D"), TEXT("R"), TEXT("F") };
@@ -1761,7 +1787,6 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 	}
 
 	// STR / AGI / INT Base + Per-Level Attribute Readout (primary starred + highlighted)
-	const float StatX = DX + 516.f, StatW = DW - 536.f;
 	const FBox2f AttrRect(FVector2f(InfoX - 4.f, DY + 160.f), FVector2f(StatX - 12.f, DY + 200.f));
 	const bool bAttrHov = bCanShowTooltips && HoveredSkillIdx == INDEX_NONE && AttrRect.IsInside(MouseRef);
 	if (bAttrHov)
@@ -1868,11 +1893,11 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 		D.TextV(TEXT("STR \u00B7 AGI \u00B7 INT"), DX + DW - 18.f, FY + FH * 0.5f, Font(TEXT("Bold"), 7.2f), Hex(TEXT("5C768A")), EAlign::Right);
 	}
 
-	// ---- Bottom 10-Class Roster Strip ----
+	// ---- Bottom 12-Class Roster Strip ----
 	MenuClassRects.Reset();
 	MenuClassIds.Reset();
-	const int32 Count = FMath::Min(10, Classes.Num());
-	const float TileGap = 6.f;
+	const int32 Count = Classes.Num();
+	const float TileGap = 5.f;
 	const float StripW = DW - 36.f;
 	const float TileW = (StripW - TileGap * FMath::Max(0, Count - 1)) / FMath::Max(1, Count);
 	const float TileH = 84.f;

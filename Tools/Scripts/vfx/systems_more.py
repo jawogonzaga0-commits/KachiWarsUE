@@ -482,3 +482,94 @@ def _(s, c, L):
       color=colmix(6.0, 0.2, "(1.0 - @A) * saturate(@A * 10.0)"), sort=4)
     E(s, "Light", r="light", cycle=c, loop=L, bursts=[(1, t) for t, _ in stages], life=0.9, size="1.6 * @RAD / @S",
       pos="@O + float3(0,0,400)", hq=True, color=f"float4(@C.rgb * 25.0 * {FADE2}, 1.0)")
+
+
+# ================================================================ Kachi Titan & Kachi Brutus bespoke STR melee VFX (CPU WebGPU-safe)
+@system("NS_TitanSeismicSlam", 1.8, user=("Color", "Scale", "Radius"), color=(0.06, 0.72, 0.50), radius=520.0,
+        bounds=(1200, 1200, 900))
+def _(s, c, L):
+    # Emerald-gold seismic dome + jagged hydraulic shock rings + flying boulder shards + glowing fault cracks
+    flash(s, "ImpactFlash", c, L, size=420, life=0.18, k=4.2, z=70)
+    flare(s, "ImpactStar", c, L, size=560, life=0.26, k=3.5, z=80)
+    E(s, "SeismicDome", r="mesh", mesh="SM_KW_Dome", mat="MI_KW_ShockMesh", cycle=c, loop=L, count=1, life=0.52,
+      size="1.95 * @RAD / @S", axes="float3(1,1,0.48)", pos="@O", grow=f"(0.08 + 0.92 * {EASE})",
+      color=colmix(2.6, 0.25, FADE2), sort=4)
+    E(s, "OuterShock", r="mesh", mesh=PLANE, mat="MI_KW_Shock", cycle=c, loop=L, count=1, life=0.60,
+      size="2.35 * @RAD / @S", pos="@O + float3(0,0,6)", rot=True, grow=f"(0.10 + 0.90 * {EASE})",
+      color=colmix(3.6, 0.18, FADE), sort=3)
+    E(s, "GoldRing", r="mesh", mesh=PLANE, mat="MI_KW_Ring", cycle=c, loop=L, t0=0.05, count=1, life=0.52,
+      size="2.05 * @RAD / @S", pos="@O + float3(0,0,9)", grow=f"(0.15 + 0.85 * {EASE})",
+      color="float4(float3(1.0, 0.62, 0.08) * 3.8, (1.0 - @A))", sort=3)
+    crack_glow(s, "FaultCracks", c, L, size="1.55 * @RAD / @S", life=1.45, k=3.4)
+    rocks(s, "SeismicRocks", c, L, count=18, speed=(480, 1050), up=(580, 1180), radius=140, size=(24, 54), life=(0.75, 1.25))
+    sparks(s, "HydraulicSparks", c, L, count=36, speed=(750, 1650), life=(0.28, 0.58), size=(18, 32), dirx=RANDDIR_UP, gravity=1100, k=4.5, z=60)
+    smoke(s, "SeismicDust", c, L, count=12, radius=160, speed=(140, 340), life=(0.8, 1.35), size=(160, 260), a=0.55)
+    light(s, "Light", c, L, radius=750, life=0.35, k=35.0, z=140)
+
+
+@system("NS_TitanPistonRush", 1.35, user=("Color", "Scale", "Target"), color=(0.06, 0.72, 0.50), bounds=(1500, 1500, 500))
+def _(s, c, L):
+    # Heavy emerald-gold hydraulic shock-cones & piston jet stream along dash corridor
+    T = 0.28
+    along = f"lerp(Engine.Owner.Position, @TGT, saturate(Emitter.LoopedAge / {T}))"
+    dirv = "normalize(float3((@TGT - Engine.Owner.Position).xy, 0.0) + float3(0.01, 0, 0))"
+    E(s, "ShockCones", r="mesh", mesh="SM_KW_ConeShell", mat="MI_KW_ShockMesh", cycle=c, loop=L, rate=26, t1=T, life=0.32,
+      size=(175, 225), pos=f"{along} + {dirv} * 55.0 + float3(0,0,105)", vel=f"{dirv} * 1.0", facing_vel=True,
+      axes="float3(1.5, 1.05, 1.05)", grow=f"(0.30 + 1.05 * {EASE})", color=colmix(3.8, 0.25, FADE), sort=4)
+    E(s, "PistonTrail", r="ribbon", mat="MI_KW_Trail", cycle=c, loop=L, rate=210, t1=T, life=0.34, size=165,
+      pos=f"{along} + float3(0,0,105)", color=colmix(3.2, 0.2, FADE), sort=3)
+    E(s, "GoldSparks", mat="MI_KW_Spark", cycle=c, loop=L, rate=170, t1=T, life=(0.18, 0.42), size=(18, 30), aspect=4.5,
+      pos=f"{along} + float3(0,0,100)", vel=f"({dirv} * 950.0 + {RANDDIR} * 540.0) * @S", drag=2.8, gravity=700,
+      align="vel", color="float4(float3(1.0, 0.65, 0.08) * 4.5, (1.0 - @A))", sort=5)
+    E(s, "EndFlash", mat="MI_KW_Flare", cycle=c, loop=L, t0=T, count=1, life=0.30, size=620, rot=True,
+      pos="@TGT + float3(0,0,105)", color=colmix(4.2, 0.5, FADE), sort=8)
+    E(s, "EndRing", r="mesh", mesh=PLANE, mat="MI_KW_Shock", cycle=c, loop=L, t0=T, count=1, life=0.48, size=580,
+      pos="@TGT + float3(0,0,6)", rot=True, grow=f"(0.10 + 0.90 * {EASE})", color=colmix(3.4, 0.2, FADE), sort=2)
+    sparks(s, "EndSparks", c, L, t0=T, count=32, speed=(820, 1750), z=105, origin="@TGT")
+    E(s, "Light", r="light", cycle=c, loop=L, rate=30, t1=T + 0.06, life=0.14, size=520, pos=f"{along} + float3(0,0,140)",
+      hq=True, color=f"float4(@C.rgb * 28.0 * {FADE}, 1.0)")
+
+
+@system("NS_BrutusCrimsonCleave", 1.45, user=("Color", "Scale", "Radius"), color=(1.0, 0.14, 0.34), radius=520.0,
+        bounds=(1200, 1200, 700))
+def _(s, c, L):
+    # Blazing crimson-gold plasma greataxe crescent cleave arc + crimson blood-sparks + seared ground slash
+    flash(s, "CleaveFlash", c, L, size=400, life=0.16, k=4.5, z=105)
+    flare(s, "CleaveStar", c, L, size=580, life=0.24, k=4.0, z=105)
+    E(s, "CrimsonArc", r="mesh", mesh=PLANE, mat="MI_KW_Swirl", cycle=c, loop=L, count=1, life=0.42,
+      size="2.45 * @RAD / @S", pos="@O + float3(0,0,105)", spin=-16.0, grow=f"(0.28 + 0.85 * {EASE})",
+      color=colmix(4.4, 0.22, FADE), sort=5)
+    E(s, "GoldEdge", r="mesh", mesh=PLANE, mat="MI_KW_Shock", cycle=c, loop=L, t0=0.03, count=1, life=0.48,
+      size="2.30 * @RAD / @S", pos="@O + float3(0,0,98)", rot=True, spin=-10.0, grow=f"(0.15 + 0.90 * {EASE})",
+      color="float4(float3(1.0, 0.52, 0.08) * 3.8, (1.0 - @A))", sort=4)
+    E(s, "GroundSlash", r="mesh", mesh=PLANE, mat="MI_KW_Shock", cycle=c, loop=L, count=1, life=0.58,
+      size="2.20 * @RAD / @S", pos="@O + float3(0,0,5)", rot=True, grow=f"(0.10 + 0.90 * {EASE})",
+      color=colmix(3.2, 0.15, FADE), sort=2)
+    crack_glow(s, "CleaveCrack", c, L, size="1.35 * @RAD / @S", life=1.20, k=3.0)
+    sparks(s, "BloodSparks", c, L, count=42, speed=(820, 1850), life=(0.24, 0.55), size=(18, 34), dirx=RANDDIR_UP, gravity=900, k=5.0, z=105)
+    light(s, "Light", c, L, radius=720, life=0.30, k=38.0, z=130)
+
+
+@system("NS_BrutusBloodWhirlwind", 2.0, user=("Color", "Scale", "Radius"), color=(1.0, 0.14, 0.34), radius=560.0,
+        bounds=(1100, 1100, 800))
+def _(s, c, L):
+    # Furious 360-degree crimson-and-gold greataxe blade cyclone pulling enemies inward
+    alpha = "saturate(@AGE * 6.0) * saturate((1.0 - @A) * 4.0)"
+    E(s, "BladeSwirlMain", r="mesh", mesh=PLANE, mat="MI_KW_Swirl", cycle=c, loop=L, count=1, life=1.35,
+      size="2.45 * @RAD / @S", pos="@O + float3(0,0,102)", spin=-18.0, grow="(0.55 + 0.50 * saturate(@AGE * 5.0))",
+      color=colmix(3.8, 0.20, alpha), sort=5)
+    E(s, "BladeSwirlGold", r="mesh", mesh=PLANE, mat="MI_KW_Swirl", cycle=c, loop=L, count=1, life=1.35,
+      size="1.90 * @RAD / @S", pos="@O + float3(0,0,115)", spin=24.0, rot=True,
+      color=f"float4(float3(1.0, 0.55, 0.08) * 3.4, {alpha})", sort=6)
+    E(s, "FunnelCrimson", r="mesh", mesh="SM_KW_Funnel", mat="MI_KW_Wind", cycle=c, loop=L, count=1, life=1.35,
+      size="1.45 * @RAD / @S", axes="float3(1, 1, 0.35)", spin=16.0, pos="@O + float3(0,0,10)",
+      grow="(0.65 + 0.35 * saturate(@AGE * 5.0))", color=colmix(2.6, 0.12, alpha), sort=3)
+    E(s, "PullRings", r="mesh", mesh=PLANE, mat="MI_KW_Ring", cycle=c, loop=L, rate=4.5, t1=1.15, life=0.45,
+      size="2.45 * @RAD / @S", pos="@O + float3(0,0,6)", grow=f"(1.0 - 0.85 * {EASE})",
+      color=colmix(2.8, 0.20, "saturate(@A * 4.0) * (1.0 - @A)"), sort=2)
+    orbit = ("@O + float3(cos(@M * @TAU + (10.0 + 5.0 * @R) * @AGE), sin(@M * @TAU + (10.0 + 5.0 * @R) * @AGE), 0.0)"
+             " * @RAD * (1.08 - 0.65 * @A) + float3(0, 0, 50.0 + 180.0 * @A * (0.6 + 0.5 * @Q) * @S)")
+    E(s, "BladeEmbers", mat="MI_KW_Glow", cycle=c, loop=L, rate=75, t1=1.15, life=(0.45, 0.80), size=(16, 34),
+      pos="@O", update=[("Particles.Position", "pos", orbit)], color=colmix(4.5, 0.35, SIN), sort=7)
+    sparks(s, "WhirlSparks", c, L, count=36, speed=(650, 1500), life=(0.3, 0.65), size=(18, 30), dirx=RANDDIR_UP, gravity=800, k=4.8, z=105)
+    light(s, "Light", c, L, radius=820, life=1.35, k=28.0, z=140, a=alpha)

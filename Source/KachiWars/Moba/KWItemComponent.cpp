@@ -770,7 +770,7 @@ bool UKWItemComponent::UseItemSlotAt(int32 SlotIndex, FVector TargetLocation)
 {
 	AKWHeroCharacter* Hero = GetHero();
 	const FKWItemDef* D = UKWItemData::Find(GetItemInSlot(SlotIndex));
-	if (!Hero || !D || D->ActiveId.IsNone() || Hero->IsDead() || Hero->IsStunned())
+	if (!Hero || !D || D->ActiveId.IsNone() || Hero->IsDead() || (Hero->IsStunned() && D->ActiveId != TEXT("cleanse_haste")))
 	{
 		return false;
 	}
@@ -824,6 +824,72 @@ bool UKWItemComponent::UseItemSlotAt(int32 SlotIndex, FVector TargetLocation)
 			Hero->BeginRecall(2.5f);
 			bUsed = Hero->IsRecalling();
 		}
+	}
+	else if (D->ActiveId == TEXT("team_barrier"))
+	{
+		const int32 HeroLvl = FMath::Max(1, Hero->GetHeroLevel());
+		const float PowerMult = 1.f + Hero->GetTotalHealPowerBonus();
+		const float HealAmt = (320.f + 18.f * (float)HeroLvl) * PowerMult;
+		const float ShieldAmt = (380.f + 22.f * (float)HeroLvl) * PowerMult;
+		Hero->Heal(HealAmt, Hero);
+		Hero->AddShield(ShieldAmt, 6.0f);
+		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		{
+			Events->SpawnVfx(TEXT("NS_BossTelegraph_Circle"), Hero->GetFeetLocation(), FRotator::ZeroRotator, KWColors::Hex(TEXT("34D399")), 1.f, KW_M(12.f), nullptr, 1.0f);
+			Events->SpawnVfx(TEXT("NS_PowerEnhancement"), Hero->GetFeetLocation(), FRotator::ZeroRotator, KWColors::Hex(TEXT("34D399")), 1.3f, KW_M(5.f));
+			for (AKWHeroCharacter* Ally : Events->GetHeroes())
+			{
+				if (Ally && Ally != Hero && Ally->GetTeam() == Hero->GetTeam() && Ally->IsTargetable() && Hero->DistanceTo2D(Ally) <= KW_M(12.f))
+				{
+					Ally->Heal(HealAmt * 0.90f, Hero);
+					Ally->AddShield(ShieldAmt * 0.90f, 6.0f);
+					Events->SpawnVfx(TEXT("NS_PowerEnhancement"), Ally->GetFeetLocation(), FRotator::ZeroRotator, KWColors::Hex(TEXT("34D399")), 0.85f, Ally->GetUnitRadius() * 2.2f);
+				}
+			}
+		}
+		Toast(NSLOCTEXT("KW", "SanctuaryWave", "SANCTUARY WAVE: Team Heal & Shield deployed!"));
+		bUsed = true;
+	}
+	else if (D->ActiveId == TEXT("cleanse_haste"))
+	{
+		const int32 HeroLvl = FMath::Max(1, Hero->GetHeroLevel());
+		const float PowerMult = 1.f + Hero->GetTotalHealPowerBonus();
+		const float ShieldAmt = (280.f + 15.f * (float)HeroLvl) * PowerMult;
+		Hero->ClearStun();
+		Hero->ClearDefenseBreak();
+		Hero->GrantOverdrive(4.0f);
+		Hero->AddShield(ShieldAmt, 4.5f);
+		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		{
+			Events->SpawnVfx(TEXT("NS_Parry"), Hero->GetFeetLocation(), FRotator::ZeroRotator, KWColors::Hex(TEXT("2DD4BF")), 1.4f, KW_M(5.f));
+			for (AKWHeroCharacter* Ally : Events->GetHeroes())
+			{
+				if (Ally && Ally != Hero && Ally->GetTeam() == Hero->GetTeam() && Ally->IsTargetable() && Hero->DistanceTo2D(Ally) <= KW_M(10.f))
+				{
+					Ally->ClearStun();
+					Ally->ClearDefenseBreak();
+					Ally->GrantOverdrive(4.0f);
+					Ally->AddShield(ShieldAmt * 0.90f, 4.5f);
+					Events->SpawnVfx(TEXT("NS_Parry"), Ally->GetFeetLocation(), FRotator::ZeroRotator, KWColors::Hex(TEXT("2DD4BF")), 0.95f, Ally->GetUnitRadius() * 2.2f);
+				}
+			}
+		}
+		Toast(NSLOCTEXT("KW", "RescueCleanse", "RESCUE CLEANSE: Stuns purged + Team Haste & Shield!"));
+		bUsed = true;
+	}
+	else if (D->ActiveId == TEXT("fortress_stance"))
+	{
+		const int32 HeroLvl = FMath::Max(1, Hero->GetHeroLevel());
+		const float ShieldAmt = (450.f + 25.f * (float)HeroLvl) * (1.f + Hero->GetTotalHealPowerBonus());
+		Hero->GrantFortressStance(3.5f);
+		Hero->AddShield(ShieldAmt, 4.5f);
+		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		{
+			Events->SpawnVfx(TEXT("NS_Parry"), Hero->GetFeetLocation(), FRotator::ZeroRotator, KWColors::Hex(TEXT("F59E0B")), 1.55f, KW_M(4.5f));
+			Events->SpawnVfx(TEXT("NS_PowerEnhancement"), Hero->GetFeetLocation(), FRotator::ZeroRotator, KWColors::Hex(TEXT("EF4444")), 1.25f, KW_M(3.8f));
+		}
+		Toast(NSLOCTEXT("KW", "FortressStance", "FORTRESS MODE: Unstoppable + 35% Damage Reduction (3.5s)!"));
+		bUsed = true;
 	}
 	else if (D->ActiveId == TEXT("place_ward"))
 	{
@@ -891,8 +957,8 @@ bool UKWItemComponent::UseItemSlotAt(int32 SlotIndex, FVector TargetLocation)
 	CooldownTotal[SlotIndex] = EffectiveCooldown;
 	const FName UsedId = D->Id;
 	const FName UseCue = (D->ActiveId == TEXT("blink")) ? FName(TEXT("flash_step"))
-		: (D->ActiveId == TEXT("heal_potion") || D->ActiveId == TEXT("mana_drink") || D->ActiveId == TEXT("place_ward")) ? FName(TEXT("rune_pickup"))
-		: (D->ActiveId == TEXT("overclock")) ? FName(TEXT("energy_beam"))
+		: (D->ActiveId == TEXT("heal_potion") || D->ActiveId == TEXT("mana_drink") || D->ActiveId == TEXT("place_ward") || D->ActiveId == TEXT("team_barrier")) ? FName(TEXT("rune_pickup"))
+		: (D->ActiveId == TEXT("overclock") || D->ActiveId == TEXT("cleanse_haste") || D->ActiveId == TEXT("fortress_stance")) ? FName(TEXT("energy_beam"))
 		: (D->ActiveId == TEXT("town_portal")) ? FName(TEXT("recall_cast"))
 		: FName(TEXT("item_use"));
 	if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this))
