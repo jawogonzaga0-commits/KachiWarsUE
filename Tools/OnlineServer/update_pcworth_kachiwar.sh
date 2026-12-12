@@ -8,7 +8,7 @@
 #
 # Usage:
 #   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar
-#   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar /path/to/KachiWars_Wasm_v1.3.18.zip
+#   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar /path/to/KachiWars_Wasm_v1.3.19.zip
 #   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar <wasm_zip> <arena_zip_url|arena_zip|arena_dist_dir>
 #
 # Kachi Arena (Blu's Three.js client) is deployed next to the Wasm game at <webroot>/arena
@@ -25,7 +25,7 @@
 set -euo pipefail
 
 WEBROOT="${1:-}"
-ZIP_SRC="${2:-https://github.com/jawogonzaga0-commits/KachiWarsUE/releases/download/v1.3.18-wasm/KachiWars_Wasm_v1.3.18.zip}"
+ZIP_SRC="${2:-https://github.com/jawogonzaga0-commits/KachiWarsUE/releases/download/v1.3.19-wasm/KachiWars_Wasm_v1.3.19.zip}"
 ARENA_SRC="${3:-${ARENA_SRC:-}}"
 ARENA_WS_URL_EXPLICIT="${ARENA_WS_URL:+1}"
 ARENA_WS_URL="${ARENA_WS_URL:-wss://game.pcworth.com/kachiwar/arena/ws}"
@@ -238,7 +238,7 @@ EOF
   echo "[arena] Kachi Arena deployed to $ARENA_DIR (WebSocket: see $ARENA_DIR/ka-config.js)"
 fi
 
-echo "[4/4] Done! Updated $WEBROOT with v1.3.18-wasm (Expanded 138.6m x 96.6m Classic Arena + corner teleport pads + fixed Classic Fog of War & structure LOS + 3-Lane glowing lines removed + Nova/Volt nerf, archetype item limits/HP caps, 25s heal CD, 10% HP regen, mixed-type pairing synergy, and Aegis kill/death credit)."
+echo "[4/4] Done! Updated $WEBROOT with v1.3.19-wasm (Kachi Seraphina full skill & passive revamp: global team heal + nearby AoE damage, Q AoE stun, E Radiant Dash opener with stacking -4%/hit Defense Break, AGI+POW 100% CD reset on 2-5 hits, Ult +9999 team defense for 3s, stacking +3%/hit defense + 20% regen power, 1-HP fatal survival + 20% 3s regen surge, plus A-click attack-move slight-stop and S stop-movement hotkeys)."
 echo "Note: Remember to purge Cloudflare cache for /kachiwar/wasm-compat.js, /kachiwar/wasm-play.js, /kachiwar/wasm-manifest.json, /kachiwar/wasm-cache.json, and /kachiwar/sw.js so browsers load the new build immediately."
 if [[ "$SKIP_ARENA" != "1" ]]; then
   echo "Kachi Arena: also purge /kachiwar/arena/, /kachiwar/arena/index.html and /kachiwar/arena/ka-config.js"
