@@ -195,7 +195,8 @@ for cid in ids:
     mesh.parent = arm; mesh.modifiers.new("Armature", "ARMATURE").object = arm
     for o in list(bpy.data.objects):
         if o not in (arm, mesh, face): bpy.data.objects.remove(o)
-    finfo = fit_face(cid, mesh, face, arm, T, dump_textures(glb, cid)["base"])
+    files = dump_textures(glb, cid)
+    finfo = fit_face(cid, mesh, face, arm, T, files["base"])      # also recolours the skin in files["base"]
     bpy.ops.wm.save_as_mainfile(filepath=f"{OUT}/Kachi_{cid}.blend")
     # ---- export (same conventions as k12_export_fbx.py)
     for o in [arm, mesh] + ([face] if finfo else []): o.select_set(True)
@@ -207,7 +208,7 @@ for cid in ids:
         use_mesh_modifiers=False, mesh_smooth_type="FACE", use_tspace=False, add_leaf_bones=False, primary_bone_axis="Y",
         secondary_bone_axis="X", use_armature_deform_only=False, armature_nodetype="NULL", bake_anim=False, path_mode="STRIP",
         embed_textures=False)
-    manifest[cid] = dump_textures(glb, cid); manifest[cid]["face"] = finfo
+    manifest[cid] = files; manifest[cid]["face"] = finfo
     print("KB", cid, CLASSES[cid], "finger cut L/R", note, "pelvis", np.round(T["pelvis"], 3), "dims", np.round(V2.max(0) - V2.min(0), 3), list(manifest[cid]))
 mp = OUT + "/classes.json"
 old = json.load(open(mp)) if os.path.exists(mp) else {}

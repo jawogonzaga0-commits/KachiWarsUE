@@ -2,14 +2,13 @@
 import bpy, bmesh, numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
+from meshy_skin import recolor, clean_mark
 
 HELMET = {"titan"}   # face is behind a visor: align on skin only and keep the visor
 SKIP = {"titan"}       # user decision 2026-12-16: the Heavy Mecha keeps its original Meshy head and helmet
 SCALE = {"seraphina": 0.90}              # class id -> face size override (1 = original Kachi face)
+DEBUG = False            # True: also write T_KachiClass_<id>_skinmask.png (recoloured texels in blue)
 NUDGE = {}              # class id -> (dx, dy, dz) metres, manual correction on top of the automatic fit
-# Face skin tint (linear) measured on renders so face and body skin match; classes not listed use the automatic value.
-TINT = {"kachi": (0.91, 0.81, 0.83), "ryuji": (1.04, 0.94, 0.86), "aegis": (0.95, 0.77, 0.73), "vex": (0.94, 0.76, 0.76),
-        "kage": (1.04, 0.78, 0.73), "freya": (1.04, 0.92, 0.88), "ignis": (1.0, 0.88, 0.80), "brutus": (0.92, 0.77, 0.72)}
 _lin = lambda c: np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
 
 
@@ -41,6 +40,11 @@ def fit_face(cid, mesh, face, arm, T, base_png):
     hair = (sat > 0.60) & (col[:, 0] > 0.28) & (col[:, 1] < 0.45 * col[:, 0])
     skin = (mx > 0.55) & (sat < 0.45) & (sat > 0.03) & (col[:, 0] >= col[:, 1]) & (col[:, 1] >= col[:, 2] - 0.02)
     hz, hy = T["head"][2], T["head"][1]
+    # polygons that carry some hair colour (strand edges): cutting those by their middle colour leaves a saw-tooth hairline
+    w7 = [(1, 0, 0), (0, 1, 0), (0, 0, 1), (.5, .5, 0), (0, .5, .5), (.5, 0, .5), (1/3, 1/3, 1/3)]
+    c7 = np.stack([_sample(tex, sum(a * (UV[:, k] * .9 + UV.mean(1) * .1) for k, a in enumerate(w))) for w in w7])
+    m7, n7 = c7.max(2), c7.min(2)
+    strand = (((m7 - n7) / np.maximum(m7, 1e-3) > 0.60) & (c7[..., 0] > 0.28) & (c7[..., 1] < 0.45 * c7[..., 0])).mean(0) >= 0.28
     # chin: centre-line, front, skin facing down/forward around the head joint
     fv = np.array([v.co for v in fm.vertices]); kslot = {m.name: i for i, m in enumerate(fm.materials)}
     fmi = np.array([p.material_index for p in fm.polygons]); fc = np.array([p.center for p in fm.polygons])
@@ -131,10 +135,38 @@ def fit_face(cid, mesh, face, arm, T, base_png):
         if not hair[i]:
             lim = 0.016 if ineye(C[i], 0.030, 0.022) else (0.014 if skin[i] else 0.005)
             if skin[i] and abs(C[i, 0]) < 0.045 and abs(C[i, 2] - (chin[2] + off.z)) < 0.022: lim = 0.024      # loose chin slivers
+            if strand[i] and not ineye(C[i], 0.030, 0.022): lim = min(lim, 0.001)
             kill[i] = front < lim
         elif cid not in HELMET and ineye(C[i], 0.015, 0.014): kill[i] = front < 0.011       # old iris
         elif cid not in HELMET and ineye(C[i], 0.022, 0.015): kill[i] = front < 0.005
         elif abs(C[i, 0]) < 0.034 and C[i, 2] < ez - 0.030 and C[i, 2] > chinz - 0.05: kill[i] = front < 0.006
+    # The new face is an open shell (no ears, nape or skull). Around its outer rim the outfit's own head stays, tucked just
+    # under the new skin, so nothing is see-through behind the ears and under the jaw.
+    tuck = np.zeros(len(me.vertices), bool)
+    if cid not in HELMET:
+        front_y = np.nanmin(K[:, 3] if np.isfinite(K[:, 3]).any() else K) + off.y; cnt = {}
+        pos = [tuple(np.round(np.array(v.co + off), 5)) for v in fm.vertices]
+        for f in keepf:
+            for a, b in zip(f, f[1:] + f[:1]):
+                k = tuple(sorted((pos[a], pos[b]))); cnt[k] = cnt.get(k, 0) + 1
+        rim = np.array([q for k, c in cnt.items() if c == 1 for q in k if q[1] > front_y + 0.035 or q[2] > ez + 0.035])
+        near = np.array([np.sqrt(((rim - c) ** 2).sum(1).min()) if kill[i] else 9.0 for i, c in enumerate(C)])
+        save = kill & (near < 0.032) & ((C[:, 1] > front_y + 0.030) | (C[:, 2] > ez + 0.035))
+        save &= np.array([not ineye(c, 0.036, 0.026) for c in C])
+        save |= kill & (C[:, 1] > front_y + 0.050)          # whole ear / nape
+        live = np.zeros(len(me.vertices), bool)
+        for pl in me.polygons:
+            if not kill[pl.index]: live[list(pl.vertices)] = True
+        for pl in me.polygons:
+            if save[pl.index]: tuck[list(pl.vertices)] = True
+        tuck &= ~live
+        for i in np.nonzero(tuck)[0]:
+            q = me.vertices[i].co; p, n, _, d = S.find_nearest(q)
+            if p is None: continue
+            f = (q - p).dot(n)
+            if -0.0025 < f < 0.010 and abs(d - abs(f)) < 0.002: me.vertices[i].co = p - n * 0.0025
+        kill_mesh = kill & ~save
+    else: kill_mesh = kill
     # strands / visor / lens that now sit in or just under the new skin are lifted in front of it
     vk = np.zeros(len(me.vertices), bool); va = np.zeros(len(me.vertices), bool); lift = {}
     for pl in me.polygons:
@@ -154,11 +186,10 @@ def fit_face(cid, mesh, face, arm, T, base_png):
     strict = skin & (mx > 0.78) & (sat > 0.09) & (sat < 0.42) & (tc > 0.02) & (tc < 0.62)
     body = strict & (C[:, 2] > zmin - 0.22) & (C[:, 2] < zmin + 0.02) & (C[:, 1] < hy + 0.03)
     if cid in ("seraphina", "nova"): body = strict & kill                       # no bare skin on these outfits: original face tone
-    area = np.array([q.area for q in me.polygons]); lum = col @ np.array([.3, .59, .11])
-    hi = body & (lum >= np.median(lum[body]))
-    tone = _lin((col[hi] * area[hi, None]).sum(0) / area[hi].sum())
+    area = np.array([q.area for q in me.polygons]); gname = {g.index: g.name for g in mesh.vertex_groups}
+    vb = [gname[max(v.groups, key=lambda g: g.weight).group] if v.groups else "" for v in me.vertices]; pb = [vb[p.vertices[0]] for p in me.polygons]
     bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table()
-    bmesh.ops.delete(bm, geom=[bm.faces[i] for i in np.nonzero(kill)[0]], context="FACES"); bm.to_mesh(me); bm.free(); me.update()
+    bmesh.ops.delete(bm, geom=[bm.faces[i] for i in np.nonzero(kill_mesh)[0]], context="FACES"); bm.to_mesh(me); bm.free(); me.update()
     # ---- new face: moved (all shape keys too), rigid on the head bone
     if fm.shape_keys:
         for kb in fm.shape_keys.key_blocks:
@@ -172,7 +203,12 @@ def fit_face(cid, mesh, face, arm, T, base_png):
     face.vertex_groups.clear(); face.vertex_groups.new(name="head").add(list(range(len(fv))), 1.0, "REPLACE")
     bm = bmesh.new(); bm.from_mesh(fm); bm.faces.ensure_lookup_table()
     bmesh.ops.delete(bm, geom=[bm.faces[i] for i in np.nonzero(drop)[0]], context="FACES"); bm.to_mesh(fm); bm.free(); fm.update()
-    tint = np.clip(tone / kt, 0.4, 1.15).tolist()
-    tint = list(TINT.get(cid, tint))
-    print("KB   face", cid, "err %.4f" % e, "scale %.3f (auto %.3f)" % (scl, auto), "off", [round(v, 3) for v in off], "removed", int(kill.sum()), "dropped", int(drop.sum()), "lifted", len(lift), "tint", np.round(tint, 2), "skin polys", int(body.sum()))
+    vid = {}; tri = np.array([[vid.setdefault(tuple(np.round(me.vertices[v].co, 5)), len(vid)) for v in p.vertices[:3]] for p in me.polygons])
+    noskin = (C[:, 2] > ez + 0.03) if cid == "seraphina" else np.zeros(len(C), bool)      # gold hat
+    if cid == "nova":
+        tex = clean_mark(tex, UV, np.nonzero(hair & (C[:, 2] > ez + 0.045) & (C[:, 2] < ez + 0.085) & (np.abs(C[:, 0]) < 0.03) & (C[:, 1] < hy))[0])
+    recolor(cid, base_png, tex, UV, col, area, pb, tri, noskin, body, kt, debug=base_png.replace("_D.png", "_skinmask.png") if DEBUG else None)
+    if DEBUG: recolor(cid, base_png, tex, UV, col, area, pb, tri, noskin, body, kt)
+    tint = [1.0, 1.0, 1.0]           # the face keeps Kachi's own colour; the body texture was matched to it
+    print("KB   face", cid, "err %.4f" % e, "scale %.3f (auto %.3f)" % (scl, auto), "off", [round(v, 3) for v in off], "removed", int(kill_mesh.sum()), "kept rim", int((kill & ~kill_mesh).sum()), "dropped", int(drop.sum()), "lifted", len(lift), "tint", np.round(tint, 2), "skin polys", int(body.sum()))
     return {"tint": tint}
