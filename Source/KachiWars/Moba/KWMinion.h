@@ -81,6 +81,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|Minion") int32 GetTowerEmpowerTier() const { return TowerEmpowerTier; }
 	UFUNCTION(BlueprintCallable, Category = "KW|Minion") float GetOffLaneSlowPct() const { return OffLaneSlowPct; }
 	int32 GetActiveWaveIndex() const { return ActiveWaveIndex; }
+	AKWUnitBase* GetCurrentTarget() const { return Target.Get(); }
 	int32 GetAssignedLaneIndex() const { return AssignedLaneIndex; }
 	/** Bonus AoE gold granted to every enemy hero within 12 m when a Flagbearer dies. */
 	float GetFlagbearerAuraGoldBounty() const;

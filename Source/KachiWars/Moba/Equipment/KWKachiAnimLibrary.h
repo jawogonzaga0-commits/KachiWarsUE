@@ -7,6 +7,7 @@
 
 class UAnimInstance;
 class UBlendSpace;
+class USkeleton;
 
 UCLASS()
 class KACHIWARS_API UKWKachiAnimLibrary : public UBlueprintFunctionLibrary
@@ -28,4 +29,11 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "KW|Anim")
 	static FString ResampleBlendSpace(UBlendSpace* BlendSpace);
+
+	/**
+	 * Editor tool: lets bodies with different proportions share this skeleton's clips. Bones keep the mesh's own joint offsets
+	 * (Skeleton), the pelvis is scaled to the body (AnimationScaled), root motion stays as authored. Returns the previous modes.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "KW|Anim")
+	static FString SetupSharedProportions(USkeleton* Skeleton, bool bApply);
 };

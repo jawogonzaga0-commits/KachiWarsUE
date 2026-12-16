@@ -993,3 +993,42 @@ bool UKWItemComponent::UseItemSlotAt(int32 SlotIndex, FVector TargetLocation)
 	}
 	return true;
 }
+
+TArray<FKWBuildGuideStage> UKWItemComponent::GetSuggestedBuild(int32 MaxStages, TArray<int32>& OutStageIdx) const
+{
+	TArray<FKWBuildGuideStage> Out;
+	OutStageIdx.Reset();
+	const AKWHeroCharacter* Hero = GetHero();
+	if (!Hero)
+	{
+		return Out;
+	}
+	const TArray<FKWBuildGuideStage>& Stages = UKWItemData::GetRecommendedBuildStages(Hero->GetClassDef().Id);
+	for (int32 SIdx = 0; SIdx < FMath::Min(Stages.Num(), SuggestedBuildMaxTier) && Out.Num() < MaxStages; ++SIdx)
+	{
+		FKWBuildGuideStage Rows;
+		Rows.StageTitle = Stages[SIdx].StageTitle;
+		for (const FName& Id : Stages[SIdx].ItemIds)
+		{
+			const FKWItemDef* Def = UKWItemData::Find(Id);
+			if (!Def)
+			{
+				continue;
+			}
+			const int32 CoreSlot = Def->bIsCoreUpgradeable ? FindSlot(Id) : INDEX_NONE;
+			const bool bShow = CoreSlot != INDEX_NONE
+				? (GetSlotLevel(CoreSlot) < Def->MaxUpgradeLevel && Gold + 0.01f >= (float)GetUpgradeSlotCost(CoreSlot))
+				: !HasItemOrUpgrade(Id);
+			if (bShow)
+			{
+				Rows.ItemIds.Add(Id);
+			}
+		}
+		if (Rows.ItemIds.Num() > 0)
+		{
+			Out.Add(MoveTemp(Rows));
+			OutStageIdx.Add(SIdx);
+		}
+	}
+	return Out;
+}

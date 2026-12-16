@@ -64,7 +64,7 @@ for i, (cid, h, acc_rgb, team_lin) in enumerate(CLASSES):
 
     # 3. Soft front-left warm key light (illuminates face, eyes, helmet front, armor cleanly)
     key = S.spawn(unreal.RectLight, (x - 105.0, -210.0, head_z + 45.0), (0, -14.0, 66.0))
-    key.light_component.set_editor_property("intensity", 4.6)
+    key.light_component.set_editor_property("intensity", 9.0)
     key.light_component.set_editor_property("source_width", 190.0)
     key.light_component.set_editor_property("source_height", 190.0)
     key.light_component.set_editor_property("attenuation_radius", 650.0)
@@ -74,7 +74,7 @@ for i, (cid, h, acc_rgb, team_lin) in enumerate(CLASSES):
 
     # 4. Soft front-right cool fill light (preserves detail in dark visors, eye shades, helmets, hoods)
     fill = S.spawn(unreal.PointLight, (x + 125.0, -185.0, head_z + 10.0))
-    fill.light_component.set_editor_property("intensity", 1.8)
+    fill.light_component.set_editor_property("intensity", 3.6)
     fill.light_component.set_editor_property("attenuation_radius", 580.0)
     fill.light_component.set_editor_property("source_radius", 60.0)
     fill.light_component.set_editor_property("light_color", unreal.Color(r=185, g=225, b=255, a=255))

@@ -1375,46 +1375,22 @@ void AKWHUD::PaintBuildGuide(FKWDraw& D)
 	UKWItemComponent* Items = H->GetItems();
 	const FKWHeroClassDef CDef = H->GetClassDef();
 	const FLinearColor AttrCol = UKWHeroData::GetAttrColor(CDef.Classification);
-	const TArray<FKWBuildGuideStage>& Stages = UKWItemData::GetRecommendedBuildStages(CDef.Id);
+	constexpr int32 MaxVisibleStages = 3;
+	TArray<int32> StageIdx; // tier index of every visible stage
+	const TArray<FKWBuildGuideStage> Stages = Items ? Items->GetSuggestedBuild(MaxVisibleStages, StageIdx) : TArray<FKWBuildGuideStage>();
 	const bool bInRange = Items && Items->IsInShopRange();
 	const bool bDead = H->IsDead();
 	const float Pulse = 0.58f + 0.42f * FMath::Sin((float)Now() * 5.0f);
 
 	bool bAnyBuyReady = false;
-	constexpr int32 MaxVisibleStages = 3;
-	int32 FirstIncompleteStage = Stages.Num();
-	for (int32 SIdx = 0; SIdx < Stages.Num(); ++SIdx)
-	{
-		bool bStageHasUnowned = false;
-		for (const FName& Id : Stages[SIdx].ItemIds)
-		{
-			if (!UKWItemData::Find(Id)) continue;
-			const bool bOwnedIt = Items && Items->HasItemOrUpgrade(Id);
-			if (!bOwnedIt)
-			{
-				bStageHasUnowned = true;
-				if (Items && Items->CanBuyItem(Id))
-				{
-					bAnyBuyReady = true;
-				}
-			}
-		}
-		if (bStageHasUnowned && FirstIncompleteStage == Stages.Num())
-		{
-			FirstIncompleteStage = SIdx;
-		}
-	}
-	const int32 StartStage = FMath::Clamp(FirstIncompleteStage, 0, FMath::Max(0, Stages.Num() - MaxVisibleStages));
-	const int32 EndStage = FMath::Min(Stages.Num(), StartStage + MaxVisibleStages);
 	int32 VisibleItems = 0;
-	for (int32 SIdx = StartStage; SIdx < EndStage; ++SIdx)
+	for (const FKWBuildGuideStage& Stage : Stages)
 	{
-		for (const FName& Id : Stages[SIdx].ItemIds)
+		VisibleItems += Stage.ItemIds.Num();
+		for (const FName& Id : Stage.ItemIds)
 		{
-			if (UKWItemData::Find(Id))
-			{
-				++VisibleItems;
-			}
+			const int32 CoreSlot = UKWItemData::IsCoreItemById(Id) ? Items->FindSlot(Id) : INDEX_NONE;
+			bAnyBuyReady |= CoreSlot != INDEX_NONE ? Items->CanUpgradeSlot(CoreSlot) : Items->CanBuyItem(Id);
 		}
 	}
 
@@ -1461,8 +1437,7 @@ void AKWHUD::PaintBuildGuide(FKWDraw& D)
 	const float StageHdrH = 17.f;
 	const float RowH = 36.f;
 	const float FooterH = 21.f;
-	const int32 VisibleStageCount = FMath::Max(0, EndStage - StartStage);
-	const float TotalH = HeaderH + VisibleStageCount * (StageHdrH + 2.f) + VisibleItems * RowH + FooterH + 10.f;
+	const float TotalH = HeaderH + (Stages.Num() > 0 ? Stages.Num() * (StageHdrH + 2.f) + VisibleItems * RowH : RowH) + FooterH + 10.f;
 	const float GY = FMath::Max(166.f, MinimapTop - TotalH - 10.f);
 	BuildGuidePanelRect = FBox2f(FVector2f(GX, GY), FVector2f(GX + GW, GY + TotalH));
 
@@ -1485,15 +1460,15 @@ void AKWHUD::PaintBuildGuide(FKWDraw& D)
 	D.L = BaseL + 2;
 	D.TextV(UKWHeroData::GetAttrShort(CDef.Classification), GX + 23.f, GY + 16.5f, Font(TEXT("Black"), 6.4f), Ink, EAlign::Center);
 	D.Text(TEXT("RECOMMENDED PC BUILD"), GX + 41.f, GY + 6.f, Font(TEXT("Black"), 8.0f), White);
-	const FString StageProgTag = Stages.Num() > MaxVisibleStages
-		? FString::Printf(TEXT("S%d-%d/%d"), StartStage + 1, EndStage, Stages.Num())
+	const FString StageProgTag = Stages.Num() > 0
+		? FString::Printf(TEXT("T%d-T%d/T%d"), StageIdx[0] + 1, StageIdx.Last() + 1, UKWItemComponent::SuggestedBuildMaxTier)
 		: FString();
 	D.Text(FString::Printf(TEXT("%s  \u00B7  %s%s%s"), *CDef.DisplayName.ToString().ToUpper(),
 		bDead ? TEXT("DEAD SHOP") : (bInRange ? TEXT("SHOP READY") : TEXT("BASE SHOP")),
 		StageProgTag.IsEmpty() ? TEXT("") : TEXT("  \u00B7  "), *StageProgTag),
 		GX + 41.f, GY + 19.f, Font(TEXT("Bold"), 6.3f), bDead ? Cyan : (bInRange ? Emerald : Hex(TEXT("8FB3CC"))));
 
-	// 6-Stage Build Progression Window (shows 3 active stages at a time so panel never overlaps HeroCard or Minimap)
+	// Build progression window up to T5 (shows the next 3 stages that still have something to buy so panel never overlaps HeroCard or Minimap)
 	static const FLinearColor StageCols[6] = {
 		Hex(TEXT("FACC15")), // Stage 1: Starter Parts (T1)
 		Hex(TEXT("38BDF8")), // Stage 2: Mid-Range (T2)
@@ -1507,10 +1482,16 @@ void AKWHUD::PaintBuildGuide(FKWDraw& D)
 	const bool bMouseOverShop = bShopOpen && ShopPanelRect.IsInside(MouseRef);
 
 	float CurY = GY + HeaderH + 4.f;
-	for (int32 SIdx = StartStage; SIdx < EndStage; ++SIdx)
+	if (Stages.Num() == 0)
 	{
-		const FKWBuildGuideStage& Stage = Stages[SIdx];
-		const FLinearColor SCol = StageCols[FMath::Clamp(SIdx, 0, 5)];
+		D.L = BaseL + 2;
+		D.TextV(TEXT("BUILD COMPLETE  \u00B7  T5"), GX + GW * 0.5f, CurY + RowH * 0.5f, Font(TEXT("Black"), 8.0f), Emerald, EAlign::Center);
+		CurY += RowH;
+	}
+	for (int32 VIdx = 0; VIdx < Stages.Num(); ++VIdx)
+	{
+		const FKWBuildGuideStage& Stage = Stages[VIdx];
+		const FLinearColor SCol = StageCols[FMath::Clamp(StageIdx[VIdx], 0, 5)];
 		D.L = BaseL;
 		D.RectGradH(GX + 8.f, CurY, GW - 16.f, StageHdrH, WithA(SCol, 0.22f), WithA(SCol, 0.02f));
 		D.Rect(GX + 8.f, CurY + 3.f, 2.5f, StageHdrH - 6.f, SCol);

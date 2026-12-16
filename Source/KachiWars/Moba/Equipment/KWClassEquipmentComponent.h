@@ -18,6 +18,7 @@
 #include "KWClassEquipmentComponent.generated.h"
 
 class ACharacter;
+class USkeletalMesh;
 class USkeletalMeshComponent;
 class UStaticMeshComponent;
 class USceneComponent;
@@ -37,6 +38,14 @@ public:
 	/** Finds (or creates) the component on Character and applies the class form. Returns null only if Character is null. */
 	UFUNCTION(BlueprintCallable, Category = "KW|Gear")
 	static UKWClassEquipmentComponent* EquipClass(ACharacter* Character, FName ClassId, FLinearColor TeamColor);
+
+	/**
+	 * Skeletal mesh path of a class form: its own outfit body (Kachi/Classes/SKM_Kachi_<id>, same SK_Kachi skeleton) or the
+	 * shared SKM_Kachi when there is none. -KWClassicBodies restores the old shared body + armour pieces.
+	 */
+	static FString GetBodyMeshPath(FName ClassId);
+	/** True when Mesh is a class outfit body (armour is modelled in, so only weapons are attached). */
+	static bool IsClassBody(const USkeletalMesh* Mesh);
 
 	/** Applies a class form to BodyMesh (defaults to the owner's ACharacter mesh). Clears previous gear. */
 	UFUNCTION(BlueprintCallable, Category = "KW|Gear")

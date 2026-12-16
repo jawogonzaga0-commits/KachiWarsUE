@@ -1,0 +1,246 @@
+// Kachi Wars — dev-only check of the A / S key orders and the lane minion target priority.
+// Run a match without autoplay and call `kw.TestOrders` (e.g. -KWExecAt=30:kw.TestOrders); results go to the log as "KWOrderTest:".
+#include "CoreMinimal.h"
+
+#if !UE_BUILD_SHIPPING
+
+#include "KachiWars.h"
+#include "KWCameraPawn.h"
+#include "KWEventsSubsystem.h"
+#include "KWHeroAIController.h"
+#include "KWHeroCharacter.h"
+#include "KWItemComponent.h"
+#include "KWMinion.h"
+#include "KWPlayerController.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "HAL/IConsoleManager.h"
+#include "TimerManager.h"
+
+namespace KWOrderTest
+{
+	struct FState
+	{
+		TWeakObjectPtr<AKWPlayerController> PC;
+		TWeakObjectPtr<AKWUnitBase> Tower;
+		TWeakObjectPtr<AKWUnitBase> Minion;
+		int32 Step = 0;
+		int32 Waits = 0;
+		FTimerHandle Timer;
+		FVector StopLoc = FVector::ZeroVector;
+		float StopHp = 0.f;
+	};
+
+	FString Describe(const AKWUnitBase* U)
+	{
+		return U ? FString::Printf(TEXT("%s(%s hp %.0f)"), *U->GetName(), *UEnum::GetValueAsString(U->GetKind()).RightChop(13), U->GetHealth()) : FString(TEXT("none"));
+	}
+
+	void LogHero(const TCHAR* What, const AKWHeroCharacter* H)
+	{
+		const AKWHeroAIController* C = H->GetHeroController();
+		const AKWUnitBase* Target = C && C->GetOrderTarget() ? C->GetOrderTarget() : H->PendingTargetUnit.Get();
+		UE_LOG(LogKachiWars, Display, TEXT("KWOrderTest: %s order=%s target=%s speed=%.0f busy=%d hp=%.0f"), What,
+			C ? *UEnum::GetValueAsString(C->GetOrder()) : TEXT("-"), *Describe(Target), H->GetVelocity().Size2D(), H->IsBusy() ? 1 : 0, H->GetHealth());
+	}
+
+	void LogMinions(UKWEventsSubsystem* Events)
+	{
+		int32 OnMinion = 0, OnHero = 0, OnStruct = 0, OnPlayer = 0, Idle = 0, Bad = 0;
+		for (AKWUnitBase* U : Events->GetUnits())
+		{
+			const AKWMinion* M = Cast<AKWMinion>(U);
+			if (!M || !M->IsTargetable()) continue;
+			const AKWUnitBase* T = M->GetCurrentTarget();
+			if (!T) { ++Idle; }
+			else if (T->GetKind() == EKWUnitKind::Minion) { ++OnMinion; }
+			else if (T->IsHero())
+			{
+				++OnHero;
+				const AKWHeroAIController* C = Cast<AKWHeroAIController>(T->GetController());
+				if (C && !C->IsBrainEnabled()) ++OnPlayer;
+				if (!M->IsSiegeCreep() && Events->FindNearestEnemy(M->GetTeam(), M->GetActorLocation(), 900.f, EKWUnitKind::Minion)) ++Bad;
+			}
+			else { ++OnStruct; }
+		}
+		UE_LOG(LogKachiWars, Display, TEXT("KWOrderTest: minions -> minion %d, hero %d (player %d), structure %d, marching %d, hero-while-enemy-minion-near %d"),
+			OnMinion, OnHero, OnPlayer, OnStruct, Idle, Bad);
+	}
+
+	AKWUnitBase* NearestEnemy(UKWEventsSubsystem* Events, const AKWHeroCharacter* H, EKWUnitKind Kind)
+	{
+		AKWUnitBase* Best = nullptr;
+		float BestD = BIG_NUMBER;
+		for (AKWUnitBase* U : Events->GetUnits())
+		{
+			if (U && U->IsTargetable() && U->GetTeam() != H->GetTeam() && U->GetTeam() <= KWTeam::Blue && U->GetKind() == Kind && H->DistanceTo2D(U) < BestD)
+			{
+				BestD = H->DistanceTo2D(U);
+				Best = U;
+			}
+		}
+		return Best;
+	}
+
+	void PlaceNextTo(AKWPlayerController* PC, AKWHeroCharacter* H, const AKWUnitBase* U, float Gap)
+	{
+		const FVector Dir = (H->GetActorLocation() - U->GetActorLocation()).GetSafeNormal2D();
+		FVector Loc = U->GetActorLocation() + Dir * (U->GetUnitRadius() + H->GetUnitRadius() + Gap);
+		Loc.Z = H->GetActorLocation().Z;
+		H->TeleportTo(Loc, (-Dir).Rotation(), false, true);
+		if (AKWCameraPawn* Cam = PC->GetCameraPawn()) Cam->CenterOnActor(H, true);
+	}
+
+	void Tick(TSharedRef<FState> S)
+	{
+		AKWPlayerController* PC = S->PC.Get();
+		AKWHeroCharacter* H = PC ? PC->GetHero() : nullptr;
+		UKWEventsSubsystem* Events = PC ? UKWEventsSubsystem::Get(PC) : nullptr;
+		if (!H || !Events || H->IsDead())
+		{
+			UE_LOG(LogKachiWars, Warning, TEXT("KWOrderTest: no live player hero at step %d"), S->Step);
+			return;
+		}
+		H->Heal(H->GetMaxHealth(), H, false);
+		if (AKWHeroAIController* C = H->GetHeroController(); C && C->IsBrainEnabled()) C->SetBrainEnabled(false);
+		PC->DisableInput(PC); // clicks / keys in the test window must not give orders
+		const int32 Step = S->Step++;
+		LogMinions(Events);
+		if (Step == 0)
+		{
+			S->Tower = NearestEnemy(Events, H, EKWUnitKind::Structure);
+			if (S->Tower.IsValid()) PlaceNextTo(PC, H, S->Tower.Get(), 60.f);
+		}
+		else if (Step == 3 && S->Tower.IsValid())
+		{
+			const AKWUnitBase* T = S->Tower.Get();
+			for (const float Up : { -0.7f, 0.f, 0.7f })
+			{
+				FVector2D Scr;
+				const bool bOn = PC->ProjectWorldLocationToScreen(T->GetActorLocation() + FVector(0, 0, T->GetSimpleCollisionHalfHeight() * Up), Scr, true);
+				UE_LOG(LogKachiWars, Display, TEXT("KWOrderTest: A pick on %s at height %.1f (on screen %d, %.0f,%.0f) -> %s"), *Describe(T), Up, bOn ? 1 : 0, Scr.X, Scr.Y, *Describe(PC->PickAttackTargetAtScreen(Scr)));
+			}
+			UE_LOG(LogKachiWars, Display, TEXT("KWOrderTest: A near the tower base -> %s"), *Describe(PC->FindAttackTargetNear(T->GetActorLocation(), 450.f)));
+			PC->RequestAttackTarget(S->Tower.Get(), true);
+		}
+		else if (Step > 3 && Step < 10) { LogHero(TEXT("A on tower"), H); }
+		else if (Step == 10)
+		{
+			S->StopLoc = H->GetActorLocation();
+			S->StopHp = S->Tower.IsValid() ? S->Tower->GetHealth() : 0.f;
+			PC->RequestStop();
+			LogHero(TEXT("S pressed while attacking"), H);
+		}
+		else if (Step > 10 && Step < 18) { LogHero(TEXT("after S"), H); }
+		else if (Step == 18)
+		{
+			UE_LOG(LogKachiWars, Display, TEXT("KWOrderTest: S result: moved %.0f cm, tower hp %.0f -> %.0f"), FVector::Dist2D(S->StopLoc, H->GetActorLocation()), S->StopHp, S->Tower.IsValid() ? S->Tower->GetHealth() : 0.f);
+			PC->RequestMoveTo(H->GetActorLocation() + FVector(0, 1500, 0));
+		}
+		else if (Step == 20) { LogHero(TEXT("walking"), H); PC->RequestStop(); }
+		else if (Step == 21) { LogHero(TEXT("S while walking"), H); }
+		else if (Step == 22)
+		{
+			// Bring an enemy minion to the tower: A on it must kill it and then go on to the tower.
+			if (S->Tower.IsValid()) PlaceNextTo(PC, H, S->Tower.Get(), 60.f);
+			S->Minion = NearestEnemy(Events, H, EKWUnitKind::Minion);
+			if (!S->Minion.IsValid() && ++S->Waits < 100) { --S->Step; return; } // between waves
+			if (S->Minion.IsValid()) S->Minion->TeleportTo(H->GetActorLocation() + FVector(0, 180, 0), FRotator::ZeroRotator, false, true);
+			UE_LOG(LogKachiWars, Display, TEXT("KWOrderTest: next A target %s"), *Describe(S->Minion.Get()));
+		}
+		else if (Step == 23 && S->Minion.IsValid()) { PC->RequestAttackTarget(S->Minion.Get(), true); }
+		else if (Step > 23 && Step < 60) { LogHero(TEXT("A on minion"), H); }
+		else if (Step >= 60)
+		{
+			UE_LOG(LogKachiWars, Display, TEXT("KWOrderTest: done"));
+			PC->EnableInput(PC);
+			PC->GetWorldTimerManager().ClearTimer(S->Timer);
+		}
+	}
+
+	FAutoConsoleCommandWithWorld Cmd(TEXT("kw.TestOrders"), TEXT("Checks A / S key orders and minion target priority; see the log."),
+		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+		{
+			AKWPlayerController* PC = World ? Cast<AKWPlayerController>(World->GetFirstPlayerController()) : nullptr;
+			if (!PC) return;
+			TSharedRef<FState> S = MakeShared<FState>();
+			S->PC = PC;
+			World->GetTimerManager().SetTimer(S->Timer, FTimerDelegate::CreateLambda([S]() { Tick(S); }), 0.4f, true);
+		}));
+
+	FString BuildText(const UKWItemComponent* Items)
+	{
+		TArray<int32> Idx;
+		FString S;
+		const TArray<FKWBuildGuideStage> Stages = Items->GetSuggestedBuild(3, Idx);
+		for (int32 i = 0; i < Stages.Num(); ++i)
+		{
+			S += FString::Printf(TEXT(" T%d["), Idx[i] + 1);
+			for (const FName& Id : Stages[i].ItemIds) S += Id.ToString() + TEXT(" ");
+			S += TEXT("]");
+		}
+		return S.IsEmpty() ? FString(TEXT(" complete")) : S;
+	}
+
+	// kw.TestBuild [purchases]: buy the first suggestion again and again and log what the panel suggests next.
+	FAutoConsoleCommandWithWorldAndArgs BuildCmd(TEXT("kw.TestBuild"), TEXT("Buys the recommended build step by step; see the log."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			const AKWPlayerController* PC = World ? Cast<AKWPlayerController>(World->GetFirstPlayerController()) : nullptr;
+			AKWHeroCharacter* H = PC ? PC->GetHero() : nullptr;
+			UKWItemComponent* Items = H ? H->GetItems() : nullptr;
+			if (!Items) return;
+			Items->bRequireShopRange = false;
+			const int32 Count = Args.Num() > 0 ? FCString::Atoi(*Args[0]) : 40;
+			UE_LOG(LogKachiWars, Display, TEXT("KWBuildTest: start%s"), *BuildText(Items));
+			for (int32 i = 0; i < Count; ++i)
+			{
+				Items->SpendGold(Items->GetGold()); // broke: owned Core items must be hidden
+				TArray<int32> Idx;
+				const TArray<FKWBuildGuideStage> Stages = Items->GetSuggestedBuild(3, Idx);
+				if (Stages.Num() == 0) break;
+				const FName Id = Stages[0].ItemIds[0];
+				Items->AddGold(Items->GetPurchaseCost(Id) + 1);
+				const FString Why = Items->GetBuyBlocker(Id).ToString();
+				const bool bOk = Items->BuyItem(Id);
+				UE_LOG(LogKachiWars, Display, TEXT("KWBuildTest: buy %s %s free slots %d ->%s"), *Id.ToString(), bOk ? TEXT("ok") : *Why, Items->GetFreeSlotCount(), *BuildText(Items));
+				if (!bOk) break;
+			}
+			Items->AddGold(2500.f);
+			UE_LOG(LogKachiWars, Display, TEXT("KWBuildTest: with 2500 g%s"), *BuildText(Items));
+		}));
+
+	// kw.TestSwap [last class]: switch the player hero through every class twice and check that each body wears its own materials.
+	FAutoConsoleCommandWithWorldAndArgs SwapCmd(TEXT("kw.TestSwap"), TEXT("Switches through all hero bodies; see the log."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			const AKWPlayerController* PC = World ? Cast<AKWPlayerController>(World->GetFirstPlayerController()) : nullptr;
+			AKWHeroCharacter* H = PC ? PC->GetHero() : nullptr;
+			if (!H) return;
+			TArray<FName> Ids = { "kachi", "ryuji", "aegis", "seraphina", "vex", "nova", "kage", "freya", "ignis", "volt", "titan", "brutus" };
+			for (int32 i = 11; i >= 0; --i) Ids.Add(FName(Ids[i]));
+			if (Args.Num() > 0) Ids.Add(FName(*Args[0]));
+			int32 Bad = 0;
+			for (const FName Id : Ids)
+			{
+				H->SwapPreviewClass(Id);
+				const USkeletalMeshComponent* Mesh = H->GetMesh();
+				const TArray<FSkeletalMaterial>& Own = Mesh->GetSkeletalMeshAsset()->GetMaterials();
+				for (int32 i = 0; i < Own.Num(); ++i)
+				{
+					const UMaterialInstanceDynamic* Mid = Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(i));
+					const UMaterialInterface* Worn = Mid ? Mid->Parent.Get() : Mesh->GetMaterial(i);
+					if (Worn != Own[i].MaterialInterface)
+					{
+						++Bad;
+						UE_LOG(LogKachiWars, Warning, TEXT("KWSwapTest: %s slot %d wears %s, expected %s"), *Id.ToString(), i, *GetNameSafe(Worn), *GetNameSafe(Own[i].MaterialInterface));
+					}
+				}
+			}
+			UE_LOG(LogKachiWars, Display, TEXT("KWSwapTest: %d switches, %d wrong materials"), Ids.Num(), Bad);
+		}));
+}
+
+#endif

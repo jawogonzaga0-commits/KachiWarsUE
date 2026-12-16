@@ -30,6 +30,7 @@ namespace
 	constexpr float RangedCreepRange = 580.f;
 	constexpr float SiegeCreepRange = 620.f;
 	constexpr float MinionAggro = 1050.f;
+	constexpr float HeroLaneLeash = 1200.f; // minions only go for heroes this close to their own lane path
 	constexpr float MinionHeight = 170.f;
 	constexpr float GpuLaserRange = 760.f;
 	constexpr float GpuAggro = 1200.f;
@@ -708,10 +709,51 @@ void AKWMinion::Think(double Now)
 	const float AggroR = bSiege ? GpuAggro : MinionAggro;
 	const float AttackR = bSiege ? SiegeCreepRange : (bRanged ? RangedCreepRange : MeleeRange);
 	const AKWFogOfWarManager* Fow = AKWFogOfWarManager::Get(this);
+	auto FindHeroNearLane = [&]() -> AKWUnitBase*
+	{
+		AKWUnitBase* Best = nullptr;
+		float BestD = AggroR;
+		for (AKWUnitBase* U : Events->GetUnits())
+		{
+			if (!U || !U->IsHero() || U->GetTeam() == TeamId || !U->IsTargetable() || (Fow && !Fow->IsUnitVisibleToTeam(U, TeamId)))
+			{
+				continue;
+			}
+			const float D = DistanceTo2D(U);
+			if (D < BestD && ComputeDistanceFromLanePath(U->GetActorLocation()) <= HeroLaneLeash)
+			{
+				BestD = D;
+				Best = U;
+			}
+		}
+		return Best;
+	};
 	AKWUnitBase* T = Target.Get();
 	if (T && (!T->IsTargetable() || DistanceTo2D(T) > AggroR * 1.5f || (Fow && !Fow->IsUnitVisibleToTeam(T, TeamId))))
 	{
 		T = nullptr;
+	}
+	// Lane priority: enemy minions > enemy heroes > towers / buildings. With no enemy minion around the wave turns on any
+	// enemy hero near its lane (players and bots alike); siege creeps keep hitting structures first.
+	const bool bLockedStructure = bSiege && T && T->GetKind() == EKWUnitKind::Structure;
+	if (T && !bLockedStructure && T->GetKind() != EKWUnitKind::Minion)
+	{
+		if (AKWUnitBase* EnemyMinion = Events->FindNearestEnemy(TeamId, Loc, AggroR, EKWUnitKind::Minion))
+		{
+			T = EnemyMinion;
+		}
+		else if (T->IsHero())
+		{
+			if (ComputeDistanceFromLanePath(T->GetActorLocation()) > HeroLaneLeash * 1.25f)
+			{
+				T = nullptr; // kited off the lane: go back to marching
+			}
+		}
+		else if (AKWUnitBase* EnemyHero = FindHeroNearLane())
+		{
+			T = EnemyHero;
+		}
+		Target = T;
 	}
 	if (!T)
 	{
@@ -726,19 +768,11 @@ void AKWMinion::Think(double Now)
 		}
 		if (!T)
 		{
-			T = Events->FindNearestEnemy(TeamId, Loc, AggroR, EKWUnitKind::Structure);
+			T = FindHeroNearLane();
 		}
 		if (!T)
 		{
-			if (const AKWGameMode* GM = GetWorld()->GetAuthGameMode<AKWGameMode>())
-			{
-				AKWHeroCharacter* PlayerHero = GM->GetPlayerHero();
-				if (PlayerHero && PlayerHero->GetTeam() != TeamId && PlayerHero->IsTargetable() && DistanceTo2D(PlayerHero) <= AggroR
-					&& (!Fow || Fow->IsUnitVisibleToTeam(PlayerHero, TeamId)))
-				{
-					T = PlayerHero;
-				}
-			}
+			T = Events->FindNearestEnemy(TeamId, Loc, AggroR, EKWUnitKind::Structure);
 		}
 		Target = T;
 	}

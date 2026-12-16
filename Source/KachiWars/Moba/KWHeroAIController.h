@@ -88,8 +88,12 @@ public:
 	// ---------------- orders (player input and brain) ----------------
 	UFUNCTION(BlueprintCallable, Category = "KW|AI") void IssueMove(FVector Destination);
 	UFUNCTION(BlueprintCallable, Category = "KW|AI") void IssueAttack(AKWUnitBase* Target);
+	/** Player A key on a target: attack it, then keep going on the next minion / tower / building / hero nearby once it dies. */
+	void IssueAttackAndRetarget(AKWUnitBase* Target, bool bHeroesOnly);
 	UFUNCTION(BlueprintCallable, Category = "KW|AI") void IssueAttackMove(FVector Destination, bool bHeroesOnly = false);
 	UFUNCTION(BlueprintCallable, Category = "KW|AI") void IssueStop(bool bInHoldPosition = false);
+	/** Player S key: plant the feet, but a target that is already being attacked (and in range) keeps being attacked without chasing. */
+	void IssueStopKeepAttack();
 	void ClearHoldPosition() { bHoldPosition = false; }
 	/** Drops a Move order (stops walking) but keeps an Attack order chasing its target (Flash Step / Guard / Blink). */
 	void ClearMoveOrder();
@@ -174,6 +178,8 @@ protected:
 	bool bBrainEnabled = false;
 	bool bHoldPosition = false;
 	bool bAttackMoveHeroesOnly = false;
+	/** The current Attack / AttackMove came from A on a target: when it dies, pick the next one from where the hero stands. */
+	bool bRetargetAfterKill = false;
 	bool bRetreating = false;
 	bool bFrozen = false;
 	bool bThreeLaneMode = false;

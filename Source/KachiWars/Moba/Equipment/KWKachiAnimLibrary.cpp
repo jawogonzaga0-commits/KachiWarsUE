@@ -2,6 +2,7 @@
 
 #include "Animation/AnimInstance.h"
 #include "Animation/BlendSpace.h"
+#include "Animation/Skeleton.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Actor.h"
 
@@ -49,4 +50,36 @@ FString UKWKachiAnimLibrary::ResampleBlendSpace(UBlendSpace* BlendSpace)
 #else
 	return TEXT("no-editor");
 #endif
+}
+
+FString UKWKachiAnimLibrary::SetupSharedProportions(USkeleton* Skeleton, bool bApply)
+{
+	FString Out;
+#if WITH_EDITOR
+	if (Skeleton)
+	{
+		if (bApply)
+		{
+			Skeleton->Modify();
+		}
+		const FReferenceSkeleton& Ref = Skeleton->GetReferenceSkeleton();
+		for (int32 i = 0; i < Ref.GetNum(); ++i)
+		{
+			const FName Bone = Ref.GetBoneName(i);
+			Out += FString::Printf(TEXT("%s=%d "), *Bone.ToString(), static_cast<int32>(Skeleton->GetBoneTranslationRetargetingMode(i)));
+			if (bApply)
+			{
+				const EBoneTranslationRetargetingMode::Type Mode = Bone == TEXT("root") ? EBoneTranslationRetargetingMode::Animation
+					: Bone == TEXT("pelvis") ? EBoneTranslationRetargetingMode::AnimationScaled
+					: EBoneTranslationRetargetingMode::Skeleton;
+				Skeleton->SetBoneTranslationRetargetingMode(i, Mode, false);
+			}
+		}
+		if (bApply)
+		{
+			Skeleton->MarkPackageDirty();
+		}
+	}
+#endif
+	return Out;
 }

@@ -901,7 +901,13 @@ UAnimSequenceBase* AKWUnitBase::ResolveFallbackSequence(const TCHAR* SequencePat
 		// the characters area's retargeted copy with the same asset name: <mesh folder>/Anims/Retargeted/<Name>.
 		const FString AssetName = FPackageName::ObjectPathToObjectName(FString(SequencePath));
 		const FString MeshFolder = FPackageName::GetLongPackagePath(SkelMesh->GetOutermost()->GetName());
-		const FString Retargeted = FString::Printf(TEXT("%s/Anims/Retargeted/%s.%s"), *MeshFolder, *AssetName, *AssetName);
+		FString Retargeted = FString::Printf(TEXT("%s/Anims/Retargeted/%s.%s"), *MeshFolder, *AssetName, *AssetName);
+		if (!FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(Retargeted)))
+		{
+			// Class outfit bodies live in a subfolder and share the skeleton's clips.
+			const FString SkeletonFolder = FPackageName::GetLongPackagePath(MeshSkeleton->GetOutermost()->GetName());
+			Retargeted = FString::Printf(TEXT("%s/Anims/Retargeted/%s.%s"), *SkeletonFolder, *AssetName, *AssetName);
+		}
 		const FString RetargetedPkg = FPackageName::ObjectPathToPackageName(Retargeted);
 		if (!bUsingFallbackMesh && FPackageName::DoesPackageExist(RetargetedPkg))
 		{
@@ -951,6 +957,7 @@ void AKWUnitBase::SetupVisual(const TCHAR* MeshPath, const TCHAR* AnimClassPath,
 	}
 	USkeletalMeshComponent* SkMesh = GetMesh();
 	SkMesh->SetSkeletalMesh(SkelAsset);
+	SkMesh->EmptyOverrideMaterials(); // tint materials of the previous body would paint its textures on this one
 	FallbackSeqCache.Reset();
 	if (AnimClass)
 	{

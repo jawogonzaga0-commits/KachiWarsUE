@@ -10,6 +10,9 @@
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/CommandLine.h"
+#include "Misc/PackageName.h"
+#include "Misc/Parse.h"
 #include "ReferenceSkeleton.h"
 
 DEFINE_LOG_CATEGORY(LogKWGear);
@@ -18,6 +21,8 @@ namespace KWGear
 {
 	static const TCHAR* DefaultTablePath = TEXT("/Game/KachiWars/Characters/Kachi/Gear/DT_KachiClassGear.DT_KachiClassGear");
 	static constexpr float SimStep = 1.f / 60.f;
+	static const TCHAR* SharedBodyPath = TEXT("/Game/KachiWars/Characters/Kachi/SKM_Kachi.SKM_Kachi");
+	static const TCHAR* ClassBodyFolder = TEXT("/Game/KachiWars/Characters/Kachi/Classes/");
 }
 
 UKWClassEquipmentComponent::UKWClassEquipmentComponent()
@@ -26,6 +31,26 @@ UKWClassEquipmentComponent::UKWClassEquipmentComponent()
 	PrimaryComponentTick.bStartWithTickEnabled = false;   // enabled when something needs motion
 	PrimaryComponentTick.TickGroup = TG_PostUpdateWork;   // after animation so cloth anchors use this frame's pose
 	GearTable = TSoftObjectPtr<UDataTable>(FSoftObjectPath(KWGear::DefaultTablePath));
+}
+
+FString UKWClassEquipmentComponent::GetBodyMeshPath(FName ClassId)
+{
+	static const bool bClassic = FParse::Param(FCommandLine::Get(), TEXT("KWClassicBodies"));
+	if (!bClassic && !ClassId.IsNone())
+	{
+		const FString Name = FString::Printf(TEXT("SKM_Kachi_%s"), *ClassId.ToString().ToLower());
+		const FString Package = FString(KWGear::ClassBodyFolder) + Name;
+		if (FPackageName::DoesPackageExist(Package))
+		{
+			return Package + TEXT(".") + Name;
+		}
+	}
+	return KWGear::SharedBodyPath;
+}
+
+bool UKWClassEquipmentComponent::IsClassBody(const USkeletalMesh* Mesh)
+{
+	return Mesh && Mesh->GetPathName().StartsWith(KWGear::ClassBodyFolder);
 }
 
 UKWClassEquipmentComponent* UKWClassEquipmentComponent::EquipClass(ACharacter* Character, FName ClassId, FLinearColor TeamColor)
@@ -81,6 +106,14 @@ FTransform UKWClassEquipmentComponent::RefPoseSocketCS(const USkeletalMeshCompon
 {
 	OutAttachName = NAME_None;
 	const USkeletalMesh* Mesh = InBody ? InBody->GetSkeletalMeshAsset() : nullptr;
+	if (IsClassBody(Mesh))
+	{
+		// Gear pivots are authored in SKM_Kachi's reference pose; the outfit bodies have their own joint positions (same names + sockets).
+		if (const USkeletalMesh* Shared = LoadObject<USkeletalMesh>(nullptr, KWGear::SharedBodyPath))
+		{
+			Mesh = Shared;
+		}
+	}
 	if (!Mesh)
 	{
 		return FTransform::Identity;
@@ -182,9 +215,14 @@ bool UKWClassEquipmentComponent::ApplyClass(FName ClassId, FLinearColor TeamColo
 	}
 	EquippedClass = ClassId;
 	AActor* Owner = GetOwner();
+	const bool bClassBody = IsClassBody(Body->GetSkeletalMeshAsset());
 
 	// 1) merged armour, leader-posed to the body
-	if (USkeletalMesh* ArmorAsset = Row->ArmorMesh.LoadSynchronous())
+	if (bClassBody)
+	{
+		// the outfit is part of the body mesh
+	}
+	else if (USkeletalMesh* ArmorAsset = Row->ArmorMesh.LoadSynchronous())
 	{
 		ArmorComp = NewObject<USkeletalMeshComponent>(Owner, MakeUniqueObjectName(Owner, USkeletalMeshComponent::StaticClass(), TEXT("KWArmor")));
 		ArmorComp->SetSkeletalMesh(ArmorAsset);
@@ -206,6 +244,13 @@ bool UKWClassEquipmentComponent::ApplyClass(FName ClassId, FLinearColor TeamColo
 	// 2) rigid pieces (weapons, off-hand items, ornaments)
 	for (const FKWGearPiece& P : Row->Pieces)
 	{
+		// Outfit bodies keep weapons and floating companions (drone, ice shards); worn ornaments are modelled in.
+		static const FName DroneSocket(TEXT("drone"));
+		static const FName IceShards(TEXT("IceShardOrbit"));
+		if (bClassBody && !P.bWeapon && P.Socket != DroneSocket && P.Name != IceShards)
+		{
+			continue;
+		}
 		UStaticMesh* Mesh = P.Mesh.LoadSynchronous();
 		if (!Mesh)
 		{
@@ -235,6 +280,10 @@ bool UKWClassEquipmentComponent::ApplyClass(FName ClassId, FLinearColor TeamColo
 	// 3) cloth chains
 	for (const FKWGearChain& Def : Row->Chains)
 	{
+		if (bClassBody)
+		{
+			break;   // capes and sashes are modelled in
+		}
 		const int32 N = Def.Segments.Num();
 		if (N < 1 || Def.Points.Num() != N + 1)
 		{
@@ -277,7 +326,10 @@ bool UKWClassEquipmentComponent::ApplyClass(FName ClassId, FLinearColor TeamColo
 		WeaponTipSocketLocal = FTransform(Row->WeaponTip) * InvRef;
 	}
 
-	ApplyBodyParams(*Row, TeamColor);
+	if (!bClassBody)
+	{
+		ApplyBodyParams(*Row, TeamColor);
+	}
 	SimAccumulator = 0.f;
 	SetComponentTickEnabled(Spinners.Num() > 0 || Chains.Num() > 0);
 	UE_LOG(LogKWGear, Log, TEXT("KWGear: %s equipped '%s' (armour %s, %d pieces, %d spinners, %d chains)"), *GetNameSafe(Owner), *ClassId.ToString(),

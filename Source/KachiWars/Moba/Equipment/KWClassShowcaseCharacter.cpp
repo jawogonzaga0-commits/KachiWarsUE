@@ -26,7 +26,7 @@ AKWClassShowcaseCharacter::AKWClassShowcaseCharacter()
 void AKWClassShowcaseCharacter::BeginPlay()
 {
 	Super::BeginPlay();
-	USkeletalMesh* KachiMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/KachiWars/Characters/Kachi/SKM_Kachi.SKM_Kachi"));
+	USkeletalMesh* KachiMesh = LoadObject<USkeletalMesh>(nullptr, *UKWClassEquipmentComponent::GetBodyMeshPath(bEquipGear ? ClassId : NAME_None));
 	UClass* Abp = LoadObject<UClass>(nullptr, TEXT("/Game/KachiWars/Characters/Kachi/ABP_Kachi.ABP_Kachi_C"));
 	if (!KachiMesh)
 	{

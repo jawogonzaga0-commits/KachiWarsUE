@@ -78,6 +78,10 @@ public:
 	/** Empty text = can buy; otherwise the reason (not in shop range / not enough gold / inventory full / max level / unknown item). */
 	UFUNCTION(BlueprintCallable, Category = "KW|Shop") FText GetBuyBlocker(FName ItemId) const;
 	UFUNCTION(BlueprintCallable, Category = "KW|Shop") bool CanBuyItem(FName ItemId) const { return GetBuyBlocker(ItemId).IsEmpty(); }
+	/** Recommended build rows worth showing now, up to T5: bought items are left out (the next upgrade takes over) and an owned
+	 *  Core item only comes back when the gold for its next level is there. Stages without rows are skipped; OutStageIdx = tier - 1. */
+	TArray<FKWBuildGuideStage> GetSuggestedBuild(int32 MaxStages, TArray<int32>& OutStageIdx) const;
+	static constexpr int32 SuggestedBuildMaxTier = 5;
 	/** Buy (with auto-forge for fusions, or upgrades in-place if buying an already-owned Core item below max level). Returns false with a toast when blocked. */
 	UFUNCTION(BlueprintCallable, Category = "KW|Shop") bool BuyItem(FName ItemId);
 	/** Gold cost to upgrade the Core item in SlotIndex to the next level (0 if not upgradeable or already Lv.5). */

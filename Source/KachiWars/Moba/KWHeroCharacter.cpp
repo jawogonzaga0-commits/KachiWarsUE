@@ -462,7 +462,7 @@ void AKWHeroCharacter::ApplyClientClassVisuals()
 	const float Half = HeightCm * 0.5f;
 	const float Radius = FMath::Clamp(HeightCm * 0.18f, 34.f, 60.f);
 	GetCapsuleComponent()->SetCapsuleSize(Radius, Half);
-	SetupVisual(TEXT("/Game/KachiWars/Characters/Kachi/SKM_Kachi.SKM_Kachi"), GetHeroAnimClassPath(), HeightCm, KWTeam::Color(TeamId));
+	SetupVisual(*UKWClassEquipmentComponent::GetBodyMeshPath(ClassDef.Id), GetHeroAnimClassPath(), HeightCm, KWTeam::Color(TeamId));
 	UpdateTeamRingTransform(Half);
 	ConfigureHeroClassRing(ClassRing, ClassRingMid, Half, RingRadiusCm, ClassDef.Color, bTeamRingUsesHoloMesh);
 	ApplyTint(KWTeam::Color(TeamId));
@@ -494,7 +494,7 @@ void AKWHeroCharacter::InitHero(FName ClassId, uint8 InTeam, bool bInPlayerHero)
 	const FVector Loc = GetActorLocation();
 	GetCapsuleComponent()->SetCapsuleSize(Radius, Half);
 	SetActorLocation(Loc + FVector(0, 0, Half - 133.f));
-	SetupVisual(TEXT("/Game/KachiWars/Characters/Kachi/SKM_Kachi.SKM_Kachi"), GetHeroAnimClassPath(), HeightCm, KWTeam::Color(TeamId));
+	SetupVisual(*UKWClassEquipmentComponent::GetBodyMeshPath(ClassDef.Id), GetHeroAnimClassPath(), HeightCm, KWTeam::Color(TeamId));
 	UpdateTeamRingTransform(Half);
 	ConfigureHeroClassRing(ClassRing, ClassRingMid, Half, RingRadiusCm, ClassDef.Color, bTeamRingUsesHoloMesh);
 
@@ -536,7 +536,15 @@ void AKWHeroCharacter::SwapPreviewClass(FName ClassId)
 	GetCapsuleComponent()->SetCapsuleSize(Radius, Half);
 	SetActorLocation(Feet + FVector(0.f, 0.f, Half));
 
-	if (USkeletalMeshComponent* Skel = GetMesh())
+	const FString BodyPath = UKWClassEquipmentComponent::GetBodyMeshPath(ClassDef.Id);
+	const USkeletalMesh* CurrentBody = GetMesh() ? GetMesh()->GetSkeletalMeshAsset() : nullptr;
+	if (CurrentBody && CurrentBody->GetPathName() != BodyPath)
+	{
+		// Each class form has its own outfit body: swap the mesh, scale and tint materials together.
+		SetupVisual(*BodyPath, GetHeroAnimClassPath(), HeightCm, KWTeam::Color(TeamId));
+		ApplyTint(KWTeam::Color(TeamId));
+	}
+	else if (USkeletalMeshComponent* Skel = GetMesh())
 	{
 		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 		{

@@ -68,7 +68,12 @@ public:
 	// ---- Local / LAN Unified Gameplay Command Helpers (direct on server, Server RPC on LAN clients) ----
 	void RequestMoveTo(const FVector& Destination);
 	void RequestMoveToHeld(const FVector& Destination);
-	void RequestAttackTarget(AKWUnitBase* Target);
+	/** bRetarget (A key): after the target dies keep attacking the next minion / tower / building / hero nearby. */
+	void RequestAttackTarget(AKWUnitBase* Target, bool bRetarget = false);
+	/** A key: the enemy whose body (feet to top, so towers count along their whole height) is under this screen point. */
+	AKWUnitBase* PickAttackTargetAtScreen(const FVector2D& Screen) const;
+	/** A key: closest enemy by body edge; minions, towers, buildings and heroes are all equal. */
+	AKWUnitBase* FindAttackTargetNear(const FVector& Point, float RadiusCm) const;
 	void RequestAttackMoveTo(const FVector& Destination, bool bHeroesOnly = false);
 	void RequestStop();
 	/** LMB on the ground: basic attack toward the point (old web game basicAttack(point)), else face it when standing still. */
@@ -85,7 +90,7 @@ public:
 
 	UFUNCTION(Server, Reliable) void ServerMoveTo(FVector Destination);
 	UFUNCTION(Server, Unreliable) void ServerMoveToHeld(FVector Destination);
-	UFUNCTION(Server, Reliable) void ServerAttackTarget(AKWUnitBase* Target);
+	UFUNCTION(Server, Reliable) void ServerAttackTarget(AKWUnitBase* Target, bool bRetarget, bool bHeroesOnly);
 	UFUNCTION(Server, Reliable) void ServerAttackMoveTo(FVector Destination, bool bHeroesOnly);
 	UFUNCTION(Server, Reliable) void ServerStop();
 	UFUNCTION(Server, Reliable) void ServerFaceLocation(FVector Location, bool bHeroesOnly);

@@ -1,5 +1,6 @@
 #include "Tools/KWAutoShotSubsystem.h"
 
+#include "Moba/Equipment/KWClassEquipmentComponent.h"
 #include "Moba/Equipment/KWClassShowcaseCharacter.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -182,6 +183,13 @@ void UKWAutoShotSubsystem::AimNextPortrait()
 	{
 		Dist = 208.f; // eye visor / tech goggles / shinobi eye shade & pauldrons
 		AimZ = 6.f;
+	}
+
+	if (UKWClassEquipmentComponent::GetBodyMeshPath(Char->ClassId).Contains(TEXT("/Classes/")))
+	{
+		// Own outfit body: one wide framing for all; Tools/Scripts/ui/normalize_class_portraits.py crops every face to the same size.
+		Dist = 360.f;
+		AimZ = 0.f;
 	}
 
 	const FVector Target = HeadLoc + FVector(0.f, 0.f, AimZ);

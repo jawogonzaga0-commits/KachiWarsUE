@@ -188,6 +188,7 @@ void AKWHeroAIController::OnHeroRespawned()
 	OrderTarget = nullptr;
 	bHoldPosition = false;
 	bAttackMoveHeroesOnly = false;
+	bRetargetAfterKill = false;
 	bRetreating = false;
 	ClaimedCamp = INDEX_NONE;
 	ThreeLaneWpIdx = 0;
@@ -202,6 +203,7 @@ void AKWHeroAIController::IssueMove(FVector Destination)
 	OrderLocation = Destination;
 	OrderTarget = nullptr;
 	bHoldPosition = false;
+	bRetargetAfterKill = false;
 	// Forget the previous projected goal so a hero standing on it does not finish the new order at once.
 	LastNavDest = FVector(BIG_NUMBER);
 	if (AKWHeroCharacter* Hero = GetHero())
@@ -219,6 +221,7 @@ void AKWHeroAIController::IssueAttack(AKWUnitBase* Target)
 		return;
 	}
 	bHoldPosition = false;
+	bRetargetAfterKill = false;
 	AKWHeroCharacter* Hero = GetHero();
 	const bool bWasMovingOrder = (Order == EKWOrder::Move || Order == EKWOrder::AttackMove);
 	if (Hero)
@@ -245,6 +248,17 @@ void AKWHeroAIController::IssueAttack(AKWUnitBase* Target)
 	}
 }
 
+void AKWHeroAIController::IssueAttackAndRetarget(AKWUnitBase* Target, bool bHeroesOnly)
+{
+	if (!Target)
+	{
+		return;
+	}
+	IssueAttack(Target);
+	bAttackMoveHeroesOnly = bHeroesOnly;
+	bRetargetAfterKill = true;
+}
+
 void AKWHeroAIController::IssueAttackMove(FVector Destination, bool bHeroesOnly)
 {
 	Order = EKWOrder::AttackMove;
@@ -252,6 +266,7 @@ void AKWHeroAIController::IssueAttackMove(FVector Destination, bool bHeroesOnly)
 	OrderTarget = nullptr;
 	bHoldPosition = false;
 	bAttackMoveHeroesOnly = bHeroesOnly;
+	bRetargetAfterKill = false;
 	LastMoveDest = FVector(BIG_NUMBER);
 	LastNavDest = FVector(BIG_NUMBER);
 	if (AKWHeroCharacter* Hero = GetHero())
@@ -267,6 +282,7 @@ void AKWHeroAIController::IssueStop(bool bInHoldPosition)
 	Order = EKWOrder::None;
 	OrderTarget = nullptr;
 	bHoldPosition = bInHoldPosition;
+	bRetargetAfterKill = false;
 	StopMovement();
 	LastMoveDest = FVector(BIG_NUMBER);
 	LastNavDest = FVector(BIG_NUMBER);
@@ -277,6 +293,35 @@ void AKWHeroAIController::IssueStop(bool bInHoldPosition)
 		{
 			Move->StopMovementImmediately();
 		}
+	}
+}
+
+void AKWHeroAIController::IssueStopKeepAttack()
+{
+	AKWHeroCharacter* Hero = GetHero();
+	AKWUnitBase* Engaged = nullptr;
+	if (Hero)
+	{
+		if (Order == EKWOrder::Attack)
+		{
+			Engaged = OrderTarget.Get();
+		}
+		else if (Order != EKWOrder::Move && !Hero->IsBasicAttackReady())
+		{
+			// Attack-move / idle auto-attack: the unit of the swing that is playing or reloading.
+			Engaged = Hero->PendingTargetUnit.Get();
+		}
+		if (Engaged && (!Engaged->IsTargetable() || Engaged->GetTeam() == Hero->GetTeam()
+			|| Hero->EdgeDistanceTo(Engaged) > Hero->GetAttackRangeCm()))
+		{
+			Engaged = nullptr;
+		}
+	}
+	IssueStop(true);
+	if (Engaged)
+	{
+		Order = EKWOrder::Attack;
+		OrderTarget = Engaged;
 	}
 }
 
@@ -299,7 +344,7 @@ void AKWHeroAIController::ClearMoveOrder()
 void AKWHeroAIController::StopAfterSkillCast()
 {
 	// Drop stale Move orders after casting a skill while preserving Attack orders so heroes smoothly resume normal attacks (v1.3.8 feel).
-	if (!bBrainEnabled)
+	if (!bBrainEnabled && !(Order == EKWOrder::AttackMove && bRetargetAfterKill))
 	{
 		ClearMoveOrder();
 	}
@@ -410,6 +455,14 @@ void AKWHeroAIController::UpdateOrder()
 			OrderTarget = nullptr;
 			StopMovement();
 			Hero->ClearDirectMove();
+			if (bRetargetAfterKill)
+			{
+				// A key: carry on with the next minion / tower / building / hero around the hero (ends when there is none).
+				Order = EKWOrder::AttackMove;
+				OrderLocation = Hero->GetActorLocation();
+				LastMoveDest = FVector(BIG_NUMBER);
+				LastNavDest = FVector(BIG_NUMBER);
+			}
 			break;
 		}
 		const float Range = Hero->GetAttackRangeCm();
@@ -443,6 +496,12 @@ void AKWHeroAIController::UpdateOrder()
 			Hero->FaceLocation(T->GetActorLocation());
 			Hero->TryBasicAttack(T);
 		}
+		else if (bHoldPosition)
+		{
+			// S was pressed while attacking: never chase a target that walked out of range.
+			Order = EKWOrder::None;
+			OrderTarget = nullptr;
+		}
 		else
 		{
 			MoveTowards(T->GetActorLocation(), FMath::Max(40.f, (Range + Hero->GetUnitRadius() + T->GetUnitRadius()) * 0.85f));
@@ -453,18 +512,20 @@ void AKWHeroAIController::UpdateOrder()
 	{
 		// Attack-Move: advance toward OrderLocation, stopping cleanly the moment any visible enemy enters attack/acquire range.
 		const float Range = Hero->GetAttackRangeCm();
-		const float AcquireRange = Range + Hero->GetUnitRadius() + 140.f;
+		// Wide enough for melee heroes to step to the next minion / building instead of stopping beside it.
+		const float AcquireRange = FMath::Max(Range + Hero->GetUnitRadius() + 140.f, 650.f);
 		AKWUnitBase* Best = nullptr;
 		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 		{
 			const AKWFogOfWarManager* Fow = AKWFogOfWarManager::Get(this);
 			Scratch.Reset();
 			Events->QueryEnemies(Hero->GetTeam(), Hero->GetActorLocation(), AcquireRange, Scratch, !bAttackMoveHeroesOnly);
+			bool bBestInRange = false;
 			bool bBestIsStruct = true;
 			float BestEdge = BIG_NUMBER;
 			for (AKWUnitBase* Cand : Scratch)
 			{
-				if (!Cand || !Cand->IsTargetable() || (bAttackMoveHeroesOnly && !Cand->IsHero()))
+				if (!Cand || !Cand->IsTargetable() || Cand->GetKind() == EKWUnitKind::Pillar || (bAttackMoveHeroesOnly && !Cand->IsHero()))
 				{
 					continue;
 				}
@@ -474,10 +535,15 @@ void AKWHeroAIController::UpdateOrder()
 				}
 				const bool bIsStruct = Cand->GetKind() == EKWUnitKind::Structure;
 				const float Edge = Hero->EdgeDistanceTo(Cand);
-				// Prefer non-structures (heroes/minions/neutrals) over towers/cores, breaking ties by closest edge distance.
-				if (!Best || (bBestIsStruct && !bIsStruct) || (bBestIsStruct == bIsStruct && Edge < BestEdge))
+				const bool bInRange = Edge <= Range;
+				// Already in reach first, then heroes/minions/neutrals over towers/cores, then the closest edge.
+				const bool bBetter = !Best
+					|| (bInRange != bBestInRange ? bInRange
+						: (bIsStruct != bBestIsStruct ? !bIsStruct : Edge < BestEdge));
+				if (bBetter)
 				{
 					Best = Cand;
+					bBestInRange = bInRange;
 					bBestIsStruct = bIsStruct;
 					BestEdge = Edge;
 				}
@@ -485,6 +551,10 @@ void AKWHeroAIController::UpdateOrder()
 		}
 		if (Best)
 		{
+			if (bRetargetAfterKill)
+			{
+				OrderLocation = Hero->GetActorLocation(); // end here after the last target instead of walking back
+			}
 			const float Edge = Hero->EdgeDistanceTo(Best);
 			if (Edge <= Range)
 			{

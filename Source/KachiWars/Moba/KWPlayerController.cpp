@@ -695,7 +695,7 @@ void AKWPlayerController::RequestMoveToHeld(const FVector& Destination)
 	else { ServerMoveToHeld(Destination); }
 }
 
-void AKWPlayerController::RequestAttackTarget(AKWUnitBase* Target)
+void AKWPlayerController::RequestAttackTarget(AKWUnitBase* Target, bool bRetarget)
 {
 	if (bIsSpectator) return;
 	bLastOrderWasMove = false;
@@ -709,8 +709,9 @@ void AKWPlayerController::RequestAttackTarget(AKWUnitBase* Target)
 			}
 		}
 	}
-	if (HasAuthority()) { ServerAttackTarget_Implementation(Target); }
-	else { ServerAttackTarget(Target); }
+	const bool bHeroesOnly = IsTargetHeroesOnlyActive();
+	if (HasAuthority()) { ServerAttackTarget_Implementation(Target, bRetarget, bHeroesOnly); }
+	else { ServerAttackTarget(Target, bRetarget, bHeroesOnly); }
 }
 
 void AKWPlayerController::RequestAttackMoveTo(const FVector& Destination, bool bHeroesOnly)
@@ -830,7 +831,7 @@ void AKWPlayerController::ServerMoveToHeld_Implementation(FVector Destination)
 	ServerMoveTo_Implementation(Destination);
 }
 
-void AKWPlayerController::ServerAttackTarget_Implementation(AKWUnitBase* Target)
+void AKWPlayerController::ServerAttackTarget_Implementation(AKWUnitBase* Target, bool bRetarget, bool bHeroesOnly)
 {
 	if (bIsSpectator) return;
 	AKWHeroCharacter* H = GetHero();
@@ -842,7 +843,8 @@ void AKWPlayerController::ServerAttackTarget_Implementation(AKWUnitBase* Target)
 	{
 		if (Target && Target->IsTargetable() && Target->GetTeam() != H->GetTeam())
 		{
-			C->IssueAttack(Target);
+			if (bRetarget) { C->IssueAttackAndRetarget(Target, bHeroesOnly); }
+			else { C->IssueAttack(Target); }
 		}
 	}
 }
@@ -878,10 +880,10 @@ void AKWPlayerController::ServerStop_Implementation()
 	{
 		H->CancelScoreChannel(false);
 	}
-	H->CancelBasicAttack();
+	// S stops the feet only: a swing that already started, and the target being attacked in range, carry on.
 	if (AKWHeroAIController* C = H->GetHeroController())
 	{
-		C->IssueStop(true);
+		C->IssueStopKeepAttack();
 	}
 }
 
@@ -1733,6 +1735,77 @@ AKWUnitBase* AKWPlayerController::PickUnitAtCursor(float PixelRadius, bool bEnem
 	return Best;
 }
 
+AKWUnitBase* AKWPlayerController::PickAttackTargetAtScreen(const FVector2D& Screen) const
+{
+	const UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
+	if (!Events)
+	{
+		return nullptr;
+	}
+	const uint8 MyTeam = GetHero() ? GetHero()->GetTeam() : KWTeam::Red;
+	const bool bHeroesOnly = IsTargetHeroesOnlyActive();
+	const AKWFogOfWarManager* Fow = AKWFogOfWarManager::Get(this);
+	constexpr float PadPx = 22.f;
+	AKWUnitBase* Best = nullptr;
+	float BestScore = 1.f;
+	for (AKWUnitBase* U : Events->GetUnits())
+	{
+		if (!U || !U->IsTargetable() || U->IsHidden() || U->GetTeam() == MyTeam || (bHeroesOnly && !U->IsHero())
+			|| (Fow && !Fow->IsUnitVisibleToTeam(U, MyTeam)))
+		{
+			continue;
+		}
+		const FVector Mid = U->GetActorLocation();
+		const FVector Half(0.f, 0.f, U->GetSimpleCollisionHalfHeight());
+		FVector2D Feet, Top, Center, Side;
+		if (!ProjectWorldLocationToScreen(Mid - Half, Feet, true) || !ProjectWorldLocationToScreen(Mid + Half, Top, true)
+			|| !ProjectWorldLocationToScreen(Mid, Center, true))
+		{
+			continue;
+		}
+		const FVector Right = PlayerCameraManager ? PlayerCameraManager->GetCameraRotation().RotateVector(FVector::RightVector) : FVector::RightVector;
+		const float RadiusPx = ProjectWorldLocationToScreen(Mid + Right * U->GetUnitRadius(), Side, true) ? (float)FVector2D::Distance(Side, Center) : 0.f;
+		const FVector2D Near = FMath::ClosestPointOnSegment2D(Screen, Feet, Top);
+		// 0 = on the unit's axis, 1 = at the padded silhouette edge: a small minion in front of a big tower still wins when pointed at.
+		const float Score = (float)FVector2D::Distance(Screen, Near) / (RadiusPx + PadPx);
+		if (Score < BestScore)
+		{
+			BestScore = Score;
+			Best = U;
+		}
+	}
+	return Best;
+}
+
+AKWUnitBase* AKWPlayerController::FindAttackTargetNear(const FVector& Point, float RadiusCm) const
+{
+	const UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
+	if (!Events)
+	{
+		return nullptr;
+	}
+	const uint8 MyTeam = GetHero() ? GetHero()->GetTeam() : KWTeam::Red;
+	const bool bHeroesOnly = IsTargetHeroesOnlyActive();
+	const AKWFogOfWarManager* Fow = AKWFogOfWarManager::Get(this);
+	AKWUnitBase* Best = nullptr;
+	float BestEdge = RadiusCm;
+	for (AKWUnitBase* U : Events->GetUnits())
+	{
+		if (!U || !U->IsTargetable() || U->GetTeam() == MyTeam || U->GetKind() == EKWUnitKind::Pillar || (bHeroesOnly && !U->IsHero())
+			|| (Fow && !Fow->IsUnitVisibleToTeam(U, MyTeam)))
+		{
+			continue;
+		}
+		const float Edge = (float)FVector::Dist2D(U->GetActorLocation(), Point) - U->GetUnitRadius();
+		if (Edge < BestEdge)
+		{
+			BestEdge = Edge;
+			Best = U;
+		}
+	}
+	return Best;
+}
+
 AKWUnitBase* AKWPlayerController::FindEnemyNear(const FVector& Point, float RadiusCm) const
 {
 	const UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
@@ -2057,22 +2130,23 @@ void AKWPlayerController::ExecuteAttackMoveAtCursor()
 	}
 	FVector Ground = FVector::ZeroVector;
 	const bool bGround = GetCursorGround(Ground);
-	AKWUnitBase* Target = PickUnitAtCursor(60.f, true);
+	float MX = 0.f, MY = 0.f;
+	AKWUnitBase* Target = GetMousePosition(MX, MY) ? PickAttackTargetAtScreen(FVector2D(MX, MY)) : nullptr;
 	if (!Target && bGround)
 	{
 		const FVector SearchOrigin = GetSettings().bAttackMoveOnCursor ? Ground : H->GetActorLocation();
 		const float SearchRadius = GetSettings().bAttackMoveOnCursor ? KW_M(4.5f) : FMath::Max(H->GetAttackRangeCm() + H->GetUnitRadius() + KW_M(3.f), KW_M(7.f));
-		Target = FindEnemyNear(SearchOrigin, SearchRadius);
+		Target = FindAttackTargetNear(SearchOrigin, SearchRadius);
 	}
 	// Fallback: if an enemy is already within the hero's attack range, lock onto it so tapping A always slight-stops and attacks cleanly.
 	if (!Target)
 	{
-		Target = FindEnemyNear(H->GetActorLocation(), H->GetAttackRangeCm() + H->GetUnitRadius() + 140.f);
+		Target = FindAttackTargetNear(H->GetActorLocation(), H->GetAttackRangeCm() + H->GetUnitRadius() + 140.f);
 	}
 	UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
 	if (Target)
 	{
-		RequestAttackTarget(Target);
+		RequestAttackTarget(Target, true);
 		LastSentHeldMoveDest = FVector(BIG_NUMBER);
 		SelectUnit(Target);
 		if (Events)
