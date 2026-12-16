@@ -80,6 +80,7 @@ for cid in only or CLASSES:
         for a in names() - old: sms.rename_socket(m, a, nm)
         c = m.find_socket(nm); c.set_socket_parent(m, bone); c.set_socket_local_transform(s.get_socket_local_transform())
     m.set_editor_property("physics_asset", unreal.load_asset(K + "/PHYS_Kachi"))   # its ponytail bodies are skipped (no such bones here)
+    sms.remove_lods(m, [1, 2])   # a re-import keeps the old LODs' material map: Brutus' body then drew with the eyeline material from LOD 1 on
     try: sms.regenerate_lod(m, 3)
     except Exception as e: print("KW lod", e)
     eal.save_asset(m.get_path_name(), False)

@@ -1,5 +1,6 @@
 ﻿// Kachi Wars - class armour / weapons on a Kachi body (see header).
 #include "Moba/Equipment/KWClassEquipmentComponent.h"
+#include "Moba/Equipment/KWGripMeshComponent.h"
 
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -183,9 +184,14 @@ void UKWClassEquipmentComponent::ClearGear()
 		ArmorComp->DestroyComponent();
 	}
 	ArmorComp = nullptr;
+	if (UKWGripMeshComponent* GripBody = Cast<UKWGripMeshComponent>(Body))
+	{
+		GripBody->SetGrip(FKWGripSetup());
+	}
 	Spawned.Reset();
 	WeaponComps.Reset();
 	Spinners.Reset();
+	BookPieces.Reset();
 	Chains.Reset();
 	EquippedClass = NAME_None;
 	WeaponTipAttach = NAME_None;
@@ -241,6 +247,12 @@ bool UKWClassEquipmentComponent::ApplyClass(FName ClassId, FLinearColor TeamColo
 		UE_LOG(LogKWGear, Warning, TEXT("KWGear: armour mesh %s missing"), *Row->ArmorMesh.ToString());
 	}
 
+	// hand-held weapons sit in the middle of this body's own fist (the armoured fists of titan are worn, not held)
+	const bool bGripBody = Body->IsA<UKWGripMeshComponent>() && ClassId != TEXT("titan");
+	const FVector FistR = bGripBody ? UKWGripMeshComponent::FistOffset(Body->GetSkeletalMeshAsset(), false) : FVector::ZeroVector;
+	const FVector FistL = bGripBody ? UKWGripMeshComponent::FistOffset(Body->GetSkeletalMeshAsset(), true) : FVector::ZeroVector;
+	auto FistFor = [&](FName Socket) { return Socket == TEXT("weapon_r") ? FistR : (Socket == TEXT("weapon_l") ? FistL : FVector::ZeroVector); };
+
 	// 2) rigid pieces (weapons, off-hand items, ornaments)
 	for (const FKWGearPiece& P : Row->Pieces)
 	{
@@ -259,7 +271,7 @@ bool UKWClassEquipmentComponent::ApplyClass(FName ClassId, FLinearColor TeamColo
 		}
 		FName Attach;
 		const FTransform InvRef = RefPoseSocketCS(Body, P.Socket, Attach).Inverse();
-		UStaticMeshComponent* C = SpawnStatic(Mesh, Body, Attach, FTransform(P.Pivot) * InvRef, P.bCastShadow, P.Name);
+		UStaticMeshComponent* C = SpawnStatic(Mesh, Body, Attach, FTransform(P.Pivot + FistFor(P.Socket)) * InvRef, P.bCastShadow, P.Name);
 		if (!C)
 		{
 			continue;
@@ -268,12 +280,29 @@ bool UKWClassEquipmentComponent::ApplyClass(FName ClassId, FLinearColor TeamColo
 		{
 			WeaponComps.Add(C);
 		}
+		if (bGripBody && (P.Mesh.GetAssetName().Contains(TEXT("Grimoire")) || P.Mesh.GetAssetName().Contains(TEXT("RuneRing"))))
+		{
+			// floats beside the body, not on the hand: posed every tick from the grip mesh's book anchor
+			const bool bRing = P.Mesh.GetAssetName().Contains(TEXT("RuneRing"));
+			C->AttachToComponent(Body, FAttachmentTransformRules::KeepRelativeTransform);
+			// authored axes in reference space: normal (pages / ring face) and the top edge of the page
+			const FVector N = bRing ? FVector(0, 1, 0) : FVector(-0.55, 0.45, 0.70).GetSafeNormal();
+			const FVector Top = bRing ? FVector(1, 0, 0) : FVector::VectorPlaneProject(FVector(-1, 0, 0), N).GetSafeNormal();
+			FBookPiece& B = BookPieces.AddDefaulted_GetRef();
+			B.Comp = C;
+			B.ToAnchor = FRotationMatrix::MakeFromZY(N, Top).ToQuat().Inverse();
+			B.SpinDegPerSec = bRing ? P.SpinDegPerSec * 0.4f : 0.f;
+			B.Drop = bRing ? 7.f : 0.f;
+			B.Glow = bRing ? nullptr : C->CreateDynamicMaterialInstance(0);
+			continue;
+		}
 		if (!FMath::IsNearlyZero(P.SpinDegPerSec) || !FMath::IsNearlyZero(P.BobAmplitude) || !FMath::IsNearlyZero(P.SwingDeg))
 		{
 			FSpinner& S = Spinners.AddDefaulted_GetRef();
 			S.Comp = C;
 			S.InvSocketRef = InvRef;
 			S.Def = P;
+			S.Def.Pivot += FistFor(P.Socket);
 		}
 	}
 
@@ -319,11 +348,38 @@ bool UKWClassEquipmentComponent::ApplyClass(FName ClassId, FLinearColor TeamColo
 		}
 	}
 
+	// hands close around whatever they hold
+	if (UKWGripMeshComponent* GripBody = Cast<UKWGripMeshComponent>(Body))
+	{
+		FKWGripSetup Grip;
+		static const FName PowerFists(TEXT("titan"));		// armoured fists: hands are inside the weapon already
+		for (const FKWGearPiece& P : Row->Pieces)
+		{
+			const FString Socket = P.Socket.ToString();
+			const FString MeshName = P.Mesh.GetAssetName();
+			const bool bFloating = MeshName.Contains(TEXT("Grimoire")) || MeshName.Contains(TEXT("RuneRing"));	// hovers over the open palm
+			Grip.bFloatingBook |= MeshName.Contains(TEXT("Grimoire"));
+			if (P.bWeapon && !bFloating && ClassId != PowerFists)
+			{
+				Grip.bCloseRight |= Socket.EndsWith(TEXT("_r"));
+				Grip.bCloseLeft |= Socket.EndsWith(TEXT("_l"));
+			}
+		}
+		if (ClassId == TEXT("ignis"))		// greatsword
+		{
+			Grip.TwoHandSpacing = 12.f;
+			Grip.bTrailingStance = true;
+			Grip.bCloseLeft = true;
+		}
+		Grip.bGuardStance = ClassId == TEXT("kage");
+		GripBody->SetGrip(Grip);
+	}
+
 	// weapon tip
 	if (!Row->WeaponTip.IsNearlyZero())
 	{
 		const FTransform InvRef = RefPoseSocketCS(Body, Row->WeaponSocket, WeaponTipAttach).Inverse();
-		WeaponTipSocketLocal = FTransform(Row->WeaponTip) * InvRef;
+		WeaponTipSocketLocal = FTransform(Row->WeaponTip + FistFor(Row->WeaponSocket)) * InvRef;
 	}
 
 	if (!bClassBody)
@@ -331,7 +387,7 @@ bool UKWClassEquipmentComponent::ApplyClass(FName ClassId, FLinearColor TeamColo
 		ApplyBodyParams(*Row, TeamColor);
 	}
 	SimAccumulator = 0.f;
-	SetComponentTickEnabled(Spinners.Num() > 0 || Chains.Num() > 0);
+	SetComponentTickEnabled(Spinners.Num() > 0 || Chains.Num() > 0 || BookPieces.Num() > 0);
 	UE_LOG(LogKWGear, Log, TEXT("KWGear: %s equipped '%s' (armour %s, %d pieces, %d spinners, %d chains)"), *GetNameSafe(Owner), *ClassId.ToString(),
 		ArmorComp ? TEXT("yes") : TEXT("no"), Row->Pieces.Num(), Spinners.Num(), Chains.Num());
 	return true;
@@ -500,6 +556,26 @@ void UKWClassEquipmentComponent::TickComponent(float DeltaTime, ELevelTick TickT
 	}
 	const UWorld* World = GetWorld();
 	const float Time = World ? World->GetTimeSeconds() : 0.f;
+
+	if (const UKWGripMeshComponent* GripBody = BookPieces.Num() > 0 ? Cast<UKWGripMeshComponent>(Body) : nullptr)
+	{
+		FTransform Book;
+		if (GripBody->GetBookTransform(Book))
+		{
+			for (const FBookPiece& B : BookPieces)
+			{
+				if (UStaticMeshComponent* C = B.Comp.Get())
+				{
+					const FQuat Spin(FVector::ZAxisVector, FMath::DegreesToRadians(FMath::Fmod(B.SpinDegPerSec * Time, 360.f)));
+					C->SetRelativeTransform(FTransform(Book.GetRotation() * Spin * B.ToAnchor, Book.GetLocation() - Book.GetRotation().GetAxisZ() * B.Drop));
+					if (UMaterialInstanceDynamic* Mid = B.Glow.Get())
+					{
+						Mid->SetScalarParameterValue(TEXT("Glow"), 1.6f + 5.f * GripBody->GetBookCast());
+					}
+				}
+			}
+		}
+	}
 
 	for (const FSpinner& S : Spinners)
 	{

@@ -21,6 +21,7 @@
 #include "Moba/Equipment/KWClassEquipmentComponent.h"
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
+#include "Moba/Equipment/KWGripMeshComponent.h"
 #include "Animation/AnimMontage.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -116,6 +117,14 @@ namespace
 			TEXT("AM_Kachi_HitReact"),
 			TEXT("AM_Kachi_Stun"),
 			TEXT("AM_Kachi_Death"),
+			TEXT("AM_Kachi_GreatswordBasic"),
+			TEXT("AM_Kachi_GreatswordSlam"),
+			TEXT("AM_Kachi_GreatswordSpin"),
+			TEXT("AM_Kachi_KarambitBasic"),
+			TEXT("AM_Kachi_GrimoireBasic"),
+			TEXT("AM_Kachi_KatanaBasic"),
+			TEXT("AM_Kachi_ClawBasic"),
+			TEXT("AM_Kachi_StaffBasic"),
 		};
 		for (const FName& Name : CommonMontages)
 		{
@@ -130,7 +139,8 @@ namespace
 	}
 }
 
-AKWHeroCharacter::AKWHeroCharacter()
+AKWHeroCharacter::AKWHeroCharacter(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UKWGripMeshComponent>(ACharacter::MeshComponentName))
 {
 	Kind = EKWUnitKind::Hero;
 	bRegenEnabled = true;

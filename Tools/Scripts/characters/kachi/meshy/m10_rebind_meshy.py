@@ -147,6 +147,12 @@ for cid in ids:
                 if len(comps) == 3 and cut > 0.65 and best is None: best = (cut, sorted(comps, key=lambda c: V2[c, 1].mean()))   # two fingers modelled as one
                 if len(comps) == 4: best = (cut, sorted(comps, key=lambda c: V2[c, 1].mean())); break
         left = wh.copy()
+        if cid == "ignis":   # dragon-head mitten: three hinge rows on the middle finger chain so it can close around a handle
+            t = x[hv] / L; ramp = lambda c: np.clip((t - c) / 0.16 + 0.5, 0, 1); r1, r2, r3 = ramp(0.40), ramp(0.62), ramp(0.82)
+            for i, c in enumerate((0.40, 0.62, 0.82)): T[f"middle_0{i + 1}{d}"] = np.array([H[0] + sg * c * L, H[1], V2[hv, 2].mean()])
+            w0 = wh[hv]
+            G["middle_01" + d][hv] += w0 * r1 * (1 - r2); G["middle_02" + d][hv] += w0 * r2 * (1 - r3); G["middle_03" + d][hv] += w0 * r3
+            left[hv] -= w0 * (r1 * (1 - r2) + r2 * (1 - r3) + r3)
         if best:
             cut, comps = best; x0 = cut * L; wi = {int(w): [] for c in comps for w in c}
             for i in hv:

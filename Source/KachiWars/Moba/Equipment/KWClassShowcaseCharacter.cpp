@@ -1,13 +1,15 @@
 ﻿#include "Moba/Equipment/KWClassShowcaseCharacter.h"
 
 #include "Moba/Equipment/KWClassEquipmentComponent.h"
+#include "Moba/Equipment/KWGripMeshComponent.h"
 #include "Animation/AnimationAsset.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
-AKWClassShowcaseCharacter::AKWClassShowcaseCharacter()
+AKWClassShowcaseCharacter::AKWClassShowcaseCharacter(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UKWGripMeshComponent>(ACharacter::MeshComponentName))
 {
 	PrimaryActorTick.bCanEverTick = true;
 	AutoPossessAI = EAutoPossessAI::Disabled;
@@ -26,6 +28,21 @@ AKWClassShowcaseCharacter::AKWClassShowcaseCharacter()
 void AKWClassShowcaseCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+	// Dev film strip: -KWStripClass=ignis -KWStripAnim=<clip in Anims/Authored> -KWStripFrom=0 -KWStripTo=0.9 poses the idle row along one clip.
+	FString StripClass, StripAnim;
+	if (PoseAnim.IsNull() && FParse::Value(FCommandLine::Get(), TEXT("KWStripClass="), StripClass))
+	{
+		ClassId = FName(*StripClass);
+		if (FParse::Value(FCommandLine::Get(), TEXT("KWStripAnim="), StripAnim))
+		{
+			float From = 0.f, To = 1.f;
+			FParse::Value(FCommandLine::Get(), TEXT("KWStripFrom="), From);
+			FParse::Value(FCommandLine::Get(), TEXT("KWStripTo="), To);
+			const float Alpha = FMath::Clamp((static_cast<float>(GetActorLocation().X) + 1760.f) / 3520.f, 0.f, 1.f);	// 12 heroes, 320 cm apart
+			PoseAnim = TSoftObjectPtr<UAnimationAsset>(FSoftObjectPath(FString::Printf(TEXT("/Game/KachiWars/Characters/Kachi/Anims/Authored/%s.%s"), *StripAnim, *StripAnim)));
+			PoseTime = FMath::Lerp(From, To, Alpha);
+		}
+	}
 	USkeletalMesh* KachiMesh = LoadObject<USkeletalMesh>(nullptr, *UKWClassEquipmentComponent::GetBodyMeshPath(bEquipGear ? ClassId : NAME_None));
 	UClass* Abp = LoadObject<UClass>(nullptr, TEXT("/Game/KachiWars/Characters/Kachi/ABP_Kachi.ABP_Kachi_C"));
 	if (!KachiMesh)

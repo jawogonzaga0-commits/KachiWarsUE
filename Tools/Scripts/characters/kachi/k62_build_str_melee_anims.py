@@ -107,7 +107,19 @@ def build_montage(mname, seq, js, is_combo, blend_in, blend_out):
     names = [str(m.get_section_name(i)) for i in range(m.get_num_sections())]
     log("montage", mname, "len", round(length, 3), "sections", names, "notifies", [str(x) for x in AL.get_animation_notify_event_names(m)])
 
-for clip_name, montage_name, is_combo, bi, bo in CLIPS:
+CLIPS += [
+    ("Kachi_GreatswordBasic", "AM_Kachi_GreatswordBasic", True,  0.06, 0.20),
+    ("Kachi_GreatswordSlam",  "AM_Kachi_GreatswordSlam",  False, 0.06, 0.22),
+    ("Kachi_GreatswordSpin",  "AM_Kachi_GreatswordSpin",  False, 0.06, 0.22),
+    ("Kachi_KarambitBasic",   "AM_Kachi_KarambitBasic",   True,  0.04, 0.16),
+    ("Kachi_GrimoireBasic",   "AM_Kachi_GrimoireBasic",   True,  0.06, 0.20),
+    ("Kachi_KatanaBasic", "AM_Kachi_KatanaBasic", True, 0.05, 0.18),
+    ("Kachi_ClawBasic", "AM_Kachi_ClawBasic", True, 0.05, 0.18),
+    ("Kachi_StaffBasic", "AM_Kachi_StaffBasic", True, 0.05, 0.18),
+    ("Kachi_Gun_BasicAttack", "AM_Kachi_GunAttack", True, 0.04, 0.14),
+]
+only = [a for a in sys.argv[1:] if a]          # -ScriptArgs "Kachi_GreatswordBasic ..." limits the run
+for clip_name, montage_name, is_combo, bi, bo in [c for c in CLIPS if not only or c[0] in only]:
     p = os.path.join(SRC, clip_name + ".json")
     assert os.path.isfile(p), f"Missing authored clip JSON: {p}"
     js = json.load(open(p))

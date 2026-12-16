@@ -284,9 +284,18 @@ bool UKWAbility_BasicAttack::BeginAction(AKWHeroCharacter* Hero)
 	static const FName Sections[] = { TEXT("A1"), TEXT("A2"), TEXT("A3") };
 	FallbackHitDelay = FMath::Clamp((bGun ? 0.11f : 0.25f) / Rate, 0.08f, 0.25f);
 	SafetyHitDelay = 0.6f;
-	const FName BasicMontage = bGun ? FName(TEXT("AM_Kachi_GunAttack"))
-		: (bTitan ? FName(TEXT("AM_Kachi_TitanBasic"))
-			: (bBrutus ? FName(TEXT("AM_Kachi_BrutusBasic")) : FName(TEXT("AM_Kachi_BasicAttack"))));
+	static const TMap<FName, FName> ClassBasics = {
+		{ TEXT("titan"), TEXT("AM_Kachi_TitanBasic") },
+		{ TEXT("brutus"), TEXT("AM_Kachi_BrutusBasic") },
+		{ TEXT("ignis"), TEXT("AM_Kachi_GreatswordBasic") },
+		{ TEXT("kage"), TEXT("AM_Kachi_KarambitBasic") },
+		{ TEXT("vex"), TEXT("AM_Kachi_GrimoireBasic") },
+		{ TEXT("ryuji"), TEXT("AM_Kachi_KatanaBasic") },
+		{ TEXT("kachi"), TEXT("AM_Kachi_ClawBasic") },
+		{ TEXT("seraphina"), TEXT("AM_Kachi_StaffBasic") },
+	};
+	const FName* ClassBasic = ClassBasics.Find(HeroId);
+	const FName BasicMontage = bGun ? FName(TEXT("AM_Kachi_GunAttack")) : (ClassBasic ? *ClassBasic : FName(TEXT("AM_Kachi_BasicAttack")));
 	// v1.3.8 basic attack feel: play the full A1/A2/A3 attack montage cleanly without MoveCancel cutting swings off mid-animation.
 	PlayAction(Hero, BasicMontage, Sections[Combo % 3],
 		bKick ? AnimAttack2 : AnimAttack1, Rate * (bGun ? 1.15f : 1.25f));
@@ -456,6 +465,7 @@ bool UKWAbility_Skill::BeginAction(AKWHeroCharacter* Hero)
 		}
 	}
 	FName MontageToPlay = Def.Montage;
+	FName MontageSection = NAME_None;
 	float MontageRate = Def.AnimArchetype == TEXT("PowerSmash") ? 1.6f : 1.2f;
 	if (Hero->IsGunHero())
 	{
@@ -467,9 +477,26 @@ bool UKWAbility_Skill::BeginAction(AKWHeroCharacter* Hero)
 	else
 	{
 		FallbackHitDelay = Def.Shape == EKWSkillShape::SkyStrike ? 0.3f : 0.25f;
+		// weapon classes cast with their weapon instead of bare fists and kicks
+		const FName CasterId = Hero->GetClassDef().Id;
+		if (CasterId == TEXT("ignis"))
+		{
+			MontageToPlay = (Slot == EKWSkillSlot::Q || Slot == EKWSkillSlot::E) ? TEXT("AM_Kachi_GreatswordSpin") : TEXT("AM_Kachi_GreatswordSlam");
+		}
+		else if (CasterId == TEXT("kage") && Slot != EKWSkillSlot::R && Slot != EKWSkillSlot::F)
+		{
+			MontageToPlay = TEXT("AM_Kachi_KarambitBasic");
+			MontageSection = TEXT("A3");
+		}
+		else if (CasterId == TEXT("vex"))
+		{
+			MontageToPlay = TEXT("AM_Kachi_GrimoireBasic");
+			MontageSection = TEXT("A2");
+			MontageRate = (Slot == EKWSkillSlot::R || Slot == EKWSkillSlot::F) ? 0.75f : 1.f;
+		}
 	}
 	// Match v1.3.8: play each character's full skill montage (Q/W/E/D/R/F & GunSkill/GunUlt) without MoveLock cutting off follow-through.
-	PlayAction(Hero, MontageToPlay, NAME_None, FallbackForArchetype(Def.AnimArchetype), MontageRate);
+	PlayAction(Hero, MontageToPlay, MontageSection, FallbackForArchetype(Def.AnimArchetype), MontageRate);
 	Hero->SkillAnimLockUntil = 0.0;
 	if (Hero->GetClassDef().Id == TEXT("seraphina"))
 	{

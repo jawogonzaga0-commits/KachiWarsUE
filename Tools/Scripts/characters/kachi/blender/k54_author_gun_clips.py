@@ -275,19 +275,28 @@ def clip_gun_basic_attack():
             fore_dist=0.22,
             pelvis=(0.0, 0.005, -0.092 + crouch_dz * 0.5),
         )
+        # the barrel stays on the target between shots; only the arms and shoulders take the kick
+        ready = make_gun_pose(
+            hand_r=(0.155, 0.15, 1.10 + crouch_dz * 0.3),
+            wrist_r=(9.0, -5.0, 0.0),
+            base=GUN_AIM,
+            fore_dist=0.22,
+            foot_l=(-0.15, 0.26, A),
+            foot_r=(0.18, -0.28, A),
+        )
         hit_t = t0 + 0.11
         keys = [
-            (t0 + 0.00, GUN_CARRY if t0 == 0.0 else settle, "smooth"),
+            (t0 + 0.00, ready, "smooth"),
             (hit_t, aim, "snap"),
             (hit_t + 0.06, recoil, "snap"),
             (hit_t + 0.18, settle, "out"),
-            (t0 + dur, GUN_CARRY, "smooth"),
+            (t0 + dur - 0.02, ready, "smooth"),
         ]
         return keys, [("Hit", hit_t)]
 
-    k1, n1 = shot_beat(0.00, 0.50, kick_pitch=10.5, kick_back=0.042, crouch_dz=0.00, yaw_jit=0.0)
-    k2, n2 = shot_beat(0.50, 0.50, kick_pitch=12.0, kick_back=0.048, crouch_dz=-0.015, yaw_jit=-1.5)
-    k3, n3 = shot_beat(1.00, 0.56, kick_pitch=15.5, kick_back=0.058, crouch_dz=-0.030, yaw_jit=1.0)
+    k1, n1 = shot_beat(0.00, 0.50, kick_pitch=6.0, kick_back=0.050, crouch_dz=0.00, yaw_jit=0.0)
+    k2, n2 = shot_beat(0.50, 0.50, kick_pitch=7.0, kick_back=0.055, crouch_dz=-0.015, yaw_jit=-1.5)
+    k3, n3 = shot_beat(1.00, 0.56, kick_pitch=10.0, kick_back=0.070, crouch_dz=-0.030, yaw_jit=1.0)
     face = [
         (0.00, {}),
         (0.08, {"Fcl_ALL_Angry": 0.6}),
@@ -295,7 +304,7 @@ def clip_gun_basic_attack():
         (1.56, {}),
     ]
     return dict(
-        keys=k1 + k2[1:] + k3[1:],
+        keys=k1 + k2 + k3,
         notifies=n1 + n2 + n3,
         sections=[("A1", 0.00), ("A2", 0.50), ("A3", 1.00)],
         face=face,

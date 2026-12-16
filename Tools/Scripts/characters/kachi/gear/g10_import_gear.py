@@ -319,14 +319,40 @@ RIM_SLOTS = {"Kachi_Shirt": 0.32, "Kachi_Shorts": 0.3, "Kachi_Cloth01": 0.3, "Ka
              "Kachi_Hair": 0.28, "Kachi_HairBack": 0.24, "Kachi_BodySkin": 0.2, "Kachi_Shoes": 0.25}
 
 
+def weapon_overrides():
+    """User-supplied weapons (gear/weapons/weapon_defs.py) that replace some of the generated ones."""
+    here = os.path.join(os.path.dirname(MANIFEST), "weapons", "weapons.json")
+    if not os.path.exists(here):
+        return
+    for d in (os.path.dirname(os.path.abspath(sys.argv[0])) if sys.argv and sys.argv[0] else "", unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + "Tools/Scripts/characters/kachi/gear"):
+        if os.path.isdir(os.path.join(d, "weapons")):
+            sys.path.insert(0, os.path.join(d, "weapons"))
+    from weapon_defs import HEROES, KEEP_TIP, WEAPONS
+    built = json.load(open(here))
+    for cid, (name, gone, new) in HEROES.items():
+        e = man["classes"][cid]
+        e["weapon_name"] = name
+        old = {p["name"]: p for p in e["pieces"]}
+        e["pieces"] = [p for p in e["pieces"] if p["name"] not in gone]
+        for w in new:
+            motion = {k: v for k, v in old.get(WEAPONS[w].get("like"), {}).items() if k.split("_")[0] in ("spin", "bob", "swing")}
+            for m in built[w]["meshes"]:
+                e["pieces"].append({**motion, "name": m["asset"][len("SM_KachiWeapon_"):], "path": G + "/Weapons/" + m["asset"], "socket": m["socket"],
+                                    "pivot": m["pivot"], "weapon": True, "shadow": True})
+        if cid not in KEEP_TIP:
+            right = next((m for m in built[new[0]]["meshes"] if m["socket"].endswith("_r")), built[new[0]]["meshes"][0])
+            e["weapon_tip"], e["weapon_socket"] = right["tip"], right["socket"]
+
+
 def do_table():
     rows = []
+    weapon_overrides()
     for cid, e in man["classes"].items():
         dest = G + "/" + cid
         sp = lambda a: "%s/%s.%s" % (dest, a, a)
         pieces = []
         for p in e["pieces"]:
-            d = {"Name": p["name"], "Mesh": sp(p["asset"]), "Socket": p["socket"], "Pivot": vec(p["pivot"]),
+            d = {"Name": p["name"], "Mesh": "%s.%s" % (p["path"], p["path"].rsplit("/", 1)[1]) if "path" in p else sp(p["asset"]), "Socket": p["socket"], "Pivot": vec(p["pivot"]),
                  "bWeapon": bool(p["weapon"]), "bCastShadow": bool(p["shadow"])}
             if "spin_axis" in p:
                 d["SpinAxis"], d["SpinDegPerSec"] = vec(p["spin_axis"]), p["spin_deg"]

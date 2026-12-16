@@ -178,6 +178,12 @@ class AnimRig:
         def body(v):
             return self.Rroot @ cs(off) + Rb @ cs(v) if P.get("hands_body") else W(v)
         for s in "lr":
+            if "grip_" + s in P:      # weapon handle position: wrist_<s> orients it (forward axis = blade, fingers = cutting edge)
+                w0, w1, w2 = P["wrist_" + s]
+                Rg = Mtx.Rotation(math.radians(w0), 3, V((0, 0, 1))) @ Mtx.Rotation(math.radians(w1), 3, cs((1, 0, 0))) @ Mtx.Rotation(math.radians(w2), 3, cs((0, 1, 0)))
+                fingers = Rg @ cs((1 if s == "r" else -1, 0, 0)); palm = Rg @ cs((0, 0, -1))
+                g = cs(P["grip_" + s]) - fingers * 0.068 - palm * 0.018
+                P = dict(P); P["hand_" + s] = (-g.x, -g.y, g.z)
             if "hand_" + s in P:
                 self.ctrl["IK_hand_" + s].location = body(P["hand_" + s])
                 pole = P.get("elbow_" + s, (1.0 if s == "r" else -1.0, -0.4, -1.0))

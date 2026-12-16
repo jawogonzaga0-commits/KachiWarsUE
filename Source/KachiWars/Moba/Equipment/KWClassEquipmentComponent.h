@@ -82,6 +82,16 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	/** Floating spellbook parts (book, magic circle). */
+	struct FBookPiece
+	{
+		TWeakObjectPtr<UStaticMeshComponent> Comp;
+		TWeakObjectPtr<class UMaterialInstanceDynamic> Glow;
+		FQuat ToAnchor = FQuat::Identity;
+		float SpinDegPerSec = 0.f;
+		float Drop = 0.f;
+	};
+	TArray<FBookPiece> BookPieces;
 	struct FSpinner
 	{
 		TWeakObjectPtr<UStaticMeshComponent> Comp;

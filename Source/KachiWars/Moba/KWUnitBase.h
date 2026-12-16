@@ -21,7 +21,7 @@ class KACHIWARS_API AKWUnitBase : public ACharacter, public IAbilitySystemInterf
 	GENERATED_BODY()
 
 public:
-	AKWUnitBase();
+	AKWUnitBase(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 	UKWAttributeSet* GetAttributes() const { return Attributes; }

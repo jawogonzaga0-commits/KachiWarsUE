@@ -20,7 +20,7 @@ class KACHIWARS_API AKWHeroCharacter : public AKWUnitBase
 	GENERATED_BODY()
 
 public:
-	AKWHeroCharacter();
+	AKWHeroCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	/** Configure class form + team before / right after spawn (spawns visuals, grants abilities, full stats). */
 	void InitHero(FName ClassId, uint8 InTeam, bool bInPlayerHero);

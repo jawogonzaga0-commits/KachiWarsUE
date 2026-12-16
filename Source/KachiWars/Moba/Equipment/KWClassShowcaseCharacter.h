@@ -19,7 +19,7 @@ class KACHIWARS_API AKWClassShowcaseCharacter : public ACharacter
 	GENERATED_BODY()
 
 public:
-	AKWClassShowcaseCharacter();
+	AKWClassShowcaseCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "KW|Showcase") FName ClassId = TEXT("kachi");
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "KW|Showcase") FLinearColor TeamColor = FLinearColor(0.62f, 0.008f, 0.01f, 1.f);

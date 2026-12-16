@@ -502,7 +502,317 @@ def clip_brutus_guillotine():
     return dict(keys=keys, notifies=[("Hit", 0.32)], face=face)
 
 
+# ------------------------------------------------------------------------------------------------ weapon classes
+# grip_<s> = handle position, wrist_<s> = (yaw, pitch, roll) of the blade: yaw 0 = at the target, + = left, pitch + = up;
+# roll (right hand) 90 = edge down, 180 = edge left (forehand), 0 = edge right (backhand).
+# The off hand of the greatsword is solved onto the handle in the engine (UKWGripMeshComponent).
+GS = P(GUARD, pelvis=(0, -0.02, -0.12), pelvis_rot=(-26, 5, 0), spine=(-18, 14, 0), head=(38, -10, 0),
+       foot_l=(-0.15, 0.22, A), foot_r=(0.18, -0.22, A), footrot_r=(-40, 0, 0), footrot_l=(-8, 0, 0),
+       grip_r=(0.14, 0.24, 0.99), wrist_r=(-138, -6, 90), elbow_r=(0.8, -0.6, -0.5), hand_l=(0.02, 0.30, 0.98), elbow_l=(-0.8, 0.2, -1))
+
+
+def gs_cleave(t0=0.0):
+    # flat cleave out of the trailing guard: foot, hips, chest, hands, tip
+    hit = P(GS, pelvis=(0, 0.16, -0.23), pelvis_rot=(18, 8, 0), spine=(8, 14, -4), head=(-20, -14, 0),
+            grip_r=(0.05, 0.47, 1.10), wrist_r=(0, 4, 150), elbow_r=(1, 0.2, -0.5), clav_r=(0, 14),
+            foot_l=(-0.16, 0.46, A), foot_r=(0.18, -0.24, A), footrot_r=(-10, 30, 0))
+    through = P(hit, pelvis=(-0.02, 0.17, -0.21), pelvis_rot=(40, 6, 0), spine=(36, 8, -8), head=(-58, -8, 0),
+                grip_r=(-0.20, 0.34, 1.22), wrist_r=(98, 14, 165), footrot_r=(10, 40, 0))
+    return [
+        (t0 + 0.00, GS, "smooth"),
+        (t0 + 0.13, P(GS, pelvis=(0, -0.06, -0.17), pelvis_rot=(-36, 6, 0), spine=(-34, 16, 0), head=(62, -14, 0),
+                      grip_r=(0.20, 0.14, 0.96), wrist_r=(-164, -10, 90)), "smooth"),
+        (t0 + 0.20, P(hit, pelvis=(0, 0.05, -0.17), pelvis_rot=(2, 8, 0), spine=(-22, 14, 0), head=(16, -12, 0),
+                      grip_r=(0.28, 0.34, 1.00), wrist_r=(-82, -4, 125)), "in"),
+        (t0 + 0.26, hit, "linear"),
+        (t0 + 0.36, through, "out"),
+        (t0 + 0.46, P(through, wrist_r=(116, 18, 160), pelvis=(-0.02, 0.10, -0.11)), "smooth"),
+        (t0 + 0.64, P(GS, pelvis=(0, 0.04, -0.08), pelvis_rot=(0, 2, 0), spine=(2, 2, 0), head=(0, -4, 0),
+                      grip_r=(0.10, 0.24, 1.28), wrist_r=(176, 66, 110)), "smooth"),
+        (t0 + 0.86, P(GS, wrist_r=(222, -6, 90)), "smooth"),
+    ], [("Hit", t0 + 0.26)]
+
+
+def gs_backhand(t0=0.0):
+    # return sweep, left to right, travels through the centre line at chest height
+    coil = P(GS, pelvis=(0, 0.00, -0.16), pelvis_rot=(34, 8, 0), spine=(38, 14, 0), head=(-58, -12, 0),
+             grip_r=(-0.20, 0.28, 1.12), wrist_r=(136, 8, 60), elbow_r=(0.8, 0.8, -0.2), clav_r=(0, 18),
+             foot_l=(-0.15, 0.14, A), foot_r=(0.18, 0.02, A), footrot_r=(0, 0, 0))
+    hit = P(coil, pelvis=(0, 0.14, -0.16), pelvis_rot=(-8, 8, 0), spine=(-4, 14, 4), head=(10, -12, 0),
+            grip_r=(0.06, 0.48, 1.08), wrist_r=(0, 2, 35), foot_r=(0.17, 0.32, A), foot_l=(-0.16, -0.10, A), footrot_l=(10, 25, 0))
+    through = P(hit, pelvis=(0.02, 0.14, -0.14), pelvis_rot=(-30, 6, 0), spine=(-34, 8, 8), head=(52, -8, 0),
+                grip_r=(0.34, 0.28, 1.10), wrist_r=(-100, 8, 50), elbow_r=(0.8, -0.6, -0.5), clav_r=(0, 0))
+    return [
+        (t0 + 0.00, P(coil, wrist_r=(112, 14, 90), pelvis_rot=(24, 6, 0), spine=(26, 10, 0), head=(-40, -8, 0)), "smooth"),
+        (t0 + 0.13, coil, "smooth"),
+        (t0 + 0.20, P(hit, pelvis_rot=(6, 8, 0), spine=(16, 14, 0), head=(-20, -12, 0), grip_r=(-0.10, 0.42, 1.10), wrist_r=(72, 4, 45)), "in"),
+        (t0 + 0.25, hit, "linear"),
+        (t0 + 0.36, through, "out"),
+        (t0 + 0.48, P(through, wrist_r=(-118, 4, 70)), "smooth"),
+        (t0 + 0.78, GS, "smooth"),
+    ], [("Hit", t0 + 0.25)]
+
+
+def gs_chop(t0=0.0, lift_t=0.22, hold=0.06):
+    lift = P(GS, pelvis=(0, -0.08, -0.02), pelvis_rot=(-14, -8, 0), spine=(-10, -20, 0), head=(22, -10, 0),
+             grip_r=(0.08, 0.12, 1.70), wrist_r=(0, 138, 90), elbow_r=(1, 0.1, 0.1), clav_r=(28, 0), hand_l=(0.0, 0.2, 1.6), elbow_l=(-1, 0.2, 0.1), clav_l=(24, 0))
+    chop = P(GS, pelvis=(0, 0.16, -0.30), pelvis_rot=(6, 26, 0), spine=(6, 34, 0), head=(-12, -34, 0),
+             grip_r=(0.02, 0.55, 0.80), wrist_r=(0, -16, 90), elbow_r=(1, 0, -0.2), clav_r=(0, 16), clav_l=(0, 16), elbow_l=(-1, 0, -0.2),
+             foot_l=(-0.20, 0.10, A), foot_r=(0.20, 0.40, A), footrot_r=(-8, 0, 0), footrot_l=(20, 35, 0), knee_r=(0.4, 1, 0))
+    a, b = t0 + lift_t, t0 + lift_t + hold
+    return [
+        (t0 + 0.00, GS, "smooth"),
+        (t0 + lift_t * 0.5, P(GS, pelvis=(0, -0.05, -0.08), spine=(-20, 0, 0), grip_r=(0.24, 0.16, 1.28), wrist_r=(-96, 62, 90)), "smooth"),
+        (a, P(lift, wrist_r=(-12, 128, 90)), "smooth"),
+        (b, lift, "smooth"),
+        (b + 0.08, P(lift, pelvis=(0, 0.06, -0.12), pelvis_rot=(-2, 12, 0), spine=(0, 10, 0), head=(0, -20, 0),
+                     grip_r=(0.06, 0.42, 1.56), wrist_r=(0, 74, 90), foot_r=(0.20, 0.16, A + 0.08)), "in"),
+        (b + 0.14, chop, "linear"),
+        (b + 0.28, P(chop, pelvis=(0, 0.16, -0.27), wrist_r=(0, -11, 90), grip_r=(0.02, 0.54, 0.84)), "out"),
+        (b + 0.44, P(chop, pelvis=(0, 0.08, -0.16), pelvis_rot=(-10, 12, 0), spine=(-8, 20, 0), grip_r=(0.12, 0.42, 0.94), wrist_r=(-60, -14, 90)), "smooth"),
+        (b + 0.68, GS, "smooth"),
+    ], [("Hit", b + 0.14)]
+
+
+def clip_gs_basic():
+    k1, n1 = gs_cleave(0.0)
+    k2, n2 = gs_backhand(0.90)
+    k3, n3 = gs_chop(1.72)
+    return dict(keys=k1 + k2 + k3, notifies=n1 + n2 + n3, sections=[("A1", 0.0), ("A2", 0.90), ("A3", 1.72)])
+
+
+def clip_gs_slam():
+    k, n = gs_chop(0.0, lift_t=0.28, hold=0.08)
+    face = [(0.0, {}), (0.28, {"Fcl_ALL_Angry": 1.0, "Fcl_MTH_Large": 0.7}), (0.75, {"Fcl_ALL_Angry": 0.8}), (1.04, {})]
+    return dict(keys=k, notifies=n, face=face)
+
+
+def clip_gs_spin():
+    # full turn on the left foot, blade level at the waist, body leaning away from it
+    spin = P(GS, pelvis=(0, 0, -0.14), pelvis_rot=(0, 4, 8), spine=(-6, 4, 8), head=(14, -4, 0),
+             grip_r=(0.20, 0.42, 1.04), wrist_r=(-40, 2, 150), elbow_r=(1, 0, -0.4), clav_r=(0, 10),
+             foot_l=(-0.12, 0.04, A), foot_r=(0.26, -0.06, A + 0.06), footrot_l=(0, 12, 0), footrot_r=(-10, 30, 0))
+    keys = [(0.00, GS, "smooth"),
+            (0.17, P(GS, root_yaw=-30, pelvis=(0, -0.04, -0.20), spine=(-34, 18, 0), head=(56, -12, 0), grip_r=(0.22, 0.14, 0.98), wrist_r=(-160, -6, 100)), "smooth"),
+            (0.26, P(spin, root_yaw=50, wrist_r=(-70, 0, 140)), "in"),
+            (0.38, P(spin, root_yaw=200), "linear"),
+            (0.50, P(spin, root_yaw=350), "linear"),
+            (0.62, P(spin, root_yaw=405, pelvis=(0, 0, -0.18), wrist_r=(20, 4, 160)), "out"),
+            (0.96, P(GS, root_yaw=360), "smooth")]
+    face = [(0.0, {}), (0.2, {"Fcl_ALL_Angry": 0.9}), (0.7, {"Fcl_ALL_Angry": 0.9}), (0.96, {})]
+    return dict(keys=keys, notifies=[("Hit", 0.28)], face=face)
+
+
+# twin karambits, ring on the index finger, blade out of the little-finger side.  wrist: pitch 90 = thumb up (blade down);
+# the hook points where the fingers point: wrist_r yaw 90 / wrist_l yaw -90 = forward, r 180 / l -180 = across the body.
+KG = P(GUARD, pelvis=(0, 0.02, -0.14), pelvis_rot=(-24, 8, 0), spine=(-4, 10, 0), head=(26, -14, 0),
+       foot_l=(-0.13, 0.22, A), foot_r=(0.16, -0.22, A), footrot_r=(-35, 15, 0),
+       grip_l=(-0.15, 0.36, 1.14), wrist_l=(-105, 70, 0), elbow_l=(-0.3, -0.2, -1), grip_r=(0.15, 0.25, 1.08), wrist_r=(105, 70, 0), elbow_r=(0.3, -0.2, -1))
+
+
+def mir(p):
+    """left/right mirrored pose"""
+    q = {}
+    for k, v in p.items():
+        n = k[:-2] + {"_l": "_r", "_r": "_l"}[k[-2:]] if k[-2:] in ("_l", "_r") else k
+        if k == "root_yaw": v = -v
+        elif k in ("pelvis_rot", "spine", "head") or k.startswith(("wrist", "footrot")): v = (-v[0], v[1], -v[2])
+        elif k.startswith(("grip", "hand", "foot", "knee", "elbow")) or k == "pelvis": v = (-v[0], v[1], v[2])
+        q[n] = v
+    return q
+
+
+def kb_slash(t0, left):
+    # outward hook: fist chambers at the opposite shoulder, the tip leads the arc
+    ch = P(KG, pelvis=(0, -0.05, -0.20), pelvis_rot=(-44, 8, 0), spine=(-32, 12, 0), head=(68, -14, 0),
+           grip_l=(0.14, 0.27, 1.12), wrist_l=(-185, 78, 0), elbow_l=(-0.5, 0.5, -1), clav_l=(0, 14))
+    hit = P(KG, pelvis=(0, 0.18, -0.24), pelvis_rot=(8, 10, 0), spine=(10, 14, 0), head=(-14, -16, 0),
+            grip_l=(-0.10, 0.56, 1.12), wrist_l=(-95, 72, 0), elbow_l=(-1, 0, -0.4), clav_l=(0, 16), foot_l=(-0.14, 0.48, A), foot_r=(0.16, -0.26, A), footrot_r=(-15, 35, 0))
+    th = P(hit, pelvis=(0, 0.17, -0.22), pelvis_rot=(38, 8, 0), spine=(34, 8, 0), head=(-60, -10, 0),
+           grip_l=(-0.48, 0.20, 1.06), wrist_l=(-5, 66, 0), elbow_l=(-0.6, -0.8, -0.4), clav_l=(0, 0), grip_r=(0.13, 0.28, 1.06))
+    f = (lambda p: p) if left else mir
+    return [(t0, KG, "smooth"), (t0 + 0.10, f(ch), "smooth"), (t0 + 0.17, f(hit), "in"), (t0 + 0.26, f(th), "out"),
+            (t0 + 0.32, f(P(th, wrist_l=(8, 60, 0))), "smooth"), (t0 + 0.52, KG, "smooth")], [("Hit", t0 + 0.17)]
+
+
+def kb_cross(t0):
+    # both hooks sweep down and in, the rear hand a beat late
+    wide = P(KG, pelvis=(0, -0.02, -0.06), pelvis_rot=(0, -4, 0), spine=(0, -12, 0), head=(0, -4, 0),
+             grip_l=(-0.42, 0.16, 1.40), wrist_l=(-70, 100, 0), elbow_l=(-1, -0.4, -0.2), clav_l=(14, 0),
+             grip_r=(0.42, 0.14, 1.42), wrist_r=(70, 100, 0), elbow_r=(1, -0.4, -0.2), clav_r=(14, 0))
+    hit = P(KG, pelvis=(0, 0.16, -0.22), pelvis_rot=(8, 16, 0), spine=(4, 20, 0), head=(-10, -26, 0),
+            grip_l=(-0.04, 0.50, 1.06), wrist_l=(-130, 70, 0), grip_r=(0.18, 0.48, 1.16), wrist_r=(110, 82, 0), elbow_l=(-1, 0, -0.2), elbow_r=(1, 0, -0.2),
+            clav_l=(0, 14), clav_r=(0, 14), foot_l=(-0.15, 0.40, A), foot_r=(0.17, -0.16, A))
+    low = P(hit, pelvis=(0, 0.14, -0.26), spine=(0, 30, 0), head=(0, -34, 0), grip_l=(0.20, 0.36, 0.86), wrist_l=(-175, 60, 0),
+            grip_r=(-0.18, 0.40, 0.93), wrist_r=(172, 60, 0))
+    return [(t0, KG, "smooth"), (t0 + 0.14, wide, "smooth"), (t0 + 0.22, hit, "in"), (t0 + 0.32, low, "out"),
+            (t0 + 0.38, P(low, pelvis=(0, 0.12, -0.24)), "smooth"), (t0 + 0.64, KG, "smooth")], [("Hit", t0 + 0.22)]
+
+
+def clip_kb_basic():
+    k1, n1 = kb_slash(0.0, True)
+    k2, n2 = kb_slash(0.55, False)
+    k3, n3 = kb_cross(1.10)
+    return dict(keys=k1 + k2 + k3, notifies=n1 + n2 + n3, sections=[("A1", 0.0), ("A2", 0.55), ("A3", 1.10)])
+
+
+# staff + floating grimoire (the book and the hand under it are driven in the engine)
+GR = P(GUARD, pelvis=(0, 0, -0.06), pelvis_rot=(-12, 0, 0), spine=(-6, 2, 0), head=(16, 0, 0), foot_l=(-0.13, 0.14, A), foot_r=(0.15, -0.14, A),
+       grip_r=(0.26, 0.20, 1.08), wrist_r=(0, 72, 90), elbow_r=(0.15, -0.6, -1), hand_l=(-0.22, 0.28, 1.02), elbow_l=(-0.8, -0.2, -1), fist_l=0.15)
+
+
+def gr_cast(t0, kind):
+    cock = {0: dict(grip_r=(0.30, 0.06, 1.06), wrist_r=(-6, 100, 90)), 1: dict(grip_r=(0.30, 0.12, 1.42), wrist_r=(0, 112, 90)),
+            2: dict(grip_r=(0.12, 0.32, 1.08), wrist_r=(64, 62, 90))}[kind]
+    rel = {0: dict(grip_r=(0.18, 0.52, 1.10), wrist_r=(4, 34, 90)), 1: dict(grip_r=(0.17, 0.52, 1.05), wrist_r=(2, 22, 90)),
+           2: dict(grip_r=(0.30, 0.46, 1.10), wrist_r=(-14, 30, 90))}[kind]
+    c = P(GR, pelvis=(0, -0.06, -0.10), pelvis_rot=(-36, -2, 0), spine=(-32, -6, 0), head=(62, 2, 0), clav_r=(8, -8), **cock)
+    r = P(GR, pelvis=(0, 0.12, -0.16), pelvis_rot=(20, 8, 0), spine=(26, 10, 0), head=(-42, -10, 0), elbow_r=(0.3, -0.2, -1), clav_r=(0, 16),
+          foot_l=(-0.13, 0.34, A), foot_r=(0.15, -0.20, A), footrot_r=(10, 30, 0), **rel)
+    return [(t0, GR, "smooth"), (t0 + 0.11, c, "smooth"), (t0 + 0.20, r, "snap"), (t0 + 0.34, P(r, pelvis=(0, 0.09, -0.10)), "smooth"),
+            (t0 + 0.62, GR, "smooth")], [("Hit", t0 + 0.20)]
+
+
+def clip_gr_basic():
+    k, n = [], []
+    for i in range(3):
+        a, b = gr_cast(i * 0.66, i); k += a; n += b
+    return dict(keys=k, notifies=n, sections=[("A1", 0.0), ("A2", 0.66), ("A3", 1.32)])
+
+
+# ------------------------------------------------------------------------------------------------ class combos
+# Timing and weight follow what measuring classic MMO class animation showed: the chest turns ~150 deg and the hips 60-100 deg
+# through a strike, the free arm is thrown out as a counterweight, and the hit lands in a lunge on the front knee.
+
+# one-handed ninja blade (swordsman)
+KT = P(GUARD, pelvis=(0, 0, -0.13), pelvis_rot=(-30, 5, 0), spine=(-10, 8, 0), head=(38, -8, 0),
+       foot_l=(-0.14, 0.24, A), foot_r=(0.17, -0.24, A), footrot_r=(-40, 0, 0),
+       grip_r=(0.30, 0.14, 1.02), wrist_r=(10, 28, 90), elbow_r=(0.6, -0.5, -0.9), hand_l=(-0.12, 0.36, 1.10), elbow_l=(-0.6, 0, -1), fist_l=0.35)
+LUNGE = dict(foot_l=(-0.14, 0.50, A), foot_r=(0.17, -0.32, A), footrot_r=(-15, 38, 0))
+
+
+def kt_fore(t0):
+    ch = P(KT, pelvis=(0, -0.05, -0.15), pelvis_rot=(-44, 2, 0), spine=(-34, 0, 0), head=(70, -6, 0),
+           grip_r=(0.40, -0.12, 1.30), wrist_r=(-120, 40, 120), elbow_r=(0.9, -0.5, -0.2), hand_l=(-0.10, 0.42, 1.18), clav_r=(6, -10))
+    hit = P(KT, pelvis=(0, 0.17, -0.25), pelvis_rot=(12, 10, 0), spine=(10, 14, 0), head=(-18, -16, 0),
+            grip_r=(0.08, 0.56, 1.06), wrist_r=(6, 2, 165), elbow_r=(1, 0, -0.4), clav_r=(0, 16), hand_l=(-0.46, -0.06, 1.12), elbow_l=(-0.8, -0.6, -0.3), **LUNGE)
+    th = P(hit, pelvis_rot=(36, 8, 0), spine=(34, 10, 0), head=(-60, -12, 0), grip_r=(-0.26, 0.36, 0.96), wrist_r=(104, -8, 175), hand_l=(-0.44, -0.22, 1.10))
+    return [(t0, KT, "smooth"), (t0 + 0.12, ch, "smooth"), (t0 + 0.20, hit, "in"), (t0 + 0.29, th, "out"),
+            (t0 + 0.37, P(th, wrist_r=(114, -6, 170)), "smooth"), (t0 + 0.62, KT, "smooth")], [("Hit", t0 + 0.20)]
+
+
+def kt_back(t0):
+    ch = P(KT, pelvis=(0, -0.02, -0.18), pelvis_rot=(34, 8, 0), spine=(34, 10, 0), head=(-56, -12, 0),
+           grip_r=(-0.24, 0.28, 1.04), wrist_r=(128, 4, 20), elbow_r=(0.7, 0.7, -0.5), clav_r=(0, 18), hand_l=(-0.20, 0.20, 1.20),
+           foot_l=(-0.15, 0.12, A), foot_r=(0.17, 0.02, A), footrot_r=(0, 0, 0))
+    hit = P(ch, pelvis=(0, 0.17, -0.25), pelvis_rot=(-12, 10, 0), spine=(-8, 12, 0), head=(16, -16, 0),
+            grip_r=(0.12, 0.56, 1.12), wrist_r=(2, 6, 20), elbow_r=(1, 0, -0.4), hand_l=(-0.44, -0.10, 1.10), elbow_l=(-0.8, -0.6, -0.3),
+            foot_l=(-0.16, -0.30, A), foot_r=(0.15, 0.48, A), footrot_l=(15, 38, 0))
+    th = P(hit, pelvis_rot=(-34, 6, 0), spine=(-34, 2, 0), head=(58, -8, 0), grip_r=(0.46, 0.12, 1.34), wrist_r=(-96, 26, 30), elbow_r=(0.8, -0.6, -0.4), clav_r=(4, -6))
+    return [(t0, KT, "smooth"), (t0 + 0.13, ch, "smooth"), (t0 + 0.21, hit, "in"), (t0 + 0.30, th, "out"),
+            (t0 + 0.38, P(th, wrist_r=(-104, 24, 40)), "smooth"), (t0 + 0.64, KT, "smooth")], [("Hit", t0 + 0.21)]
+
+
+def kt_drop(t0):
+    ch = P(KT, pelvis=(0, -0.04, -0.03), pelvis_rot=(-30, -6, 0), spine=(-20, -16, 0), head=(48, -2, 0),
+           grip_r=(0.16, 0.06, 1.66), wrist_r=(-10, 128, 90), elbow_r=(1, 0, 0.1), clav_r=(26, 0), hand_l=(-0.14, 0.44, 1.24), foot_r=(0.17, -0.16, A))
+    hit = P(KT, pelvis=(0, 0.20, -0.34), pelvis_rot=(10, 18, 0), spine=(12, 28, 0), head=(-22, -32, 0),
+            grip_r=(0.06, 0.60, 0.86), wrist_r=(2, -8, 90), elbow_r=(1, 0, -0.3), clav_r=(0, 18), hand_l=(-0.42, -0.14, 1.00), elbow_l=(-0.8, -0.6, -0.2), **LUNGE)
+    return [(t0, KT, "smooth"), (t0 + 0.15, ch, "smooth"), (t0 + 0.19, ch, "smooth"), (t0 + 0.27, hit, "in"),
+            (t0 + 0.42, P(hit, pelvis=(0, 0.20, -0.32), wrist_r=(2, -12, 90)), "out"), (t0 + 0.74, KT, "smooth")], [("Hit", t0 + 0.27)]
+
+
+def _join(parts):
+    """[(fn, t0), ...] -> one combo clip with sections A1..A3"""
+    k, n, sec = [], [], []
+    for i, (fn, t0) in enumerate(parts):
+        a, b = fn(t0); k += a; n += b; sec.append(("A%d" % (i + 1), t0))
+    return dict(keys=k, notifies=n, sections=sec)
+
+
+def clip_kt_basic():
+    return _join([(kt_fore, 0.0), (kt_back, 0.66), (kt_drop, 1.34)])
+
+
+# claw gauntlets (brawler): straight from the back hip, crossing rake, rising double
+CG = P(GUARD, pelvis=(0, 0, -0.14), pelvis_rot=(-28, 6, 0), spine=(-4, 8, 0), head=(30, -10, 0),
+       foot_l=(-0.15, 0.24, A), foot_r=(0.18, -0.24, A), footrot_r=(-30, 0, 0),
+       hand_l=(-0.18, 0.36, 0.98), hand_r=(0.20, 0.22, 0.94), elbow_l=(-0.2, -0.6, -1), elbow_r=(0.2, -0.6, -1))
+
+
+def cg_straight(t0):
+    ch = P(CG, pelvis=(0, -0.08, -0.17), pelvis_rot=(-46, 4, 0), spine=(-30, 4, 0), head=(68, -8, 0), hand_r=(0.30, -0.12, 0.92), elbow_r=(0.4, -1, -0.3), hand_l=(-0.10, 0.46, 1.02))
+    hit = P(CG, pelvis=(0, 0.22, -0.26), pelvis_rot=(34, 10, 0), spine=(34, 14, 0), head=(-56, -18, 0), hand_r=(0.04, 0.74, 1.02), elbow_r=(0.5, 0, -1), clav_r=(0, 20),
+            hand_l=(-0.36, -0.06, 1.02), elbow_l=(-0.7, -0.9, -0.2), **LUNGE)
+    return [(t0, CG, "smooth"), (t0 + 0.11, ch, "smooth"), (t0 + 0.18, hit, "snap"), (t0 + 0.30, P(hit, pelvis=(0, 0.21, -0.25)), "smooth"), (t0 + 0.52, CG, "smooth")], [("Hit", t0 + 0.18)]
+
+
+def cg_rake(t0):
+    ch = P(CG, pelvis=(0, 0.02, -0.12), pelvis_rot=(26, 0, 0), spine=(32, -4, 0), head=(-48, -4, 0), hand_l=(-0.50, -0.02, 1.26), elbow_l=(-1, -0.5, -0.3), clav_l=(6, -10), hand_r=(0.18, 0.38, 0.98))
+    hit = P(CG, pelvis=(0, 0.20, -0.25), pelvis_rot=(-18, 12, 0), spine=(-16, 18, 0), head=(26, -20, 0), hand_l=(-0.06, 0.62, 1.00), elbow_l=(-1, 0, -0.5), clav_l=(0, 18),
+            hand_r=(0.38, -0.08, 1.04), elbow_r=(0.7, -0.9, -0.2), **LUNGE)
+    th = P(hit, pelvis_rot=(-40, 12, 0), spine=(-32, 20, 0), head=(64, -20, 0), hand_l=(0.24, 0.36, 0.90))
+    return [(t0, CG, "smooth"), (t0 + 0.12, ch, "smooth"), (t0 + 0.20, hit, "in"), (t0 + 0.28, th, "out"), (t0 + 0.34, th, "smooth"), (t0 + 0.56, CG, "smooth")], [("Hit", t0 + 0.20)]
+
+
+def cg_rise(t0):
+    ch = P(CG, pelvis=(0, 0.06, -0.36), pelvis_rot=(-34, 18, 0), spine=(-26, 24, 0), head=(58, -34, 0), hand_r=(0.34, -0.06, 0.72), elbow_r=(0.7, -0.8, 0), hand_l=(-0.22, 0.02, 0.74), elbow_l=(-0.7, -0.8, 0))
+    hit = P(CG, pelvis=(0, 0.20, -0.06), pelvis_rot=(22, -6, 0), spine=(24, -10, 0), head=(-40, 4, 0), hand_r=(0.06, 0.52, 1.46), elbow_r=(0.7, 0.2, -1), clav_r=(16, 12),
+            hand_l=(-0.16, 0.44, 1.28), elbow_l=(-0.7, 0.2, -1), clav_l=(8, 8), foot_l=(-0.14, 0.38, A), foot_r=(0.16, -0.10, A), footrot_r=(-10, 30, 0))
+    th = P(hit, pelvis=(0, 0.20, -0.02), spine=(30, -16, 0), hand_r=(-0.06, 0.34, 1.74), hand_l=(-0.28, 0.30, 1.48))
+    return [(t0, CG, "smooth"), (t0 + 0.15, ch, "smooth"), (t0 + 0.23, hit, "in"), (t0 + 0.31, th, "out"), (t0 + 0.40, th, "smooth"), (t0 + 0.68, CG, "smooth")], [("Hit", t0 + 0.23)]
+
+
+def clip_cg_basic():
+    return _join([(cg_straight, 0.0), (cg_rake, 0.56), (cg_rise, 1.16)])
+
+
+# light staff (shaman): sweep, full turn, overhead call-down
+ST = P(GUARD, pelvis=(0, 0, -0.07), pelvis_rot=(-22, 2, 0), spine=(-8, 4, 0), head=(28, -4, 0), foot_l=(-0.13, 0.18, A), foot_r=(0.16, -0.18, A), footrot_r=(-30, 0, 0),
+       grip_r=(0.28, 0.16, 1.04), wrist_r=(0, 58, 90), elbow_r=(0.2, -0.6, -1), hand_l=(-0.16, 0.32, 1.10), elbow_l=(-0.6, 0, -1), fist_l=0.2)
+
+
+def st_sweep(t0):
+    ch = P(ST, pelvis=(0, -0.04, -0.10), pelvis_rot=(-40, 0, 0), spine=(-34, -4, 0), head=(68, -2, 0), grip_r=(0.40, -0.10, 1.12), wrist_r=(-110, 20, 130), elbow_r=(0.8, -0.6, -0.6), hand_l=(-0.10, 0.42, 1.18))
+    hit = P(ST, pelvis=(0, 0.12, -0.17), pelvis_rot=(16, 6, 0), spine=(18, 8, 0), head=(-32, -10, 0), grip_r=(0.10, 0.54, 1.12), wrist_r=(4, 12, 160), elbow_r=(0.6, 0, -1), clav_r=(0, 16),
+            hand_l=(-0.50, -0.12, 1.22), elbow_l=(-0.8, -0.6, -0.2), foot_l=(-0.14, 0.38, A), foot_r=(0.17, -0.24, A), footrot_r=(-15, 32, 0))
+    return [(t0, ST, "smooth"), (t0 + 0.13, ch, "smooth"), (t0 + 0.23, hit, "in"), (t0 + 0.38, P(hit, pelvis_rot=(24, 6, 0), wrist_r=(26, 14, 165)), "out"), (t0 + 0.66, ST, "smooth")], [("Hit", t0 + 0.23)]
+
+
+def st_turn(t0):
+    # full turn on the front foot, staff level, ending in a point at the target
+    lv = P(ST, pelvis=(0, 0.02, -0.14), pelvis_rot=(0, 2, 0), spine=(0, 2, 0), head=(0, -2, 0), grip_r=(0.40, 0.20, 1.10), wrist_r=(-70, 4, 150), elbow_r=(0.7, -0.4, -0.8),
+           hand_l=(-0.48, 0.02, 1.16), elbow_l=(-0.8, -0.4, -0.4), foot_l=(-0.08, 0.08, A), foot_r=(0.16, -0.08, A + 0.05), footrot_l=(0, 14, 0))
+    hit = P(ST, root_yaw=360, pelvis=(0, 0.14, -0.18), pelvis_rot=(14, 8, 0), spine=(18, 10, 0), head=(-30, -14, 0), grip_r=(0.12, 0.56, 1.14), wrist_r=(2, 8, 120), elbow_r=(0.6, 0, -1), clav_r=(0, 18),
+            hand_l=(-0.48, -0.16, 1.24), elbow_l=(-0.8, -0.6, -0.2), foot_l=(-0.14, 0.40, A), foot_r=(0.17, -0.24, A), footrot_r=(-15, 32, 0))
+    return [(t0, ST, "smooth"), (t0 + 0.08, P(ST, root_yaw=-16, pelvis=(0, -0.02, -0.14), spine=(-26, 6, 0), head=(44, -6, 0)), "smooth"), (t0 + 0.16, P(lv, root_yaw=110), "in"), (t0 + 0.23, P(lv, root_yaw=250), "linear"),
+            (t0 + 0.31, hit, "out"), (t0 + 0.45, P(hit, pelvis=(0, 0.13, -0.16)), "smooth"), (t0 + 0.74, P(ST, root_yaw=360), "smooth")], [("Hit", t0 + 0.31)]
+
+
+def st_call(t0):
+    up = P(ST, pelvis=(0, -0.03, 0.0), pelvis_rot=(-18, -6, 0), spine=(-10, -14, 0), head=(26, 10, 0), grip_r=(0.20, 0.14, 1.62), wrist_r=(0, 96, 90), elbow_r=(0.9, 0, -0.3), clav_r=(24, 0),
+           hand_l=(-0.36, 0.20, 1.50), elbow_l=(-0.9, 0, -0.3), clav_l=(16, 0), foot_r=(0.16, -0.10, A))
+    dn = P(ST, pelvis=(0, 0.14, -0.28), pelvis_rot=(8, 14, 0), spine=(10, 20, 0), head=(-18, -26, 0), grip_r=(0.12, 0.54, 0.98), wrist_r=(2, 14, 90), elbow_r=(0.8, 0, -0.8), clav_r=(0, 16),
+           hand_l=(-0.46, -0.06, 1.06), elbow_l=(-0.8, -0.6, -0.2), foot_l=(-0.14, 0.42, A), foot_r=(0.17, -0.26, A), footrot_r=(-15, 34, 0))
+    return [(t0, ST, "smooth"), (t0 + 0.16, up, "smooth"), (t0 + 0.21, up, "smooth"), (t0 + 0.30, dn, "in"), (t0 + 0.46, P(dn, pelvis=(0, 0.14, -0.26)), "out"), (t0 + 0.78, ST, "smooth")], [("Hit", t0 + 0.30)]
+
+
+def clip_st_basic():
+    d = _join([(st_sweep, 0.0), (st_turn, 0.70), (st_call, 1.48)])
+    # the turn ends at 360 deg: stay there, so nothing unwinds at the section border
+    d["keys"] = [(t, P(p, root_yaw=360) if t >= 1.48 else p, e) for t, p, e in d["keys"]]
+    return d
+
+
 CLIPS = {
+    "Kachi_KatanaBasic": clip_kt_basic,
+    "Kachi_ClawBasic": clip_cg_basic,
+    "Kachi_StaffBasic": clip_st_basic,
+    "Kachi_GreatswordBasic": clip_gs_basic,
+    "Kachi_GreatswordSlam": clip_gs_slam,
+    "Kachi_GreatswordSpin": clip_gs_spin,
+    "Kachi_KarambitBasic": clip_kb_basic,
+    "Kachi_GrimoireBasic": clip_gr_basic,
     "Kachi_BasicAttack": basic_attack,
     "Kachi_Q_FastestFist": clip_q,
     "Kachi_W_WindCyclone": clip_w,
