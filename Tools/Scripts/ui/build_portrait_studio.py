@@ -1,5 +1,5 @@
-"""Build /Game/KachiWars/Characters/Test/L_PortraitStudio: dedicated 10-class 3D portrait studio.
-Each of the 10 Kachi classes gets an isolated studio booth (1400 cm spacing) with:
+"""Build /Game/KachiWars/Characters/Test/L_PortraitStudio: dedicated 3D portrait studio (27 heroes).
+Each Kachi class gets an isolated studio booth (1400 cm spacing) with:
   - dark navy studio backdrop wall (MI_KW_SideBay_Navy)
   - 3-point portrait studio lighting (warm front key + cool soft fill + class-colored rim light)
   - AKWClassShowcaseCharacter equipped with full 3D class armor, head gear, eye shades/visors, halos, horns, pauldrons
@@ -27,7 +27,28 @@ CLASSES = [
     ("volt",      266, (  0, 235, 255), (0.00, 0.65,  0.88)),
     ("titan",     288, ( 16, 225, 145), (0.04, 0.72,  0.42)),
     ("brutus",    284, (255,  46,  99), (0.78, 0.04,  0.22)),
+    # 2026-12 heroes
+    ("reaper",     266, (185,  28,  28), (0.49, 0.01, 0.01)),
+    ("vanguard",   266, (255, 106,  42), (1.00, 0.14, 0.02)),
+    ("havoc",      266, (132, 163,  50), (0.23, 0.37, 0.03)),
+    ("azure",      266, ( 37,  99, 235), (0.01, 0.12, 0.84)),
+    ("shogun",     266, (220,  38,  38), (0.72, 0.02, 0.02)),
+    ("sylvan",     266, ( 34, 197,  94), (0.01, 0.57, 0.11)),
+    ("glacia",     266, (125, 211, 252), (0.21, 0.66, 0.97)),
+    ("nightshade", 266, (124,  58, 237), (0.20, 0.04, 0.85)),
+    ("tigra",      266, (249, 115,  22), (0.95, 0.17, 0.00)),
+    ("maverick",   266, (212, 160,  23), (0.67, 0.36, 0.01)),
+    ("pulsar",     266, ( 34, 211, 238), (0.01, 0.66, 0.86)),
+    ("stella",     266, ( 59, 130, 246), (0.04, 0.23, 0.92)),
+    ("ember",      266, (251, 146,  60), (0.97, 0.29, 0.04)),
+    ("jade",       266, ( 16, 185, 129), (0.00, 0.49, 0.22)),
+    ("raven",      266, (167, 139, 250), (0.39, 0.26, 0.96)),
 ]
+# -ScriptArgs "reaper jade ..." builds the studio with only those heroes; no argument = all 27.
+ONLY = [a for a in sys.argv[1:] if a in [c[0] for c in CLASSES]]
+CLASSES = [c for c in CLASSES if not ONLY or c[0] in ONLY]
+ROWS = unreal.DataTableFunctionLibrary.get_data_table_row_names(unreal.load_asset("/Game/KachiWars/Characters/Kachi/Gear/DT_KachiClassGear"))
+print("KWPORTRAIT gear rows", [str(r) for r in ROWS])      # gear=False would also drop the class body; a hero without a row wears kachi's default gauntlets
 
 S.fresh_level(LEVEL)
 S.stage(floor_scale=200, expo=1.15, dark=True)
@@ -45,12 +66,13 @@ backdrop_mat = unreal.load_asset("/Game/KachiWars/Environment/Materials/Instance
 if not backdrop_mat:
     backdrop_mat = unreal.load_asset("/Game/KachiWars/Environment/Materials/Instances/MI_KW_Metal_Navy")
 
-SPACING = 900.0
+SPACING = 720.0      # 27 booths must stay inside +-100 m: the stage is black beyond it
 for i, (cid, h, acc_rgb, team_lin) in enumerate(CLASSES):
     x = (i - (len(CLASSES) - 1) * 0.5) * SPACING
 
     # 1. Character facing -Y with slight dynamic 3/4 turn (-98 deg) so visors, eye shades, helmets, horns, halos pop
-    S.showcase(cid, (x, 0, 0), yaw=-98.0, height=h, team=team_lin, gear=True)
+    S.showcase(cid, (x, 0, 0), yaw=-98.0, height=h, team=team_lin, gear=True,
+               pose_anim="/Game/KachiWars/Characters/Kachi/Anims/Retargeted/MM_Idle", pose_time=0.5)   # arms down: the fighting idles put weapons in front of the face
 
     # 2. Clean dark-navy studio backdrop wall behind the character (+Y = 175 cm)
     wall = S.spawn(unreal.StaticMeshActor, (x, 195.0, 200.0), (0, 0, 0))

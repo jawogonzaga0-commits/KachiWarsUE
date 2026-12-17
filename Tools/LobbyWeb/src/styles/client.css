@@ -1704,8 +1704,10 @@ select {
 
 .kw-hero-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 8px;
+  overflow-y: auto;
+  padding: 3px;
 }
 
 .kw-hero-tile {
@@ -1753,6 +1755,12 @@ select {
   text-transform: uppercase;
   color: #fff;
   line-height: 1.1;
+}
+
+/* 27 small tiles in hero select: long names (NIGHTSHADE, SERAPHINA) must fit */
+.kw-hero-grid .kw-hero-tile-name {
+  font-size: clamp(8px, 0.62vw, 12px);
+  letter-spacing: 0;
 }
 
 .kw-hero-tile-attr {

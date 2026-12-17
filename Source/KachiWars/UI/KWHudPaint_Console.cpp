@@ -40,11 +40,32 @@ void AKWHUD::DrawPortrait(FKWDraw& D, const AKWHeroCharacter* Hero, float X, flo
 	const bool bDead = Hero && Hero->IsDead();
 	const FName Cid = Hero ? Hero->GetClassDef().Id : FName(TEXT("kachi"));
 	D.ChamferGradV(X, Y, Size, Size, Ch, Ch, Ch, Ch, Lerp(TeamC, Navy, bDead ? 0.85f : 0.45f), Hex(TEXT("061420")));
-	if (const FSlateBrush* B = GetPortraitBrush(Hero))
+	DrawClassPortrait(D, Cid, X, Y, Size, Size, Ch, (bDead && bGreyIfDead) ? FLinearColor(0.32f, 0.34f, 0.38f, 1.f) : FLinearColor::White, bDead);
+}
+
+void AKWHUD::DrawClassPortrait(FKWDraw& D, FName ClassId, float X, float Y, float W, float H, float Ch, const FLinearColor& Tint, bool bDead) const
+{
+	if (const FSlateBrush* B = GetPortraitBrushForClass(ClassId, bDead))
 	{
-		const FLinearColor Tint = (bDead && bGreyIfDead) ? FLinearColor(0.32f, 0.34f, 0.38f, 1.f) : FLinearColor::White;
-		D.TexChamfer(*B, X, Y, Size, Size, Ch, GetPortraitUV(Cid), Tint);
+		FBox2f UV = GetPortraitUV(ClassId);
+		if (W > H * 1.15f)
+		{
+			// keep the face: cut the bottom (chest) and a little above the head
+			const float Full = UV.Max.Y - UV.Min.Y, Keep = Full * H / W;
+			UV.Min.Y += (Full - Keep) * 0.25f;
+			UV.Max.Y = UV.Min.Y + Keep;
+		}
+		D.TexChamfer(*B, X, Y, W, H, Ch, UV, Tint);
+		return;
 	}
+	const FKWHeroClassDef Def = UKWHeroData::GetClassDef(ClassId);
+	const auto Shade = [&](float T) { FLinearColor C = Lerp(Def.Color, Navy, T) * Tint; C.A = 1.f; return C; };
+	D.ChamferGradV(X, Y, W, H, Ch, Ch, Ch, Ch, Shade(0.35f), Shade(0.8f));
+	FString Short = Def.DisplayName.ToString();
+	Short.RemoveFromStart(TEXT("Kachi "));
+	++D.L;
+	D.TextV(Short.Left(1).ToUpper(), X + W * 0.5f, Y + H * 0.5f, Font(TEXT("Black"), FMath::Min(W, H) * 0.38f), WithA(White, 0.35f + 0.6f * Tint.R), EAlign::Center);
+	--D.L;
 }
 
 void AKWHUD::DrawPortraitCircle(FKWDraw& D, const AKWHeroCharacter* Hero, FVector2f C, float R)
@@ -57,6 +78,11 @@ void AKWHUD::DrawPortraitCircle(FKWDraw& D, const AKWHeroCharacter* Hero, FVecto
 	if (const FSlateBrush* B = GetPortraitBrush(Hero))
 	{
 		D.TexCircle(*B, C, R - 1.f, GetPortraitUV(Cid), bDead ? FLinearColor(0.3f, 0.32f, 0.36f, 1.f) : FLinearColor::White);
+	}
+	else if (Hero)
+	{
+		const float Side = (R - 1.f) * 1.42f;
+		DrawClassPortrait(D, Cid, C.X - Side * 0.5f, C.Y - Side * 0.5f, Side, Side, Side * 0.25f, bDead ? FLinearColor(0.3f, 0.32f, 0.36f, 1.f) : FLinearColor::White, bDead);
 	}
 }
 
@@ -613,15 +639,6 @@ void AKWHUD::PaintConsole(FKWDraw& D)
 
 	// ---------- ribbons above the console ----------
 	D.L = BaseL;
-	if (H->IsRecalling())
-	{
-		const float RW = 300.f, RX = D.Size.X * 0.5f - RW * 0.5f, RY = Y0 - 70.f;
-		D.Chamfer(RX, RY, RW, 26.f, 8.f, 8.f, 8.f, 8.f, Hex(TEXT("071A29"), 0.9f));
-		D.Bar(RX + 10.f, RY + 17.f, RW - 20.f, 5.f, H->GetRecallProgress(), Hex(TEXT("0E7490")), Cyan, Hex(TEXT("0A2438")));
-		D.L = BaseL + 2;
-		D.Text(TEXT("RECALLING TO BASE"), D.Size.X * 0.5f, RY + 2.f, Font(TEXT("Black"), 8.f), Cyan, EAlign::Center);
-		D.L = BaseL;
-	}
 	// ---------- Live Mixed-Type Pairing Synergy, Off-Spec & Seraphina Status pills above the console ----------
 	int32 ConsolePillRows = 0;
 	if (!H->IsDead())
@@ -726,6 +743,16 @@ void AKWHUD::PaintConsole(FKWDraw& D)
 				DrawConsolePill(TEXT("AGI+POW: 100% CD RESET"), Hex(TEXT("0B2C44"), 0.94f), Hex(TEXT("38BDF8"), 0.92f), Hex(TEXT("BAE6FD")));
 			}
 		}
+		{
+			TArray<AKWUnitBase::FStatusBadge> Badges;
+			H->GetBuffBadges(Badges);
+			const int32 NumBuffs = Badges.Num();
+			H->GetStatusBadges(Badges);
+			for (int32 I = 0; I < Badges.Num(); ++I)
+			{
+				DrawConsolePill(Badges[I].Text, I < NumBuffs ? Hex(TEXT("0B2C44"), 0.94f) : Hex(TEXT("3B1016"), 0.95f), WithA(Badges[I].Color, 0.92f), Lerp(Badges[I].Color, White, 0.5f));
+			}
+		}
 		if (H->GetDefenseBreakStacks() > 0)
 		{
 			DrawConsolePill(FString::Printf(TEXT("DEF BREAK -%d%%"), FMath::RoundToInt(H->GetDefenseBreakPct() * 100.f)),
@@ -733,7 +760,8 @@ void AKWHUD::PaintConsole(FKWDraw& D)
 		}
 		D.L = BaseL;
 	}
-	if (!IsSpectating() && SkillPoints > 0 && !H->IsDead())
+	const bool bSkillPointHint = !IsSpectating() && SkillPoints > 0 && !H->IsDead();
+	if (bSkillPointHint)
 	{
 		const FString S = SkillPoints > 1 ? FString::Printf(TEXT("+%d SKILL POINTS  \u00B7  CLICK [+] OR CTRL + Q W E D R F"), SkillPoints) : TEXT("SKILL POINT AVAILABLE  \u00B7  CLICK [+] OR CTRL + Q W E D R F");
 		const FSlateFontInfo RF = Font(TEXT("Black"), 8.f);
@@ -742,6 +770,16 @@ void AKWHUD::PaintConsole(FKWDraw& D)
 		D.Chamfer(RX + 230.f, RY, Sz.X + 24.f, 18.f, 6.f, 6.f, 0.f, 0.f, WithA(Gold, 0.92f));
 		D.L = BaseL + 2;
 		D.TextV(S, RX + 242.f, RY + 9.5f, RF, Ink);
+		D.L = BaseL;
+	}
+
+	if (H->IsRecalling())
+	{
+		const float RW = 300.f, RX = D.Size.X * 0.5f - RW * 0.5f, RY = FMath::Min(Y0 - 70.f, HdrY - 33.f - (ConsolePillRows + (bSkillPointHint ? 1 : 0)) * 21.f); // above the pills
+		D.Chamfer(RX, RY, RW, 26.f, 8.f, 8.f, 8.f, 8.f, Hex(TEXT("071A29"), 0.9f));
+		D.Bar(RX + 10.f, RY + 17.f, RW - 20.f, 5.f, H->GetRecallProgress(), Hex(TEXT("0E7490")), Cyan, Hex(TEXT("0A2438")));
+		D.L = BaseL + 2;
+		D.Text(TEXT("RECALLING TO BASE"), D.Size.X * 0.5f, RY + 2.f, Font(TEXT("Black"), 8.f), Cyan, EAlign::Center);
 		D.L = BaseL;
 	}
 
@@ -1303,6 +1341,14 @@ void AKWHUD::PaintHeroCard(FKWDraw& D)
 		if (H->IsLimitBreakActive()) Buff(TEXT("LIMIT"), Hex(TEXT("FF5A5F")));
 		if (H->GetDefenseBreakStacks() > 0) Buff(TEXT("DEF-BRK"), Orange);
 		if (H->IsStunned()) Buff(TEXT("STUN"), Hex(TEXT("FF3B4E")));
+		{
+			TArray<AKWUnitBase::FStatusBadge> Badges;
+			H->GetStatusBadges(Badges);
+			for (const AKWUnitBase::FStatusBadge& B : Badges)
+			{
+				if (Bx < X + W - 60.f) Buff(*B.Text, B.Color);
+			}
+		}
 		if (H->IsInFountain()) Buff(TEXT("FOUNTAIN"), Emerald);
 		if (NameStripH > 0.f)
 		{

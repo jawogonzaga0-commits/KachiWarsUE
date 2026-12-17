@@ -37,8 +37,8 @@ namespace
 
 float UKWCombat::ArmorMultiplier(float Armor)
 {
-	const float A = FMath::Max(-20.f, Armor);
-	return 1.f - (0.05f * A) / (1.f + 0.05f * FMath::Abs(A));
+	// Dota 2: each point adds 6 % effective health; negative armor amplifies, approaching 2x.
+	return 1.f - (0.06f * Armor) / (1.f + 0.06f * FMath::Abs(Armor));
 }
 
 float UKWCombat::PrdC(float P)
@@ -195,6 +195,8 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 	Ev.Target = Target;
 	Ev.Type = Spec.Type;
 	Ev.Slot = Spec.Slot;
+	Ev.bDamageOverTime = Spec.bDamageOverTime || Spec.bSecondaryHit;
+	const bool bTick = Spec.bDamageOverTime;
 	if (!Target || !Target->IsTargetable() || !Target->CanBeDamagedBy(Spec.Type) || Spec.RawAmount <= 0.f)
 	{
 		return Ev;
@@ -207,13 +209,13 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 	AKWHeroCharacter* TargetHero = Cast<AKWHeroCharacter>(Target);
 
 	// Alert allied defense towers immediately whenever an enemy hero attacks an allied hero (including shielded/parried hits).
-	if (SourceHero && TargetHero && SourceHero != TargetHero && SourceHero->GetTeam() != TargetHero->GetTeam())
+	if (!bTick && SourceHero && TargetHero && SourceHero != TargetHero && SourceHero->GetTeam() != TargetHero->GetTeam())
 	{
 		AKWDefenseTower::NotifyHeroDamagedByHero(TargetHero->GetWorld(), SourceHero, TargetHero);
 	}
 
 	// Battle visibility: attacking or clashing in battle reveals combatants out of Stealth Grass & near Fog edges.
-	if (Source && Source != Target && Source->GetTeam() != Target->GetTeam())
+	if (!bTick && Source && Source != Target && Source->GetTeam() != Target->GetTeam())
 	{
 		Source->NotifyBattleReveal(2.5f);
 		if (Target->IsHero())
@@ -230,6 +232,11 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 		}
 	};
 
+	// A burn, bleed or poison tick cannot be dodged, blocked or parried, it just does nothing while the target is untouchable.
+	if (bTick && (TASC->HasMatchingGameplayTag(KWTags::State_IFrames) || TASC->HasMatchingGameplayTag(KWTags::State_Invulnerable)))
+	{
+		return Ev;
+	}
 	// 1. Flash-step i-frames
 	if (TASC->HasMatchingGameplayTag(KWTags::State_IFrames))
 	{
@@ -249,7 +256,7 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 	}
 	// 3. Perfect parry / guard
 	float PostMitigationMult = 1.f;
-	if (TASC->HasMatchingGameplayTag(KWTags::State_PerfectParry))
+	if (!bTick && TASC->HasMatchingGameplayTag(KWTags::State_PerfectParry))
 	{
 		Ev.bParried = true;
 		Ev.PopupText = NSLOCTEXT("KW", "Parry", "PARRY!");
@@ -286,11 +293,16 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 
 	float Amount = Spec.RawAmount;
 
+	if (Spec.bBasicAttack && SourceHero && !TargetHero)
+	{
+		Amount *= SourceHero->NonHeroAttackScale;
+	}
+
 	// 5. Crit (PRD, basic attacks)
 	if (Spec.bBasicAttack && Source && Source->GetAttributes())
 	{
 		const UKWAttributeSet* SA = Source->GetAttributes();
-		if (RollPrd(SA->GetCritChance(), Source->PrdCritMisses))
+		if (Spec.bForceCrit || RollPrd(SA->GetCritChance(), Source->PrdCritMisses))
 		{
 			Ev.bCrit = true;
 			Amount *= FMath::Max(1.75f, SA->GetCritMultiplier());
@@ -307,7 +319,7 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 		// Siege creeps deal heavy bonus damage (2.5x) to Defense Towers & Cores to break brawl stalemates.
 		Amount *= 2.5f;
 	}
-	if (SourceHero && Spec.Slot == EKWSkillSlot::F && SourceHero->IsLimitBreakActive())
+	if (!bTick && SourceHero && Spec.Slot == EKWSkillSlot::F && SourceHero->IsLimitBreakActive())
 	{
 		Amount *= 1.30f;
 	}
@@ -317,6 +329,24 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 	{
 		const float ExecMult = (Spec.Slot == EKWSkillSlot::D || Spec.Slot == EKWSkillSlot::R) ? 1.35f : 1.25f;
 		Amount *= ExecMult;
+	}
+
+	// Skill bonuses against weak or controlled targets, hero passives and marks (KWNewHeroes.cpp)
+	if (Spec.ExecuteBonusPct > 0.f && Target->GetKind() != EKWUnitKind::Structure && Target->GetHealthPct() < Spec.ExecuteHpPct)
+	{
+		Amount *= 1.f + Spec.ExecuteBonusPct;
+	}
+	if (Spec.ControlledBonusPct > 0.f && Target->IsControlled())
+	{
+		Amount *= 1.f + Spec.ControlledBonusPct;
+	}
+	if (SourceHero && SourceHero != Target && !Spec.bIsReflectedDamage)
+	{
+		Amount *= SourceHero->GetPassiveDamageMultiplier(Target, Spec);
+		if (!bTick && !Spec.bSecondaryHit)
+		{
+			Amount *= Target->ConsumeMark();
+		}
 	}
 
 	// Wall slam (+15 % damage, 1.0 s stun)
@@ -354,7 +384,8 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 	case EKWDamageType::Physical:
 	case EKWDamageType::Siege:
 	{
-		const float RawArmor = TA->GetArmor();
+		const bool bFromCreep = Source && (Source->GetKind() == EKWUnitKind::Minion || Source->GetKind() == EKWUnitKind::Neutral);
+		const float RawArmor = TA->GetArmor() + (TargetHero && bFromCreep ? TargetHero->CreepArmorBonus : 0.f);
 		const float EffArmor = RawArmor > 0.f ? RawArmor * (1.f - Pen) : RawArmor;
 		Amount *= ArmorMultiplier(EffArmor);
 		if (TargetHero)
@@ -373,7 +404,7 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 		}
 		else
 		{
-			const float RawMR = FMath::Clamp(TA->GetMagicResist(), 0.f, 0.8f);
+			const float RawMR = FMath::Clamp(TA->GetMagicResist() - Target->GetResistShred(), 0.f, 0.8f);
 			Amount *= 1.f - RawMR * (1.f - Pen);
 			if (TargetHero && TargetHero->GetSeraphinaDefStacks() > 0)
 			{
@@ -393,7 +424,7 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 	Amount *= PostMitigationMult;
 	Amount = FMath::Max(0.f, Amount);
 	// No one-hit kills between heroes: a single hit is limited to a share of the target's full health.
-	if (SourceHero && TargetHero && SourceHero != TargetHero)
+	if (!bTick && SourceHero && TargetHero && SourceHero != TargetHero)
 	{
 		Amount = FMath::Min(Amount, TA->GetMaxHealth() * UKWHeroData::MaxHeroHitPct(Spec.Slot));
 	}
@@ -442,7 +473,7 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 	}
 	if (!bDivineGraceSaved)
 	{
-		if (!Ev.bParried && Ev.PopupText.IsEmpty() && Ev.bGuarded)
+		if (!Ev.bParried && !bTick && Ev.PopupText.IsEmpty() && Ev.bGuarded)
 		{
 			Ev.PopupText = NSLOCTEXT("KW", "Guard", "GUARD");
 		}
@@ -451,7 +482,7 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 
 	// 14. Limit Break gains + creep-taxed lifesteal + Brutus Bloodlust + bookkeeping
 	const float Dealt = Ev.Amount + Ev.ShieldAbsorbed;
-	if (!Spec.bIsReflectedDamage && SourceHero && SourceHero->GetAttributes() && Ev.Amount > 0.f && Target->GetKind() != EKWUnitKind::Structure)
+	if (!Spec.bIsReflectedDamage && !bTick && SourceHero && SourceHero->GetAttributes() && Ev.Amount > 0.f && Target->GetKind() != EKWUnitKind::Structure)
 	{
 		const UKWAttributeSet* SA = SourceHero->GetAttributes();
 		const bool bSpellDamage = Spec.Type == EKWDamageType::Magical || Spec.Type == EKWDamageType::Pure;
@@ -460,6 +491,7 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 		{
 			RawRate += 0.12f; // Executioner's Bloodlust: 12% hero-damage siphon
 		}
+		RawRate += SourceHero->GetPassiveLifesteal(Target);
 		if (SourceHero->IsBlazeEmberLow())
 		{
 			RawRate += AKWHeroCharacter::BlazeEmberLifesteal;
@@ -493,7 +525,7 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 	Target->OnDamaged(Ev);
 
 	// Tank Item Passive — Thornmail Reflection: reflects a percentage of incoming Physical / Basic damage back to attackers as Magical damage.
-	if (!Spec.bIsReflectedDamage && TargetHero && !TargetHero->IsDead()
+	if (!Spec.bIsReflectedDamage && !Ev.bDamageOverTime && TargetHero && !TargetHero->IsDead()
 		&& Source && Source != Target && Source->GetTeam() != Target->GetTeam()
 		&& Source->IsTargetable() && Source->GetKind() != EKWUnitKind::Structure
 		&& (Spec.bBasicAttack || Spec.Type == EKWDamageType::Physical))
@@ -530,9 +562,15 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 		UKWCombat::ApplyDamage(Source, SlamPillar, PillarSpec);
 	}
 
+	const bool bPassiveHit = SourceHero && !Spec.bIsReflectedDamage && !Ev.bDamageOverTime && Dealt > 0.f && Target->GetTeam() != SourceHero->GetTeam();
+	const FVector HitLocation = Target->GetActorLocation();
 	if (Ev.bKilled)
 	{
 		Target->Die(Source);
+		if (bPassiveHit)
+		{
+			SourceHero->OnPassiveHitDealt(Target, HitLocation, Spec, Ev);
+		}
 		return Ev;
 	}
 
@@ -583,6 +621,10 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 				Target->ApplyStun(CcDuration(StunSeconds, Tenacity), true);
 			}
 		}
+	}
+	if (bPassiveHit)
+	{
+		SourceHero->OnPassiveHitDealt(Target, HitLocation, Spec, Ev);
 	}
 	return Ev;
 }

@@ -1647,9 +1647,9 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 	D.TextV(TEXT("PC WORTH"), HeadX + BtnW, FootY + 12.f, Font(TEXT("Bold"), 8.f), Silver, EAlign::Right);
 
 	// =========================================================================
-	// 2. BOTTOM-RIGHT 12-CLASS KACHI QUICK SELECTOR DOCK (with STR / AGI / INT Classification)
+	// 2. BOTTOM-RIGHT KACHI QUICK SELECTOR DOCK (with STR / AGI / INT Classification)
 	// =========================================================================
-	const float DW = 844.f, DH = 348.f;
+	const float DW = 844.f, DH = 488.f;
 	const float DX = D.Size.X - DW - 28.f;
 	const float DY = D.Size.Y - DH - 24.f;
 	const FLinearColor SelAttrCol = UKWHeroData::GetAttrColor(Sel.Classification);
@@ -1665,11 +1665,8 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 	const FBox2f PortRect(FVector2f(PortX, PortY), FVector2f(PortX + PortS, PortY + PortS));
 	const bool bPortHov = bCanShowTooltips && PortRect.IsInside(MouseRef);
 	D.ChamferGradV(PortX, PortY, PortS, PortS, 10.f, 10.f, 10.f, 10.f, Lerp(Sel.Color, Navy, 0.40f), Hex(TEXT("061420")));
-	if (const FSlateBrush* PB = GetPortraitBrushForClass(Sel.Id))
-	{
-		D.L = BaseL + 2;
-		D.TexChamfer(*PB, PortX, PortY, PortS, PortS, 10.f, GetPortraitUV(Sel.Id), FLinearColor::White);
-	}
+	D.L = BaseL + 2;
+	DrawClassPortrait(D, Sel.Id, PortX, PortY, PortS, PortS, 10.f);
 	// Prominent classification badge bottom-left of portrait (color-coded STR / AGI / INT, layered above portrait texture)
 	D.L = BaseL + 3;
 	D.ChamferStroke(PortX, PortY, PortS, PortS, 10.f, 10.f, 10.f, 10.f, bPortHov ? Cyan : Sel.Color, bPortHov ? 2.6f : 2.2f);
@@ -1787,7 +1784,7 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 	}
 
 	// STR / AGI / INT Base + Per-Level Attribute Readout (primary starred + highlighted)
-	const FBox2f AttrRect(FVector2f(InfoX - 4.f, DY + 160.f), FVector2f(StatX - 12.f, DY + 200.f));
+	const FBox2f AttrRect(FVector2f(InfoX - 4.f, DY + 160.f), FVector2f(StatX - 12.f, DY + 218.f));
 	const bool bAttrHov = bCanShowTooltips && HoveredSkillIdx == INDEX_NONE && AttrRect.IsInside(MouseRef);
 	if (bAttrHov)
 	{
@@ -1816,7 +1813,17 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 	}
 
 	D.L = BaseL + 2;
-	D.Text(UKWHeroData::GetClassAttrBonusSummary(Sel), InfoX, DY + 183.f, D.FitFont(UKWHeroData::GetClassAttrBonusSummary(Sel), Font(TEXT("Medium"), 7.0f), DX + DW - 14.f - InfoX), WithA(SelAttrCol, 0.92f));
+	{
+		// passive of the hero, or what its attributes do
+		const bool bPassive = !Sel.PassiveName.IsEmpty();
+		const FString Line = bPassive ? FString::Printf(TEXT("%s:  %s"), *Sel.PassiveName.ToString().ToUpper(), *Sel.PassiveText.ToString()) : UKWHeroData::GetClassAttrBonusSummary(Sel);
+		const FSlateFontInfo LineF = Font(TEXT("Medium"), 7.f);
+		const TArray<FString> Wrapped = KWWrapText(D, Line, LineF, StatX - 16.f - InfoX);
+		for (int32 I = 0; I < Wrapped.Num(); ++I)
+		{
+			D.Text(Wrapped[I], InfoX, DY + 179.f + I * 13.f, LineF, bPassive ? Gold : WithA(SelAttrCol, 0.92f));
+		}
+	}
 
 	// Base Combat Stat Bars (right column of dock top section)
 	const FBox2f ProfileRect(FVector2f(StatX - 8.f, DY + 12.f), FVector2f(DX + DW - 12.f, DY + 198.f));
@@ -1849,7 +1856,7 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 
 	// ---- Classification Filter Bar (ALL | STRENGTH | AGILITY | INTELLIGENCE) ----
 	D.L = BaseL + 1;
-	D.Rect(DX + 18.f, DY + 206.f, DW - 36.f, 1.f, Hex(TEXT("22618A"), 0.45f));
+	D.Rect(DX + 18.f, DY + 222.f, DW - 36.f, 1.f, Hex(TEXT("22618A"), 0.45f));
 	{
 		int32 CountStr = 0, CountAgi = 0, CountInt = 0;
 		for (const FKWHeroClassDef& C : Classes)
@@ -1870,7 +1877,7 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 			UKWHeroData::GetAttrColor(EKWHeroAttr::Agility),
 			UKWHeroData::GetAttrColor(EKWHeroAttr::Intelligence)
 		};
-		const float FY = DY + 214.f, FH = 24.f;
+		const float FY = DY + 229.f, FH = 24.f;
 		D.L = BaseL + 2;
 		D.TextV(TEXT("CLASSIFICATION"), DX + 18.f, FY + FH * 0.5f, Font(TEXT("Black"), 7.4f), Hex(TEXT("8FB3CC")));
 		float Fx = DX + 126.f;
@@ -1893,18 +1900,39 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 		D.TextV(TEXT("STR \u00B7 AGI \u00B7 INT"), DX + DW - 18.f, FY + FH * 0.5f, Font(TEXT("Bold"), 7.2f), Hex(TEXT("5C768A")), EAlign::Right);
 	}
 
-	// ---- Bottom 12-Class Roster Strip ----
+	// ---- Roster: one row per attribute ----
 	MenuClassRects.Reset();
 	MenuClassIds.Reset();
-	const int32 Count = Classes.Num();
-	const float TileGap = 5.f;
-	const float StripW = DW - 36.f;
-	const float TileW = (StripW - TileGap * FMath::Max(0, Count - 1)) / FMath::Max(1, Count);
-	const float TileH = 84.f;
-	const float TileBaseY = DY + 250.f;
-	for (int32 I = 0; I < Count; ++I)
+	const EKWHeroAttr RowAttrs[3] = { EKWHeroAttr::Strength, EKWHeroAttr::Agility, EKWHeroAttr::Intelligence };
+	TArray<int32> RowHeroes[3];
+	int32 Cols = 1;
+	for (int32 Row = 0; Row < 3; ++Row)
 	{
-		const FKWHeroClassDef& C = Classes[I];
+		RowHeroes[Row] = KWRosterOfAttr(RowAttrs[Row]);
+		Cols = FMath::Max(Cols, RowHeroes[Row].Num());
+	}
+	const float TileGap = 5.f, RowLabelW = 34.f, TileH = 68.f;
+	const float TileW = (DW - 36.f - RowLabelW - TileGap * Cols) / Cols;
+	const float RosterY = DY + 264.f;
+	for (int32 Row = 0; Row < 3; ++Row)
+	{
+		const FLinearColor RowCol = UKWHeroData::GetAttrColor(RowAttrs[Row]);
+		const float RowY = RosterY + Row * (TileH + TileGap);
+		D.L = BaseL + 1;
+		D.ChamferGradV(DX + 18.f, RowY, RowLabelW, TileH, 6.f, 2.f, 6.f, 2.f, WithA(RowCol, 0.34f), WithA(RowCol, 0.12f));
+		D.ChamferStroke(DX + 18.f, RowY, RowLabelW, TileH, 6.f, 2.f, 6.f, 2.f, WithA(RowCol, 0.8f), 1.1f);
+		D.L = BaseL + 2;
+		D.TextV(UKWHeroData::GetAttrShort(RowAttrs[Row]), DX + 18.f + RowLabelW * 0.5f, RowY + TileH * 0.5f, Font(TEXT("Black"), 8.6f), White, EAlign::Center);
+	}
+	for (int32 Cell = 0; Cell < Cols * 3; ++Cell)
+	{
+		const int32 Row = Cell / Cols, I = Cell % Cols;
+		if (!RowHeroes[Row].IsValidIndex(I))
+		{
+			continue;
+		}
+		const FKWHeroClassDef& C = Classes[RowHeroes[Row][I]];
+		const float TileBaseY = RosterY + Row * (TileH + TileGap);
 		const bool bSel = C.Id == Sel.Id;
 		const bool bFilterMatch = (MenuAttrFilter == 0)
 			|| (MenuAttrFilter == 1 && C.Classification == EKWHeroAttr::Strength)
@@ -1912,33 +1940,26 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 			|| (MenuAttrFilter == 3 && C.Classification == EKWHeroAttr::Intelligence);
 		const float Dim = bFilterMatch ? 1.f : 0.34f;
 		const FLinearColor AttrCol = UKWHeroData::GetAttrColor(C.Classification);
-		const float TX = DX + 18.f + I * (TileW + TileGap);
-		const FBox2f HitR(FVector2f(TX, TileBaseY - 4.f), FVector2f(TX + TileW, TileBaseY + TileH));
+		const float TX = DX + 18.f + RowLabelW + TileGap + I * (TileW + TileGap);
+		const FBox2f HitR(FVector2f(TX, TileBaseY), FVector2f(TX + TileW, TileBaseY + TileH));
 		MenuClassRects.Add(HitR);
 		MenuClassIds.Add(C.Id);
 		const bool bHov = HitR.IsInside(MouseRef);
-		const float TY = TileBaseY - (bSel ? 4.f : (bHov ? 2.f : 0.f));
+		const float TY = TileBaseY;
 
 		D.L = BaseL + 1;
 		D.ChamferGradV(TX, TY, TileW, TileH, 7.f, 3.f, 7.f, 3.f,
 			bSel ? Lerp(C.Color, Navy, 0.35f) : (bHov ? Hex(TEXT("1B4A6B"), 0.9f) : Hex(TEXT("0A2235"), 0.9f * Dim)),
 			Hex(TEXT("061420"), 0.96f));
-		if (const FSlateBrush* PB = GetPortraitBrushForClass(C.Id))
-		{
-			D.L = BaseL + 2;
-			const float TintV = (bSel || bHov) ? 1.f : (0.86f * Dim);
-			D.TexChamfer(*PB, TX + 4.f, TY + 4.f, TileW - 8.f, TileH - 26.f, 5.f, GetPortraitUV(C.Id),
-				FLinearColor(TintV, TintV, TintV, 1.f));
-		}
-		// Color-coded STR / AGI / INT micro-badge top-left of every hero portrait tile (layered cleanly above portrait)
+		D.L = BaseL + 2;
+		const float TintV = (bSel || bHov) ? 1.f : (0.86f * Dim);
+		DrawClassPortrait(D, C.Id, TX + 3.f, TY + 3.f, TileW - 6.f, TileH - 22.f, 5.f, FLinearColor(TintV, TintV, TintV, 1.f));
 		D.L = BaseL + 3;
-		D.Chamfer(TX + 4.f, TY + 4.f, 26.f, 13.f, 3.f, 0.f, 3.f, 0.f, WithA(AttrCol, bFilterMatch ? 0.96f : 0.45f));
-		D.Rect(TX + 4.f, TY + TileH - 20.f, TileW - 8.f, 2.5f, WithA(AttrCol, Dim));
+		D.Rect(TX + 3.f, TY + TileH - 19.f, TileW - 6.f, 2.f, WithA(C.Color, Dim));
 		D.ChamferStroke(TX, TY, TileW, TileH, 7.f, 3.f, 7.f, 3.f,
 			bSel ? Cyan : (bHov ? White : (bFilterMatch ? WithA(AttrCol, 0.72f) : Hex(TEXT("22618A"), 0.35f))), bSel ? 2.f : 1.1f);
 		D.L = BaseL + 4;
-		D.TextV(UKWHeroData::GetAttrShort(C.Classification), TX + 17.f, TY + 10.5f, Font(TEXT("Black"), 6.0f), Ink, EAlign::Center);
-		D.TextV(ShortClassTag(C), TX + TileW * 0.5f, TY + TileH - 9.f, D.FitFont(ShortClassTag(C), Font(TEXT("Black"), 6.6f), TileW - 4.f),
+		D.TextV(ShortClassTag(C), TX + TileW * 0.5f, TY + TileH - 8.5f, D.FitFont(ShortClassTag(C), Font(TEXT("Black"), 7.6f), TileW - 4.f),
 			bSel ? Gold : (bHov ? White : WithA(Silver, Dim)), EAlign::Center);
 	}
 

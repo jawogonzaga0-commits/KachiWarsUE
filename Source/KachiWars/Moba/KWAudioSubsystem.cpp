@@ -723,7 +723,9 @@ void UKWAudioSubsystem::PlayHeroBasicAttack(FName ClassId, const FVector& Locati
 	}
 	else
 	{
-		PlayWorldSfx(TEXT("attack_1"), Location, Jitter, Vol * 0.90f);
+		const FKWHeroClassDef Def = UKWHeroData::GetClassDef(ClassId);
+		const FName Sound = bCrit ? Def.BasicCritSound : Def.BasicSound;
+		PlayWorldSfx(Sound.IsNone() ? FName(TEXT("attack_1")) : Sound, Location, Jitter, Vol * 0.90f);
 	}
 
 	if (bCrit)
@@ -1205,7 +1207,7 @@ void UKWAudioSubsystem::UpdateAnnouncerQueue()
 
 void UKWAudioSubsystem::HandleDamage(const FKWDamageEvent& Event)
 {
-	if (Event.Type == EKWDamageType::Heal)
+	if (Event.Type == EKWDamageType::Heal || Event.bDamageOverTime)
 	{
 		return;
 	}

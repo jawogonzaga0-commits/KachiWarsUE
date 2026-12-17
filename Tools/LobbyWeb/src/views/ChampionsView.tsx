@@ -37,11 +37,11 @@ export const ChampionsView: React.FC<ChampionsViewProps> = ({
 
   return (
     <div className="kw-champs-layout">
-      {/* Left: Filter + 10-Hero Roster Grid */}
+      {/* Left: Filter + Hero Roster Grid */}
       <div className="kw-panel" style={{ padding: 14 }}>
         <div className="kw-section-header" style={{ marginBottom: 10 }}>
           <h2 className="kw-section-title">
-            <Shield size={16} color="var(--cyan)" /> Champions ({filtered.length}/10)
+            <Shield size={16} color="var(--cyan)" /> Champions ({filtered.length}/{HEROES.length})
           </h2>
         </div>
 

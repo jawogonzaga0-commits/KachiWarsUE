@@ -14,7 +14,7 @@ class KACHIWARS_API UKWHeroData : public UBlueprintFunctionLibrary
 	GENERATED_BODY()
 
 public:
-	/** The 12 class forms in roster order: kachi, ryuji, aegis, seraphina, vex, nova, kage, freya, ignis, volt, titan, brutus. */
+	/** All class forms in roster order: the first 12 (kachi, ryuji, aegis, seraphina, vex, nova, kage, freya, ignis, volt, titan, brutus), then the 15 of KWNewHeroes.cpp. */
 	static const TArray<FKWHeroClassDef>& GetClasses();
 	UFUNCTION(BlueprintCallable, Category = "KW|Data") static FKWHeroClassDef GetClassDef(FName ClassId);
 
@@ -32,12 +32,15 @@ public:
 	static bool IsMeleeAgilityClass(FName ClassId);
 	static constexpr float MeleeAgilityDamageMult = 1.15f;
 	/** Attack damage gained per point of the primary attribute. Supports gain far less, so INT items buy healing, not burst. */
-	static constexpr float PrimaryAttackPerPoint = 1.2f;
+	static constexpr float PrimaryAttackPerPoint = 1.0f;
 	static constexpr float SupportAttackPerPoint = 0.6f;
-	/** Share of the attack damage added to every skill hit. */
-	static constexpr float SkillAttackShare = 0.25f;
-	/** Damage tuning of one skill table entry (base and per rank): all skills, ultimates (R / F) lower, burst heroes lower still. */
+	/** Share of the attack damage added to a physical skill hit. Magical and pure skills use spell amp only (Dota 2). */
+	static constexpr float SkillAttackShare = 0.35f;
+	/** Armor per point of agility (Dota 2: one per 6). */
+	static constexpr float ArmorPerAgility = 1.f / 6.f;
+	/** Per-hero damage tuning (table in KWHeroData.cpp): multiplies the skill table entry / the attack damage. */
 	static float SkillDamageTuning(FName ClassId, EKWSkillSlot Slot);
+	static float AttackTuning(FName ClassId);
 	/** One hit of a hero never takes more than this share of another hero's full health, so nobody dies from full health in one hit. */
 	static float MaxHeroHitPct(EKWSkillSlot Slot);
 	/** Hero classification helpers (STR / AGI / INT). */

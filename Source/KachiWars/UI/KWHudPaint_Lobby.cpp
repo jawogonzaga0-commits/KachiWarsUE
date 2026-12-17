@@ -395,11 +395,8 @@ void AKWHUD::PaintRoomLobby(FKWDraw& D)
 					bIsMe ? (bSelfHov ? White : Gold) : WithA(TC, 0.65f), bIsMe ? 1.6f : 1.1f);
 
 				const float PortS = 42.f;
-				if (const FSlateBrush* PB = GetPortraitBrushForClass(HDef.Id))
-				{
-					D.L = BaseL + 2;
-					D.TexChamfer(*PB, CX + 14.f, RY + 6.f, PortS, PortS, 6.f, GetPortraitUV(HDef.Id), FLinearColor::White);
-				}
+				D.L = BaseL + 2;
+				DrawClassPortrait(D, HDef.Id, CX + 14.f, RY + 6.f, PortS, PortS, 6.f);
 				D.L = BaseL + 3;
 				D.ChamferStroke(CX + 14.f, RY + 6.f, PortS, PortS, 6.f, 6.f, 6.f, 6.f, TC, 1.3f);
 
@@ -1016,6 +1013,11 @@ void AKWHUD::PaintHeroSelect(FKWDraw& D)
 					const FLinearColor Tint = Occ->bLockedIn ? FLinearColor::White : FLinearColor(0.86f, 0.90f, 1.f, 0.92f);
 					D.TexCircle(*PB, PCent, PR - 1.f, GetPortraitUV(HDef.Id), Tint);
 				}
+				else
+				{
+					D.L = BaseL + 2;
+					DrawClassPortrait(D, HDef.Id, PCent.X - PR * 0.7f, PCent.Y - PR * 0.7f, PR * 1.4f, PR * 1.4f, 10.f);
+				}
 				const float TextX = Team == 0 ? (SX + 90.f) : (SX + SideW - 90.f);
 				const EAlign Al = Team == 0 ? EAlign::Left : EAlign::Right;
 				D.L = BaseL + 3;
@@ -1091,7 +1093,7 @@ void AKWHUD::PaintHeroSelect(FKWDraw& D)
 	}
 
 	// =========================================================================
-	// CENTER STAGE: COMPASS RING + FILTER/SEARCH + 2x5 KACHI GRID + PREVIEW + LOCK IN
+	// CENTER STAGE: COMPASS RING + FILTER/SEARCH + HERO GRID BY ATTRIBUTE + PREVIEW + LOCK IN
 	// =========================================================================
 	const float CenterX = 414.f, CenterW = D.Size.X - 828.f; // 1092 px centered
 
@@ -1175,20 +1177,40 @@ void AKWHUD::PaintHeroSelect(FKWDraw& D)
 		D.TextV(TEXT("\u00D7"), HeroSearchClearRect.GetCenter().X, HeroSearchClearRect.GetCenter().Y, Font(TEXT("Black"), 10.f), Light, EAlign::Center);
 	}
 
-	// ---- 2x6 KACHI HERO PORTRAIT GRID (scales cleanly for 10 or 12 classes) ----
+	// ---- HERO GRID: one row per attribute ----
 	const float GridTop = 172.f;
-	const int32 GridCount = AllClasses.Num();
-	const int32 GridCols = (GridCount > 10) ? 6 : 5;
-	const float TileGapX = (GridCols > 5) ? 12.f : 18.f, TileGapY = 18.f;
-	const float TileW = (CenterW - TileGapX * (float)(GridCols - 1)) / (float)GridCols;
-	const float TileH = 216.f;
-	const FString SearchLow = HeroSearchInput.TrimStartAndEnd().ToLower();
-	for (int32 I = 0; I < GridCount; ++I)
+	const EKWHeroAttr RowAttrs[3] = { EKWHeroAttr::Strength, EKWHeroAttr::Agility, EKWHeroAttr::Intelligence };
+	TArray<int32> RowHeroes[3];
+	int32 GridCols = 1;
+	for (int32 Row = 0; Row < 3; ++Row)
 	{
-		const FKWHeroClassDef& C = AllClasses[I];
-		const int32 Col = I % GridCols;
-		const int32 Row = I / GridCols;
-		const float TX = CenterX + Col * (TileW + TileGapX);
+		RowHeroes[Row] = KWRosterOfAttr(RowAttrs[Row]);
+		GridCols = FMath::Max(GridCols, RowHeroes[Row].Num());
+	}
+	const float RowLabelW = 40.f, TileGapX = 8.f, TileGapY = 10.f;
+	const float TileW = (CenterW - RowLabelW - TileGapX * GridCols) / (float)GridCols;
+	const float TileH = 146.f;
+	const FString SearchLow = HeroSearchInput.TrimStartAndEnd().ToLower();
+	for (int32 Row = 0; Row < 3; ++Row)
+	{
+		const FLinearColor RowCol = UKWHeroData::GetAttrColor(RowAttrs[Row]);
+		const float RowY = GridTop + Row * (TileH + TileGapY);
+		D.L = BaseL + 1;
+		D.ChamferGradV(CenterX, RowY, RowLabelW, TileH, 8.f, 3.f, 8.f, 3.f, WithA(RowCol, 0.34f), WithA(RowCol, 0.12f));
+		D.ChamferStroke(CenterX, RowY, RowLabelW, TileH, 8.f, 3.f, 8.f, 3.f, WithA(RowCol, 0.8f), 1.2f);
+		D.L = BaseL + 2;
+		D.TextV(UKWHeroData::GetAttrShort(RowAttrs[Row]), CenterX + RowLabelW * 0.5f, RowY + TileH * 0.5f, Font(TEXT("Black"), 10.f), White, EAlign::Center);
+	}
+	for (int32 Cell = 0; Cell < GridCols * 3; ++Cell)
+	{
+		const int32 Col = Cell % GridCols;
+		const int32 Row = Cell / GridCols;
+		if (!RowHeroes[Row].IsValidIndex(Col))
+		{
+			continue;
+		}
+		const FKWHeroClassDef& C = AllClasses[RowHeroes[Row][Col]];
+		const float TX = CenterX + RowLabelW + TileGapX + Col * (TileW + TileGapX);
 		const float TY = GridTop + Row * (TileH + TileGapY);
 		const FBox2f TileR(FVector2f(TX, TY), FVector2f(TX + TileW, TY + TileH));
 		HeroGridRects.Add(TileR);
@@ -1214,56 +1236,48 @@ void AKWHUD::PaintHeroSelect(FKWDraw& D)
 			bSel ? Lerp(C.Color, Navy, 0.32f) : (bHov ? Hex(TEXT("1C4A6B"), 0.92f) : Hex(TEXT("0A2033"), 0.92f * Dim)),
 			Hex(TEXT("05121D"), 0.96f));
 
-		if (const FSlateBrush* PB = GetPortraitBrushForClass(C.Id))
-		{
-			D.L = BaseL + 2;
-			const float TintV = bTakenByAlly ? 0.28f : ((bSel || bHov) ? 1.f : (0.88f * Dim));
-			D.TexChamfer(*PB, TX + 6.f, TY + 6.f, TileW - 12.f, TileH - 56.f, 7.f, GetPortraitUV(C.Id),
-				FLinearColor(TintV, TintV, TintV, 1.f));
-		}
+		const float TintV = bTakenByAlly ? 0.28f : ((bSel || bHov) ? 1.f : (0.88f * Dim));
+		D.L = BaseL + 2;
+		DrawClassPortrait(D, C.Id, TX + 5.f, TY + 5.f, TileW - 10.f, TileH - 47.f, 6.f, FLinearColor(TintV, TintV, TintV, 1.f));
 
-		// Top-left STR/AGI/INT micro-badge + outer border (layered cleanly above portrait)
+		// Border (layered cleanly above portrait); the row label names the attribute
 		D.L = BaseL + 3;
-		D.Chamfer(TX + 6.f, TY + 6.f, 38.f, 17.f, 4.f, 0.f, 4.f, 0.f, WithA(AttrCol, (bMatch && !bTakenByAlly) ? 0.96f : 0.42f));
-		D.Rect(TX + 6.f, TY + TileH - 48.f, TileW - 12.f, 2.5f, WithA(bSel ? Gold : AttrCol, Dim));
+		D.Rect(TX + 5.f, TY + TileH - 42.f, TileW - 10.f, 2.5f, WithA(bSel ? Gold : C.Color, Dim));
 		D.ChamferStroke(TX, TY, TileW, TileH, 10.f, 4.f, 10.f, 4.f,
 			bSel ? Gold : (bHov ? Cyan : (bMatch ? WithA(AttrCol, 0.72f) : Hex(TEXT("1E3A52"), 0.4f))),
 			bSel ? 2.4f : (bHov ? 1.8f : 1.1f));
 		if (bTakenByAlly)
 		{
-			D.Chamfer(TX + 20.f, TY + 72.f, TileW - 40.f, 26.f, 5.f, 2.f, 5.f, 2.f, Hex(TEXT("4A0E12"), 0.92f));
-			D.ChamferStroke(TX + 20.f, TY + 72.f, TileW - 40.f, 26.f, 5.f, 2.f, 5.f, 2.f, Hex(TEXT("FF5A5F")), 1.2f);
+			D.Chamfer(TX + 8.f, TY + 44.f, TileW - 16.f, 24.f, 5.f, 2.f, 5.f, 2.f, Hex(TEXT("4A0E12"), 0.92f));
+			D.ChamferStroke(TX + 8.f, TY + 44.f, TileW - 16.f, 24.f, 5.f, 2.f, 5.f, 2.f, Hex(TEXT("FF5A5F")), 1.2f);
 		}
 
 		D.L = BaseL + 4;
-		D.TextV(UKWHeroData::GetAttrShort(C.Classification), TX + 25.f, TY + 14.5f, Font(TEXT("Black"), 7.0f), Ink, EAlign::Center);
-		D.TextV(ShortLobbyHeroName(C), TX + TileW * 0.5f, TY + TileH - 33.f, Font(TEXT("Black"), 10.0f),
+		D.TextV(ShortLobbyHeroName(C), TX + TileW * 0.5f, TY + TileH - 28.f, D.FitFont(ShortLobbyHeroName(C), Font(TEXT("Black"), 10.0f), TileW - 8.f),
 			bSel ? Gold : (bHov ? White : WithA(Light, Dim)), EAlign::Center);
-		D.TextV(C.Role.ToString(), TX + TileW * 0.5f, TY + TileH - 14.f, Font(TEXT("Medium"), 7.2f),
-			WithA(Hex(TEXT("8FB3CC")), Dim), EAlign::Center);
+		const bool bTileRanged = UKWHeroData::IsRangedClass(C.Id);
+		D.TextV(bTileRanged ? TEXT("RANGED") : TEXT("MELEE"), TX + TileW * 0.5f, TY + TileH - 11.f, Font(TEXT("Bold"), 7.6f),
+			WithA(bTileRanged ? Cyan : Hex(TEXT("FDBA74")), Dim), EAlign::Center);
 		if (bTakenByAlly)
 		{
-			D.TextV(TEXT("LOCKED BY ALLY"), TX + TileW * 0.5f, TY + 85.f, Font(TEXT("Black"), 7.2f), Hex(TEXT("FFC9CB")), EAlign::Center);
+			D.TextV(TEXT("TAKEN"), TX + TileW * 0.5f, TY + 56.f, Font(TEXT("Black"), 8.4f), Hex(TEXT("FFC9CB")), EAlign::Center);
 		}
 	}
 
 	// ---- SELECTED HERO LOADOUT & COMBAT PREVIEW STRIP ----
-	const float PrevY = 644.f, PrevH = 196.f;
+	const float PrevY = 644.f, PrevH = 222.f;
 	const FLinearColor SelAttrCol = UKWHeroData::GetAttrColor(Sel.Classification);
 	const bool bCanShowTooltips = GetSettingsData().bShowTooltips && !IsOptionsOpen() && !bControlsOpen;
 	D.L = BaseL + 1;
 	DrawPanel(D, CenterX, PrevY, CenterW, PrevH, 14.f, Sel.Color, true);
 	D.Rect(CenterX, PrevY + 14.f, 4.f, PrevH - 28.f, Sel.Color);
 
-	const float PortS = 152.f, PortX = CenterX + 20.f, PortY = PrevY + 22.f;
+	const float PortS = 170.f, PortX = CenterX + 20.f, PortY = PrevY + 26.f;
 	const FBox2f PortRect(FVector2f(PortX, PortY), FVector2f(PortX + PortS, PortY + PortS));
 	const bool bPortHov = bCanShowTooltips && PortRect.IsInside(MouseRef);
 	D.ChamferGradV(PortX, PortY, PortS, PortS, 10.f, 10.f, 10.f, 10.f, Lerp(Sel.Color, Navy, 0.35f), Hex(TEXT("061420")));
-	if (const FSlateBrush* PB = GetPortraitBrushForClass(Sel.Id))
-	{
-		D.L = BaseL + 2;
-		D.TexChamfer(*PB, PortX, PortY, PortS, PortS, 10.f, GetPortraitUV(Sel.Id), FLinearColor::White);
-	}
+	D.L = BaseL + 2;
+	DrawClassPortrait(D, Sel.Id, PortX, PortY, PortS, PortS, 10.f);
 	D.L = BaseL + 3;
 	D.ChamferStroke(PortX, PortY, PortS, PortS, 10.f, 10.f, 10.f, 10.f, bPortHov ? Cyan : Sel.Color, bPortHov ? 2.6f : 2.2f);
 	D.Chamfer(PortX + 6.f, PortY + PortS - 26.f, 54.f, 20.f, 4.f, 4.f, 4.f, 4.f, SelAttrCol);
@@ -1281,8 +1295,9 @@ void AKWHUD::PaintHeroSelect(FKWDraw& D)
 	D.TextV(FString::Printf(TEXT("%s   \u00B7   %s"), *Sel.Role.ToString().ToUpper(), bRanged ? TEXT("RANGED") : TEXT("MELEE")),
 		InfoX + AttrW + 12.f, PrevY + 24.f, Font(TEXT("Bold"), 8.0f), Cyan);
 	D.Text(Sel.DisplayName.ToString().ToUpper(), InfoX, PrevY + 36.f, Font(TEXT("Black"), 18.5f), White);
-	D.Text(FString::Printf(TEXT("WEAPON: %s   \u00B7   ARMOR: %s"), *WeaponName, *ArmorName),
-		InfoX, PrevY + 64.f, Font(TEXT("Medium"), 7.8f), Hex(TEXT("B7D9F0")));
+	const float StatX = CenterX + CenterW - 310.f, StatW = 286.f;
+	const FString GearLine = FString::Printf(TEXT("WEAPON: %s   \u00B7   ARMOR: %s"), *WeaponName, *ArmorName);
+	D.Text(GearLine, InfoX, PrevY + 64.f, D.FitFont(GearLine, Font(TEXT("Medium"), 7.8f), StatX - 22.f - InfoX), Hex(TEXT("B7D9F0")));
 
 	// Skills Q W E D R F with per-hero skill icons & corner keybind badges
 	static const TCHAR* KeyLabels[6] = { TEXT("Q"), TEXT("W"), TEXT("E"), TEXT("D"), TEXT("R"), TEXT("F") };
@@ -1322,8 +1337,7 @@ void AKWHUD::PaintHeroSelect(FKWDraw& D)
 		D.ChamferStroke(SX + 1.5f, SY + 1.5f, BadgeW, BadgeH, 4.f, 0.f, 4.f, 0.f, bSH ? White : WithA(SC, 0.78f), 0.9f);
 		D.TextV(KeyLabels[I], SX + 1.5f + BadgeW * 0.5f, SY + 1.5f + BadgeH * 0.5f, Font(TEXT("Black"), 7.4f), bSH ? Ink : White, EAlign::Center);
 	}
-	const float StatX = CenterX + CenterW - 310.f, StatW = 286.f;
-	const FBox2f AttrRect(FVector2f(InfoX - 4.f, PrevY + 142.f), FVector2f(StatX - 16.f, PrevY + 188.f));
+	const FBox2f AttrRect(FVector2f(InfoX - 4.f, PrevY + 142.f), FVector2f(StatX - 16.f, PrevY + PrevH - 8.f));
 	const bool bAttrHov = bCanShowTooltips && HoveredSkillIdx == INDEX_NONE && AttrRect.IsInside(MouseRef);
 	if (bAttrHov)
 	{
@@ -1335,8 +1349,17 @@ void AKWHUD::PaintHeroSelect(FKWDraw& D)
 	D.Text(FString::Printf(TEXT("STR %.0f (+%.1f)     AGI %.0f (+%.1f)     INT %.0f (+%.1f)"),
 		Sel.Str, Sel.StrGain, Sel.Agi, Sel.AgiGain, Sel.Int, Sel.IntGain),
 		InfoX, PrevY + 146.f, Font(TEXT("Bold"), 8.4f), Light);
-	D.Text(UKWHeroData::GetClassAttrBonusSummary(Sel),
-		InfoX, PrevY + 167.f, Font(TEXT("Bold"), 7.8f), WithA(SelAttrCol, 0.95f));
+	{
+		// passive of the hero, or what its attributes do
+		const bool bPassive = !Sel.PassiveName.IsEmpty();
+		const FString Line = bPassive ? FString::Printf(TEXT("PASSIVE \u00B7 %s:  %s"), *Sel.PassiveName.ToString().ToUpper(), *Sel.PassiveText.ToString()) : UKWHeroData::GetClassAttrBonusSummary(Sel);
+		const FSlateFontInfo LineF = Font(TEXT("Bold"), 7.8f);
+		const TArray<FString> Wrapped = KWWrapText(D, Line, LineF, StatX - 22.f - InfoX);
+		for (int32 I = 0; I < Wrapped.Num(); ++I)
+		{
+			D.Text(Wrapped[I], InfoX, PrevY + 167.f + I * 16.f, LineF, bPassive ? Gold : WithA(SelAttrCol, 0.95f));
+		}
+	}
 
 	// Right column of preview strip: Combat Profile Bars
 	const FBox2f StatsRect(FVector2f(StatX - 10.f, PrevY + 12.f), FVector2f(CenterX + CenterW - 14.f, PrevY + PrevH - 12.f));
@@ -1368,7 +1391,7 @@ void AKWHUD::PaintHeroSelect(FKWDraw& D)
 	}
 
 	// ---- PRIMARY CENTER BOTTOM CTA: LOCK IN ----
-	const float LockW = 376.f, LockH = 60.f, LockY = 868.f;
+	const float LockW = 376.f, LockH = 60.f, LockY = 884.f;
 	HeroLockInRect = FBox2f(FVector2f(Cx - LockW * 0.5f, LockY), FVector2f(Cx + LockW * 0.5f, LockY + LockH));
 	const bool bSelTaken = GS && MyEntry && MyEntry->Team <= KWTeam::Blue && GS->IsClassLockedOnTeam(MyEntry->Team, Sel.Id, MyId);
 	const bool bCanLock = !bIsSpec && !bMeLocked && !bSelTaken;
@@ -1748,11 +1771,8 @@ void AKWHUD::PaintPreMatchOverlay(FKWDraw& D)
 					C.bReady ? WithA(Emerald, 0.68f) : WithA(Gold, 0.55f + 0.35f * Pulse), 1.3f);
 
 				const float PortS = 46.f;
-				if (const FSlateBrush* PB = GetPortraitBrushForClass(HDef.Id))
-				{
-					D.L = BaseL + 2;
-					D.TexChamfer(*PB, X + 14.f, RY + 8.f, PortS, PortS, 6.f, GetPortraitUV(HDef.Id), FLinearColor::White);
-				}
+				D.L = BaseL + 2;
+				DrawClassPortrait(D, HDef.Id, X + 14.f, RY + 8.f, PortS, PortS, 6.f);
 				D.L = BaseL + 3;
 				D.ChamferStroke(X + 14.f, RY + 8.f, PortS, PortS, 6.f, 6.f, 6.f, 6.f, TC, 1.3f);
 

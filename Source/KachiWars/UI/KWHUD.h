@@ -23,6 +23,13 @@
 #include "KWHUD.generated.h"
 
 class FKWDraw;
+struct FSlateFontInfo;
+
+/** Splits Text on spaces into lines no wider than MaxWidth. */
+TArray<FString> KWWrapText(FKWDraw& D, const FString& Text, const FSlateFontInfo& FontInfo, float MaxWidth);
+
+/** Roster indices of UKWHeroData::GetClasses() of one attribute, in roster order. */
+TArray<int32> KWRosterOfAttr(EKWHeroAttr Attr);
 class SKWHudWidget;
 class SWidget;
 class UTexture2D;
@@ -166,6 +173,8 @@ protected:
 	const FSlateBrush* GetPortraitBrush(const AKWHeroCharacter* Hero) const;
 	const FSlateBrush* GetPortraitBrushForClass(FName ClassId, bool bDead = false) const;
 	FBox2f GetPortraitUV(FName ClassId) const;
+	/** Portrait of a class in a chamfered box (wide boxes crop instead of stretching); class colour and initial while it has no picture. */
+	void DrawClassPortrait(FKWDraw& D, FName ClassId, float X, float Y, float W, float H, float Ch, const FLinearColor& Tint = FLinearColor::White, bool bDead = false) const;
 	void GetClassGearNames(FName ClassId, FString& OutWeapon, FString& OutArmor) const;
 	void QuitApplication();
 	/** World -> HUD reference space using the cached view-projection of this frame. False if behind the camera. */

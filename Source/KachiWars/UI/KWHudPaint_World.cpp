@@ -362,12 +362,18 @@ void AKWHUD::PaintSkillTargeting(FKWDraw& D)
 
 		FVector Dir(RawAim.X - HeroLoc.X, RawAim.Y - HeroLoc.Y, 0.f);
 		Dir = Dir.SizeSquared() > 25.f ? Dir.GetSafeNormal() : Hero->GetActorForwardVector().GetSafeNormal2D();
+		const bool bBack = Def.MoveMode == EKWSkillMove::DashBack;
+		const bool bHits = Def.BaseDamage > 0.f;
+		if (bBack)
+		{
+			Dir = -Dir; // the arrow shows where the hero goes
+		}
 		const FVector Right(-Dir.Y, Dir.X, 0.f);
 		const FVector StartP = HeroLoc + Dir * 32.f;
 		const FVector End = HeroLoc + Dir * LenCm;
 
 		// End-impact AoE circle (drawn first so the crisp arrow sits cleanly on top)
-		DrawGroundRing(D, ProjFn, End, RadiusCm, GroundZ,
+		DrawGroundRing(D, ProjFn, bBack && bHits ? HeroLoc : End, bHits ? RadiusCm : 70.f, GroundZ,
 			WithA(Accent, 0.09f), WithA(Accent, 0.72f), WithA(Accent, 0.18f), 1.8f, false, 48);
 
 		// Sleek convex 5-vertex LoL arrow: [BackL, ShoulderL, Tip, ShoulderR, BackR]
@@ -428,7 +434,7 @@ void AKWHUD::PaintSkillTargeting(FKWDraw& D)
 		DrawGroundCrosshair(D, ProjFn, End, 52.f, GroundZ, Lerp(Accent, White, 0.4f));
 
 		// Enemy hit preview matching KWAbilities.cpp:468-469
-		if (Ev)
+		if (Ev && bHits)
 		{
 			for (const TObjectPtr<AKWUnitBase>& UP : Ev->GetUnits())
 			{
@@ -437,9 +443,49 @@ void AKWHUD::PaintSkillTargeting(FKWDraw& D)
 				const FVector Rel = (U->GetActorLocation() - HeroLoc) * FVector(1, 1, 0);
 				const float T = FVector::DotProduct(Rel, Dir);
 				const float Perp = (Rel - Dir * T).Size();
-				const bool bInCorridor = T >= -KW_M(0.8f) && T <= LenCm + KW_M(3.2f) && Perp <= HitHalfW + U->GetUnitRadius();
-				const bool bAtEnd = FVector::Dist2D(U->GetActorLocation(), End) <= RadiusCm + U->GetUnitRadius();
+				const bool bInCorridor = !bBack && T >= -KW_M(0.8f) && T <= LenCm + KW_M(3.2f) && Perp <= HitHalfW + U->GetUnitRadius();
+				const bool bAtEnd = FVector::Dist2D(U->GetActorLocation(), bBack ? HeroLoc : End) <= RadiusCm + U->GetUnitRadius();
 				if (bInCorridor || bAtEnd)
+				{
+					HighlightEnemy(U);
+				}
+			}
+		}
+		break;
+	}
+
+	case EKWSkillShape::LineShot:
+	{
+		// straight lane of the real length and width; everything inside is hit
+		const float HalfW = KW_M(Def.Radius);
+		DrawGroundRing(D, ProjFn, HeroLoc, RangeCm, GroundZ, FLinearColor(0, 0, 0, 0), WithA(RangeCyan, 0.42f), FLinearColor(0, 0, 0, 0), 1.4f, true, 56);
+		FVector Dir(RawAim.X - HeroLoc.X, RawAim.Y - HeroLoc.Y, 0.f);
+		Dir = Dir.SizeSquared() > 25.f ? Dir.GetSafeNormal() : Hero->GetActorForwardVector().GetSafeNormal2D();
+		const FVector Side(-Dir.Y * HalfW, Dir.X * HalfW, 0.f);
+		const FVector End = HeroLoc + Dir * RangeCm;
+		const FVector LaneW[4] = { HeroLoc - Side, End - Side, End + Side, HeroLoc + Side };
+		FVector2f LaneS[4];
+		bool bLaneOk = true;
+		for (int32 I = 0; I < 4; ++I)
+		{
+			bLaneOk &= ProjFn(FVector(LaneW[I].X, LaneW[I].Y, GroundZ), LaneS[I]);
+		}
+		if (bLaneOk)
+		{
+			D.Poly(LaneS, 4, WithA(Accent, 0.18f), false);
+			D.Stroke(LaneS, 4, true, WithA(Accent, 0.35f), 6.f);
+			D.Stroke(LaneS, 4, true, WithA(Lerp(Accent, White, 0.6f), 0.95f), 2.2f);
+		}
+		DrawGroundDashedLine(D, ProjFn, HeroLoc, End, GroundZ, WithA(White, 0.35f), 1.2f, 60.f);
+		if (Ev)
+		{
+			for (const TObjectPtr<AKWUnitBase>& UP : Ev->GetUnits())
+			{
+				const AKWUnitBase* U = UP.Get();
+				if (!U || !U->IsTargetable() || U->GetTeam() == Hero->GetTeam()) continue;
+				const FVector Rel = (U->GetActorLocation() - HeroLoc) * FVector(1, 1, 0);
+				const float T = FVector::DotProduct(Rel, Dir);
+				if (T >= 0.f && T <= RangeCm + U->GetUnitRadius() && (Rel - Dir * T).Size() <= HalfW + U->GetUnitRadius())
 				{
 					HighlightEnemy(U);
 				}
@@ -1058,6 +1104,11 @@ void AKWHUD::PaintWorld(FKWDraw& D)
 				const bool bConcealed = FowWorld->IsUnitHiddenInGrass(H, EnemyTeam);
 				Chip = bConcealed ? TEXT("HIDDEN") : TEXT("REVEALED");
 				ChipC = bConcealed ? Hex(TEXT("10B981")) : Hex(TEXT("F59E0B"));
+			}
+			else if (TArray<AKWUnitBase::FStatusBadge> Badges; H->GetStatusBadges(Badges), Badges.Num() > 0)
+			{
+				Chip = Badges[0].Text;
+				ChipC = Badges[0].Color;
 			}
 			else if (H->IsAwakened()) { Chip = TEXT("AWAKENED"); ChipC = Cyan; }
 			else if (H->IsLimitBreakActive()) { Chip = TEXT("LIMIT BREAK"); ChipC = Red; }

@@ -1,6 +1,7 @@
 ﻿// Kachi Wars - class armour / weapons on a Kachi body (see header).
 #include "Moba/Equipment/KWClassEquipmentComponent.h"
 #include "Moba/Equipment/KWGripMeshComponent.h"
+#include "Moba/KWHeroData.h"
 
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -48,6 +49,11 @@ FString UKWClassEquipmentComponent::GetAnimClassPath(FName ClassId)
 		{
 			return Package + TEXT(".") + Name + TEXT("_C");
 		}
+	}
+	// New rifle / cannon heroes without an own anim class. Maverick's revolvers follow the forearm, the rifle stance would cross them.
+	if (UKWHeroData::GetClassDef(ClassId).WeaponStyle == EKWWeaponStyle::Gun && ClassId != TEXT("maverick"))
+	{
+		return TEXT("/Game/KachiWars/Characters/Kachi/ABP_Kachi_Gun.ABP_Kachi_Gun_C");
 	}
 	return TEXT("/Game/KachiWars/Characters/Kachi/ABP_Kachi.ABP_Kachi_C");
 }
@@ -266,7 +272,9 @@ bool UKWClassEquipmentComponent::ApplyClass(FName ClassId, FLinearColor TeamColo
 	}
 
 	// hand-held weapons sit in the middle of this body's own fist (the armoured fists of titan are worn, not held)
-	const bool bGripBody = Body->IsA<UKWGripMeshComponent>() && ClassId != TEXT("titan");
+	const EKWWeaponStyle Style = UKWHeroData::GetClassDef(ClassId).WeaponStyle;
+	const bool bWorn = ClassId == TEXT("titan") || Style == EKWWeaponStyle::Worn;
+	const bool bGripBody = Body->IsA<UKWGripMeshComponent>() && !bWorn;
 	const FVector FistR = bGripBody ? UKWGripMeshComponent::FistOffset(Body->GetSkeletalMeshAsset(), false) : FVector::ZeroVector;
 	const FVector FistL = bGripBody ? UKWGripMeshComponent::FistOffset(Body->GetSkeletalMeshAsset(), true) : FVector::ZeroVector;
 	auto FistFor = [&](FName Socket) { return Socket == TEXT("weapon_r") ? FistR : (Socket == TEXT("weapon_l") ? FistL : FVector::ZeroVector); };
@@ -370,18 +378,22 @@ bool UKWClassEquipmentComponent::ApplyClass(FName ClassId, FLinearColor TeamColo
 	if (UKWGripMeshComponent* GripBody = Cast<UKWGripMeshComponent>(Body))
 	{
 		FKWGripSetup Grip;
-		static const FName PowerFists(TEXT("titan"));		// armoured fists: hands are inside the weapon already
 		for (const FKWGearPiece& P : Row->Pieces)
 		{
 			const FString Socket = P.Socket.ToString();
 			const FString MeshName = P.Mesh.GetAssetName();
 			const bool bFloating = MeshName.Contains(TEXT("Grimoire")) || MeshName.Contains(TEXT("RuneRing"));	// hovers over the open palm
 			Grip.bFloatingBook |= MeshName.Contains(TEXT("Grimoire"));
-			if (P.bWeapon && !bFloating && ClassId != PowerFists)
+			if (P.bWeapon && !bFloating && !bWorn)		// worn weapons: the hands are inside already
 			{
 				Grip.bCloseRight |= Socket.EndsWith(TEXT("_r"));
 				Grip.bCloseLeft |= Socket.EndsWith(TEXT("_l"));
 			}
+		}
+		if (Style == EKWWeaponStyle::TwoHand)		// scythe, odachi, spear
+		{
+			Grip.TwoHandSpacing = UKWHeroData::GetClassDef(ClassId).TwoHandSpacing;
+			Grip.bCloseLeft = true;
 		}
 		if (ClassId == TEXT("ignis"))		// greatsword
 		{

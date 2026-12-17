@@ -1,5 +1,6 @@
 #include "KWHeroData.h"
 #include "KachiWars.h"
+#include "KWNewHeroes.h"
 #include "Engine/DataTable.h"
 #include "Misc/ConfigCacheIni.h"
 
@@ -157,6 +158,7 @@ const TArray<FKWHeroClassDef>& UKWHeroData::GetClasses()
 		Classes.Add(MakeClass(TEXT("volt"), TEXT("Kachi Volt"), TEXT("Cyber Orbital Tactician"), TEXT("INT"), 10.0f, 1150, 880, 56, 7, 6.35f, 0.74f, 0.08f, 19, 25, 36, 2.1f, 2.5f, 4.1f, 6.0f, 8.6f, 2.66f, TEXT("00E5FF")));
 		Classes.Add(MakeClass(TEXT("titan"), TEXT("Kachi Titan"), TEXT("Seismic Mech Brawler"), TEXT("STR"), 3.6f, 1770, 560, 80, 14, 5.85f, 0.76f, 0.10f, 42, 18, 20, 4.5f, 1.8f, 2.0f, 11.8f, 4.6f, 2.88f, TEXT("10B981")));
 		Classes.Add(MakeClass(TEXT("brutus"), TEXT("Kachi Brutus"), TEXT("Crimson War-Axe Berserker"), TEXT("STR"), 4.2f, 1590, 580, 90, 12, 6.05f, 0.72f, 0.14f, 39, 21, 20, 4.2f, 2.2f, 2.0f, 10.2f, 4.8f, 2.84f, TEXT("FF2E63")));
+		KWNewHeroes::AddClasses(Classes);
 	}
 	return Classes;
 }
@@ -218,9 +220,9 @@ FString UKWHeroData::GetAttrBonusSummary(EKWHeroAttr Attr)
 {
 	switch (Attr)
 	{
-	case EKWHeroAttr::Strength: return TEXT("STR/POW: +1.2 ATK (Primary) · +22 HP · Tank Cap (High HP/ARM/MR, Crit 35%, SpellAmp 20%) · Off-spec AGI/INT items -10% DMG");
-	case EKWHeroAttr::Agility: return TEXT("AGI: +1.2 ATK (Primary) · Melee +15% DMG · +1.2% AS · +0.25 ARM · +0.08% Crit · Carry Cap (Mod HP/ARM, SpellAmp 20%) · Off-spec STR/INT items -10% DMG");
-	case EKWHeroAttr::Intelligence: return TEXT("INT: +1.2 ATK (Primary) · +15 MP · +0.20% Spell Amp (less the more you own) · Glass-Cannon Cap (Low HP/ARM, MR 50%) · Off-spec STR/AGI items -12% DMG");
+	case EKWHeroAttr::Strength: return TEXT("STR/POW: +1 ATK (Primary) · +22 HP · Tank Cap (High HP/ARM/MR, Crit 35%, SpellAmp 20%) · Off-spec AGI/INT items -10% DMG");
+	case EKWHeroAttr::Agility: return TEXT("AGI: +1 ATK (Primary) · Melee +15% DMG · +1.2% AS · +0.17 ARM · +0.08% Crit · Carry Cap (Mod HP/ARM, SpellAmp 20%) · Off-spec STR/INT items -10% DMG");
+	case EKWHeroAttr::Intelligence: return TEXT("INT: +1 ATK (Primary) · +15 MP · +0.20% Spell Amp (less the more you own) · Glass-Cannon Cap (Low HP/ARM, MR 45%) · Off-spec STR/AGI items -12% DMG");
 	default: return TEXT("All attributes scale hero survivability, speed, and spell power");
 	}
 }
@@ -230,7 +232,7 @@ FString UKWHeroData::GetClassAttrBonusSummary(const FKWHeroClassDef& Def)
 	FString Out = GetAttrBonusSummary(Def.Classification);
 	if (IsSupportClass(Def.Id))
 	{
-		Out.ReplaceInline(TEXT("+1.2 ATK (Primary)"), *FString::Printf(TEXT("+%.1f ATK (Support)"), SupportAttackPerPoint));
+		Out.ReplaceInline(TEXT("+1 ATK (Primary)"), *FString::Printf(TEXT("+%.1f ATK (Support)"), SupportAttackPerPoint));
 	}
 	return Out;
 }
@@ -582,6 +584,7 @@ const TArray<FKWSkillDef>& UKWHeroData::GetClassSkills(FName ClassId)
 				Row(S::F, TEXT("bloodforged_rampage"), TEXT("Bloodforged Rampage"), TEXT("cyclone_vortex"), TEXT("PowerSmash"), Pu, TEXT("kinetic"), 275, 60.f, 0.f, 6.8f, 790, 340, TEXT("FF2E63"), 0, 0, 3.8f, 0, 400, 400, 14.f),
 				TEXT("AM_Kachi_BrutusWhirlwind"), TEXT("NS_BrutusBloodWhirlwind"), TEXT("FF2E63"), 0.f, true,
 				TEXT("Erupts in a berserk crimson plasma cyclone pulling enemies 3.8m inward for colossal Pure damage, restoring massive HP & Shield, triggering Overdrive, and Awakening (+25% all stats, +30% Limit Break) for 14s.")) });
+		KWNewHeroes::AddKits(Kits);
 		for (TPair<FName, TArray<FKWSkillDef>>& Pair : Kits)
 		{
 			TuneSkillDamage(Pair.Key, Pair.Value);
@@ -612,15 +615,62 @@ bool UKWHeroData::IsMeleeAgilityClass(FName ClassId)
 	return D.Classification == EKWHeroAttr::Agility && D.AttackRange < 6.f;
 }
 
+namespace
+{
+	/** Balance row of one hero: basic skills, ultimates (R / F), attack damage. Checked with kw.TestDamage. */
+	struct FKWHeroTuning { const TCHAR* Id; float Skill; float Ult; float Attack; };
+	const FKWHeroTuning HeroTuning[] =
+	{
+		//                    skill  ult    attack
+		{ TEXT("kachi"),      0.72f, 0.65f, 0.90f },
+		{ TEXT("ryuji"),      0.64f, 0.57f, 0.88f },
+		{ TEXT("kage"),       0.60f, 0.53f, 0.80f },
+		{ TEXT("nova"),       0.80f, 0.72f, 1.00f },
+		{ TEXT("vex"),        0.55f, 0.49f, 1.00f },
+		{ TEXT("freya"),      0.58f, 0.51f, 1.00f },
+		{ TEXT("volt"),       0.74f, 0.66f, 1.00f },
+		{ TEXT("seraphina"),  0.92f, 0.83f, 1.00f },
+		{ TEXT("ignis"),      0.63f, 0.56f, 1.00f },
+		{ TEXT("brutus"),     0.67f, 0.60f, 1.00f },
+		{ TEXT("titan"),      0.73f, 0.66f, 1.00f },
+		{ TEXT("aegis"),      0.68f, 0.61f, 1.00f },
+		// KWNewHeroes.cpp
+		{ TEXT("reaper"),     0.84f, 0.75f, 1.00f },
+		{ TEXT("vanguard"),   0.85f, 0.77f, 1.00f },
+		{ TEXT("havoc"),      0.82f, 0.73f, 1.00f },
+		{ TEXT("azure"),      0.85f, 0.77f, 1.00f },
+		{ TEXT("shogun"),     0.83f, 0.75f, 1.00f },
+		{ TEXT("sylvan"),     0.95f, 0.85f, 1.00f },
+		{ TEXT("glacia"),     0.80f, 0.72f, 1.00f },
+		{ TEXT("nightshade"), 0.84f, 0.75f, 0.80f },
+		{ TEXT("tigra"),      0.78f, 0.70f, 0.90f },
+		{ TEXT("maverick"),   0.89f, 0.80f, 1.00f },
+		{ TEXT("pulsar"),     0.72f, 0.64f, 1.00f },
+		{ TEXT("stella"),     0.76f, 0.67f, 1.00f },
+		{ TEXT("ember"),      0.53f, 0.47f, 1.00f },
+		{ TEXT("jade"),       0.92f, 0.83f, 1.00f },
+		{ TEXT("raven"),      0.74f, 0.66f, 1.00f },
+	};
+
+	const FKWHeroTuning& FindTuning(FName ClassId)
+	{
+		for (const FKWHeroTuning& T : HeroTuning)
+		{
+			if (ClassId == T.Id) return T;
+		}
+		return HeroTuning[0];
+	}
+}
+
 float UKWHeroData::SkillDamageTuning(FName ClassId, EKWSkillSlot Slot)
 {
-	const bool bUlt = Slot == EKWSkillSlot::R || Slot == EKWSkillSlot::F;
-	float Mult = bUlt ? 0.72f : 0.80f;
-	if (ClassId == TEXT("kage")) Mult *= 0.90f;
-	else if (ClassId == TEXT("ryuji") || ClassId == TEXT("vex")) Mult *= 0.92f;
-	else if (ClassId == TEXT("freya") || ClassId == TEXT("ignis")) Mult *= 0.95f;
-	else if (IsSupportClass(ClassId)) Mult *= 1.15f;	// her damage table is already the lowest
-	return Mult;
+	const FKWHeroTuning& T = FindTuning(ClassId);
+	return Slot == EKWSkillSlot::R || Slot == EKWSkillSlot::F ? T.Ult : T.Skill;
+}
+
+float UKWHeroData::AttackTuning(FName ClassId)
+{
+	return FindTuning(ClassId).Attack;
 }
 
 float UKWHeroData::MaxHeroHitPct(EKWSkillSlot Slot)
@@ -635,7 +685,12 @@ float UKWHeroData::MaxHeroHitPct(EKWSkillSlot Slot)
 
 bool UKWHeroData::IsSupportClass(FName ClassId)
 {
-	return ClassId == TEXT("seraphina");
+	if (ClassId == TEXT("seraphina"))
+	{
+		return true;
+	}
+	const FKWHeroClassDef* D = GetClasses().FindByPredicate([ClassId](const FKWHeroClassDef& C) { return C.Id == ClassId; });
+	return D && D->bSupport;
 }
 
 int32 UKWHeroData::XpToNextLevel(int32 Level)

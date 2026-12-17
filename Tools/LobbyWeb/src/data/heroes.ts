@@ -1,4 +1,5 @@
 import type { HeroDef, StoreItem } from '../types';
+import { GENERATED_HEROES } from './heroes.generated';
 
 export const HEROES: HeroDef[] = [
   {
@@ -1351,6 +1352,8 @@ export const HEROES: HeroDef[] = [
       },
     ],
   },
+  // Titan, Brutus and the 15 heroes after them: gen_heroes.mjs
+  ...GENERATED_HEROES,
 ];
 
 const HERO_LOOKUP = new Map<string, HeroDef>();

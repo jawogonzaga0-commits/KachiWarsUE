@@ -52,6 +52,21 @@ namespace
 		}
 		return Best;
 	}
+
+	/** Own when its asset exists, else Fallback (and its section). */
+	FName OwnMontageOr(const UObject* Ctx, FName Own, FName Fallback, FName FallbackSection, FName& InOutSection)
+	{
+		UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(Ctx);
+		if (Fallback.IsNone() || (Events && Events->GetMontage(KachiMontages, Own)))
+		{
+			return Own;
+		}
+		if (!FallbackSection.IsNone())
+		{
+			InOutSection = FallbackSection;
+		}
+		return Fallback;
+	}
 }
 
 // =====================================================================================================================
@@ -280,7 +295,8 @@ bool UKWAbility_BasicAttack::BeginAction(AKWHeroCharacter* Hero)
 	const bool bGun = Hero->IsGunHero();
 	const bool bRanged = Hero->GetAttackRangeCm() >= 600.f;
 	const int32 Combo = Hero->BasicComboIndex++;
-	bKick = !bRanged && !bTitan && !bBrutus && HeroId != TEXT("aegis") && (Combo % 2 == 1);
+	const FName OwnBasic = Hero->GetClassDef().BasicMontage;
+	bKick = OwnBasic.IsNone() && !bRanged && !bTitan && !bBrutus && HeroId != TEXT("aegis") && (Combo % 2 == 1);
 	static const FName Sections[] = { TEXT("A1"), TEXT("A2"), TEXT("A3") };
 	FallbackHitDelay = FMath::Clamp((bGun ? 0.11f : 0.25f) / Rate, 0.08f, 0.25f);
 	SafetyHitDelay = 0.6f;
@@ -296,9 +312,10 @@ bool UKWAbility_BasicAttack::BeginAction(AKWHeroCharacter* Hero)
 		{ TEXT("seraphina"), TEXT("AM_Kachi_StaffBasic") },
 	};
 	const FName* ClassBasic = ClassBasics.Find(HeroId);
-	const FName BasicMontage = bGun ? FName(TEXT("AM_Kachi_GunAttack")) : (ClassBasic ? *ClassBasic : FName(TEXT("AM_Kachi_BasicAttack")));
+	FName Section = Sections[Combo % 3];
+	const FName BasicMontage = !OwnBasic.IsNone() ? OwnMontageOr(Hero, OwnBasic, Hero->GetClassDef().BasicMontageFallback, NAME_None, Section) : bGun ? FName(TEXT("AM_Kachi_GunAttack")) : (ClassBasic ? *ClassBasic : FName(TEXT("AM_Kachi_BasicAttack")));
 	// v1.3.8 basic attack feel: play the full A1/A2/A3 attack montage cleanly without MoveCancel cutting swings off mid-animation.
-	PlayAction(Hero, BasicMontage, Sections[Combo % 3],
+	PlayAction(Hero, BasicMontage, Section,
 		bKick ? AnimAttack2 : AnimAttack1, Rate * (bGun ? 1.15f : 1.25f));
 	return true;
 }
@@ -315,10 +332,11 @@ void UKWAbility_BasicAttack::OnHit(AKWHeroCharacter* Hero)
 	Spec.Type = T->GetKind() == EKWUnitKind::Structure ? EKWDamageType::Siege : EKWDamageType::Physical;
 	Spec.bBasicAttack = true;
 	Spec.Slot = EKWSkillSlot::Basic;
+	Spec.bForceCrit = Hero->ConsumeForcedCrit();
 	if (Hero->GetAttackRangeCm() >= 600.f)
 	{
 		UKWProjectilePool::Fire(Hero, T, Spec, Hero->GetClassDef().Color);
-		if (Hero->IsGunHero() || Hero->GetClassDef().Id == TEXT("seraphina"))
+		if (Hero->IsGunHero() || Hero->GetClassDef().Id == TEXT("seraphina") || !Hero->GetClassDef().BasicMontage.IsNone())
 		{
 			if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(Hero))
 			{
@@ -400,6 +418,10 @@ bool UKWAbility_Skill::BeginAction(AKWHeroCharacter* Hero)
 {
 	Def = Hero->GetSkillDef(Slot);
 	CastRank = FMath::Max(1, Hero->GetSkillRank(Slot));
+	CastEnemiesHit = HeroesHit = 0;
+	DamageDealt = 0.f;
+	bCooldownRefunded = false;
+	Hero->OnPassiveSkillCast(Def);
 	if (Def.StunImmuneSeconds > 0.f)
 	{
 		Hero->GrantStunImmunity(Def.StunImmuneSeconds);
@@ -469,7 +491,13 @@ bool UKWAbility_Skill::BeginAction(AKWHeroCharacter* Hero)
 	FName MontageToPlay = Def.Montage;
 	FName MontageSection = NAME_None;
 	float MontageRate = Def.AnimArchetype == TEXT("PowerSmash") ? 1.6f : 1.2f;
-	if (Hero->IsGunHero())
+	if (!Def.MontageFallback.IsNone())
+	{
+		MontageToPlay = OwnMontageOr(Hero, Def.Montage, Def.MontageFallback, Def.MontageFallbackSection, MontageSection);
+		MontageRate = Def.MontageRate;
+		FallbackHitDelay = 0.25f;
+	}
+	else if (Hero->IsGunHero())
 	{
 		const bool bUlt = (Slot == EKWSkillSlot::R || Slot == EKWSkillSlot::F);
 		MontageToPlay = bUlt ? TEXT("AM_Kachi_GunUlt") : TEXT("AM_Kachi_GunSkill");
@@ -646,7 +674,34 @@ void UKWAbility_Skill::DamageUnit(AKWHeroCharacter* Hero, AKWUnitBase* Target, f
 		Spec.Knockback = Def.Knockback;
 		Spec.KnockOrigin = Center;
 	}
-	UKWCombat::ApplyDamage(Hero, Target, Spec);
+	Spec.ExecuteBonusPct = Def.ExecuteBonusPct;
+	Spec.ExecuteHpPct = Def.ExecuteHpPct;
+	Spec.ControlledBonusPct = Def.ControlledBonusPct;
+	const bool bHeroTarget = Target->IsHero();
+	const FKWDamageEvent Ev = UKWCombat::ApplyDamage(Hero, Target, Spec);
+	const float Landed = Ev.Amount + Ev.ShieldAbsorbed;
+	if (Landed > 0.f)
+	{
+		++CastEnemiesHit;
+		HeroesHit += bHeroTarget ? 1 : 0;
+		DamageDealt += Landed * (bHeroTarget ? 1.f : 1.f / 3.f);
+		if (Ev.bKilled)
+		{
+			if (bHeroTarget && Def.KillRefundPct > 0.f && !bCooldownRefunded)
+			{
+				bCooldownRefunded = true;
+				Hero->ReduceCooldown(Slot, Def.KillRefundPct);
+			}
+		}
+		else
+		{
+			if (Def.SlowPct > 0.f) Target->ApplySlow(Def.SlowPct, Def.SlowSeconds);
+			if (Def.DotKind != EKWDotKind::None) Target->ApplyDamageOverTime(Def.DotKind, Damage * Def.DotPct, Def.DotSeconds, Hero, Slot);
+			if (Def.MarkHits > 0) Target->ApplyMark(Def.MarkHits, Def.MarkPct, Def.MarkSeconds);
+			if (Def.ResistShred > 0.f) Target->ApplyResistShred(Def.ResistShred, Def.ResistShred, Def.ResistShredSeconds);
+			Hero->OnPassiveSkillHit(Target, Def, Damage);
+		}
+	}
 	// Apply skill-driven Defense Break stacks (e.g. Brutus D Sunder Cleave: -16% = 4 stacks of -4% Defense Break for 6s)
 	if (Def.DefenseBreakPctPerHit > 0.f && Hero->GetClassDef().Id != TEXT("seraphina")
 		&& Target && !Target->IsDead() && Target->GetKind() != EKWUnitKind::Structure)
@@ -661,13 +716,170 @@ void UKWAbility_Skill::DamageUnit(AKWHeroCharacter* Hero, AKWUnitBase* Target, f
 	}
 }
 
+float UKWAbility_Skill::ScaleSupport(const AKWHeroCharacter* Hero, float Base) const
+{
+	return (Base + (CastRank - 1) * FMath::RoundToFloat(Base * 0.22f)) * (1.f + Hero->GetAttributes()->GetSpellAmp()) * (1.f + Hero->GetTotalHealPowerBonus());
+}
+
+void UKWAbility_Skill::ResolveHits(AKWHeroCharacter* Hero)
+{
+	Hero->Heal(ScaleSupport(Hero, Def.HealPerHeroHit) * HeroesHit + Def.HealPctOfDamage * DamageDealt, Hero);
+	Hero->OnPassiveSkillResolved(Def, CastEnemiesHit);
+}
+
+TArray<AKWHeroCharacter*> UKWAbility_Skill::CollectAllies(AKWHeroCharacter* Hero, EKWAllyScope Scope, float ReachM) const
+{
+	TArray<AKWHeroCharacter*> Out;
+	if (Scope != EKWAllyScope::Lowest)
+	{
+		Out.Add(Hero);
+	}
+	if (Scope == EKWAllyScope::Default || Scope == EKWAllyScope::SelfOnly)
+	{
+		return Out;
+	}
+	AKWHeroCharacter* Lowest = Scope == EKWAllyScope::Lowest ? Hero : nullptr;
+	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(Hero))
+	{
+		for (AKWHeroCharacter* A : Events->GetHeroes())
+		{
+			if (!A || A == Hero || A->GetTeam() != Hero->GetTeam() || !A->IsTargetable() || Hero->DistanceTo2D(A) > KW_M(ReachM))
+			{
+				continue;
+			}
+			if (Scope == EKWAllyScope::SelfAndNearby)
+			{
+				Out.Add(A);
+			}
+			else if (!Lowest || A->GetHealthPct() < Lowest->GetHealthPct())
+			{
+				Lowest = A;
+			}
+		}
+	}
+	if (Lowest)
+	{
+		Out.Add(Lowest);
+	}
+	return Out;
+}
+
+void UKWAbility_Skill::ApplyScopedEffects(AKWHeroCharacter* Hero)
+{
+	UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(Hero);
+	auto Flare = [&](AKWHeroCharacter* A, const TCHAR* Hex)
+	{
+		if (Events && A != Hero)
+		{
+			Events->SpawnVfx(TEXT("NS_PowerEnhancement"), A->GetFeetLocation(), FRotator::ZeroRotator, KWColors::Hex(Hex), 0.6f, A->GetUnitRadius() * 2.2f);
+		}
+	};
+	if (Def.HealAmount > 0.f && Def.HealScope != EKWAllyScope::Default)
+	{
+		const float H = ScaleSupport(Hero, Def.HealAmount);
+		for (AKWHeroCharacter* A : CollectAllies(Hero, Def.HealScope, Def.AllyRadius))
+		{
+			A->Heal(H, Hero);
+			Hero->OnPassiveAllyHealed(A, H);
+			Flare(A, TEXT("34D399"));
+		}
+	}
+	if (Def.ShieldAmount > 0.f && Def.ShieldScope != EKWAllyScope::Default)
+	{
+		const float S = ScaleSupport(Hero, Def.ShieldAmount);
+		for (AKWHeroCharacter* A : CollectAllies(Hero, Def.ShieldScope, Def.AllyRadius))
+		{
+			A->AddShield(S, 6.5f);
+			Flare(A, TEXT("93C5FD"));
+		}
+	}
+	if (HasRadiusTeamDefense())
+	{
+		for (AKWHeroCharacter* A : CollectAllies(Hero, EKWAllyScope::SelfAndNearby, Def.AllyRadius))
+		{
+			A->GrantTeamArmor(Def.TeamDefenseBonus, Def.TeamDefenseDuration);
+		}
+		if (Events)
+		{
+			FKWDamageEvent Pop;
+			Pop.Instigator = Hero;
+			Pop.Target = Hero;
+			Pop.Type = EKWDamageType::Heal;
+			Pop.Slot = Slot;
+			Pop.Location = Hero->GetPopupLocation() + FVector(0.f, 0.f, 18.f);
+			Pop.PopupText = FText::FromString(FString::Printf(TEXT("TEAM DEF +%d (%ds)"), FMath::RoundToInt(Def.TeamDefenseBonus), FMath::RoundToInt(Def.TeamDefenseDuration)));
+			Pop.PopupColor = KWColors::Hex(TEXT("60A5FA"));
+			Events->BroadcastDamage(Pop);
+		}
+	}
+	if (Def.MoveSpeedPct > 0.f)
+	{
+		for (AKWHeroCharacter* A : CollectAllies(Hero, Def.bMoveSpeedAllies ? EKWAllyScope::SelfAndNearby : EKWAllyScope::SelfOnly, Def.AllyRadius))
+		{
+			A->GrantMoveSpeed(Def.MoveSpeedPct, Def.MoveSpeedSeconds);
+			Flare(A, TEXT("86EFAC"));
+		}
+	}
+	Hero->GrantAttackSpeed(Def.AttackSpeedPct, Def.AttackSpeedSeconds);
+	if (Def.ForcedCrits > 0)
+	{
+		Hero->AddForcedCrits(Def.ForcedCrits);
+	}
+}
+
+void UKWAbility_Skill::SpawnLayers(AKWHeroCharacter* Hero, const FVector& StartGround, const FVector& ImpactGround, float RadiusCm, bool bTelegraph)
+{
+	UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(Hero);
+	if (!Events)
+	{
+		return;
+	}
+	const FRotator Facing = Hero->GetActorRotation();
+	for (const FKWSkillVfxLayer& L : Def.VfxLayers)
+	{
+		if ((L.Anchor == EKWVfxAnchor::Telegraph) != bTelegraph)
+		{
+			continue;
+		}
+		const float R = RadiusCm * L.RadiusScale;
+		switch (L.Anchor)
+		{
+		case EKWVfxAnchor::Caster:
+			Events->SpawnVfx(L.System, Hero->GetFeetLocation(), Facing, L.Color, L.Scale, R, nullptr, L.Duration);
+			break;
+		case EKWVfxAnchor::DashStart:
+			Events->SpawnVfx(L.System, StartGround, (ImpactGround - StartGround).Rotation(), L.Color, L.Scale, R, &ImpactGround, L.Duration);
+			break;
+		case EKWVfxAnchor::Travel:
+		case EKWVfxAnchor::SkyBeam:
+		{
+			const bool bSky = L.Anchor == EKWVfxAnchor::SkyBeam;
+			const bool bLaser = L.System == TEXT("NS_GpuLaser");
+			const FVector From = bSky ? ImpactGround + FVector(0.f, 0.f, 1700.f) : Hero->GetWeaponTipLocation();
+			// a lane shot stays at weapon height, everything else lands on the ground
+			const FVector To = Def.Shape == EKWSkillShape::LineShot ? FVector(ImpactGround.X, ImpactGround.Y, From.Z) : ImpactGround;
+			Events->SpawnVfx(L.System, From, (To - From).Rotation(), L.Color, L.Scale, bLaser ? 0.f : 70.f * L.Scale, &To, L.Duration > 0.f ? L.Duration : 0.2f);
+			if (!bSky)
+			{
+				Events->SpawnVfx(TEXT("NS_HitImpact"), From, (To - From).Rotation(), L.Color, 0.65f, 50.f);
+			}
+			break;
+		}
+		default:
+			Events->SpawnVfx(L.System, ImpactGround, Facing, L.Color, L.Scale, R, nullptr, L.Duration);
+			break;
+		}
+	}
+}
+
 void UKWAbility_Skill::ApplySelfEffects(AKWHeroCharacter* Hero, int32 Rank)
 {
 	const float Amp = 1.f + Hero->GetAttributes()->GetSpellAmp();
 	const float HealPowerMult = 1.f + Hero->GetTotalHealPowerBonus();
 	auto Scale = [Rank, Amp](float Base) { return (Base + (Rank - 1) * FMath::RoundToFloat(Base * 0.22f)) * Amp; };
 	UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(Hero);
-	if (Def.HealAmount > 0.f)
+	ApplyScopedEffects(Hero);
+	if (Def.HealAmount > 0.f && Def.HealScope == EKWAllyScope::Default)
 	{
 		const float H = Scale(Def.HealAmount) * HealPowerMult;
 		Hero->Heal(H, Hero);
@@ -695,7 +907,7 @@ void UKWAbility_Skill::ApplySelfEffects(AKWHeroCharacter* Hero, int32 Rank)
 			}
 		}
 	}
-	if (Def.TeamDefenseBonus > 0.f && Def.TeamDefenseDuration > 0.f)
+	if (Def.TeamDefenseBonus > 0.f && Def.TeamDefenseDuration > 0.f && !HasRadiusTeamDefense())
 	{
 		Hero->GrantDivineDefense(Def.TeamDefenseBonus, Def.TeamDefenseDuration);
 		if (Events)
@@ -718,7 +930,7 @@ void UKWAbility_Skill::ApplySelfEffects(AKWHeroCharacter* Hero, int32 Rank)
 			Events->BroadcastDamage(DefEv);
 		}
 	}
-	if (Def.ShieldAmount > 0.f)
+	if (Def.ShieldAmount > 0.f && Def.ShieldScope == EKWAllyScope::Default)
 	{
 		Hero->AddShield(Scale(Def.ShieldAmount) * HealPowerMult, 6.5f);
 	}
@@ -742,6 +954,7 @@ void UKWAbility_Skill::ExecuteCircle(AKWHeroCharacter* Hero, const FVector& Cent
 	}
 	const float RadiusCm = KW_M(FMath::Max(3.f, Def.Radius));
 	TArray<AKWUnitBase*, TInlineAllocator<32>> Hits;
+	if (Def.VfxLayers.IsEmpty() || Def.BaseDamage > 0.f)
 	{
 		TArray<AKWUnitBase*> Tmp;
 		Events->QueryEnemies(Hero->GetTeam(), Center, RadiusCm, Tmp, true);
@@ -752,7 +965,13 @@ void UKWAbility_Skill::ExecuteCircle(AKWHeroCharacter* Hero, const FVector& Cent
 	{
 		DamageUnit(Hero, U, Damage, Center);
 	}
+	ResolveHits(Hero);
 	const FVector Ground = Center - FVector(0, 0, Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	if (Def.VfxLayers.Num() > 0)
+	{
+		SpawnLayers(Hero, Hero->GetFeetLocation(), bSelf ? Hero->GetFeetLocation() : Ground, RadiusCm, false);
+		return;
+	}
 	static const FName MeteorName(TEXT("NS_MeteorCrash"));
 	static const FName ProjectileName(TEXT("NS_BasicProjectile"));
 	if (Hero->GetClassDef().Id == TEXT("seraphina"))
@@ -840,14 +1059,41 @@ void UKWAbility_Skill::ExecuteCorridor(AKWHeroCharacter* Hero)
 	}
 	const FVector Start = Hero->GetActorLocation();
 	const float Len = KW_M(Def.DashDist);
-	const FVector End = Start + Dir * Len;
 	const float RadiusCm = KW_M(Def.Radius);
-	Hero->StartForcedMove(Dir * Len, 0.16f, true);
+	if (Def.MoveMode == EKWSkillMove::DashBack)
+	{
+		// hits around the start, then leaves it
+		if (Def.BaseDamage > 0.f)
+		{
+			TArray<AKWUnitBase*> Around;
+			Events->QueryEnemies(Hero->GetTeam(), Start, RadiusCm, Around, true);
+			const float Damage = ComputeDamage(Hero, CastRank);
+			for (AKWUnitBase* U : Around)
+			{
+				DamageUnit(Hero, U, Damage, Start);
+			}
+		}
+		ResolveHits(Hero);
+		const FVector FeetOffset(0, 0, Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+		SpawnLayers(Hero, Start - FeetOffset, Start - Dir * Len - FeetOffset, RadiusCm, false);
+		Hero->StartForcedMove(-Dir * Len, 0.2f, true, true);
+		return;
+	}
+	FVector End = Start + Dir * Len;
+	if (Def.MoveMode == EKWSkillMove::Blink && Hero->BlinkTo(End, Len, false))
+	{
+		End = Hero->GetActorLocation();
+	}
+	else
+	{
+		Hero->StartForcedMove(Dir * Len, 0.16f, true);
+	}
 
 	TArray<AKWUnitBase*> Near;
+	if (Def.VfxLayers.IsEmpty() || Def.BaseDamage > 0.f)
 	Events->QueryEnemies(Hero->GetTeam(), Start, Len + KW_M(3.2f) + RadiusCm, Near, true);
 	const float Damage = ComputeDamage(Hero, CastRank);
-	int32 EnemiesHit = 0;
+	int32 InCorridor = 0;
 	for (AKWUnitBase* U : Near)
 	{
 		const FVector Rel = (U->GetActorLocation() - Start) * FVector(1, 1, 0);
@@ -857,13 +1103,19 @@ void UKWAbility_Skill::ExecuteCorridor(AKWHeroCharacter* Hero)
 		const bool bAtEnd = FVector::Dist2D(U->GetActorLocation(), End) <= RadiusCm + U->GetUnitRadius();
 		if (bInCorridor || bAtEnd)
 		{
-			++EnemiesHit;
+			++InCorridor;
 			DamageUnit(Hero, U, Damage, Start);
 		}
 	}
 	// NS_FistFlurry: origin = dash start at ground level, User.Target = dash end (ground).
 	const FVector Feet(0, 0, Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 	const FVector EndGround = End - Feet;
+	ResolveHits(Hero);
+	if (Def.VfxLayers.Num() > 0)
+	{
+		SpawnLayers(Hero, Start - Feet, EndGround, RadiusCm, false);
+		return;
+	}
 	Events->SpawnVfx(Def.Vfx, Start - Feet, Dir.Rotation(), Def.VfxColor, 1.f, RadiusCm, &EndGround);
 	if (Hero->GetClassDef().Id == TEXT("brutus"))
 	{
@@ -877,8 +1129,40 @@ void UKWAbility_Skill::ExecuteCorridor(AKWHeroCharacter* Hero)
 	{
 		Events->SpawnVfx(TEXT("NS_FlashStep"), Start - Feet, Dir.Rotation(), KWColors::Hex(TEXT("FDE68A")), 1.1f, RadiusCm * 0.75f, &EndGround);
 		Events->SpawnVfx(TEXT("NS_Parry"), EndGround, Dir.Rotation(), KWColors::Hex(TEXT("67E8F9")), 1.15f, RadiusCm * 0.8f);
-		TrySeraphinaSynergyReset(Hero, EnemiesHit);
+		TrySeraphinaSynergyReset(Hero, InCorridor);
 	}
+}
+
+void UKWAbility_Skill::ExecuteLine(AKWHeroCharacter* Hero)
+{
+	UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(Hero);
+	if (!Events)
+	{
+		return;
+	}
+	FVector Dir = (CastTarget - CastOrigin).GetSafeNormal2D();
+	if (Dir.IsNearlyZero())
+	{
+		Dir = Hero->GetActorForwardVector().GetSafeNormal2D();
+	}
+	const FVector Start = Hero->GetActorLocation();
+	const float Len = KW_M(Def.Range);
+	const float HalfWidth = KW_M(Def.Radius);
+	TArray<AKWUnitBase*> Near;
+	Events->QueryEnemies(Hero->GetTeam(), Start, Len, Near, true);
+	const float Damage = ComputeDamage(Hero, CastRank);
+	for (AKWUnitBase* U : Near)
+	{
+		const FVector Rel = (U->GetActorLocation() - Start) * FVector(1, 1, 0);
+		const float T = FVector::DotProduct(Rel, Dir);
+		if (T >= -U->GetUnitRadius() && T <= Len + U->GetUnitRadius() && (Rel - Dir * T).Size() <= HalfWidth + U->GetUnitRadius())
+		{
+			DamageUnit(Hero, U, Damage, Start);
+		}
+	}
+	ResolveHits(Hero);
+	const FVector Feet(0, 0, Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	SpawnLayers(Hero, Start - Feet, Start + Dir * Len - Feet, HalfWidth, false);
 }
 
 void UKWAbility_Skill::ExecuteSkyImpact()
@@ -899,6 +1183,9 @@ void UKWAbility_Skill::OnHit(AKWHeroCharacter* Hero)
 	{
 	case EKWSkillShape::DashCorridor:
 		ExecuteCorridor(Hero);
+		break;
+	case EKWSkillShape::LineShot:
+		ExecuteLine(Hero);
 		break;
 	case EKWSkillShape::GroundCircle:
 		if (Def.DashDist > 0.f)
@@ -928,7 +1215,11 @@ void UKWAbility_Skill::OnHit(AKWHeroCharacter* Hero)
 		{
 			const FVector Ground = CastTarget - FVector(0, 0, Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 			Events->SpawnVfx(TEXT("NS_BossTelegraph_Circle"), Ground, FRotator::ZeroRotator, Def.VfxColor, 1.f, KW_M(Def.Radius), nullptr, 0.36f);
-			if (Def.Vfx == TEXT("NS_MeteorCrash"))
+			if (Def.VfxLayers.Num() > 0)
+			{
+				SpawnLayers(Hero, Hero->GetFeetLocation(), Ground, KW_M(FMath::Max(3.f, Def.Radius)), true);
+			}
+			else if (Def.Vfx == TEXT("NS_MeteorCrash"))
 			{
 				Events->SpawnVfx(Def.Vfx, Ground, Hero->GetActorRotation(), Def.VfxColor, 1.f, KW_M(Def.Radius));
 			}

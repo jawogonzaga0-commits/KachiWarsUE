@@ -144,7 +144,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                 maxWidth: 440,
               }}
             >
-              Draft from 10 distinct Kachi Heroes, queue with real-time matchmaking and
+              Draft from {HEROES.length} distinct Kachi Heroes, queue with real-time matchmaking and
               champion select, then drop directly into Unreal Engine 5.9 WebGPU combat.
             </p>
           </div>

@@ -155,6 +155,12 @@ public:
 	/** Maximum cumulative off-spec damage penalty fraction (INT: 50%, STR/AGI: 45%). */
 	static float GetOffSpecMaxDamagePenalty(EKWHeroAttr HeroAttr);
 	/** Archetype Max HP ceiling (INT stays glass-cannon, AGI stays mobile carry, STR/POW is the true frontline tank). */
+	/** Unchanged up to half the ceiling, then every further point gives less and the value approaches the ceiling. */
+	static float SoftCap(float Value, float Ceiling);
+	static constexpr float MaxCritMultiplier = 2.5f;
+	static constexpr float MinAttackInterval = 0.25f;
+	/** Attack damage ceiling before the per-hero multiplier. */
+	static float GetArchetypeMaxAttackCap(EKWHeroAttr HeroAttr, int32 HeroLevel);
 	static float GetArchetypeMaxHpCap(EKWHeroAttr HeroAttr, int32 HeroLevel);
 	/** Archetype Armor ceiling. */
 	static float GetArchetypeMaxArmorCap(EKWHeroAttr HeroAttr, int32 HeroLevel);

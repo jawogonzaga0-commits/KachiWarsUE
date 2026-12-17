@@ -1,6 +1,7 @@
-# Kachi Wars UE - Import 60 per-hero active skill icons (10 Kachi classes x 6 active slots Q/W/E/D/R/F)
+# Kachi Wars UE - Import the per-hero active skill icons (27 heroes x 6 active slots Q/W/E/D/R/F)
 # into /Game/KachiWars/UI/SkillIcons/HeroSkills/T_Skill_<classId>_<slot>.
 # Re-runnable / idempotent.
+# Pass class ids as script args to import only those heroes: -ScriptArgs "reaper jade"
 # Run: & "<project>\Tools\kw_run.ps1" py "<project>\Tools\Scripts\ui_icons\import_hero_skill_icons.py"
 import os
 import sys
@@ -22,6 +23,9 @@ ALL_CLASS_IDS = [
     "volt",
     "titan",
     "brutus",
+    # 2026-12: painted by ui_icons/new_heroes/build_icons.py
+    "reaper", "vanguard", "havoc", "azure", "shogun", "sylvan", "glacia", "nightshade", "tigra",
+    "maverick", "pulsar", "stella", "ember", "jade", "raven",
 ]
 args = [a for a in sys.argv[1:] if a in ALL_CLASS_IDS]
 CLASS_IDS = args or ALL_CLASS_IDS

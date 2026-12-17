@@ -116,6 +116,7 @@ void AKWUnitBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 	DOREPLIFETIME(AKWUnitBase, DefenseBreakStacks);
 	DOREPLIFETIME(AKWUnitBase, DefenseBreakRemaining);
 	DOREPLIFETIME(AKWUnitBase, BattleRevealRemaining);
+	DOREPLIFETIME(AKWUnitBase, Status);
 }
 
 void AKWUnitBase::SyncReplicatedVitals()
@@ -499,6 +500,7 @@ void AKWUnitBase::Die(AKWUnitBase* Killer)
 void AKWUnitBase::SetDeadState(bool bNewDead)
 {
 	bDead = bNewDead;
+	ClearStatusEffects();
 	if (bDead)
 	{
 		AbilitySystem->AddLooseGameplayTag(KWTags::State_Dead);
@@ -617,7 +619,7 @@ void AKWUnitBase::SetStealthGrassRingActive(bool bConcealed)
 	}
 }
 
-void AKWUnitBase::StartForcedMove(const FVector& Delta, float Duration, bool bIsDash)
+void AKWUnitBase::StartForcedMove(const FVector& Delta, float Duration, bool bIsDash, bool bKeepFacing)
 {
 	if (bDead || Duration <= 0.f)
 	{
@@ -631,7 +633,7 @@ void AKWUnitBase::StartForcedMove(const FVector& Delta, float Duration, bool bIs
 	if (bIsDash)
 	{
 		AbilitySystem->SetLooseGameplayTagCount(KWTags::State_Dashing, 1);
-		if (Delta.SizeSquared2D() > 1.f)
+		if (!bKeepFacing && Delta.SizeSquared2D() > 1.f)
 		{
 			FaceLocation(GetActorLocation() + Delta);
 		}
@@ -1195,6 +1197,11 @@ void AKWUnitBase::Tick(float DeltaSeconds)
 	if (bDead || bPooled)
 	{
 		return;
+	}
+	TickStatusEffects();
+	if (bDead || bPooled)
+	{
+		return; // killed by a burn, bleed or poison tick
 	}
 	if (StunRemaining > 0.f)
 	{

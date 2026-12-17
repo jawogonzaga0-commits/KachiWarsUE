@@ -282,10 +282,19 @@ namespace
 		}
 	}
 
-	FString SkillShapeLabel(EKWSkillShape Shape)
+	FString SkillShapeLabel(const FKWSkillDef& Sk)
 	{
-		switch (Shape)
+		if (Sk.Shape == EKWSkillShape::SelfCircle && Sk.BaseDamage <= 0.f && Sk.AllyRadius <= 0.f && Sk.HealAmount <= 0.f)
 		{
+			return TEXT("Self");
+		}
+		if (Sk.Shape == EKWSkillShape::DashCorridor && Sk.MoveMode != EKWSkillMove::Dash)
+		{
+			return Sk.MoveMode == EKWSkillMove::Blink ? TEXT("Blink") : TEXT("Leap Back");
+		}
+		switch (Sk.Shape)
+		{
+		case EKWSkillShape::LineShot:     return TEXT("Piercing Line");
 		case EKWSkillShape::SelfCircle:   return TEXT("Self AoE");
 		case EKWSkillShape::DashCorridor: return TEXT("Dash Strike");
 		case EKWSkillShape::SkyStrike:    return TEXT("Sky Strike");
@@ -502,7 +511,7 @@ void AKWHUD::PaintHeroStatusTooltip(FKWDraw& D, const AKWHeroCharacter* Hero, co
 	const float AttackRangeM = Hero->GetAttackRangeCm() / 100.f;
 
 	float AttackInterval = (Attr && bHasAuth) ? Attr->GetAttackInterval() : Def.AttackCD;
-	float CritMult = (Attr && bHasAuth) ? Attr->GetCritMultiplier() : FMath::Max(1.75f, ItemStats.CritMult);
+	float CritMult = (Attr && bHasAuth) ? Attr->GetCritMultiplier() : FMath::Clamp(ItemStats.CritMult, 1.75f, UKWItemData::MaxCritMultiplier);
 	float Cdr = (Attr && bHasAuth) ? Attr->GetCooldownReduction() : FMath::Min(UKWItemData::GetArchetypeMaxCdrCap(Def.Classification), ItemStats.Cdr);
 	float SpellAmp = (Attr && bHasAuth) ? Attr->GetSpellAmp() : UKWItemData::GetEffectiveSpellAmp(Def.Classification, IntVal, ItemStats.SpellAmp);
 	float Tenacity = (Attr && bHasAuth) ? Attr->GetTenacity() : FMath::Min(UKWItemData::GetArchetypeMaxTenacityCap(Def.Classification), StrVal * 0.0012f);
@@ -513,8 +522,8 @@ void AKWHUD::PaintHeroStatusTooltip(FKWDraw& D, const AKWHeroCharacter* Hero, co
 		if (Hero->GetOverdriveRemaining() > 0.f) AsBonus += 0.35f;
 		if (Hero->IsLimitBreakActive()) AsBonus += 0.20f;
 		if (Def.Id == TEXT("kachi") && Hero->GetHealthPct() < 0.35f) AsBonus += 0.25f;
-		AsBonus = FMath::Min(AsBonus, UKWItemData::GetArchetypeMaxAsBonusCap(Def.Classification));
-		AttackInterval = FMath::Max(0.20f, Def.AttackCD / (1.f + AsBonus));
+		AsBonus = UKWItemData::SoftCap(AsBonus, UKWItemData::GetArchetypeMaxAsBonusCap(Def.Classification));
+		AttackInterval = FMath::Max(UKWItemData::MinAttackInterval, Def.AttackCD / (1.f + AsBonus));
 	}
 	AttackInterval = FMath::Max(0.20f, AttackInterval);
 	CritMult = FMath::Max(1.75f, CritMult);
@@ -579,6 +588,15 @@ void AKWHUD::PaintHeroStatusTooltip(FKWDraw& D, const AKWHeroCharacter* Hero, co
 	if (Hero->HasDivineDefense())
 	{
 		StatusPills.Add({ FString::Printf(TEXT("DIVINE DEF +%d (%.1fs)"), FMath::RoundToInt(Hero->GetDivineDefenseBonus()), Hero->GetDivineDefenseRemaining()), Gold, Ink, true });
+	}
+	{
+		TArray<AKWUnitBase::FStatusBadge> Badges;
+		Hero->GetStatusBadges(Badges);
+		Hero->GetBuffBadges(Badges);
+		for (const AKWUnitBase::FStatusBadge& B : Badges)
+		{
+			StatusPills.Add({ B.Text, B.Color, Ink, true });
+		}
 	}
 	if (Hero->GetDefenseBreakStacks() > 0)
 	{
@@ -881,8 +899,13 @@ void AKWHUD::PaintHeroClassStatusTooltip(FKWDraw& D, const FKWHeroClassDef& Clas
 	const float AttrRowH = 36.f;
 	const float AttrDescH = AttrLines.Num() * SmallLineH;
 	const float GearH = (WeaponLines.Num() + ArmorLines.Num()) * GearLineH + 6.f;
+	const FSlateFontInfo PassiveTitleF = Font(TEXT("Black"), 7.6f);
+	const bool bHasPassive = !ClassDef.PassiveName.IsEmpty();
+	const TArray<FString> PassiveLines = WrapTextLines(D, ClassDef.PassiveText.ToString(), SmallF, ContentW);
+	const float PassiveTitleH = MeasureLineHeight(D, PassiveTitleF, 2.f);
+	const float PassiveH = bHasPassive ? PassiveTitleH + PassiveLines.Num() * SmallLineH + 8.f : 0.f;
 
-	const float TipH = Pad + HeaderH + 6.f + AttrDescH + 8.f + GridH + 8.f + AttrRowH + 8.f + GearH + Pad;
+	const float TipH = Pad + HeaderH + 6.f + PassiveH + AttrDescH + 8.f + GridH + 8.f + AttrRowH + 8.f + GearH + Pad;
 	const FVector2f Pos = PlaceTooltip(D.Size, AnchorRect, MouseRef, TipW, TipH, bPreferAbove, false);
 	const float X = Pos.X;
 	const float Y = Pos.Y;
@@ -894,10 +917,7 @@ void AKWHUD::PaintHeroClassStatusTooltip(FKWDraw& D, const FKWHeroClassDef& Clas
 	const float PortS = 48.f;
 	D.L = BgLayer;
 	D.ChamferGradV(X + Pad, CurY, PortS, PortS, 7.f, 7.f, 7.f, 7.f, Lerp(Accent, Navy, 0.45f), Hex(TEXT("061420")));
-	if (const FSlateBrush* Brush = GetPortraitBrushForClass(ClassDef.Id, false))
-	{
-		D.TexChamfer(*Brush, X + Pad, CurY, PortS, PortS, 7.f, GetPortraitUV(ClassDef.Id), FLinearColor::White);
-	}
+	DrawClassPortrait(D, ClassDef.Id, X + Pad, CurY, PortS, PortS, 7.f);
 	D.L = ForeLayer;
 	D.ChamferStroke(X + Pad, CurY, PortS, PortS, 7.f, 7.f, 7.f, 7.f, Accent, 1.8f);
 
@@ -918,8 +938,20 @@ void AKWHUD::PaintHeroClassStatusTooltip(FKWDraw& D, const FKWHeroClassDef& Clas
 	D.Text(ArchLine, HeadTextX, CurY + 34.f, Font(TEXT("Bold"), 6.8f), bRanged ? Cyan : Gold);
 	CurY += HeaderH + 6.f;
 
-	// ---- Primary Attribute Scaling Summary ----
 	D.L = ForeLayer;
+	if (bHasPassive)
+	{
+		D.Text(FString::Printf(TEXT("PASSIVE  \u00B7  %s"), *ClassDef.PassiveName.ToString().ToUpper()), X + Pad, CurY, PassiveTitleF, Gold);
+		CurY += PassiveTitleH;
+		for (const FString& Line : PassiveLines)
+		{
+			D.Text(Line, X + Pad, CurY, SmallF, Light);
+			CurY += SmallLineH;
+		}
+		CurY += 8.f;
+	}
+
+	// ---- Primary Attribute Scaling Summary ----
 	for (const FString& Line : AttrLines)
 	{
 		D.Text(Line, X + Pad, CurY, SmallF, Lerp(AttrCol, Silver, 0.35f));
@@ -1151,6 +1183,14 @@ void AKWHUD::PaintUnitStatusTooltip(FKWDraw& D, const AKWUnitBase* Unit, const F
 	{
 		Pills.Add({ FString::Printf(TEXT("STUNNED (%.1fs)"), Unit->GetStunRemaining()), Hex(TEXT("EF4444")), White, true });
 	}
+	{
+		TArray<AKWUnitBase::FStatusBadge> Badges;
+		Unit->GetStatusBadges(Badges);
+		for (const AKWUnitBase::FStatusBadge& B : Badges)
+		{
+			Pills.Add({ B.Text, B.Color, Ink, true });
+		}
+	}
 	if (Shield > 0.5f)
 	{
 		Pills.Add({ FString::Printf(TEXT("SHIELD +%s"), *FormatNum(Shield)), Cyan, Ink, true });
@@ -1338,9 +1378,14 @@ void AKWHUD::PaintSkillTooltip(FKWDraw& D, FName ClassId, const FKWSkillDef& Sk,
 
 	// Damage Type / Element / Targeting Shape tag line
 	FLinearColor DmgTypeCol = Hex(TEXT("FF8A8D"));
-	const FString DmgTypeStr = SkillDamageTypeLabel(Sk.DamageType, DmgTypeCol);
+	FString DmgTypeStr = SkillDamageTypeLabel(Sk.DamageType, DmgTypeCol);
+	if (Sk.DamageType == EKWDamageType::Heal && Sk.HealAmount <= 0.f)
+	{
+		DmgTypeStr = TEXT("Utility");
+		DmgTypeCol = Cyan;
+	}
 	const FString ElemStr = TitleCaseElement(Sk.Element);
-	const FString ShapeStr = SkillShapeLabel(Sk.Shape);
+	const FString ShapeStr = SkillShapeLabel(Sk);
 	const FString TagLine = ElemStr.IsEmpty()
 		? FString::Printf(TEXT("%s  \u00B7  %s"), *DmgTypeStr, *ShapeStr)
 		: FString::Printf(TEXT("%s  \u00B7  %s  \u00B7  %s"), *DmgTypeStr, *ElemStr, *ShapeStr);
@@ -1369,7 +1414,7 @@ void AKWHUD::PaintSkillTooltip(FKWDraw& D, FName ClassId, const FKWSkillDef& Sk,
 			? FString::Printf(TEXT("%d (+%d/rk)"), FMath::RoundToInt(LiveDmg), FMath::RoundToInt(Sk.DamagePerRank))
 			: FString::FromInt(FMath::RoundToInt(LiveDmg));
 		StatCells.Add({ TEXT("DAMAGE"), DmgVal, DmgTypeCol, White });
-		StatCells.Add({ TEXT("SCALING"), TEXT("+45% ATK \u00B7 AMP"), Hex(TEXT("C084FC")), Silver });
+		StatCells.Add({ TEXT("SCALING"), Sk.DamageType == EKWDamageType::Physical ? TEXT("+45% ATK \u00B7 AMP") : TEXT("AMP"), Hex(TEXT("C084FC")), Silver });
 	}
 	const float GridRowH = 19.f;
 	const float GridH = ((StatCells.Num() + 1) / 2) * GridRowH;
@@ -1398,8 +1443,26 @@ void AKWHUD::PaintSkillTooltip(FKWDraw& D, FName ClassId, const FKWSkillDef& Sk,
 	}
 	if (Sk.DashDist > 0.f)
 	{
-		EffectPills.Add({ FString::Printf(TEXT("DASH %.1fm"), Sk.DashDist), Emerald, White, false });
+		EffectPills.Add({ FString::Printf(TEXT("%s %.1fm"), Sk.MoveMode == EKWSkillMove::Blink ? TEXT("BLINK") : Sk.MoveMode == EKWSkillMove::DashBack ? TEXT("LEAP BACK") : TEXT("DASH"), Sk.DashDist), Emerald, White, false });
 	}
+	auto PctOf = [](float V) { return FMath::RoundToInt(V * 100.f); };
+	if (Sk.SlowPct > 0.f) EffectPills.Add({ FString::Printf(TEXT("SLOW %d%% %.1fs"), PctOf(Sk.SlowPct), Sk.SlowSeconds), Hex(TEXT("7DD3FC")), Ink, true });
+	if (Sk.DotKind != EKWDotKind::None)
+	{
+		const bool bBurn = Sk.DotKind == EKWDotKind::Burn, bBleed = Sk.DotKind == EKWDotKind::Bleed;
+		EffectPills.Add({ FString::Printf(TEXT("%s +%d%% %.0fs"), bBurn ? TEXT("BURN") : bBleed ? TEXT("BLEED") : TEXT("POISON"), PctOf(Sk.DotPct), Sk.DotSeconds),
+			Hex(bBurn ? TEXT("FB923C") : bBleed ? TEXT("EF4444") : TEXT("A3E635")), bBleed ? White : Ink, true });
+	}
+	if (Sk.ExecuteBonusPct > 0.f) EffectPills.Add({ FString::Printf(TEXT("EXECUTE +%d%%"), PctOf(Sk.ExecuteBonusPct)), Hex(TEXT("EF4444")), White, true });
+	if (Sk.ControlledBonusPct > 0.f) EffectPills.Add({ FString::Printf(TEXT("+%d%% VS SLOWED"), PctOf(Sk.ControlledBonusPct)), Hex(TEXT("7DD3FC")), Ink, true });
+	if (Sk.MarkHits > 0) EffectPills.Add({ FString::Printf(TEXT("MARK +%d%% x%d"), PctOf(Sk.MarkPct), Sk.MarkHits), Hex(TEXT("C4B5FD")), Ink, true });
+	if (Sk.ResistShred > 0.f) EffectPills.Add({ FString::Printf(TEXT("MAGIC RES -%d"), PctOf(Sk.ResistShred)), Hex(TEXT("E879F9")), Ink, true });
+	if (Sk.HealPerHeroHit > 0.f) EffectPills.Add({ FString::Printf(TEXT("HEAL %d / HERO HIT"), ScaleSelfEffect(Sk.HealPerHeroHit)), HpGreen, Ink, true });
+	if (Sk.HealPctOfDamage > 0.f) EffectPills.Add({ FString::Printf(TEXT("HEAL %d%% OF DMG"), PctOf(Sk.HealPctOfDamage)), HpGreen, Ink, true });
+	if (Sk.MoveSpeedPct > 0.f) EffectPills.Add({ FString::Printf(TEXT("SPEED +%d%% %.1fs"), PctOf(Sk.MoveSpeedPct), Sk.MoveSpeedSeconds), Hex(TEXT("86EFAC")), Ink, true });
+	if (Sk.AttackSpeedPct > 0.f) EffectPills.Add({ FString::Printf(TEXT("ATK SPEED +%d%% %.0fs"), PctOf(Sk.AttackSpeedPct), Sk.AttackSpeedSeconds), Gold, Ink, true });
+	if (Sk.ForcedCrits > 0) EffectPills.Add({ FString::Printf(TEXT("%d SURE CRITS"), Sk.ForcedCrits), Gold, Ink, true });
+	if (Sk.KillRefundPct > 0.f) EffectPills.Add({ FString::Printf(TEXT("KILL: CD -%d%%"), PctOf(Sk.KillRefundPct)), Cyan, Ink, true });
 	if (Sk.ShieldAmount > 0.f)
 	{
 		EffectPills.Add({ FString::Printf(TEXT("SHIELD %d"), ScaleSelfEffect(Sk.ShieldAmount)), Cyan, White, false });
@@ -1972,4 +2035,20 @@ void AKWHUD::PaintItemTooltip(FKWDraw& D, const FKWItemDef* Def, const UKWItemCo
 	}
 
 	D.L = BaseL;
+}
+
+TArray<FString> KWWrapText(FKWDraw& D, const FString& Text, const FSlateFontInfo& FontInfo, float MaxWidth)
+{
+	return WrapTextLines(D, Text, FontInfo, MaxWidth);
+}
+
+TArray<int32> KWRosterOfAttr(EKWHeroAttr Attr)
+{
+	TArray<int32> Out;
+	const TArray<FKWHeroClassDef>& Classes = UKWHeroData::GetClasses();
+	for (int32 I = 0; I < Classes.Num(); ++I)
+	{
+		if (Classes[I].Classification == Attr) Out.Add(I);
+	}
+	return Out;
 }

@@ -1,7 +1,7 @@
 export type HeroAttr = 'STR' | 'AGI' | 'INT';
 export type HeroRangeType = 'Melee' | 'Ranged';
 export type SkillSlot = 'Q' | 'W' | 'E' | 'D' | 'R' | 'F';
-export type DamageType = 'Physical' | 'Magical' | 'Pure';
+export type DamageType = 'Physical' | 'Magical' | 'Pure' | 'Support';
 
 export interface HeroSkill {
   slot: SkillSlot;

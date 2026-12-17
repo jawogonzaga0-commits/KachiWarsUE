@@ -349,7 +349,7 @@ void AKWMinion::ApplyRoleAndTierStats(bool bPreserveHealthDelta)
 	AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetCritChanceAttribute(), 0.f);
 	if (UCharacterMovementComponent* Move = GetCharacterMovement())
 	{
-		Move->MaxWalkSpeed = BaseMoveSpeed * (1.f - OffLaneSlowPct);
+		Move->MaxWalkSpeed = BaseMoveSpeed * (1.f - OffLaneSlowPct) * GetSlowMultiplier();
 	}
 
 	if (bPreserveHealthDelta)
@@ -637,7 +637,7 @@ void AKWMinion::TickOffLaneSlow(float Dt)
 		}
 		if (UCharacterMovementComponent* Move = GetCharacterMovement())
 		{
-			Move->MaxWalkSpeed = EffectiveSpeed;
+			Move->MaxWalkSpeed = EffectiveSpeed * GetSlowMultiplier();
 		}
 	}
 	// If pulled very far off-lane for the full 10 s ramp while chasing a hero, break the kite leash and return to lane.

@@ -16,6 +16,7 @@
 #include "KWHeroData.h"
 #include "KWItemComponent.h"
 #include "KWMinion.h"
+#include "KWNewHeroes.h"
 #include "KWPlayerController.h"
 #include "KWStructures.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -272,8 +273,9 @@ namespace KWOrderTest
 			const AKWPlayerController* PC = World ? Cast<AKWPlayerController>(World->GetFirstPlayerController()) : nullptr;
 			AKWHeroCharacter* H = PC ? PC->GetHero() : nullptr;
 			if (!H) return;
-			TArray<FName> Ids = { "kachi", "ryuji", "aegis", "seraphina", "vex", "nova", "kage", "freya", "ignis", "volt", "titan", "brutus" };
-			for (int32 i = 11; i >= 0; --i) Ids.Add(FName(Ids[i]));
+			TArray<FName> Ids;
+			for (const FKWHeroClassDef& D : UKWHeroData::GetClasses()) Ids.Add(D.Id);
+			for (int32 i = Ids.Num() - 1; i >= 0; --i) Ids.Add(FName(Ids[i]));
 			if (Args.Num() > 0) Ids.Add(FName(*Args[0]));
 			int32 Bad = 0;
 			for (const FName Id : Ids)
@@ -421,62 +423,80 @@ namespace KWOrderTest
 			}
 		}));
 
-	// kw.TestDamage: every class at Lv 1 / 10 / 20 / 30 with a typical build hits a same-level enemy without items (agility, then tank).
-	// Numbers are % of the target's full health for one Q W E D R F hit, one basic attack and one critical basic attack.
-	FAutoConsoleCommandWithWorld DamageCmd(TEXT("kw.TestDamage"), TEXT("Measures one hit of every skill of every hero; see the log."),
+	// kw.TestDamage: every class at Lv 1 / 10 / 20 / 30 with a typical build against a same-level agility hero, then a tank, also with their builds.
+	// % of the target's full health: one hit of Q W E D R F, the sum of all six, one attack, one critical attack. kill: seconds of attacking only.
+	// ehp: raw physical / magical damage the hero itself can take. Skills with damage over time include all of it. Passives that need
+	// stacks, marks or low health are not in the numbers.
+	FAutoConsoleCommandWithWorld DamageCmd(TEXT("kw.TestDamage"), TEXT("Measures skills, combo, attack speed kill time and toughness of every hero; see the log."),
 		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
 		{
 			AKWPlayerController* PC = World ? Cast<AKWPlayerController>(World->GetFirstPlayerController()) : nullptr;
 			AKWHeroCharacter* H = PC ? PC->GetHero() : nullptr;
 			UKWEventsSubsystem* Events = PC ? UKWEventsSubsystem::Get(PC) : nullptr;
 			AKWHeroCharacter* Enemy = H && Events ? Cast<AKWHeroCharacter>(NearestEnemy(Events, H, EKWUnitKind::Hero)) : nullptr;
-			UKWItemComponent* Items = H ? H->GetItems() : nullptr;
-			if (!Items || !Enemy) return;
-			Items->bRequireShopRange = false;
+			if (!Enemy || !H->GetItems() || !Enemy->GetItems()) return;
 			struct FTier { int32 Level; int32 Buys; int32 Ranks[6]; };
 			const FTier Tiers[] = { { 1, 0, { 1, 1, 1, 1, 1, 1 } }, { 10, 4, { 3, 3, 2, 3, 2, 1 } }, { 20, 12, { 5, 5, 5, 5, 4, 3 } }, { 30, 40, { 6, 6, 6, 5, 4, 3 } } };
 			const EKWSkillSlot Slots[] = { EKWSkillSlot::Q, EKWSkillSlot::W, EKWSkillSlot::E, EKWSkillSlot::D, EKWSkillSlot::R, EKWSkillSlot::F };
-			auto RaiseTo = [](AKWHeroCharacter* Who, int32 Level) { while (Who->GetHeroLevel() < Level) Who->AddXp((float)UKWHeroData::XpToNextLevel(Who->GetHeroLevel())); };
+			auto Equip = [](AKWHeroCharacter* Who, FName Id, const FTier& Tier)
+			{
+				UKWItemComponent* Items = Who->GetItems();
+				Items->bRequireShopRange = false;
+				while (Who->GetHeroLevel() < Tier.Level) Who->AddXp((float)UKWHeroData::XpToNextLevel(Who->GetHeroLevel()));
+				for (int32 i = 0; i < UKWItemComponent::NumSlots; ++i) Items->SellItem(i);
+				Who->SwapPreviewClass(Id);
+				for (int32 i = 0; i < Tier.Buys; ++i)
+				{
+					TArray<int32> Idx;
+					Items->AddGold(400000.f);
+					const TArray<FKWBuildGuideStage> Stages = Items->GetSuggestedBuild(3, Idx);
+					if (Stages.Num() == 0 || !Items->BuyItem(Stages[0].ItemIds[0])) break;
+				}
+				Who->RecomputeStats();
+			};
 			for (const FTier& Tier : Tiers)
 			{
-				RaiseTo(H, Tier.Level);
-				RaiseTo(Enemy, Tier.Level);
-				for (const FName Id : { FName("kachi"), FName("ryuji"), FName("aegis"), FName("seraphina"), FName("vex"), FName("nova"), FName("kage"), FName("freya"), FName("ignis"), FName("volt"), FName("titan"), FName("brutus") })
+				for (const FName Victim : { FName("nova"), FName("aegis") })
 				{
-					for (int32 i = 0; i < UKWItemComponent::NumSlots; ++i) Items->SellItem(i);
-					H->SwapPreviewClass(Id);
-					for (int32 i = 0; i < Tier.Buys; ++i)
+					Equip(Enemy, Victim, Tier);
+					for (const FKWHeroClassDef& Class : UKWHeroData::GetClasses())
 					{
-						TArray<int32> Idx;
-						Items->AddGold(400000.f);
-						const TArray<FKWBuildGuideStage> Stages = Items->GetSuggestedBuild(3, Idx);
-						if (Stages.Num() == 0 || !Items->BuyItem(Stages[0].ItemIds[0])) break;
-					}
-					H->RecomputeStats();
-					for (const FName Victim : { FName("nova"), FName("aegis") })
-					{
-						Enemy->SwapPreviewClass(Victim);
-						Enemy->RecomputeStats();
-						auto Hit = [&](float Raw, EKWDamageType Type, EKWSkillSlot Slot)
+						const FName Id = Class.Id;
+						Equip(H, Id, Tier);
+						auto Hit = [&](float Raw, EKWDamageType Type, EKWSkillSlot Slot, bool bOverTime = false)
 						{
+							Enemy->ClearStatusEffects();
 							Enemy->SetHealth(Enemy->GetMaxHealth());
 							FKWDamageSpec Spec;
 							Spec.RawAmount = Raw;
 							Spec.Type = Type;
 							Spec.Slot = Slot;
+							Spec.bDamageOverTime = bOverTime;
 							const FKWDamageEvent Ev = UKWCombat::ApplyDamage(H, Enemy, Spec);
 							Enemy->SetHealth(Enemy->GetMaxHealth());
 							return 100.f * (Ev.Amount + Ev.ShieldAbsorbed) / Enemy->GetMaxHealth();
 						};
 						FString Out;
+						float Combo = 0.f;
 						for (int32 i = 0; i < 6; ++i)
 						{
-							Out += FString::Printf(TEXT(" %c %.0f"), TEXT("QWEDRF")[i], Hit(H->ComputeSkillDamage(Slots[i], Tier.Ranks[i]), H->GetSkillDef(Slots[i]).DamageType, Slots[i]));
+							const FKWSkillDef Skill = H->GetSkillDef(Slots[i]);
+							const float Raw = H->ComputeSkillDamage(Slots[i], Tier.Ranks[i]);
+							float Pct = Skill.DamageType == EKWDamageType::Heal && Class.Passive != EKWHeroPassive::None ? 0.f : Hit(Raw, Skill.DamageType, Slots[i]);
+							// burn, bleed and poison of the skill (and of the Kindle passive) with their full length
+							if (Skill.DotKind != EKWDotKind::None) Pct += Hit(Raw * Skill.DotPct, Skill.DotKind == EKWDotKind::Burn ? EKWDamageType::Magical : EKWDamageType::Physical, Slots[i], true);
+							if (Class.Passive == EKWHeroPassive::Kindle && Pct > 0.f) Pct += Hit(Raw * KWPassive::KindleBurnPct, EKWDamageType::Magical, Slots[i], true);
+							Combo += Pct;
+							Out += FString::Printf(TEXT(" %c %.0f"), TEXT("QWEDRF")[i], Pct);
 						}
 						const UKWAttributeSet* A = H->GetAttributes();
-						UE_LOG(LogKachiWars, Display, TEXT("KWDamageTest: Lv%d %s vs %s:%s basic %.0f crit %.0f | atk %.0f amp %.0f%% hp %.0f, target hp %.0f"), Tier.Level, *Id.ToString(), *Victim.ToString(), *Out,
-							Hit(A->GetAttackDamage(), EKWDamageType::Physical, EKWSkillSlot::Basic), Hit(A->GetAttackDamage() * A->GetCritMultiplier(), EKWDamageType::Physical, EKWSkillSlot::Basic),
-							A->GetAttackDamage(), A->GetSpellAmp() * 100.f, H->GetMaxHealth(), Enemy->GetMaxHealth());
+						const float Basic = Hit(A->GetAttackDamage(), EKWDamageType::Physical, EKWSkillSlot::Basic);
+						const float Crit = Hit(A->GetAttackDamage() * A->GetCritMultiplier(), EKWDamageType::Physical, EKWSkillSlot::Basic);
+						const float Dps = FMath::Lerp(Basic, Crit, A->GetCritChance()) / FMath::Max(0.05f, A->GetAttackInterval());
+						UE_LOG(LogKachiWars, Display, TEXT("KWDamageTest: Lv%d %s vs %s:%s combo %.0f | basic %.1f crit %.1f kill %.1fs | atk %.0f int %.2f cc %.0f cm %.2f amp %.0f hp %.0f arm %.0f mr %.0f ehp %.0f/%.0f | target hp %.0f"),
+							Tier.Level, *Id.ToString(), *Victim.ToString(), *Out, Combo, Basic, Crit, 100.f / FMath::Max(0.01f, Dps),
+							A->GetAttackDamage(), A->GetAttackInterval(), A->GetCritChance() * 100.f, A->GetCritMultiplier(), A->GetSpellAmp() * 100.f, H->GetMaxHealth(), A->GetArmor(), A->GetMagicResist() * 100.f,
+							H->GetMaxHealth() / UKWCombat::ArmorMultiplier(A->GetArmor()), H->GetMaxHealth() / FMath::Max(0.05f, 1.f - A->GetMagicResist()), Enemy->GetMaxHealth());
 					}
 				}
 			}

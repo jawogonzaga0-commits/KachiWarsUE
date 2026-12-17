@@ -249,6 +249,23 @@ const CANONICAL_HEROES = [
   'freya',
   'ignis',
   'volt',
+  'titan',
+  'brutus',
+  'reaper',
+  'vanguard',
+  'havoc',
+  'azure',
+  'shogun',
+  'sylvan',
+  'glacia',
+  'nightshade',
+  'tigra',
+  'maverick',
+  'pulsar',
+  'stella',
+  'ember',
+  'jade',
+  'raven',
 ];
 const CANONICAL_HERO_SET = new Set(CANONICAL_HEROES);
 const HERO_ALIAS_MAP = new Map([

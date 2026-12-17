@@ -1257,7 +1257,34 @@ bool AKWHeroAIController::TryUseSkills(AKWUnitBase* Target, bool bHeroTarget, bo
 			continue;
 		}
 		const FKWSkillDef Def = Hero->GetSkillDef(Slot);
+		// Escape / approach skills without damage: ranged heroes step away from a close enemy, melee heroes close the gap.
+		if (Def.Shape == EKWSkillShape::DashCorridor && Def.BaseDamage <= 0.f)
+		{
+			const bool bRanged = Hero->GetAttackRangeCm() >= 600.f;
+			const bool bUse = bHeroTarget && (bRanged ? Dist < KW_M(5.f) : (Dist > Hero->GetAttackRangeCm() + KW_M(1.5f) && Dist < KW_M(Def.DashDist + 5.f)));
+			if (!bUse)
+			{
+				continue;
+			}
+			const FVector Me = Hero->GetActorLocation();
+			const FVector Aim = bRanged && Def.MoveMode != EKWSkillMove::DashBack ? Me * 2.f - Target->GetActorLocation() : Target->GetActorLocation();
+			if (Hero->CastSlot(Slot, Aim, nullptr))
+			{
+				return true;
+			}
+			continue;
+		}
 		const bool bSelf = Def.Range <= 0.f;
+		// Pure attack buffs (Overdrive, sure crits, attack speed): as soon as a hero is in reach of the weapon.
+		if (bSelf && Def.BaseDamage <= 0.f && Def.HealAmount <= 0.f && Def.ShieldAmount <= 0.f
+			&& (Def.bGrantsOverdrive || Def.ForcedCrits > 0 || Def.AttackSpeedPct > 0.f))
+		{
+			if (bHeroTarget && Dist <= Hero->GetAttackRangeCm() + KW_M(1.5f) && Hero->CastSlot(Slot, Target->GetActorLocation(), Target))
+			{
+				return true;
+			}
+			continue;
+		}
 		// Pure heal / shield self skills are handled by TrySupportSkills (they would waste their value on a full-HP team).
 		if (bSelf && Def.BaseDamage <= 0.f)
 		{
@@ -1305,7 +1332,7 @@ bool AKWHeroAIController::TrySupportSkills(AKWHeroCharacter* PriorityAlly)
 		{
 			continue; // damage + heal ground skills are cast at enemies by TryUseSkills
 		}
-		const float HealR = Def.bGlobalHeal ? BIG_NUMBER : (Def.Range > 0.f ? KW_M(Def.Range + 0.5f) : FMath::Max(KW_M(Def.Radius), KW_M(6.5f)));
+		const float HealR = Def.bGlobalHeal ? BIG_NUMBER : Def.AllyRadius > 0.f ? KW_M(Def.AllyRadius) : (Def.Range > 0.f ? KW_M(Def.Range + 0.5f) : FMath::Max(KW_M(Def.Radius), KW_M(6.5f)));
 		AKWHeroCharacter* BestAlly = nullptr;
 		float BestNeed = 0.f;
 		auto ConsiderAlly = [&](AKWHeroCharacter* Cand)
@@ -1344,8 +1371,9 @@ bool AKWHeroAIController::TrySupportSkills(AKWHeroCharacter* PriorityAlly)
 		if (BestAlly)
 		{
 			FVector At = Def.Range > 0.f ? BestAlly->GetActorLocation() : Hero->GetActorLocation();
-			AKWUnitBase* CastUnit = (Def.Range > 0.f && !Def.bGlobalHeal) ? BestAlly : nullptr;
-			if (Def.bGlobalHeal && Def.Range > 0.f)
+			AKWUnitBase* CastUnit = (Def.Range > 0.f && !Def.bGlobalHeal && Def.HealScope == EKWAllyScope::Default) ? BestAlly : nullptr;
+			const bool bHealFollowsAllies = Def.bGlobalHeal || Def.HealScope != EKWAllyScope::Default; // the heal does not depend on the aim
+			if (bHealFollowsAllies && Def.Range > 0.f)
 			{
 				// Global heal + nearby enemy damage: aim at a nearby enemy in range if one exists so both damage and global heal land!
 				if (AKWHeroCharacter* NearEnemy = PickHeroTarget(KW_M(Def.Range)))

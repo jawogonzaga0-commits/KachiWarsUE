@@ -60,6 +60,33 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unit") int32 GetDefenseBreakStacks() const { return DefenseBreakRemaining > 0.f ? DefenseBreakStacks : 0; }
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unit") float GetDefenseBreakPct() const { return DefenseBreakRemaining > 0.f ? FMath::Min(0.60f, DefenseBreakStacks * 0.04f) : 0.f; }
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Unit") float GetDefenseBreakRemaining() const { return DefenseBreakRemaining; }
+	// ---- slow, damage over time, mark, resist shred (KWUnitStatus.cpp): server sets them, FKWUnitStatus is replicated for the HUD ----
+	/** Slows movement by Pct for Seconds (shortened by tenacity, half strength on world bosses). The strongest slow counts. */
+	void ApplySlow(float Pct, float Seconds);
+	/** TotalDamage (before armor / magic resist) spread over Seconds in half-second ticks. One effect per kind and source; a new one refreshes it. */
+	void ApplyDamageOverTime(EKWDotKind DotKind, float TotalDamage, float Seconds, AKWUnitBase* Source, EKWSkillSlot Slot);
+	/** The next Hits direct hero hits on this unit deal Pct more damage. */
+	void ApplyMark(int32 Hits, float Pct, float Seconds);
+	/** Takes Add points of magic resist away (0.12 = 12); stacks up to Max. */
+	void ApplyResistShred(float Add, float Max, float Seconds);
+	/** Damage multiplier of an active mark; uses up one of its hits. */
+	float ConsumeMark();
+	/** Removes slow, damage over time, mark and resist shred (death, respawn, cleanse). */
+	void ClearStatusEffects();
+	const FKWUnitStatus& GetStatus() const { return Status; }
+	/** Clock of the End values in FKWUnitStatus: the server's world time, on every machine. */
+	float GetStatusTime() const;
+	float GetSlowPct() const { return GetStatusTime() < Status.SlowEnd ? Status.SlowPct : 0.f; }
+	float GetSlowMultiplier() const { return 1.f - GetSlowPct(); }
+	float GetResistShred() const { return GetStatusTime() < Status.ResistShredEnd ? Status.ResistShred : 0.f; }
+	bool IsBurning() const { return GetStatusTime() < Status.BurnEnd; }
+	bool HasDamageOverTime() const { const float T = GetStatusTime(); return T < Status.BurnEnd || T < Status.BleedEnd || T < Status.PoisonEnd; }
+	int32 GetMarkHits() const { return GetStatusTime() < Status.MarkEnd ? Status.MarkHits : 0; }
+	/** Slowed or stunned. */
+	bool IsControlled() const { return IsStunned() || GetSlowPct() > 0.f; }
+	/** Short labels of the active effects for status badges ("SLOW 35% 1.2s"), strongest first. */
+	struct FStatusBadge { FString Text; FLinearColor Color; };
+	void GetStatusBadges(TArray<FStatusBadge>& Out) const;
 	/** Mark unit as actively fighting in battle (reveals through Fog edge & Stealth Grass for DurationSec). */
 	void NotifyBattleReveal(float DurationSec = 2.4f);
 	UFUNCTION(BlueprintCallable, Category = "KW|Unit") bool IsBattleRevealed() const { return BattleRevealRemaining > 0.f; }
@@ -96,7 +123,7 @@ public:
 	void ApplyStun(float Seconds, bool bIgnoreTenacity = false);
 	void ClearStun();
 	/** Displace by Delta over Duration with sweep (knockback, pull, dashes). */
-	void StartForcedMove(const FVector& Delta, float Duration, bool bIsDash = false);
+	void StartForcedMove(const FVector& Delta, float Duration, bool bIsDash = false, bool bKeepFacing = false);
 	/** Cancel any active knockback/pull/dash forced move cleanly (e.g. on teleport, blink, or Aegis stasis). */
 	void ClearForcedMove();
 	/** Re-evaluate floor contact and restore MOVE_Walking after teleports/blinks/jump-pad landings. */
@@ -154,6 +181,10 @@ protected:
 	void UpdateTeamRingTransform(float CapsuleHalfHeight);
 	virtual void ApplyTint(const FLinearColor& Tint);
 	virtual void OnStunChanged(bool bStunned) {}
+	/** A slow started, changed or ended (server). */
+	virtual void OnSlowChanged();
+	/** Server: damage ticks and the end of a slow. */
+	void TickStatusEffects();
 	void EnableRagdoll();
 	void ResetMeshAfterRagdoll();
 	/** Unconditionally resets ragdoll physics, mesh base offset, and any stuck death montage on respawn (server & client). */
@@ -181,6 +212,9 @@ protected:
 	UPROPERTY(Replicated) int32 DefenseBreakStacks = 0;
 	UPROPERTY(Replicated) float DefenseBreakRemaining = 0.f;
 	UPROPERTY(Replicated) float BattleRevealRemaining = 0.f;
+	UPROPERTY(Replicated) FKWUnitStatus Status;
+	struct FDotEffect { EKWDotKind Kind = EKWDotKind::None; TWeakObjectPtr<AKWUnitBase> Source; EKWSkillSlot Slot = EKWSkillSlot::Basic; float PerTick = 0.f; int32 TicksLeft = 0; float NextTick = 0.f; };
+	TArray<FDotEffect> Dots;
 	bool bStealthGrassRing = false;
 
 	UFUNCTION() virtual void OnRep_TeamId();

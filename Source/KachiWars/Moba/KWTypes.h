@@ -71,6 +71,105 @@ enum class EKWSkillShape : uint8
 	SelfCircle		UMETA(ToolTip = "Circle of Radius around the caster"),
 	DashCorridor	UMETA(ToolTip = "Caster dashes DashDist; hits along the corridor (perp radius*0.78, -0.8..len+3.2 m) or within Radius of the end"),
 	SkyStrike		UMETA(ToolTip = "Delayed (0.36 s) impact at the target point"),
+	LineShot		UMETA(ToolTip = "Straight lane of length Range and half width Radius in front of the caster; the caster does not move"),
+};
+
+/** How a skill with DashDist moves its caster. */
+UENUM(BlueprintType)
+enum class EKWSkillMove : uint8
+{
+	Dash		UMETA(ToolTip = "Toward the aim point"),
+	DashBack	UMETA(ToolTip = "Away from the aim point, still facing it"),
+	Blink		UMETA(ToolTip = "Instant, toward the aim point"),
+};
+
+/** Who gets a skill's heal or shield. */
+UENUM(BlueprintType)
+enum class EKWAllyScope : uint8
+{
+	Default			UMETA(ToolTip = "Heal: caster + 72 % to allies nearby (or everywhere with bGlobalHeal). Shield: caster only"),
+	SelfOnly,
+	SelfAndNearby	UMETA(ToolTip = "Caster and every ally within AllyRadius, full amount"),
+	Lowest			UMETA(ToolTip = "The ally (or the caster) with the lowest health share within AllyRadius"),
+	SelfAndLowest	UMETA(ToolTip = "Caster and the other ally with the lowest health share within AllyRadius"),
+};
+
+/** Damage over time effects. Burn is magical, Bleed and Poison are physical. */
+UENUM(BlueprintType)
+enum class EKWDotKind : uint8 { None, Burn, Bleed, Poison };
+
+/** Innate passive of a hero (the first 12 heroes have theirs in their own code paths). */
+UENUM(BlueprintType)
+enum class EKWHeroPassive : uint8
+{
+	None, BloodHarvest, ReactorCore, SiegeShells, RoyalOath, DragonSpirit, HuntersRhythm, Frostbite, Ambush,
+	FeralWounds, LuckyRound, IonCharge, Starlight, Kindle, SpiritBond, RavenCurse
+};
+
+/** How a hero holds the weapon (animation stance, grip). */
+UENUM(BlueprintType)
+enum class EKWWeaponStyle : uint8
+{
+	Default		UMETA(ToolTip = "One hand, or whatever the gear row says"),
+	Gun			UMETA(ToolTip = "Gun stance"),
+	Worn		UMETA(ToolTip = "Gauntlets / claws: the hand is inside the weapon"),
+	TwoHand		UMETA(ToolTip = "Long weapon, left hand on the same shaft"),
+	Twin		UMETA(ToolTip = "One weapon in each hand"),
+	Bow,
+	Staff
+};
+
+/** Item build family used by bots and the build guide. */
+UENUM(BlueprintType)
+enum class EKWBuildRole : uint8 { Auto, Tank, Bruiser, Support, Mage, Marksman, Striker };
+
+/** Where one layer of a skill effect is spawned. */
+UENUM(BlueprintType)
+enum class EKWVfxAnchor : uint8
+{
+	Impact		UMETA(ToolTip = "Ground of the hit zone"),
+	Caster		UMETA(ToolTip = "Feet of the caster"),
+	Travel		UMETA(ToolTip = "Weapon tip to the hit zone (User.Target)"),
+	SkyBeam		UMETA(ToolTip = "From the sky down to the hit zone (User.Target)"),
+	DashStart	UMETA(ToolTip = "Dash start, User.Target = dash end"),
+	Telegraph	UMETA(ToolTip = "Sky strikes only: hit zone at the cast, before the impact"),
+};
+
+/** One Niagara layer of a skill effect. A skill with layers uses only these. */
+USTRUCT(BlueprintType)
+struct KACHIWARS_API FKWSkillVfxLayer
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName System;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) EKWVfxAnchor Anchor = EKWVfxAnchor::Impact;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FLinearColor Color = FLinearColor::White;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Scale = 1.f;
+	/** times the skill radius */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float RadiusScale = 1.f;
+	/** seconds, 0 = the system's own length */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Duration = 0.f;
+};
+
+/** Timed effects on a unit. Replicated; the End values are server world seconds, so nothing has to be sent while they run down. */
+USTRUCT(BlueprintType)
+struct KACHIWARS_API FKWUnitStatus
+{
+	GENERATED_BODY()
+
+	/** 0.35 = 35 % slower */
+	UPROPERTY() float SlowPct = 0.f;
+	UPROPERTY() float SlowEnd = 0.f;
+	UPROPERTY() float BurnEnd = 0.f;
+	UPROPERTY() float BleedEnd = 0.f;
+	UPROPERTY() float PoisonEnd = 0.f;
+	/** Marked: the next MarkHits hero hits deal MarkPct more damage. */
+	UPROPERTY() uint8 MarkHits = 0;
+	UPROPERTY() float MarkPct = 0.f;
+	UPROPERTY() float MarkEnd = 0.f;
+	/** Magic resist points taken away (0.12 = -12 points of percent). */
+	UPROPERTY() float ResistShred = 0.f;
+	UPROPERTY() float ResistShredEnd = 0.f;
 };
 
 UENUM(BlueprintType)
@@ -278,6 +377,50 @@ struct KACHIWARS_API FKWSkillDef : public FTableRowBase
 	/** Original Three.js soundEngine.js VFX audio archetype (fist_flurry, blade_slash, meteor_crash, etc.). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName AudioArchetype;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FLinearColor VfxColor = FLinearColor(0.f, 0.9f, 1.f);
+
+	// ---- effects used by the heroes of KWNewHeroes.cpp (all off by default) ----
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) EKWSkillMove MoveMode = EKWSkillMove::Dash;
+	/** Enemies hit move this much slower (0.35 = -35 %) for SlowSeconds. Shortened by tenacity. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float SlowPct = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float SlowSeconds = 0.f;
+	/** Damage over time: DotPct of the skill's own damage, spread over DotSeconds. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) EKWDotKind DotKind = EKWDotKind::None;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float DotPct = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float DotSeconds = 0.f;
+	/** More damage to targets under ExecuteHpPct health. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float ExecuteBonusPct = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float ExecuteHpPct = 0.f;
+	/** More damage to slowed or stunned targets. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float ControlledBonusPct = 0.f;
+	/** Marks enemies hit: the next MarkHits hero hits deal MarkPct more damage. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 MarkHits = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MarkPct = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MarkSeconds = 0.f;
+	/** Magic resist points removed (0.12 = 12). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float ResistShred = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float ResistShredSeconds = 0.f;
+	/** Heals the caster by this much per enemy hero hit (scales like HealAmount). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float HealPerHeroHit = 0.f;
+	/** Heals the caster by this share of the damage dealt (a third of it on non-heroes). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float HealPctOfDamage = 0.f;
+	/** Cooldown share given back when the skill kills a hero. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float KillRefundPct = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) EKWAllyScope HealScope = EKWAllyScope::Default;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) EKWAllyScope ShieldScope = EKWAllyScope::Default;
+	/** metres, reach of HealScope / ShieldScope / bMoveSpeedAllies and of TeamDefenseBonus (0 there = the whole map) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float AllyRadius = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MoveSpeedPct = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MoveSpeedSeconds = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bMoveSpeedAllies = false;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float AttackSpeedPct = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float AttackSpeedSeconds = 0.f;
+	/** The next N basic attacks always crit. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 ForcedCrits = 0;
+	/** Used while Montage does not exist. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName MontageFallback;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName MontageFallbackSection;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MontageRate = 1.2f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TArray<FKWSkillVfxLayer> VfxLayers;
 };
 
 /** One Kachi class form (spec §3 table). */
@@ -315,6 +458,25 @@ struct KACHIWARS_API FKWHeroClassDef : public FTableRowBase
 	/** metres (web heightMeters) */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Height = 2.66f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FLinearColor Color = FLinearColor::Red;
+
+	// ---- data of the heroes of KWNewHeroes.cpp (the first 12 keep the defaults) ----
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) EKWHeroPassive Passive = EKWHeroPassive::None;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FText PassiveName;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FText PassiveText;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) EKWWeaponStyle WeaponStyle = EKWWeaponStyle::Default;
+	/** cm between the hands on a TwoHand shaft */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float TwoHandSpacing = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) EKWBuildRole BuildRole = EKWBuildRole::Auto;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bSupport = false;
+	/** Basic attack montage with sections A1 A2 A3, and the one used while it does not exist. None = the built-in choice. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName BasicMontage;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName BasicMontageFallback;
+	/** Sounds of a basic attack (normal / crit). None = attack_1. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName BasicSound;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName BasicCritSound;
+	/** Shown when the gear table has no row for the hero. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FText WeaponName;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FText ArmorName;
 };
 
 /** Everything the UI needs to show a damage / heal popup. Broadcast by UKWEventsSubsystem::OnDamage. */
@@ -336,6 +498,8 @@ struct KACHIWARS_API FKWDamageEvent
 	UPROPERTY(BlueprintReadOnly) bool bGuarded = false;
 	UPROPERTY(BlueprintReadOnly) bool bWallSlam = false;
 	UPROPERTY(BlueprintReadOnly) bool bKilled = false;
+	/** Extra damage that is not a hit of its own: a burn, bleed or poison tick, a splash, a curse. */
+	UPROPERTY(BlueprintReadOnly) bool bDamageOverTime = false;
 	/** World location for the popup (top of the target). */
 	UPROPERTY(BlueprintReadOnly) FVector Location = FVector::ZeroVector;
 	/** Spec §7 popup colour (physical white, crit gold, magical cyan, pure pink, siege amber, heal green, parry yellow, blocked grey). */
@@ -357,6 +521,15 @@ struct KACHIWARS_API FKWDamageSpec
 	UPROPERTY(BlueprintReadWrite) bool bBasicAttack = false;
 	/** Prevents Thornmail / reflected damage from recursively re-triggering reflection or lifesteal. */
 	UPROPERTY(BlueprintReadWrite) bool bIsReflectedDamage = false;
+	/** One tick of a burn, bleed or poison: no dodge / parry, crit, reflect, lifesteal, passives, crowd control or per-hit limit. */
+	UPROPERTY(BlueprintReadWrite) bool bDamageOverTime = false;
+	/** Extra damage caused by another hit (splash, curse): does not trigger hero passives again or use up a Mark. */
+	UPROPERTY(BlueprintReadWrite) bool bSecondaryHit = false;
+	/** Basic attacks only: crits without a roll. */
+	UPROPERTY(BlueprintReadWrite) bool bForceCrit = false;
+	UPROPERTY(BlueprintReadWrite) float ExecuteBonusPct = 0.f;
+	UPROPERTY(BlueprintReadWrite) float ExecuteHpPct = 0.f;
+	UPROPERTY(BlueprintReadWrite) float ControlledBonusPct = 0.f;
 	/** Fractional defense penetration (0..1): ignores this fraction of positive target Armor / Magic Resist. */
 	UPROPERTY(BlueprintReadWrite) float ArmorPenPct = 0.f;
 	/** seconds (before tenacity) */

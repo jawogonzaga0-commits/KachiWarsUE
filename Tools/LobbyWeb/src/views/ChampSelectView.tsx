@@ -195,7 +195,7 @@ export const ChampSelectView: React.FC<ChampSelectViewProps> = ({
         </button>
       </div>
 
-      {/* Main 3-Column Draft Layout: Red Team (0) | 10-Hero Grid + Preview | Blue Team (1) */}
+      {/* Main 3-Column Draft Layout: Red Team (0) | Hero Grid + Preview | Blue Team (1) */}
       <div className="kw-cs-body">
         {/* Red Team Column (team 0) */}
         <div className="kw-cs-team-col">
@@ -236,7 +236,7 @@ export const ChampSelectView: React.FC<ChampSelectViewProps> = ({
                   className={`kw-btn kw-btn-sm ${roleFilter === role ? 'kw-btn-primary' : ''}`}
                   onClick={() => setRoleFilter(role)}
                 >
-                  {role === 'ALL' ? 'ALL (10)' : role}
+                  {role === 'ALL' ? `ALL (${HEROES.length})` : role}
                 </button>
               ))}
             </div>
@@ -246,7 +246,7 @@ export const ChampSelectView: React.FC<ChampSelectViewProps> = ({
             </div>
           </div>
 
-          {/* 10-Hero Grid */}
+          {/* Hero Grid */}
           <div className="kw-hero-grid">
             {filteredHeroes.map((hero) => {
               const isSelected = activeHero.id === hero.id;

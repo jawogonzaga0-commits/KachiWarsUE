@@ -4471,8 +4471,16 @@ void AKWGameMode::SpawnHeroes()
 	// healer and one ranged caster (a different player class takes its slot from the pool; drafts skip used classes):
 	//   Red  (player side): Kachi Blaze (melee striker), Ignis (STR warlord),  Seraphina (healer),   Volt (ranged tactician)
 	//   Blue:               Viper (blade assassin),      Aegis (STR vanguard), Frost (mage w/ heal), Nova (ranged sniper)
-	static const FName AllyDraft[] = { TEXT("titan"), TEXT("seraphina"), TEXT("volt"), TEXT("ignis") };
-	static const FName EnemyDraft[] = { TEXT("brutus"), TEXT("aegis"), TEXT("freya"), TEXT("nova"), TEXT("kage") };
+	// Every slot keeps its role and picks one of the heroes that fill it, so all 27 show up in bot teams. -KWClassicDraft = always the first one.
+	static const bool bClassicDraft = FParse::Param(FCommandLine::Get(), TEXT("KWClassicDraft"));
+	auto OneOf = [](std::initializer_list<const TCHAR*> Ids) { return FName(Ids.begin()[bClassicDraft ? 0 : FMath::RandHelper((int32)Ids.size())]); };
+	const FName AllyDraft[] = {
+		OneOf({ TEXT("titan"), TEXT("azure"), TEXT("vanguard") }), OneOf({ TEXT("seraphina"), TEXT("jade") }),
+		OneOf({ TEXT("volt"), TEXT("pulsar"), TEXT("stella") }), OneOf({ TEXT("ignis"), TEXT("shogun"), TEXT("havoc") }) };
+	const FName EnemyDraft[] = {
+		OneOf({ TEXT("brutus"), TEXT("reaper"), TEXT("raven") }), OneOf({ TEXT("aegis"), TEXT("azure"), TEXT("vanguard") }),
+		OneOf({ TEXT("freya"), TEXT("ember"), TEXT("vex") }), OneOf({ TEXT("nova"), TEXT("sylvan"), TEXT("glacia"), TEXT("maverick") }),
+		OneOf({ TEXT("kage"), TEXT("nightshade"), TEXT("tigra") }) };
 	const FName PlayerClass = UKWHeroData::GetClassDef(SelectedPlayerClass).Id;
 	TArray<FName> Used = { PlayerClass };
 	TArray<FName> Pool;
@@ -4913,6 +4921,7 @@ void AKWGameMode::HandleHeroKilled(AKWHeroCharacter* Victim, AKWUnitBase* Killer
 		const float LeadScale = LevelLead > 0 ? FMath::Max(0.4f, 1.f - 0.1f * LevelLead) : 1.f;
 		const int32 Xp = FMath::RoundToInt(Victim->GetXpBounty() * (bUnderdog ? 1.25f : 1.f) * LeadScale);
 		KillerHero->Kills++;
+		KillerHero->OnTakedown();
 		KillerHero->Streak++;
 		KillerHero->MultiKillCount = (Now - KillerHero->LastKillTime <= 15.0) ? KillerHero->MultiKillCount + 1 : 1;
 		KillerHero->LastKillTime = Now;
@@ -4985,6 +4994,7 @@ void AKWGameMode::HandleHeroKilled(AKWHeroCharacter* Victim, AKWUnitBase* Killer
 		for (AKWHeroCharacter* A : Ev.Assisters)
 		{
 			A->Assists++;
+			A->OnTakedown();
 			A->AddGold(AssistEachGold);
 			A->AddXp(Xp * 0.55f);
 		}

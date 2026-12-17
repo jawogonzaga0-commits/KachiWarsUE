@@ -288,15 +288,10 @@ void AKWHUD::LoadTextures()
 		B.DrawAs = ESlateBrushDrawType::Image;
 		PortraitBrushes.Add(FName(Name), B);
 	}
-	// Load 3D-model bust portraits for all 12 Kachi classes (showing real head armor, eye shades/visors, halos, horns, pauldrons)
-	static const TCHAR* GClassPortraitIds[] = {
-		TEXT("kachi"), TEXT("ryuji"), TEXT("aegis"), TEXT("seraphina"), TEXT("vex"),
-		TEXT("nova"), TEXT("kage"), TEXT("freya"), TEXT("ignis"), TEXT("volt"),
-		TEXT("titan"), TEXT("brutus")
-	};
-	for (const TCHAR* Cid : GClassPortraitIds)
+	// Load 3D-model bust portraits of all classes (showing real head armor, eye shades/visors, halos, horns, pauldrons)
+	for (const FKWHeroClassDef& Class : UKWHeroData::GetClasses())
 	{
-		const FString AssetName = FString::Printf(TEXT("T_Portrait_%s"), Cid);
+		const FString AssetName = FString::Printf(TEXT("T_Portrait_%s"), *Class.Id.ToString());
 		const FString Path = FString::Printf(TEXT("/Game/KachiWars/UI/Portraits/%s.%s"), *AssetName, *AssetName);
 		UTexture2D* Tex = LoadObject<UTexture2D>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
 		if (!Tex)
@@ -308,7 +303,7 @@ void AKWHUD::LoadTextures()
 		B.SetResourceObject(Tex);
 		B.ImageSize = FVector2D(Tex->GetSizeX(), Tex->GetSizeY());
 		B.DrawAs = ESlateBrushDrawType::Image;
-		ClassPortraitBrushes.Add(FName(Cid), B);
+		ClassPortraitBrushes.Add(Class.Id, B);
 	}
 	{
 		const struct { EKWSkillSlot Slot; const TCHAR* Name; } Icons[] = {
@@ -333,14 +328,14 @@ void AKWHUD::LoadTextures()
 			SkillIconBrushes.Add((uint8)It.Slot, B);
 		}
 	}
-	// Load 60 per-hero active skill icons (/Game/KachiWars/UI/SkillIcons/HeroSkills/T_Skill_<classId>_<slot>)
+	// Load the per-hero active skill icons (/Game/KachiWars/UI/SkillIcons/HeroSkills/T_Skill_<classId>_<slot>)
 	{
 		static const TCHAR* GHeroSkillSlots[6] = { TEXT("q"), TEXT("w"), TEXT("e"), TEXT("d"), TEXT("r"), TEXT("f") };
-		for (const TCHAR* Cid : GClassPortraitIds)
+		for (const FKWHeroClassDef& Class : UKWHeroData::GetClasses())
 		{
 			for (const TCHAR* SlotLetter : GHeroSkillSlots)
 			{
-				const FString AssetName = FString::Printf(TEXT("T_Skill_%s_%s"), Cid, SlotLetter);
+				const FString AssetName = FString::Printf(TEXT("T_Skill_%s_%s"), *Class.Id.ToString(), SlotLetter);
 				const FString Path = FString::Printf(TEXT("/Game/KachiWars/UI/SkillIcons/HeroSkills/%s.%s"), *AssetName, *AssetName);
 				UTexture2D* Tex = LoadObject<UTexture2D>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
 				if (!Tex)
@@ -352,7 +347,7 @@ void AKWHUD::LoadTextures()
 				B.SetResourceObject(Tex);
 				B.ImageSize = FVector2D(Tex->GetSizeX(), Tex->GetSizeY());
 				B.DrawAs = ESlateBrushDrawType::Image;
-				HeroSkillIconBrushes.Add(FName(*FString::Printf(TEXT("%s_%s"), Cid, SlotLetter)), B);
+				HeroSkillIconBrushes.Add(FName(*FString::Printf(TEXT("%s_%s"), *Class.Id.ToString(), SlotLetter)), B);
 			}
 		}
 	}
@@ -896,7 +891,7 @@ void AKWHUD::HandleDamage(const FKWDamageEvent& E)
 	{
 		const int32 N = FMath::RoundToInt(E.Amount);
 		const bool bBigTarget = Tgt && Tgt->GetKind() == EKWUnitKind::Hero;
-		float Scale = E.bCrit ? 1.35f : (bBigTarget ? 1.f : 0.82f);
+		float Scale = E.bDamageOverTime ? 0.68f : E.bCrit ? 1.35f : (bBigTarget ? 1.f : 0.82f);
 		AddPopup(Loc, E.bCrit ? FString::Printf(TEXT("%d!"), N) : FString::FromInt(N), E.PopupColor, Scale, E.bCrit ? 1.15f : 0.95f);
 	}
 	else if (E.ShieldAbsorbed >= 1.f)
@@ -1220,6 +1215,10 @@ const FSlateBrush* AKWHUD::GetPortraitBrushForClass(FName ClassId, bool bDead) c
 	{
 		Expr = *E;
 	}
+	else if (UKWHeroData::GetClassDef(ClassId).Passive != EKWHeroPassive::None)
+	{
+		return nullptr; // DrawClassPortrait shows colour and initial: another hero's face would be wrong
+	}
 	if (bDead)
 	{
 		Expr = TEXT("Surprise");
@@ -1266,6 +1265,10 @@ const FSlateBrush* AKWHUD::GetHeroSkillIcon(FName ClassId, EKWSkillSlot Slot) co
 		{
 			return Brush;
 		}
+		if (UKWHeroData::GetClassDef(ClassId).Passive != EKWHeroPassive::None)
+		{
+			return nullptr; // callers draw the glyph in the skill colour instead of Kachi Blaze's icon
+		}
 	}
 	return GetSkillIcon(Slot);
 }
@@ -1302,6 +1305,12 @@ void AKWHUD::GetClassGearNames(FName ClassId, FString& OutWeapon, FString& OutAr
 	{
 		if (OutWeapon.IsEmpty()) OutWeapon = F->Key;
 		if (OutArmor.IsEmpty()) OutArmor = F->Value;
+	}
+	else
+	{
+		const FKWHeroClassDef Def = UKWHeroData::GetClassDef(ClassId);
+		if (OutWeapon.IsEmpty()) OutWeapon = Def.WeaponName.ToString();
+		if (OutArmor.IsEmpty()) OutArmor = Def.ArmorName.ToString();
 	}
 }
 

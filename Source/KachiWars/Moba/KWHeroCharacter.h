@@ -93,6 +93,9 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Balance") float GetMaxHpCap() const;
 	/** Raw damage of one hit of a skill (before the target's armor / magic resist) with this hero's current stats. */
 	float ComputeSkillDamage(EKWSkillSlot Slot, int32 Rank) const;
+	/** Attack and armor above the ceilings still count against minions, monsters and buildings, so farming and pushing keep their pace (server only). */
+	float NonHeroAttackScale = 1.f;
+	float CreepArmorBonus = 0.f;
 	static constexpr float SynergyRadiusCm = 1600.f;
 
 	// ---------------- Kachi Seraphina revamped passives & Divine Team Defense ----------------
@@ -189,6 +192,34 @@ public:
 	bool TryBasicAttack(AKWUnitBase* Target);
 	/** Cancel any in-progress basic attack windup cleanly (used by Stop / S hotkey). */
 	void CancelBasicAttack();
+	// ---------------- passives and buffs of the heroes of KWNewHeroes.cpp (implemented there; no effect on the first 12) ----------------
+	/** Damage multiplier of the passive (Dragon Spirit, Ambush, Kindle, Siege Shells, Ion Charge) for one hit on Target. */
+	float GetPassiveDamageMultiplier(const AKWUnitBase* Target, const FKWDamageSpec& Spec) const;
+	/** Extra lifesteal of the passive (Blood Harvest). */
+	float GetPassiveLifesteal(const AKWUnitBase* Target) const;
+	/** Server: a hit of this hero was resolved (Target may be dead by now; TargetLocation is where it stood). */
+	void OnPassiveHitDealt(AKWUnitBase* Target, const FVector& TargetLocation, const FKWDamageSpec& Spec, const FKWDamageEvent& Event);
+	void OnPassiveSkillCast(const FKWSkillDef& Skill);
+	void OnPassiveSkillHit(AKWUnitBase* Target, const FKWSkillDef& Skill, float RawDamage);
+	void OnPassiveSkillResolved(const FKWSkillDef& Skill, int32 EnemiesHit);
+	void OnPassiveAllyHealed(AKWHeroCharacter* Ally, float Amount);
+	/** Kill or assist. */
+	void OnTakedown();
+	/** The next Count basic attacks always crit. */
+	/** Armor aura of a nearby Kachi Azure is on. Server only. */
+	bool HasRoyalOath() const { return RoyalOathArmor > 0.f; }
+	void AddForcedCrits(int32 Count) { ForcedCrits = FMath::Max(ForcedCrits, Count); }
+	/** Called once per basic attack: true when this one always crits. */
+	bool ConsumeForcedCrit();
+	void GrantMoveSpeed(float Pct, float Seconds);
+	void GrantAttackSpeed(float Pct, float Seconds);
+	/** Bonus armor for Seconds, plus half a percent of magic resist per point (up to 30 %). */
+	void GrantTeamArmor(float Bonus, float Seconds);
+	void ReduceCooldownSeconds(EKWSkillSlot Slot, float Seconds);
+	int32 GetPassiveStacks() const;
+	/** Badges of the running buffs and the passive ("RHYTHM 3/5"). */
+	void GetBuffBadges(TArray<FStatusBadge>& Out) const;
+
 	bool IsBasicAttackReady() const { return GetCooldownRemaining(EKWSkillSlot::Basic) <= 0.f; }
 	float GetAttackRangeCm() const;
 	bool IsBusy() const;
@@ -227,7 +258,7 @@ public:
 	/** Power rune pick-up: "haste" | "double_damage". */
 	void ApplyRune(FName RuneId);
 	/** Instant blink toward Target (max MaxDistCm), projected on the nav mesh; NS_FlashStep. */
-	bool BlinkTo(const FVector& Target, float MaxDistCm);
+	bool BlinkTo(const FVector& Target, float MaxDistCm, bool bVfx = true);
 	/** Blink/flash destination on the navmesh connected to the hero's floor: never onto nav islands on top of hidden blockers, never across walls. Returns capsule-centre location. */
 	bool ResolveGroundedBlinkDest(const FVector& WantedCenter, FVector& OutCenter) const;
 	/** Heal Total HP spread over Seconds (healing potion). */
@@ -263,6 +294,14 @@ protected:
 	virtual void ApplyTint(const FLinearColor& Tint) override;
 	virtual void OnRep_TeamId() override;
 	virtual void OnStunChanged(bool bStunned) override;
+	virtual void OnSlowChanged() override;
+	/** Runs down passive stacks and timed buffs; true when the stats have to be recomputed. */
+	bool UpdatePassive(float DeltaSeconds);
+	void SetPassiveStacks(int32 Stacks, float Seconds = 0.f);
+	void ResetPassive();
+	void OnPassiveDamaged(const FKWDamageEvent& Event);
+	/** Attack speed from stacks and timed buffs (server). */
+	float GetPassiveAttackSpeed() const;
 	void GrantAbilities();
 	void LevelUp();
 	void UpdateBuffs(float DeltaSeconds);
@@ -353,6 +392,31 @@ protected:
 	UPROPERTY(Replicated) float StunImmuneRemaining = 0.f;
 	UPROPERTY(Replicated) float BlazeEmberCooldownRemaining = 0.f;
 	UPROPERTY(Replicated) float NearbyAllyAuraArmor = 0.f;
+	/** Royal Oath of a nearby Kachi Azure. */
+	float RoyalOathArmor = 0.f;
+	UPROPERTY(Replicated) float TeamArmorBonus = 0.f;
+	UPROPERTY(Replicated) float TeamArmorRemaining = 0.f;
+	UPROPERTY(Replicated) float MoveSpeedBuffPct = 0.f;
+	UPROPERTY(Replicated) float MoveSpeedBuffRemaining = 0.f;
+	float AttackSpeedBuffPct = 0.f;
+	UPROPERTY(Replicated) float AttackSpeedBuffRemaining = 0.f;
+	/** Total attack speed of passive stacks and timed buffs, for the client's attack interval. */
+	UPROPERTY(ReplicatedUsing = OnRep_SynergyState) float RepBuffAttackSpeed = 0.f;
+	UPROPERTY(Replicated) int32 ForcedCrits = 0;
+	UPROPERTY(Replicated) int32 PassiveStacks = 0;
+	/** Server world seconds (GetStatusTime); 0 = the stacks do not run out. */
+	UPROPERTY(Replicated) float PassiveEnd = 0.f;
+	/** Server world seconds until the passive can trigger again. */
+	UPROPERTY(Replicated) float PassiveReadyTime = 0.f;
+	/** Ion Charge: the running skill is the empowered one. */
+	bool bPassiveEmpowered = false;
+	/** Ambush: last damage dealt, and the value before this frame (one skill can hit a minion and a hero at once). */
+	float LastDamageDealtTime = -100.f;
+	float PrevDamageDealtTime = -100.f;
+	uint64 LastDamageDealtFrame = 0;
+	/** Frostbite: hits on each hero and when it can freeze again. */
+	struct FFrostbiteRecord { int32 Hits = 0; float ReadyTime = 0.f; };
+	TMap<TWeakObjectPtr<const AKWUnitBase>, FFrostbiteRecord> FrostbiteHits;
 	float HotRemaining = 0.f;
 	float HotRate = 0.f;
 

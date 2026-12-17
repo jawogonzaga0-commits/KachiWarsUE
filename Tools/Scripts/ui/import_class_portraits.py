@@ -1,12 +1,15 @@
-"""Import the 10 captured 512x512 3D-model Kachi class portraits into /Game/KachiWars/UI/Portraits/T_Portrait_<cid>.
+"""Import the captured 512x512 3D-model Kachi class portraits into /Game/KachiWars/UI/Portraits/T_Portrait_<cid>.
 Run: kw_run.ps1 py Tools/Scripts/ui/import_class_portraits.py
 """
 import os
+import sys
 import unreal
 
 SRC_DIR = r"C:\Users\My PC\Documents\Unreal Projects\KachiWarsUE\Tools\Assets\Portraits"
 DEST_DIR = "/Game/KachiWars/UI/Portraits"
-CLASSES = ["kachi", "ryuji", "aegis", "seraphina", "vex", "nova", "kage", "freya", "ignis", "volt", "titan", "brutus"]
+CLASSES = ["kachi", "ryuji", "aegis", "seraphina", "vex", "nova", "kage", "freya", "ignis", "volt", "titan", "brutus",
+           "reaper", "vanguard", "havoc", "azure", "shogun", "sylvan", "glacia", "nightshade", "tigra", "maverick", "pulsar", "stella", "ember", "jade", "raven"]
+CLASSES = [a for a in sys.argv[1:] if a in CLASSES] or CLASSES      # -ScriptArgs "reaper jade" imports only those
 
 eal = unreal.EditorAssetLibrary
 tools = unreal.AssetToolsHelpers.get_asset_tools()
@@ -42,7 +45,9 @@ for cid in CLASSES:
     tex.set_editor_property("max_texture_size", 512)
     tex.set_editor_property("never_stream", True)
     tex.set_editor_property("srgb", True)
-    eal.save_asset(path)
+    if not eal.save_asset(path, False):
+        print(f"KWPORTRAIT FAIL save {path} (open in a running game or editor? close it and run again)")
+        continue
     print(f"KWPORTRAIT imported {path} ({tex.blueprint_get_size_x()}x{tex.blueprint_get_size_y()})")
     ok += 1
 

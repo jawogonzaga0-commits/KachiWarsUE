@@ -856,6 +856,7 @@ bool UKWItemComponent::UseItemSlotAt(int32 SlotIndex, FVector TargetLocation)
 		const float PowerMult = 1.f + Hero->GetTotalHealPowerBonus();
 		const float ShieldAmt = (280.f + 15.f * (float)HeroLvl) * PowerMult;
 		Hero->ClearStun();
+		Hero->ClearStatusEffects();
 		Hero->ClearDefenseBreak();
 		Hero->GrantOverdrive(4.0f);
 		Hero->AddShield(ShieldAmt, 4.5f);
@@ -867,6 +868,7 @@ bool UKWItemComponent::UseItemSlotAt(int32 SlotIndex, FVector TargetLocation)
 				if (Ally && Ally != Hero && Ally->GetTeam() == Hero->GetTeam() && Ally->IsTargetable() && Hero->DistanceTo2D(Ally) <= KW_M(10.f))
 				{
 					Ally->ClearStun();
+					Ally->ClearStatusEffects();
 					Ally->ClearDefenseBreak();
 					Ally->GrantOverdrive(4.0f);
 					Ally->AddShield(ShieldAmt * 0.90f, 4.5f);

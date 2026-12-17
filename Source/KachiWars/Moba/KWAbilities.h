@@ -93,7 +93,17 @@ protected:
 	virtual void OnHit(AKWHeroCharacter* Hero) override;
 	void ExecuteCircle(AKWHeroCharacter* Hero, const FVector& Center, bool bSelf);
 	void ExecuteCorridor(AKWHeroCharacter* Hero);
+	void ExecuteLine(AKWHeroCharacter* Hero);
 	void ExecuteSkyImpact();
+	/** After all targets of a cast were hit: heals that depend on the hits, hit-count passives. */
+	void ResolveHits(AKWHeroCharacter* Hero);
+	/** Heals, shields and buffs with an ally scope, timed buffs. */
+	void ApplyScopedEffects(AKWHeroCharacter* Hero);
+	TArray<AKWHeroCharacter*> CollectAllies(AKWHeroCharacter* Hero, EKWAllyScope Scope, float ReachM) const;
+	/** Rank, spell amp and heal power on a heal / shield base value. */
+	float ScaleSupport(const AKWHeroCharacter* Hero, float Base) const;
+	void SpawnLayers(AKWHeroCharacter* Hero, const FVector& StartGround, const FVector& ImpactGround, float RadiusCm, bool bTelegraph);
+	bool HasRadiusTeamDefense() const { return Def.TeamDefenseBonus > 0.f && Def.AllyRadius > 0.f; }
 	void ApplySelfEffects(AKWHeroCharacter* Hero, int32 Rank);
 	void TrySeraphinaSynergyReset(AKWHeroCharacter* Hero, int32 EnemiesHit);
 	void SpawnSeraphinaCastVfx(AKWHeroCharacter* Hero, float HitDelaySec);
@@ -105,6 +115,11 @@ protected:
 	FVector CastOrigin = FVector::ZeroVector;
 	FVector CastTarget = FVector::ZeroVector;
 	int32 CastRank = 1;
+	// running totals of the current cast (DamageDealt counts non-heroes at a third)
+	int32 CastEnemiesHit = 0;
+	int32 HeroesHit = 0;
+	float DamageDealt = 0.f;
+	bool bCooldownRefunded = false;
 };
 
 UCLASS() class KACHIWARS_API UKWAbility_FastestFist : public UKWAbility_Skill { GENERATED_BODY() public: UKWAbility_FastestFist(); };

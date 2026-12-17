@@ -1,5 +1,6 @@
 #include "KWItems.h"
 #include "KWTypes.h"
+#include "KWHeroData.h"
 
 void FKWItemStats::Accumulate(const FKWItemStats& O)
 {
@@ -154,7 +155,7 @@ const TArray<FKWItemDef>& UKWItemData::GetItems()
 		return Items;
 	}
 	// =========================================================================
-	// STRENGTH (STR) PC PARTS & TANK BUILDS — Chassis, Cooling, Mainframes (+1.2 ATK/STR on STR heroes)
+	// STRENGTH (STR) PC PARTS & TANK BUILDS — Chassis, Cooling, Mainframes (+1 ATK/STR on STR heroes)
 	// =========================================================================
 	{
 		FKWItemDef D = MakeItem(TEXT("champion_belt"), TEXT("Tower Frame Chassis"), TEXT("TWR"), TEXT("basic"), 1, 4000, TEXT("FF5A36"), TEXT("Reinforced steel full-tower case. +40 STR (+880 HP, +7.2 HP/s, +4.8% Tenacity)."), EKWHeroAttr::Strength);
@@ -239,10 +240,10 @@ const TArray<FKWItemDef>& UKWItemData::GetItems()
 	}
 
 	// =========================================================================
-	// AGILITY (AGI) PC PARTS & ESPORTS BUILDS — Peripherals, Fans, Pro Rigs (+1.2 ATK/AGI on AGI heroes)
+	// AGILITY (AGI) PC PARTS & ESPORTS BUILDS — Peripherals, Fans, Pro Rigs (+1 ATK/AGI on AGI heroes)
 	// =========================================================================
 	{
-		FKWItemDef D = MakeItem(TEXT("blade_of_alacrity"), TEXT("Speed Switch Keyboard"), TEXT("SWK"), TEXT("basic"), 1, 4000, TEXT("22C55E"), TEXT("Rapid-trigger optical mechanical keyboard. +40 AGI (+48% AS, +10 Armor, +3.2% Crit)."), EKWHeroAttr::Agility);
+		FKWItemDef D = MakeItem(TEXT("blade_of_alacrity"), TEXT("Speed Switch Keyboard"), TEXT("SWK"), TEXT("basic"), 1, 4000, TEXT("22C55E"), TEXT("Rapid-trigger optical mechanical keyboard. +40 AGI (+48% AS, +7 Armor, +3.2% Crit)."), EKWHeroAttr::Agility);
 		D.Stats.Agi = 40.f;
 		Items.Add(D);
 	}
@@ -252,12 +253,12 @@ const TArray<FKWItemDef>& UKWItemData::GetItems()
 		Items.Add(D);
 	}
 	{
-		FKWItemDef D = MakeItem(TEXT("crimson_claws"), TEXT("Pro Esports Mouse"), TEXT("MSE"), TEXT("basic"), 1, 5000, TEXT("CF151A"), TEXT("8000 Hz ultralight wireless gaming mouse. +18 AGI, +55 ATK, +20% Crit (1.85x)."), EKWHeroAttr::Agility);
+		FKWItemDef D = MakeItem(TEXT("crimson_claws"), TEXT("Pro Esports Mouse"), TEXT("MSE"), TEXT("basic"), 1, 5000, TEXT("CF151A"), TEXT("8000 Hz ultralight wireless gaming mouse. +18 AGI, +55 ATK, +20% Crit (1.80x)."), EKWHeroAttr::Agility);
 		D.Stats.Agi = 18.f; D.Stats.Atk = 55.f; D.Stats.Crit = 0.20f; D.Stats.CritMult = 1.85f;
 		Items.Add(D);
 	}
 	{
-		FKWItemDef D = MakeItem(TEXT("phantom_demon_edge"), TEXT("Kachi Battlestation"), TEXT("BTS"), TEXT("tier2"), 2, 12500, TEXT("E879F9"), TEXT("Pro Esports Mouse + High-RPM Case Fans + 3,000 g. Tournament esports PC rig: +46 AGI, +115 ATK, +60% AS, +30% Crit (2.25x)."), EKWHeroAttr::Agility);
+		FKWItemDef D = MakeItem(TEXT("phantom_demon_edge"), TEXT("Kachi Battlestation"), TEXT("BTS"), TEXT("tier2"), 2, 12500, TEXT("E879F9"), TEXT("Pro Esports Mouse + High-RPM Case Fans + 3,000 g. Tournament esports PC rig: +46 AGI, +115 ATK, +60% AS, +30% Crit (1.98x)."), EKWHeroAttr::Agility);
 		D.Components = { TEXT("crimson_claws"), TEXT("gloves_of_haste") };
 		D.RecipeFee = 3000;
 		D.Stats.Agi = 46.f; D.Stats.Atk = 115.f; D.Stats.AttackSpeed = 0.60f; D.Stats.Crit = 0.30f; D.Stats.CritMult = 2.25f;
@@ -271,7 +272,7 @@ const TArray<FKWItemDef>& UKWItemData::GetItems()
 		Items.Add(D);
 	}
 	{
-		FKWItemDef D = MakeItem(TEXT("pcworth_esports_apex"), TEXT("PC Worth 540Hz Esports Apex"), TEXT("APX"), TEXT("tier3"), 3, 19800, TEXT("22C55E"), TEXT("Upgraded Flagship AGI Build: Kachi Battlestation + Speed Switch Keyboard + 3,300 g. World-class esports build: +105 AGI, +175 ATK, +95% AS, +42% Crit (2.50x), +45 MS."), EKWHeroAttr::Agility);
+		FKWItemDef D = MakeItem(TEXT("pcworth_esports_apex"), TEXT("PC Worth 540Hz Esports Apex"), TEXT("APX"), TEXT("tier3"), 3, 19800, TEXT("22C55E"), TEXT("Upgraded Flagship AGI Build: Kachi Battlestation + Speed Switch Keyboard + 3,300 g. World-class esports build: +105 AGI, +175 ATK, +95% AS, +42% Crit (2.10x), +45 MS."), EKWHeroAttr::Agility);
 		D.Components = { TEXT("phantom_demon_edge"), TEXT("blade_of_alacrity") };
 		D.RecipeFee = 3300;
 		D.Stats.Agi = 105.f; D.Stats.Atk = 175.f; D.Stats.AttackSpeed = 0.95f; D.Stats.Crit = 0.42f; D.Stats.CritMult = 2.50f; D.Stats.MoveSpeed = 45.f;
@@ -286,42 +287,42 @@ const TArray<FKWItemDef>& UKWItemData::GetItems()
 	}
 	// AGI Tier 4..6 High-Tier PC Worth Builds (T3 -> T4 -> T5 -> T6)
 	{
-		FKWItemDef D = MakeItem(TEXT("pcworth_t4_hyperion_720hz"), TEXT("Hyperion 720Hz Apex"), TEXT("HYP"), TEXT("tier4"), 4, 29800, TEXT("22C55E"), TEXT("Tier-4 Exascale AGI Build: PC Worth 540Hz Esports Apex + Pro Esports Mouse + 5,000 g. +152 AGI, +270 ATK, +125% AS, +54% Crit (2.75x), +65 MS."), EKWHeroAttr::Agility);
+		FKWItemDef D = MakeItem(TEXT("pcworth_t4_hyperion_720hz"), TEXT("Hyperion 720Hz Apex"), TEXT("HYP"), TEXT("tier4"), 4, 29800, TEXT("22C55E"), TEXT("Tier-4 Exascale AGI Build: PC Worth 540Hz Esports Apex + Pro Esports Mouse + 5,000 g. +152 AGI, +270 ATK, +125% AS, +54% Crit (2.22x), +65 MS."), EKWHeroAttr::Agility);
 		D.Components = { TEXT("pcworth_esports_apex"), TEXT("crimson_claws") };
 		D.RecipeFee = 5000;
 		D.Stats.Agi = 152.f; D.Stats.Atk = 270.f; D.Stats.AttackSpeed = 1.25f; D.Stats.Crit = 0.54f; D.Stats.CritMult = 2.75f; D.Stats.MoveSpeed = 65.f;
 		Items.Add(D);
 	}
 	{
-		FKWItemDef D = MakeItem(TEXT("pcworth_t4_nvme_phantom"), TEXT("NVMe Gen6 Phantom Rig"), TEXT("PHM"), TEXT("tier4"), 4, 28800, TEXT("10B981"), TEXT("Tier-4 Exascale AGI Build: Gen5 Overdrive Super-Rig + High-RPM Case Fans + 5,100 g. +175 AGI, +235 ATK, +135% AS, +205 Move Speed, +32% Crit (2.10x)."), EKWHeroAttr::Agility);
+		FKWItemDef D = MakeItem(TEXT("pcworth_t4_nvme_phantom"), TEXT("NVMe Gen6 Phantom Rig"), TEXT("PHM"), TEXT("tier4"), 4, 28800, TEXT("10B981"), TEXT("Tier-4 Exascale AGI Build: Gen5 Overdrive Super-Rig + High-RPM Case Fans + 5,100 g. +175 AGI, +235 ATK, +135% AS, +205 Move Speed, +32% Crit (1.91x)."), EKWHeroAttr::Agility);
 		D.Components = { TEXT("pcworth_overdrive_rig"), TEXT("gloves_of_haste") };
 		D.RecipeFee = 5100;
 		D.Stats.Agi = 175.f; D.Stats.Atk = 235.f; D.Stats.AttackSpeed = 1.35f; D.Stats.MoveSpeed = 205.f; D.Stats.Crit = 0.32f; D.Stats.CritMult = 2.10f;
 		Items.Add(D);
 	}
 	{
-		FKWItemDef D = MakeItem(TEXT("pcworth_t5_lightspeed_apex"), TEXT("Lightspeed 1000Hz Apex"), TEXT("LSP"), TEXT("tier5"), 5, 42000, TEXT("4ADE80"), TEXT("Tier-5 Omega AGI Build: Hyperion 720Hz Apex + RTX Flagship GPU + 6,700 g. +210 AGI, +430 ATK, +165% AS, +65% Crit (3.00x), +85 MS."), EKWHeroAttr::Agility);
+		FKWItemDef D = MakeItem(TEXT("pcworth_t5_lightspeed_apex"), TEXT("Lightspeed 1000Hz Apex"), TEXT("LSP"), TEXT("tier5"), 5, 42000, TEXT("4ADE80"), TEXT("Tier-5 Omega AGI Build: Hyperion 720Hz Apex + RTX Flagship GPU + 6,700 g. +210 AGI, +430 ATK, +165% AS, +65% Crit (2.34x), +85 MS."), EKWHeroAttr::Agility);
 		D.Components = { TEXT("pcworth_t4_hyperion_720hz"), TEXT("warriors_axe") };
 		D.RecipeFee = 6700;
 		D.Stats.Agi = 210.f; D.Stats.Atk = 430.f; D.Stats.AttackSpeed = 1.65f; D.Stats.Crit = 0.65f; D.Stats.CritMult = 3.00f; D.Stats.MoveSpeed = 85.f;
 		Items.Add(D);
 	}
 	{
-		FKWItemDef D = MakeItem(TEXT("pcworth_t5_chronos_overdrive"), TEXT("Chronos Overdrive Array"), TEXT("CHR"), TEXT("tier5"), 5, 40200, TEXT("2DD4BF"), TEXT("Tier-5 Omega AGI Build: NVMe Gen6 Phantom Rig + Speed Switch Keyboard + 7,400 g. +255 AGI, +335 ATK, +175% AS, +245 Move Speed, +44% Crit (2.45x)."), EKWHeroAttr::Agility);
+		FKWItemDef D = MakeItem(TEXT("pcworth_t5_chronos_overdrive"), TEXT("Chronos Overdrive Array"), TEXT("CHR"), TEXT("tier5"), 5, 40200, TEXT("2DD4BF"), TEXT("Tier-5 Omega AGI Build: NVMe Gen6 Phantom Rig + Speed Switch Keyboard + 7,400 g. +255 AGI, +335 ATK, +175% AS, +245 Move Speed, +44% Crit (2.08x)."), EKWHeroAttr::Agility);
 		D.Components = { TEXT("pcworth_t4_nvme_phantom"), TEXT("blade_of_alacrity") };
 		D.RecipeFee = 7400;
 		D.Stats.Agi = 255.f; D.Stats.Atk = 335.f; D.Stats.AttackSpeed = 1.75f; D.Stats.MoveSpeed = 245.f; D.Stats.Crit = 0.44f; D.Stats.CritMult = 2.45f;
 		Items.Add(D);
 	}
 	{
-		FKWItemDef D = MakeItem(TEXT("pcworth_t6_infinity_esports"), TEXT("Infinity Frame Esports"), TEXT("INF"), TEXT("tier6"), 6, 57800, TEXT("00FF88"), TEXT("Tier-6 Singularity AGI Flagship: Lightspeed 1000Hz Apex + Pro Esports Mouse + 10,800 g. +295 AGI, +610 ATK, +220% AS, +78% Crit (3.35x), +115 MS."), EKWHeroAttr::Agility);
+		FKWItemDef D = MakeItem(TEXT("pcworth_t6_infinity_esports"), TEXT("Infinity Frame Esports"), TEXT("INF"), TEXT("tier6"), 6, 57800, TEXT("00FF88"), TEXT("Tier-6 Singularity AGI Flagship: Lightspeed 1000Hz Apex + Pro Esports Mouse + 10,800 g. +295 AGI, +610 ATK, +220% AS, +78% Crit (2.50x), +115 MS."), EKWHeroAttr::Agility);
 		D.Components = { TEXT("pcworth_t5_lightspeed_apex"), TEXT("crimson_claws") };
 		D.RecipeFee = 10800;
 		D.Stats.Agi = 295.f; D.Stats.Atk = 610.f; D.Stats.AttackSpeed = 2.20f; D.Stats.Crit = 0.78f; D.Stats.CritMult = 3.35f; D.Stats.MoveSpeed = 115.f;
 		Items.Add(D);
 	}
 	{
-		FKWItemDef D = MakeItem(TEXT("pcworth_t6_tachyon_striker"), TEXT("Tachyon Zero-Latency"), TEXT("TCH"), TEXT("tier6"), 6, 54000, TEXT("00F5D4"), TEXT("Tier-6 Singularity AGI Flagship: Chronos Overdrive Array + Gen5 NVMe SSD + 10,600 g. +350 AGI, +470 ATK, +230% AS, +340 Move Speed, +58% Crit (2.75x)."), EKWHeroAttr::Agility);
+		FKWItemDef D = MakeItem(TEXT("pcworth_t6_tachyon_striker"), TEXT("Tachyon Zero-Latency"), TEXT("TCH"), TEXT("tier6"), 6, 54000, TEXT("00F5D4"), TEXT("Tier-6 Singularity AGI Flagship: Chronos Overdrive Array + Gen5 NVMe SSD + 10,600 g. +350 AGI, +470 ATK, +230% AS, +340 Move Speed, +58% Crit (2.22x)."), EKWHeroAttr::Agility);
 		D.Components = { TEXT("pcworth_t5_chronos_overdrive"), TEXT("boots_of_speed") };
 		D.RecipeFee = 10600;
 		D.Stats.Agi = 350.f; D.Stats.Atk = 470.f; D.Stats.AttackSpeed = 2.30f; D.Stats.MoveSpeed = 340.f; D.Stats.Crit = 0.58f; D.Stats.CritMult = 2.75f;
@@ -329,7 +330,7 @@ const TArray<FKWItemDef>& UKWItemData::GetItems()
 	}
 
 	// =========================================================================
-	// INTELLIGENCE (INT) PC PARTS & WORKSTATIONS — CPUs, AI Chips, Supercomputers (+1.2 ATK/INT on INT heroes)
+	// INTELLIGENCE (INT) PC PARTS & WORKSTATIONS — CPUs, AI Chips, Supercomputers (+1 ATK/INT on INT heroes)
 	// =========================================================================
 	{
 		FKWItemDef D = MakeItem(TEXT("staff_of_wizardry"), TEXT("Ryzen Core CPU"), TEXT("CPU"), TEXT("basic"), 1, 4000, TEXT("38BDF8"), TEXT("Multi-core flagship desktop processor. +40 INT (+600 MP, +5.6 MP/s, +8% Spell Amp)."), EKWHeroAttr::Intelligence);
@@ -671,7 +672,7 @@ const TArray<FKWItemDef>& UKWItemData::GetItems()
 	// SECRET-TIER BLACK-MARKET CYBER ITEMS (Unlocked ONLY inside Jungle Secret Shops!)
 	// =========================================================================
 	{
-		FKWItemDef D = MakeItem(TEXT("secret_rtx_6090"), TEXT("Black-Market 6090 Prototype"), TEXT("609"), TEXT("secret"), 4, 14500, TEXT("F43F5E"), TEXT("Secret-Tier contraband GPU prototype. +195 ATK, +55% AS, +32% Crit (2.40x), +45 AGI."), EKWHeroAttr::Agility);
+		FKWItemDef D = MakeItem(TEXT("secret_rtx_6090"), TEXT("Black-Market 6090 Prototype"), TEXT("609"), TEXT("secret"), 4, 14500, TEXT("F43F5E"), TEXT("Secret-Tier contraband GPU prototype. +195 ATK, +55% AS, +32% Crit (2.06x), +45 AGI."), EKWHeroAttr::Agility);
 		D.Stats.Atk = 195.f; D.Stats.AttackSpeed = 0.55f; D.Stats.Crit = 0.32f; D.Stats.CritMult = 2.40f; D.Stats.Agi = 45.f;
 		Items.Add(D);
 	}
@@ -690,6 +691,11 @@ const TArray<FKWItemDef>& UKWItemData::GetItems()
 		D.Stats.MoveSpeed = 180.f; D.Stats.Str = 35.f; D.Stats.Agi = 35.f; D.Stats.Int = 35.f; D.Stats.Cdr = 0.20f;
 		D.ActiveId = TEXT("blink"); D.ActiveCooldown = 10.f;
 		Items.Add(D);
+	}
+	// Crit multipliers squeezed into 1.75 .. 2.5
+	for (FKWItemDef& D : Items)
+	{
+		if (D.Stats.CritMult > 1.75f) D.Stats.CritMult = 1.75f + (D.Stats.CritMult - 1.75f) * 0.47f;
 	}
 	return Items;
 }
@@ -851,14 +857,31 @@ float UKWItemData::GetOffSpecMaxDamagePenalty(EKWHeroAttr HeroAttr)
 	return HeroAttr == EKWHeroAttr::Intelligence ? 0.50f : 0.45f;
 }
 
+float UKWItemData::SoftCap(float Value, float Ceiling)
+{
+	const float Knee = Ceiling * 0.5f;
+	return Value <= Knee ? Value : Knee + (Ceiling - Knee) * (1.f - FMath::Exp(-(Value - Knee) / (Ceiling - Knee)));
+}
+
+float UKWItemData::GetArchetypeMaxAttackCap(EKWHeroAttr HeroAttr, int32 HeroLevel)
+{
+	const float L = (float)FMath::Clamp(HeroLevel, 1, 30);
+	switch (HeroAttr)
+	{
+	case EKWHeroAttr::Intelligence: return 140.f + L * 8.5f;
+	case EKWHeroAttr::Strength:     return 165.f + L * 11.5f;
+	default:                        return 160.f + L * 7.5f;
+	}
+}
+
 float UKWItemData::GetArchetypeMaxHpCap(EKWHeroAttr HeroAttr, int32 HeroLevel)
 {
 	const float L = (float)FMath::Clamp(HeroLevel, 1, 30);
 	switch (HeroAttr)
 	{
-	case EKWHeroAttr::Intelligence: return 2600.f + L * 95.f;   // Lv1: 2,695 -> Lv30: 5,450 (glass-cannon caster ceiling)
-	case EKWHeroAttr::Agility:      return 3200.f + L * 125.f;  // Lv1: 3,325 -> Lv30: 6,950 (mobile carry ceiling)
-	case EKWHeroAttr::Strength:     return 9000.f + L * 500.f;  // Lv1: 9,500 -> Lv30: 24,000 (true frontline tank)
+	case EKWHeroAttr::Intelligence: return 2300.f + L * 60.f;   // Lv30: 4,100 (glass-cannon caster)
+	case EKWHeroAttr::Agility:      return 3600.f + L * 135.f;  // Lv30: 7,650 (mobile carry)
+	case EKWHeroAttr::Strength:     return 4500.f + L * 220.f;  // Lv30: 11,100 (frontline tank)
 	default:                        return 12000.f + L * 400.f;
 	}
 }
@@ -868,9 +891,9 @@ float UKWItemData::GetArchetypeMaxArmorCap(EKWHeroAttr HeroAttr, int32 HeroLevel
 	const float L = (float)FMath::Clamp(HeroLevel, 1, 30);
 	switch (HeroAttr)
 	{
-	case EKWHeroAttr::Intelligence: return 32.f + L * 1.2f;  // Lv1: 33 -> Lv30: 68
-	case EKWHeroAttr::Agility:      return 52.f + L * 2.0f;  // Lv1: 54 -> Lv30: 112
-	case EKWHeroAttr::Strength:     return 160.f + L * 4.0f; // Lv1: 164 -> Lv30: 280
+	case EKWHeroAttr::Intelligence: return 16.f + L * 0.4f; // Lv30: 28
+	case EKWHeroAttr::Agility:      return 18.f + L * 0.6f; // Lv30: 36
+	case EKWHeroAttr::Strength:     return 24.f + L * 1.0f; // Lv30: 54
 	default:                        return 120.f + L * 3.0f;
 	}
 }
@@ -879,9 +902,9 @@ float UKWItemData::GetArchetypeMaxMrCap(EKWHeroAttr HeroAttr)
 {
 	switch (HeroAttr)
 	{
-	case EKWHeroAttr::Intelligence: return 0.50f;
+	case EKWHeroAttr::Intelligence: return 0.45f;
 	case EKWHeroAttr::Agility:      return 0.55f;
-	case EKWHeroAttr::Strength:     return 0.75f;
+	case EKWHeroAttr::Strength:     return 0.60f;
 	default:                        return 0.65f;
 	}
 }
@@ -903,7 +926,7 @@ float UKWItemData::GetArchetypeMaxCritCap(EKWHeroAttr HeroAttr)
 	{
 	case EKWHeroAttr::Intelligence: return 0.25f;
 	case EKWHeroAttr::Strength:     return 0.35f;
-	default:                        return 0.85f;
+	default:                        return 0.55f;
 	}
 }
 
@@ -913,7 +936,7 @@ float UKWItemData::GetArchetypeMaxSpellAmpCap(EKWHeroAttr HeroAttr)
 	{
 	case EKWHeroAttr::Agility:
 	case EKWHeroAttr::Strength: return 0.20f;
-	default:                    return 1.00f;
+	default:                    return 0.45f;
 	}
 }
 
@@ -937,9 +960,9 @@ float UKWItemData::GetArchetypeMaxAsBonusCap(EKWHeroAttr HeroAttr)
 {
 	switch (HeroAttr)
 	{
-	case EKWHeroAttr::Intelligence: return 1.35f;
-	case EKWHeroAttr::Strength:     return 1.60f;
-	default:                        return 5.00f;
+	case EKWHeroAttr::Intelligence: return 0.90f;
+	case EKWHeroAttr::Strength:     return 1.00f;
+	default:                        return 1.10f;
 	}
 }
 
@@ -968,7 +991,7 @@ FString UKWItemData::GetArchetypeRuleSummary(EKWHeroAttr HeroAttr, int32 HeroLev
 	case EKWHeroAttr::Intelligence:
 		return FString::Printf(TEXT("INT Caps: HP %d · ARM %d · MR %d%% · CDR 45%% · Off-spec STR/AGI: -12%% DMG/item"), HpCap, ArmCap, MrCap);
 	case EKWHeroAttr::Agility:
-		return FString::Printf(TEXT("AGI Caps: HP %d · ARM %d · MR %d%% · Crit 85%% · Off-spec STR/INT: -10%% DMG/item"), HpCap, ArmCap, MrCap);
+		return FString::Printf(TEXT("AGI Caps: HP %d · ARM %d · MR %d%% · Crit 55%% · Off-spec STR/INT: -10%% DMG/item"), HpCap, ArmCap, MrCap);
 	case EKWHeroAttr::Strength:
 		return FString::Printf(TEXT("STR/POW Tank Caps: HP %d · ARM %d · MR %d%% · Crit 35%% · Off-spec AGI/INT: -10%% DMG/item"), HpCap, ArmCap, MrCap);
 	default:
@@ -1025,6 +1048,16 @@ const TArray<FName>& UKWItemData::GetBotBuild(FName ClassId)
 		TEXT("pcworth_t5_neural_nexus"), TEXT("pcworth_t5_quantum_citadel"),
 		TEXT("pcworth_t6_asi_mainframe"), TEXT("pcworth_t6_eternal_protocol")
 	};
+	switch (UKWHeroData::GetClassDef(ClassId).BuildRole)
+	{
+	case EKWBuildRole::Tank: return TankBastion;
+	case EKWBuildRole::Bruiser: return StrVanguard;
+	case EKWBuildRole::Support: return SupportSanctuary;
+	case EKWBuildRole::Mage: return IntArchmage;
+	case EKWBuildRole::Marksman: return AgiMarksman;
+	case EKWBuildRole::Striker: return AgiStriker;
+	default: break;
+	}
 	if (ClassId == TEXT("aegis") || ClassId == TEXT("titan"))
 	{
 		return TankBastion;
@@ -1099,6 +1132,16 @@ const TArray<FKWBuildGuideStage>& UKWItemData::GetRecommendedBuildStages(FName C
 		{ TEXT("STAGE 6  \u00B7  SINGULARITY ULTIMATE (T6)"), { TEXT("pcworth_t6_asi_mainframe"), TEXT("pcworth_t6_eternal_protocol") } }
 	};
 
+	switch (UKWHeroData::GetClassDef(ClassId).BuildRole)
+	{
+	case EKWBuildRole::Tank: return TankBastionStages;
+	case EKWBuildRole::Bruiser: return StrStages;
+	case EKWBuildRole::Support: return SupportStages;
+	case EKWBuildRole::Mage: return IntStages;
+	case EKWBuildRole::Marksman: return AgiMarksmanStages;
+	case EKWBuildRole::Striker: return AgiStrikerStages;
+	default: break;
+	}
 	if (ClassId == TEXT("aegis") || ClassId == TEXT("titan"))
 	{
 		return TankBastionStages;

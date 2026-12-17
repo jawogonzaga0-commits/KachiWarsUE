@@ -344,6 +344,22 @@ def weapon_overrides():
             e["weapon_tip"], e["weapon_socket"] = right["tip"], right["socket"]
 
 
+def new_hero_rows():
+    """The 15 heroes of 2026-12-17 (characters/kachi/newheroes): body and outfit are one mesh, only weapons here."""
+    path = os.path.join(os.path.dirname(MANIFEST), "weapons", "newheroes.json")
+    if not os.path.exists(path):
+        return []
+    sys.path.insert(0, unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + "Tools/Scripts/characters/kachi/newheroes")
+    from newhero_defs import COLOR, NAME
+    rows = []
+    for w, d in json.load(open(path)).items():
+        c, first = col(COLOR[d["hero"]]), d["meshes"][0]
+        rows.append({"Name": d["hero"], "DisplayName": NAME[d["hero"]], "WeaponName": d["title"], "ArmorName": NAME[d["hero"]][6:] + " outfit", "Chains": [], "BodyParams": [], "PrimaryColor": c, "AccentColor": c,
+                     "Pieces": [{"Name": m["asset"][len("SM_KachiWeapon_"):], "Mesh": "%s/Weapons/%s.%s" % (G, m["asset"], m["asset"]), "Socket": m["socket"], "Pivot": vec(m["pivot"]), "bWeapon": True, "bCastShadow": True} for m in d["meshes"]],
+                     "WeaponSocket": first["socket"], "WeaponTip": vec(first["tip"])})
+    return rows
+
+
 def do_table():
     rows = []
     weapon_overrides()
@@ -372,6 +388,7 @@ def do_table():
                      "ArmorMesh": sp("SKM_KachiGear_" + cid), "Pieces": pieces, "Chains": chains, "BodyParams": body,
                      "PrimaryColor": col(e["primary"]), "AccentColor": col(e["accent"]),
                      "WeaponSocket": e.get("weapon_socket", "weapon_r"), "WeaponTip": vec(e.get("weapon_tip", (0, 0, 0)))})
+    rows += new_hero_rows()
     path = G + "/DT_KachiClassGear"
     struct = unreal.load_object(None, "/Script/KachiWars.KWClassGearRow")
     if not eal.does_asset_exist(path):
