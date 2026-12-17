@@ -548,7 +548,7 @@ void AKWHUD::PaintHeroStatusTooltip(FKWDraw& D, const AKWHeroCharacter* Hero, co
 	// Primary attribute & archetype role-cap summary lines (word-wrapped)
 	const FString RoleRule = UKWItemData::GetArchetypeRuleSummary(Def.Classification, Hero->GetHeroLevel());
 	const FString AttrSummary = RoleRule.IsEmpty()
-		? UKWHeroData::GetAttrBonusSummary(Def.Classification)
+		? UKWHeroData::GetClassAttrBonusSummary(Def)
 		: (RoleRule + TEXT("  \u00B7  HP Regen 10%"));
 	const TArray<FString> AttrLines = WrapTextLines(D, AttrSummary, SmallF, ContentW);
 	const float SmallLineH = MeasureLineHeight(D, SmallF, 2.5f);
@@ -850,7 +850,7 @@ void AKWHUD::PaintHeroClassStatusTooltip(FKWDraw& D, const FKWHeroClassDef& Clas
 	const float Pad = 12.f;
 	const float ContentW = TipW - Pad * 2.f;
 
-	const FString AttrSummary = UKWHeroData::GetAttrBonusSummary(ClassDef.Classification);
+	const FString AttrSummary = UKWHeroData::GetClassAttrBonusSummary(ClassDef);
 	const TArray<FString> AttrLines = WrapTextLines(D, AttrSummary, SmallF, ContentW);
 	const float SmallLineH = MeasureLineHeight(D, SmallF, 2.5f);
 

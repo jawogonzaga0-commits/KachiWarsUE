@@ -1287,12 +1287,13 @@ void AKWHeroCharacter::RecomputeStats()
 	const float Primary = Arch == EKWHeroAttr::Strength ? CurStr : Arch == EKWHeroAttr::Intelligence ? CurInt : CurAgi;
 
 	// Balanced STR / AGI / INT scaling with strict Archetype Role Caps & 10% Passive HP Regen:
-	//   Primary Attr -> +1.5 ATK per point
+	//   Primary Attr -> +1.5 ATK per point (support: +0.6)
 	//   Off-spec items -> -12% (INT) / -10% (STR/AGI) total damage per off-spec item + dampened off-spec stats
 	//   Mixed-type pairing -> +12%/+18% all attributes & +10..16% Power (same-type only = 0% bonus)
 	//   Role Caps -> INT/AGI HP, Armor & MR hard-capped so casters/carries can NEVER become tanky; STR capped on Crit/AS/SpellAmp
 	const float BaseAtkMult = DoubleDamageRemaining > 0.f ? 0.80f : 0.f;
-	const float Atk = ((C.BaseATK + Primary * 1.5f) * (1.f + BaseAtkMult) + It.Atk) * DamageScale;
+	const float AtkPerPrimary = UKWHeroData::IsSupportClass(C.Id) ? UKWHeroData::SupportAttackPerPoint : UKWHeroData::PrimaryAttackPerPoint;
+	const float Atk = ((C.BaseATK + Primary * AtkPerPrimary) * (1.f + BaseAtkMult) + It.Atk) * DamageScale;
 	const float HpCap = UKWItemData::GetArchetypeMaxHpCap(Arch, Level);
 	const float MaxHP = FMath::Min(HpCap, C.BaseHP + CurStr * 22.f + It.Hp);
 	const float MaxMP = C.BaseMP + CurInt * 15.f + It.Mp;

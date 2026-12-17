@@ -138,7 +138,7 @@ const TArray<FKWHeroClassDef>& UKWHeroData::GetClasses()
 		Classes.Add(MakeClass(TEXT("kachi"), TEXT("Kachi Blaze"), TEXT("Martial Striker"), TEXT("AGI"), 3.4f, 1280, 540, 82, 8, 6.6f, 0.62f, 0.34f, 26, 34, 20, 2.8f, 3.9f, 2.0f, 6.8f, 4.4f, 2.66f, TEXT("CF151A")));
 		Classes.Add(MakeClass(TEXT("ryuji"), TEXT("Kachi Kurogane"), TEXT("Cyber Blade Duelist"), TEXT("AGI"), 3.9f, 1180, 520, 92, 7, 6.75f, 0.58f, 0.42f, 23, 38, 19, 2.4f, 4.3f, 1.8f, 5.8f, 4.2f, 2.66f, TEXT("E11D48")));
 		Classes.Add(MakeClass(TEXT("aegis"), TEXT("Kachi Aegis"), TEXT("Iron Vanguard"), TEXT("STR"), 3.6f, 1720, 560, 74, 14, 5.75f, 0.78f, 0.08f, 40, 17, 21, 4.4f, 1.7f, 2.1f, 11.5f, 4.5f, 2.82f, TEXT("0C304A")));
-		Classes.Add(MakeClass(TEXT("seraphina"), TEXT("Kachi Seraphina"), TEXT("Prism Radiant Cleric"), TEXT("INT"), 9.5f, 1120, 860, 64, 6, 6.25f, 0.72f, 0.08f, 18, 21, 41, 2.0f, 2.0f, 4.8f, 6.4f, 8.8f, 2.58f, TEXT("FBBF24")));
+		Classes.Add(MakeClass(TEXT("seraphina"), TEXT("Kachi Seraphina"), TEXT("Prism Radiant Cleric"), TEXT("INT"), 9.5f, 1120, 860, 44, 6, 6.25f, 0.72f, 0.08f, 18, 21, 41, 2.0f, 2.0f, 4.8f, 6.4f, 8.8f, 2.58f, TEXT("FBBF24")));
 		Classes.Add(MakeClass(TEXT("vex"), TEXT("Kachi Chronos"), TEXT("Astral Archmage"), TEXT("INT"), 10.5f, 1050, 920, 68, 5, 6.2f, 0.70f, 0.10f, 16, 22, 44, 1.8f, 2.1f, 5.2f, 5.2f, 9.2f, 2.64f, TEXT("8B5CF6")));
 		Classes.Add(MakeClass(TEXT("nova"), TEXT("Kachi Nova"), TEXT("Orbital Rail Sniper"), TEXT("AGI"), 11.5f, 1020, 540, 74, 5, 6.55f, 0.64f, 0.16f, 18, 36, 20, 1.9f, 4.0f, 2.0f, 5.0f, 4.6f, 2.62f, TEXT("1D8FE1")));
 		Classes.Add(MakeClass(TEXT("kage"), TEXT("Kachi Viper"), TEXT("Abyssal Phantom"), TEXT("AGI"), 3.5f, 1080, 510, 98, 6, 7.05f, 0.54f, 0.48f, 20, 44, 20, 2.1f, 5.0f, 1.9f, 5.5f, 4.5f, 2.58f, TEXT("9333EA")));
@@ -213,6 +213,16 @@ FString UKWHeroData::GetAttrBonusSummary(EKWHeroAttr Attr)
 	case EKWHeroAttr::Intelligence: return TEXT("INT: +1.5 ATK (Primary) · +15 MP · +0.20% Spell Amp · Glass-Cannon Cap (Low HP/ARM, MR 50%) · Off-spec STR/AGI items -12% DMG");
 	default: return TEXT("All attributes scale hero survivability, speed, and spell power");
 	}
+}
+
+FString UKWHeroData::GetClassAttrBonusSummary(const FKWHeroClassDef& Def)
+{
+	FString Out = GetAttrBonusSummary(Def.Classification);
+	if (IsSupportClass(Def.Id))
+	{
+		Out.ReplaceInline(TEXT("+1.5 ATK (Primary)"), *FString::Printf(TEXT("+%.1f ATK (Support)"), SupportAttackPerPoint));
+	}
+	return Out;
 }
 
 const TArray<FKWSkillDef>& UKWHeroData::GetKachiBlazeSkills()
@@ -400,29 +410,29 @@ const TArray<FKWSkillDef>& UKWHeroData::GetClassSkills(FName ClassId)
 		};
 		Kits.Add(FName(TEXT("seraphina")), TArray<FKWSkillDef>{
 			MakeSeraphinaSkill(
-				Row(S::Q, TEXT("holy_emission"), TEXT("Holy Emission"), TEXT("recovery_field"), TEXT("PunchCombo"), Ma, TEXT("holy"), 75, 6.2f, 12.f, 5.2f, 195, 78, TEXT("FBBF24"), 0, 0, 0, 1.25f, 215),
+				Row(S::Q, TEXT("holy_emission"), TEXT("Holy Emission"), TEXT("recovery_field"), TEXT("PunchCombo"), Ma, TEXT("holy"), 75, 6.2f, 12.f, 5.2f, 90, 35, TEXT("FBBF24"), 0, 0, 0, 1.25f, 215),
 				true, 0.f, 0.f, 0.f,
-				TEXT("Detonates a radiant holy burst at the target zone, dealing Magical damage and AoE STUNNING enemies for 1.25s while GLOBALLY healing all living allies map-wide. Hitting 2-5 enemies with both AGI & POW (STR) allies on your side resets cooldown by 100%.")),
+				TEXT("Detonates a radiant holy burst at the target zone, dealing light Magical damage and AoE STUNNING enemies for 1.25s while GLOBALLY healing all living allies map-wide. Hitting 2-5 enemies with both AGI & POW (STR) allies on your side resets cooldown by 100%.")),
 			MakeSeraphinaSkill(
-				Row(S::W, TEXT("recovery_field"), TEXT("Recovery Field"), TEXT("recovery_field"), TEXT("Uppercut"), Ma, TEXT("holy"), 90, 10.5f, 0.f, 6.8f, 140, 55, TEXT("FBBF24"), 0, 0, 0, 0, 430),
+				Row(S::W, TEXT("recovery_field"), TEXT("Recovery Field"), TEXT("recovery_field"), TEXT("Uppercut"), Ma, TEXT("holy"), 90, 10.5f, 0.f, 6.8f, 65, 25, TEXT("FBBF24"), 0, 0, 0, 0, 430),
 				true, 0.f, 0.f, 0.f,
 				TEXT("Consecrates a 6.8m sanctuary that sears nearby enemies for Magical damage while unleashing a major GLOBAL heal to Seraphina and every living ally across the map. Hitting 2-5 enemies with AGI & POW (STR) allies on your side resets cooldown by 100%.")),
 			MakeSeraphinaSkill(
-				Row(S::E, TEXT("radiant_dash"), TEXT("Radiant Dash"), TEXT("blade_slash"), TEXT("SpinKick"), Ma, TEXT("holy"), 80, 8.5f, 10.5f, 4.8f, 175, 68, TEXT("FBBF24"), 7.5f, 0, 0, 0, 140, 340),
+				Row(S::E, TEXT("radiant_dash"), TEXT("Radiant Dash"), TEXT("blade_slash"), TEXT("SpinKick"), Ma, TEXT("holy"), 80, 8.5f, 10.5f, 4.8f, 80, 30, TEXT("FBBF24"), 7.5f, 0, 0, 0, 140, 340),
 				true, 0.04f, 0.f, 0.f,
 				TEXT("Opener prism dash 7.5m through enemies, dealing Magical damage, raising a 6.5s holy shield, healing allies globally, and inflicting -4% Defense Break on each hit (stacks up to -60% for 6s on every follow-up hit). Resets CD by 100% on 2-5 hits with AGI & POW allies.")),
 			MakeSeraphinaSkill(
-				Row(S::D, TEXT("purifier_beam"), TEXT("Purifier Beam"), TEXT("orbital_beam"), TEXT("KickHigh"), Ma, TEXT("holy"), 105, 11.5f, 14.f, 4.8f, 325, 122, TEXT("FBBF24"), 0, 0, 0, 0, 185),
+				Row(S::D, TEXT("purifier_beam"), TEXT("Purifier Beam"), TEXT("orbital_beam"), TEXT("KickHigh"), Ma, TEXT("holy"), 105, 11.5f, 14.f, 4.8f, 145, 55, TEXT("FBBF24"), 0, 0, 0, 0, 185),
 				true, 0.04f, 0.f, 0.f,
-				TEXT("Calls down a 14m celestial laser onto enemies for high Magical damage and -4% Defense Break per hit while GLOBALLY healing all living allies map-wide. Hitting 2-5 enemies with AGI & POW (STR) allies on your side resets cooldown by 100%.")),
+				TEXT("Calls down a 14m celestial laser onto enemies for light Magical damage and -4% Defense Break per hit while GLOBALLY healing all living allies map-wide. Hitting 2-5 enemies with AGI & POW (STR) allies on your side resets cooldown by 100%.")),
 			MakeSeraphinaSkill(
-				Row(S::R, TEXT("light_in_full_bloom"), TEXT("Light In Full Bloom"), TEXT("recovery_field"), TEXT("PowerSmash"), Ma, TEXT("holy"), 195, 26.f, 13.f, 8.5f, 480, 195, TEXT("FBBF24"), 0, 0, 0, 1.5f, 640),
+				Row(S::R, TEXT("light_in_full_bloom"), TEXT("Light In Full Bloom"), TEXT("recovery_field"), TEXT("PowerSmash"), Ma, TEXT("holy"), 195, 26.f, 13.f, 8.5f, 215, 85, TEXT("FBBF24"), 0, 0, 0, 1.5f, 640),
 				true, 0.f, 9999.f, 3.0f,
-				TEXT("Unleashes an 8.5m radiant blossom that deals heavy Magical damage, AoE stuns enemies for 1.5s, GLOBALLY heals all allies, and grants the ENTIRE TEAM +9999 Defense for 3.0s. Hitting 2-5 enemies with AGI & POW (STR) allies on your side resets cooldown by 100%.")),
+				TEXT("Unleashes an 8.5m radiant blossom that deals modest Magical damage, AoE stuns enemies for 1.5s, GLOBALLY heals all allies, and grants the ENTIRE TEAM +9999 Defense for 3.0s. Hitting 2-5 enemies with AGI & POW (STR) allies on your side resets cooldown by 100%.")),
 			MakeSeraphinaSkill(
-				Row(S::F, TEXT("holy_redemption"), TEXT("Holy Redemption"), TEXT("recovery_field"), TEXT("PowerSmash"), Pu, TEXT("holy"), 290, 62.f, 0.f, 7.5f, 660, 280, TEXT("FBBF24"), 0, 0, 0, 0, 950, 680, 14.f),
+				Row(S::F, TEXT("holy_redemption"), TEXT("Holy Redemption"), TEXT("recovery_field"), TEXT("PowerSmash"), Pu, TEXT("holy"), 290, 62.f, 0.f, 7.5f, 300, 125, TEXT("FBBF24"), 0, 0, 0, 0, 950, 680, 14.f),
 				true, 0.f, 9999.f, 3.0f,
-				TEXT("Ascends in divine radiance: blasts nearby foes for Pure damage, unleashes a massive GLOBAL team heal, grants the ENTIRE TEAM +9999 Defense for 3.0s, raises a heavy shield, and Awakens for 14s (+30% Limit Break). Resets CD by 100% on 2-5 hits with AGI & POW allies.")) });
+				TEXT("Ascends in divine radiance: blasts nearby foes for modest Pure damage, unleashes a massive GLOBAL team heal, grants the ENTIRE TEAM +9999 Defense for 3.0s, raises a heavy shield, and Awakens for 14s (+30% Limit Break). Resets CD by 100% on 2-5 hits with AGI & POW allies.")) });
 		Kits.Add(FName(TEXT("vex")), TArray<FKWSkillDef>{
 			WithDesc(Row(S::Q, TEXT("storm_tornado"), TEXT("Storm Tornado"), TEXT("cyclone_vortex"), TEXT("PunchCombo"), Ma, TEXT("wind"), 85, 6.5f, 13.f, 5.4f, 245, 98, TEXT("8B5CF6"), 0, 0, 3.6f),
 				TEXT("Conjures a whirling astral vortex at the target point, dealing Magical wind damage and pulling enemies 3.6m into the eye of the storm.")),

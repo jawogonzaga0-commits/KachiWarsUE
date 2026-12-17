@@ -1335,7 +1335,7 @@ void AKWHUD::PaintHeroSelect(FKWDraw& D)
 	D.Text(FString::Printf(TEXT("STR %.0f (+%.1f)     AGI %.0f (+%.1f)     INT %.0f (+%.1f)"),
 		Sel.Str, Sel.StrGain, Sel.Agi, Sel.AgiGain, Sel.Int, Sel.IntGain),
 		InfoX, PrevY + 146.f, Font(TEXT("Bold"), 8.4f), Light);
-	D.Text(UKWHeroData::GetAttrBonusSummary(Sel.Classification),
+	D.Text(UKWHeroData::GetClassAttrBonusSummary(Sel),
 		InfoX, PrevY + 167.f, Font(TEXT("Bold"), 7.8f), WithA(SelAttrCol, 0.95f));
 
 	// Right column of preview strip: Combat Profile Bars

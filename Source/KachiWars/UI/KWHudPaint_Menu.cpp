@@ -1816,7 +1816,7 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 	}
 
 	D.L = BaseL + 2;
-	D.Text(UKWHeroData::GetAttrBonusSummary(Sel.Classification), InfoX, DY + 183.f, Font(TEXT("Medium"), 7.0f), WithA(SelAttrCol, 0.92f));
+	D.Text(UKWHeroData::GetClassAttrBonusSummary(Sel), InfoX, DY + 183.f, Font(TEXT("Medium"), 7.0f), WithA(SelAttrCol, 0.92f));
 
 	// Base Combat Stat Bars (right column of dock top section)
 	const FBox2f ProfileRect(FVector2f(StatX - 8.f, DY + 12.f), FVector2f(DX + DW - 12.f, DY + 198.f));

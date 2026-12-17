@@ -31,12 +31,17 @@ public:
 	/** Short-range agility heroes (Blaze, Kurogane, Viper): deal MeleeAgilityDamageMult times the damage. */
 	static bool IsMeleeAgilityClass(FName ClassId);
 	static constexpr float MeleeAgilityDamageMult = 1.15f;
+	/** Attack damage gained per point of the primary attribute. Supports gain far less, so INT items buy healing, not burst. */
+	static constexpr float PrimaryAttackPerPoint = 1.5f;
+	static constexpr float SupportAttackPerPoint = 0.6f;
 	/** Hero classification helpers (STR / AGI / INT). */
 	UFUNCTION(BlueprintPure, Category = "KW|Data") static EKWHeroAttr AttrFromName(FName AttrName);
 	UFUNCTION(BlueprintPure, Category = "KW|Data") static FString GetAttrShort(EKWHeroAttr Attr);
 	UFUNCTION(BlueprintPure, Category = "KW|Data") static FString GetAttrFullName(EKWHeroAttr Attr);
 	UFUNCTION(BlueprintPure, Category = "KW|Data") static FLinearColor GetAttrColor(EKWHeroAttr Attr);
 	UFUNCTION(BlueprintPure, Category = "KW|Data") static FString GetAttrBonusSummary(EKWHeroAttr Attr);
+	/** Same text for one class form (supports gain less attack from their primary attribute). */
+	static FString GetClassAttrBonusSummary(const FKWHeroClassDef& Def);
 
 	/** XP needed to go from level L to L+1: 200 + 110 L + 18 L^2 (spec §3). */
 	UFUNCTION(BlueprintPure, Category = "KW|Data") static int32 XpToNextLevel(int32 Level);

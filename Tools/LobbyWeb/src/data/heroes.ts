@@ -422,7 +422,7 @@ export const HEROES: HeroDef[] = [
     stats: {
       hp: 1120,
       mp: 860,
-      atk: 64,
+      atk: 44,
       armor: 6,
       moveSpeed: 6.25,
       attackRange: 9.5,
@@ -435,7 +435,7 @@ export const HEROES: HeroDef[] = [
       agiGain: 2.0,
       intGain: 4.8,
     },
-    ratings: { offense: 62, defense: 74, control: 70, mobility: 64 },
+    ratings: { offense: 34, defense: 74, control: 70, mobility: 64 },
     skills: [
       {
         slot: 'Q',
@@ -447,8 +447,8 @@ export const HEROES: HeroDef[] = [
         cooldown: 6.2,
         range: 12.0,
         radius: 5.2,
-        baseDamage: 195,
-        perRank: 78,
+        baseDamage: 90,
+        perRank: 35,
         color: '#fbbf24',
         description:
           'Detonates a burst of radiant light at the target zone, dealing Magical holy damage to enemies while healing Seraphina and nearby allied heroes.',
@@ -464,8 +464,8 @@ export const HEROES: HeroDef[] = [
         cooldown: 10.5,
         range: 0,
         radius: 6.8,
-        baseDamage: 140,
-        perRank: 55,
+        baseDamage: 65,
+        perRank: 25,
         color: '#fcd34d',
         description:
           'Consecrates a wide 6.8m sanctuary around Seraphina, searing nearby foes with Magical damage while delivering a 430 heal to herself and nearby allies.',
@@ -481,8 +481,8 @@ export const HEROES: HeroDef[] = [
         cooldown: 11.0,
         range: 0,
         radius: 5.4,
-        baseDamage: 150,
-        perRank: 60,
+        baseDamage: 80,
+        perRank: 30,
         color: '#f5b83d',
         description:
           'Invokes a prism barrier around Seraphina that damages adjacent enemies, restores HP to allies, and wraps her in a durable 400 holy shield.',
@@ -498,12 +498,12 @@ export const HEROES: HeroDef[] = [
         cooldown: 11.5,
         range: 14.0,
         radius: 4.8,
-        baseDamage: 325,
-        perRank: 122,
+        baseDamage: 145,
+        perRank: 55,
         color: '#fef08a',
         description:
-          'Calls down a focused 14m beam of sacred light at the target area, dealing high Magical holy damage while healing nearby allied heroes.',
-        tags: ['LONG RANGE', 'BURST'],
+          'Calls down a focused 14m beam of sacred light at the target area, dealing light Magical holy damage while healing nearby allied heroes.',
+        tags: ['LONG RANGE', 'TEAM HEAL'],
       },
       {
         slot: 'R',
@@ -515,8 +515,8 @@ export const HEROES: HeroDef[] = [
         cooldown: 26.0,
         range: 13.0,
         radius: 8.5,
-        baseDamage: 480,
-        perRank: 195,
+        baseDamage: 215,
+        perRank: 85,
         color: '#fbbf24',
         description:
           'Unleashes a massive 8.5m burst of radiant blossoms at the target area, dealing Magical damage, stunning enemies for 1.5s, and restoring 640 HP to allies.',
@@ -532,8 +532,8 @@ export const HEROES: HeroDef[] = [
         cooldown: 62.0,
         range: 0,
         radius: 7.5,
-        baseDamage: 660,
-        perRank: 280,
+        baseDamage: 300,
+        perRank: 125,
         color: '#f5b83d',
         description:
           'Ascends in divine radiance, blasting nearby foes for Pure damage while unleashing a massive 950 team heal, raising a 680 shield, and Awakening for 14s.',
