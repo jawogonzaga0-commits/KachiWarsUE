@@ -166,6 +166,8 @@ public:
 	static float GetArchetypeMaxCritCap(EKWHeroAttr HeroAttr);
 	/** Archetype Spell Amplification ceiling (fraction). */
 	static float GetArchetypeMaxSpellAmpCap(EKWHeroAttr HeroAttr);
+	/** Spell amp from INT and items with diminishing returns: grows toward the archetype cap but never reaches it. */
+	static float GetEffectiveSpellAmp(EKWHeroAttr HeroAttr, float IntValue, float ItemAmp);
 	/** Archetype Cooldown Reduction ceiling (fraction 0..1). */
 	static float GetArchetypeMaxCdrCap(EKWHeroAttr HeroAttr);
 	/** Archetype Attack Speed bonus ceiling (fraction). */

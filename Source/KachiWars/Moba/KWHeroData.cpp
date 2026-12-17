@@ -97,6 +97,16 @@ namespace
 		return FText::FromString(Desc);
 	}
 
+	void TuneSkillDamage(FName ClassId, TArray<FKWSkillDef>& Skills)
+	{
+		for (FKWSkillDef& S : Skills)
+		{
+			const float Mult = UKWHeroData::SkillDamageTuning(ClassId, S.Slot);
+			S.BaseDamage = FMath::RoundToFloat(S.BaseDamage * Mult);
+			S.DamagePerRank = FMath::RoundToFloat(S.DamagePerRank * Mult);
+		}
+	}
+
 	FKWSkillDef WithDesc(FKWSkillDef S, const TCHAR* Desc)
 	{
 		if (Desc && *Desc)
@@ -208,9 +218,9 @@ FString UKWHeroData::GetAttrBonusSummary(EKWHeroAttr Attr)
 {
 	switch (Attr)
 	{
-	case EKWHeroAttr::Strength: return TEXT("STR/POW: +1.5 ATK (Primary) · +22 HP · Tank Cap (High HP/ARM/MR, Crit 35%, SpellAmp 40%) · Off-spec AGI/INT items -10% DMG");
-	case EKWHeroAttr::Agility: return TEXT("AGI: +1.5 ATK (Primary) · Melee +15% DMG · +1.2% AS · +0.25 ARM · +0.08% Crit · Carry Cap (Mod HP/ARM, SpellAmp 35%) · Off-spec STR/INT items -10% DMG");
-	case EKWHeroAttr::Intelligence: return TEXT("INT: +1.5 ATK (Primary) · +15 MP · +0.20% Spell Amp · Glass-Cannon Cap (Low HP/ARM, MR 50%) · Off-spec STR/AGI items -12% DMG");
+	case EKWHeroAttr::Strength: return TEXT("STR/POW: +1.2 ATK (Primary) · +22 HP · Tank Cap (High HP/ARM/MR, Crit 35%, SpellAmp 20%) · Off-spec AGI/INT items -10% DMG");
+	case EKWHeroAttr::Agility: return TEXT("AGI: +1.2 ATK (Primary) · Melee +15% DMG · +1.2% AS · +0.25 ARM · +0.08% Crit · Carry Cap (Mod HP/ARM, SpellAmp 20%) · Off-spec STR/INT items -10% DMG");
+	case EKWHeroAttr::Intelligence: return TEXT("INT: +1.2 ATK (Primary) · +15 MP · +0.20% Spell Amp (less the more you own) · Glass-Cannon Cap (Low HP/ARM, MR 50%) · Off-spec STR/AGI items -12% DMG");
 	default: return TEXT("All attributes scale hero survivability, speed, and spell power");
 	}
 }
@@ -220,7 +230,7 @@ FString UKWHeroData::GetClassAttrBonusSummary(const FKWHeroClassDef& Def)
 	FString Out = GetAttrBonusSummary(Def.Classification);
 	if (IsSupportClass(Def.Id))
 	{
-		Out.ReplaceInline(TEXT("+1.5 ATK (Primary)"), *FString::Printf(TEXT("+%.1f ATK (Support)"), SupportAttackPerPoint));
+		Out.ReplaceInline(TEXT("+1.2 ATK (Primary)"), *FString::Printf(TEXT("+%.1f ATK (Support)"), SupportAttackPerPoint));
 	}
 	return Out;
 }
@@ -286,6 +296,7 @@ const TArray<FKWSkillDef>& UKWHeroData::GetKachiBlazeSkills()
 				UE_LOG(LogKachiWars, Log, TEXT("KW: skill table override %s (%d rows)"), *TablePath, Rows.Num());
 			}
 		}
+		TuneSkillDamage(TEXT("kachi"), Skills);
 		for (FKWSkillDef& Sk : Skills)
 		{
 			if (Sk.Description.IsEmpty())
@@ -571,6 +582,10 @@ const TArray<FKWSkillDef>& UKWHeroData::GetClassSkills(FName ClassId)
 				Row(S::F, TEXT("bloodforged_rampage"), TEXT("Bloodforged Rampage"), TEXT("cyclone_vortex"), TEXT("PowerSmash"), Pu, TEXT("kinetic"), 275, 60.f, 0.f, 6.8f, 790, 340, TEXT("FF2E63"), 0, 0, 3.8f, 0, 400, 400, 14.f),
 				TEXT("AM_Kachi_BrutusWhirlwind"), TEXT("NS_BrutusBloodWhirlwind"), TEXT("FF2E63"), 0.f, true,
 				TEXT("Erupts in a berserk crimson plasma cyclone pulling enemies 3.8m inward for colossal Pure damage, restoring massive HP & Shield, triggering Overdrive, and Awakening (+25% all stats, +30% Limit Break) for 14s.")) });
+		for (TPair<FName, TArray<FKWSkillDef>>& Pair : Kits)
+		{
+			TuneSkillDamage(Pair.Key, Pair.Value);
+		}
 	}
 	if (const TArray<FKWSkillDef>* Kit = Kits.Find(ClassId))
 	{
@@ -595,6 +610,27 @@ bool UKWHeroData::IsMeleeAgilityClass(FName ClassId)
 {
 	const FKWHeroClassDef D = GetClassDef(ClassId);
 	return D.Classification == EKWHeroAttr::Agility && D.AttackRange < 6.f;
+}
+
+float UKWHeroData::SkillDamageTuning(FName ClassId, EKWSkillSlot Slot)
+{
+	const bool bUlt = Slot == EKWSkillSlot::R || Slot == EKWSkillSlot::F;
+	float Mult = bUlt ? 0.72f : 0.80f;
+	if (ClassId == TEXT("kage")) Mult *= 0.90f;
+	else if (ClassId == TEXT("ryuji") || ClassId == TEXT("vex")) Mult *= 0.92f;
+	else if (ClassId == TEXT("freya") || ClassId == TEXT("ignis")) Mult *= 0.95f;
+	else if (IsSupportClass(ClassId)) Mult *= 1.15f;	// her damage table is already the lowest
+	return Mult;
+}
+
+float UKWHeroData::MaxHeroHitPct(EKWSkillSlot Slot)
+{
+	switch (Slot)
+	{
+	case EKWSkillSlot::F: return 0.50f;
+	case EKWSkillSlot::R: return 0.45f;
+	default: return 0.30f;
+	}
 }
 
 bool UKWHeroData::IsSupportClass(FName ClassId)

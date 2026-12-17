@@ -91,6 +91,8 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Balance") float GetOffSpecDamagePenaltyPct() const;
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Balance") float GetSkillDamageScale() const { return RepSkillDamageScale; }
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Balance") float GetMaxHpCap() const;
+	/** Raw damage of one hit of a skill (before the target's armor / magic resist) with this hero's current stats. */
+	float ComputeSkillDamage(EKWSkillSlot Slot, int32 Rank) const;
 	static constexpr float SynergyRadiusCm = 1600.f;
 
 	// ---------------- Kachi Seraphina revamped passives & Divine Team Defense ----------------

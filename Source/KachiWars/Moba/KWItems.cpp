@@ -154,7 +154,7 @@ const TArray<FKWItemDef>& UKWItemData::GetItems()
 		return Items;
 	}
 	// =========================================================================
-	// STRENGTH (STR) PC PARTS & TANK BUILDS — Chassis, Cooling, Mainframes (+1.5 ATK/STR on STR heroes)
+	// STRENGTH (STR) PC PARTS & TANK BUILDS — Chassis, Cooling, Mainframes (+1.2 ATK/STR on STR heroes)
 	// =========================================================================
 	{
 		FKWItemDef D = MakeItem(TEXT("champion_belt"), TEXT("Tower Frame Chassis"), TEXT("TWR"), TEXT("basic"), 1, 4000, TEXT("FF5A36"), TEXT("Reinforced steel full-tower case. +40 STR (+880 HP, +7.2 HP/s, +4.8% Tenacity)."), EKWHeroAttr::Strength);
@@ -239,7 +239,7 @@ const TArray<FKWItemDef>& UKWItemData::GetItems()
 	}
 
 	// =========================================================================
-	// AGILITY (AGI) PC PARTS & ESPORTS BUILDS — Peripherals, Fans, Pro Rigs (+1.5 ATK/AGI on AGI heroes)
+	// AGILITY (AGI) PC PARTS & ESPORTS BUILDS — Peripherals, Fans, Pro Rigs (+1.2 ATK/AGI on AGI heroes)
 	// =========================================================================
 	{
 		FKWItemDef D = MakeItem(TEXT("blade_of_alacrity"), TEXT("Speed Switch Keyboard"), TEXT("SWK"), TEXT("basic"), 1, 4000, TEXT("22C55E"), TEXT("Rapid-trigger optical mechanical keyboard. +40 AGI (+48% AS, +10 Armor, +3.2% Crit)."), EKWHeroAttr::Agility);
@@ -329,7 +329,7 @@ const TArray<FKWItemDef>& UKWItemData::GetItems()
 	}
 
 	// =========================================================================
-	// INTELLIGENCE (INT) PC PARTS & WORKSTATIONS — CPUs, AI Chips, Supercomputers (+1.5 ATK/INT on INT heroes)
+	// INTELLIGENCE (INT) PC PARTS & WORKSTATIONS — CPUs, AI Chips, Supercomputers (+1.2 ATK/INT on INT heroes)
 	// =========================================================================
 	{
 		FKWItemDef D = MakeItem(TEXT("staff_of_wizardry"), TEXT("Ryzen Core CPU"), TEXT("CPU"), TEXT("basic"), 1, 4000, TEXT("38BDF8"), TEXT("Multi-core flagship desktop processor. +40 INT (+600 MP, +5.6 MP/s, +8% Spell Amp)."), EKWHeroAttr::Intelligence);
@@ -911,10 +911,17 @@ float UKWItemData::GetArchetypeMaxSpellAmpCap(EKWHeroAttr HeroAttr)
 {
 	switch (HeroAttr)
 	{
-	case EKWHeroAttr::Agility:  return 0.35f;
-	case EKWHeroAttr::Strength: return 0.40f;
-	default:                    return 3.50f;
+	case EKWHeroAttr::Agility:
+	case EKWHeroAttr::Strength: return 0.20f;
+	default:                    return 1.00f;
 	}
+}
+
+float UKWItemData::GetEffectiveSpellAmp(EKWHeroAttr HeroAttr, float IntValue, float ItemAmp)
+{
+	const float Cap = GetArchetypeMaxSpellAmpCap(HeroAttr);
+	const float Raw = FMath::Max(0.f, IntValue * 0.0020f + ItemAmp);
+	return Cap * Raw / (Cap + Raw);
 }
 
 float UKWItemData::GetArchetypeMaxCdrCap(EKWHeroAttr HeroAttr)

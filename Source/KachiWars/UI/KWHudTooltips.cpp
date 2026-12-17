@@ -504,7 +504,7 @@ void AKWHUD::PaintHeroStatusTooltip(FKWDraw& D, const AKWHeroCharacter* Hero, co
 	float AttackInterval = (Attr && bHasAuth) ? Attr->GetAttackInterval() : Def.AttackCD;
 	float CritMult = (Attr && bHasAuth) ? Attr->GetCritMultiplier() : FMath::Max(1.75f, ItemStats.CritMult);
 	float Cdr = (Attr && bHasAuth) ? Attr->GetCooldownReduction() : FMath::Min(UKWItemData::GetArchetypeMaxCdrCap(Def.Classification), ItemStats.Cdr);
-	float SpellAmp = (Attr && bHasAuth) ? Attr->GetSpellAmp() : FMath::Min(UKWItemData::GetArchetypeMaxSpellAmpCap(Def.Classification), IntVal * 0.0020f + ItemStats.SpellAmp);
+	float SpellAmp = (Attr && bHasAuth) ? Attr->GetSpellAmp() : UKWItemData::GetEffectiveSpellAmp(Def.Classification, IntVal, ItemStats.SpellAmp);
 	float Tenacity = (Attr && bHasAuth) ? Attr->GetTenacity() : FMath::Min(UKWItemData::GetArchetypeMaxTenacityCap(Def.Classification), StrVal * 0.0012f);
 
 	if (!bHasAuth)

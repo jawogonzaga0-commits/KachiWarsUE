@@ -34,6 +34,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/NetConnection.h"
+#include "Engine/NetDriver.h"
 #include "Engine/World.h"
 #include "GameFramework/GameSession.h"
 #include "GameFramework/HUD.h"
@@ -302,6 +303,12 @@ void AKWGameMode::InitGame(const FString& MapName, const FString& Options, FStri
 	if (ReadOption(Options, TEXT("KWMatchId"), V) && !V.TrimStartAndEnd().IsEmpty())
 	{
 		OnlineMatchId = V.TrimStartAndEnd();
+		if (OnlineMatchId.StartsWith(TEXT("kw-ded-")))
+		{
+			// An always-on room, not one match: with a match id it would close itself whenever it is empty.
+			if (OnlineRoomId.IsEmpty()) { OnlineRoomId = OnlineMatchId; }
+			OnlineMatchId.Reset();
+		}
 	}
 	ActiveMatchReportId.Reset();
 	if (ReadOption(Options, TEXT("KWAuthSecret"), V) && !V.TrimStartAndEnd().IsEmpty())
@@ -1659,6 +1666,11 @@ void AKWGameMode::ExecuteDedicatedReset()
 	UWorld* World = GetWorld();
 	if (!World)
 	{
+		return;
+	}
+	if (const UNetDriver* Net = World->GetNetDriver(); Net && Net->ClientConnections.Num() > 0)
+	{
+		ScheduleDedicatedResetIfEmpty(30.f); // somebody is still loading in; a dead connection times out by itself
 		return;
 	}
 	DisconnectedHeroesByPlayerId.Reset();

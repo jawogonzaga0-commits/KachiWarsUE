@@ -1,6 +1,7 @@
 #include "KWCombat.h"
 #include "KWUnitBase.h"
 #include "KWHeroCharacter.h"
+#include "KWHeroData.h"
 #include "KWAttributeSet.h"
 #include "KWGameplayTags.h"
 #include "KWEventsSubsystem.h"
@@ -391,6 +392,11 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 	}
 	Amount *= PostMitigationMult;
 	Amount = FMath::Max(0.f, Amount);
+	// No one-hit kills between heroes: a single hit is limited to a share of the target's full health.
+	if (SourceHero && TargetHero && SourceHero != TargetHero)
+	{
+		Amount = FMath::Min(Amount, TA->GetMaxHealth() * UKWHeroData::MaxHeroHitPct(Spec.Slot));
+	}
 
 	// 12. Shield (Arcane Firewall soaks magical damage before the normal shield)
 	if (TargetHero && Spec.Type == EKWDamageType::Magical && Amount > 0.f)

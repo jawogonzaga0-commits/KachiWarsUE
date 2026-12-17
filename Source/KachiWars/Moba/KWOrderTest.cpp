@@ -13,6 +13,7 @@
 #include "KWEventsSubsystem.h"
 #include "KWHeroAIController.h"
 #include "KWHeroCharacter.h"
+#include "KWHeroData.h"
 #include "KWItemComponent.h"
 #include "KWMinion.h"
 #include "KWPlayerController.h"
@@ -420,6 +421,68 @@ namespace KWOrderTest
 			}
 		}));
 
+	// kw.TestDamage: every class at Lv 1 / 10 / 20 / 30 with a typical build hits a same-level enemy without items (agility, then tank).
+	// Numbers are % of the target's full health for one Q W E D R F hit, one basic attack and one critical basic attack.
+	FAutoConsoleCommandWithWorld DamageCmd(TEXT("kw.TestDamage"), TEXT("Measures one hit of every skill of every hero; see the log."),
+		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+		{
+			AKWPlayerController* PC = World ? Cast<AKWPlayerController>(World->GetFirstPlayerController()) : nullptr;
+			AKWHeroCharacter* H = PC ? PC->GetHero() : nullptr;
+			UKWEventsSubsystem* Events = PC ? UKWEventsSubsystem::Get(PC) : nullptr;
+			AKWHeroCharacter* Enemy = H && Events ? Cast<AKWHeroCharacter>(NearestEnemy(Events, H, EKWUnitKind::Hero)) : nullptr;
+			UKWItemComponent* Items = H ? H->GetItems() : nullptr;
+			if (!Items || !Enemy) return;
+			Items->bRequireShopRange = false;
+			struct FTier { int32 Level; int32 Buys; int32 Ranks[6]; };
+			const FTier Tiers[] = { { 1, 0, { 1, 1, 1, 1, 1, 1 } }, { 10, 4, { 3, 3, 2, 3, 2, 1 } }, { 20, 12, { 5, 5, 5, 5, 4, 3 } }, { 30, 40, { 6, 6, 6, 5, 4, 3 } } };
+			const EKWSkillSlot Slots[] = { EKWSkillSlot::Q, EKWSkillSlot::W, EKWSkillSlot::E, EKWSkillSlot::D, EKWSkillSlot::R, EKWSkillSlot::F };
+			auto RaiseTo = [](AKWHeroCharacter* Who, int32 Level) { while (Who->GetHeroLevel() < Level) Who->AddXp((float)UKWHeroData::XpToNextLevel(Who->GetHeroLevel())); };
+			for (const FTier& Tier : Tiers)
+			{
+				RaiseTo(H, Tier.Level);
+				RaiseTo(Enemy, Tier.Level);
+				for (const FName Id : { FName("kachi"), FName("ryuji"), FName("aegis"), FName("seraphina"), FName("vex"), FName("nova"), FName("kage"), FName("freya"), FName("ignis"), FName("volt"), FName("titan"), FName("brutus") })
+				{
+					for (int32 i = 0; i < UKWItemComponent::NumSlots; ++i) Items->SellItem(i);
+					H->SwapPreviewClass(Id);
+					for (int32 i = 0; i < Tier.Buys; ++i)
+					{
+						TArray<int32> Idx;
+						Items->AddGold(400000.f);
+						const TArray<FKWBuildGuideStage> Stages = Items->GetSuggestedBuild(3, Idx);
+						if (Stages.Num() == 0 || !Items->BuyItem(Stages[0].ItemIds[0])) break;
+					}
+					H->RecomputeStats();
+					for (const FName Victim : { FName("nova"), FName("aegis") })
+					{
+						Enemy->SwapPreviewClass(Victim);
+						Enemy->RecomputeStats();
+						auto Hit = [&](float Raw, EKWDamageType Type, EKWSkillSlot Slot)
+						{
+							Enemy->SetHealth(Enemy->GetMaxHealth());
+							FKWDamageSpec Spec;
+							Spec.RawAmount = Raw;
+							Spec.Type = Type;
+							Spec.Slot = Slot;
+							const FKWDamageEvent Ev = UKWCombat::ApplyDamage(H, Enemy, Spec);
+							Enemy->SetHealth(Enemy->GetMaxHealth());
+							return 100.f * (Ev.Amount + Ev.ShieldAbsorbed) / Enemy->GetMaxHealth();
+						};
+						FString Out;
+						for (int32 i = 0; i < 6; ++i)
+						{
+							Out += FString::Printf(TEXT(" %c %.0f"), TEXT("QWEDRF")[i], Hit(H->ComputeSkillDamage(Slots[i], Tier.Ranks[i]), H->GetSkillDef(Slots[i]).DamageType, Slots[i]));
+						}
+						const UKWAttributeSet* A = H->GetAttributes();
+						UE_LOG(LogKachiWars, Display, TEXT("KWDamageTest: Lv%d %s vs %s:%s basic %.0f crit %.0f | atk %.0f amp %.0f%% hp %.0f, target hp %.0f"), Tier.Level, *Id.ToString(), *Victim.ToString(), *Out,
+							Hit(A->GetAttackDamage(), EKWDamageType::Physical, EKWSkillSlot::Basic), Hit(A->GetAttackDamage() * A->GetCritMultiplier(), EKWDamageType::Physical, EKWSkillSlot::Basic),
+							A->GetAttackDamage(), A->GetSpellAmp() * 100.f, H->GetMaxHealth(), Enemy->GetMaxHealth());
+					}
+				}
+			}
+			UE_LOG(LogKachiWars, Display, TEXT("KWDamageTest: done"));
+		}));
+
 	// kw.TestKill: the player's hero kills the nearest enemy hero (kill announcement card screenshots).
 	FAutoConsoleCommandWithWorld KillCmd(TEXT("kw.TestKill"), TEXT("Kills the nearest enemy hero as the player's hero."),
 		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
@@ -429,6 +492,7 @@ namespace KWOrderTest
 			UKWEventsSubsystem* Events = PC ? UKWEventsSubsystem::Get(PC) : nullptr;
 			AKWUnitBase* Enemy = H && Events ? NearestEnemy(Events, H, EKWUnitKind::Hero) : nullptr;
 			if (!Enemy) return;
+			Enemy->SetHealth(1.f); // one hit cannot kill from full health
 			FKWDamageSpec Hit;
 			Hit.RawAmount = 100000.f;
 			Hit.Type = EKWDamageType::Pure;

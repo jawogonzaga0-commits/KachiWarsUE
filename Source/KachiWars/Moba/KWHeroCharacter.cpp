@@ -439,12 +439,11 @@ void AKWHeroCharacter::OnClientItemsReplicated()
 		const EKWHeroAttr Arch = ClassDef.Classification;
 		const FKWItemStats It = Items ? Items->GetItemStats() : FKWItemStats();
 		const float CdrCap = UKWItemData::GetArchetypeMaxCdrCap(Arch);
-		const float SpellAmpCap = UKWItemData::GetArchetypeMaxSpellAmpCap(Arch);
 		const float TenCap = UKWItemData::GetArchetypeMaxTenacityCap(Arch);
 		const float AsCap = UKWItemData::GetArchetypeMaxAsBonusCap(Arch);
 		AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetCooldownReductionAttribute(), FMath::Min(CdrCap, It.Cdr));
 		AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetCritMultiplierAttribute(), FMath::Max(1.75f, It.CritMult));
-		AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetSpellAmpAttribute(), FMath::Min(SpellAmpCap, CurInt * 0.0020f + It.SpellAmp));
+		AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetSpellAmpAttribute(), UKWItemData::GetEffectiveSpellAmp(Arch, CurInt, It.SpellAmp));
 		AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetTenacityAttribute(), FMath::Min(TenCap, CurStr * 0.0012f));
 		if (ClassDef.AttackCD > 0.f)
 		{
@@ -1042,6 +1041,14 @@ float AKWHeroCharacter::GetOffSpecDamagePenaltyPct() const
 	return FMath::Min(MaxPen, PerItem * (float)Cnt);
 }
 
+float AKWHeroCharacter::ComputeSkillDamage(EKWSkillSlot Slot, int32 Rank) const
+{
+	const FKWSkillDef Def = GetSkillDef(Slot);
+	const float RawSkill = (Def.BaseDamage + (FMath::Max(1, Rank) - 1) * Def.DamagePerRank) * GetSkillDamageScale();
+	const float Base = RawSkill + Attributes->GetAttackDamage() * UKWHeroData::SkillAttackShare;
+	return Base * (1.f + FMath::Max(0.f, Attributes->GetSpellAmp()));
+}
+
 float AKWHeroCharacter::GetMaxHpCap() const
 {
 	return UKWItemData::GetArchetypeMaxHpCap(ClassDef.Classification, Level);
@@ -1309,7 +1316,7 @@ void AKWHeroCharacter::RecomputeStats()
 	const float Primary = Arch == EKWHeroAttr::Strength ? CurStr : Arch == EKWHeroAttr::Intelligence ? CurInt : CurAgi;
 
 	// Balanced STR / AGI / INT scaling with strict Archetype Role Caps & 10% Passive HP Regen:
-	//   Primary Attr -> +1.5 ATK per point (support: +0.6)
+	//   Primary Attr -> +1.2 ATK per point (support: +0.6)
 	//   Off-spec items -> -12% (INT) / -10% (STR/AGI) total damage per off-spec item + dampened off-spec stats
 	//   Mixed-type pairing -> +12%/+18% all attributes & +10..16% Power (same-type only = 0% bonus)
 	//   Role Caps -> INT/AGI HP, Armor & MR hard-capped so casters/carries can NEVER become tanky; STR capped on Crit/AS/SpellAmp
@@ -1365,7 +1372,7 @@ void AKWHeroCharacter::RecomputeStats()
 	A->SetNumericAttributeBase(UKWAttributeSet::GetCritChanceAttribute(), FMath::Min(UKWItemData::GetArchetypeMaxCritCap(Arch), C.Crit + CurAgi * 0.0008f + It.Crit));
 	A->SetNumericAttributeBase(UKWAttributeSet::GetCritMultiplierAttribute(), FMath::Max(1.75f, It.CritMult));
 	A->SetNumericAttributeBase(UKWAttributeSet::GetCooldownReductionAttribute(), FMath::Min(UKWItemData::GetArchetypeMaxCdrCap(Arch), It.Cdr));
-	A->SetNumericAttributeBase(UKWAttributeSet::GetSpellAmpAttribute(), FMath::Min(UKWItemData::GetArchetypeMaxSpellAmpCap(Arch), CurInt * 0.0020f + It.SpellAmp));
+	A->SetNumericAttributeBase(UKWAttributeSet::GetSpellAmpAttribute(), UKWItemData::GetEffectiveSpellAmp(Arch, CurInt, It.SpellAmp));
 	A->SetNumericAttributeBase(UKWAttributeSet::GetLifestealAttribute(), It.Lifesteal);
 	A->SetNumericAttributeBase(UKWAttributeSet::GetSpellLifestealAttribute(), It.SpellLifesteal);
 	const float IntMr = FMath::Min(0.20f, CurInt * 0.0006f);
