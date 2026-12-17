@@ -1,4 +1,5 @@
 #include "KWPlayerController.h"
+#include "NavigationSystem.h"
 #include "KachiWars.h"
 #include "KWAudioSubsystem.h"
 #include "KWCameraPawn.h"
@@ -109,7 +110,7 @@ namespace KWBrowserViewportPrivate
 		} catch (e) {}
 	});
 
-	// The website's account pill (#kw-acct, "Playing as ..." / "Sign in") covers the score bar: hide it during a match, the HUD shows the name.
+	// The website's account pill (#kw-acct, "Playing as ..." / "Sign in") and the PC download link (#kw-pc) cover the HUD: hide them during a match.
 	EM_JS(void, WasmKW_SetAccountPillHidden, (int bHidden), {
 		try {
 			var Style = document.getElementById("kw-hide-acct");
@@ -118,7 +119,7 @@ namespace KWBrowserViewportPrivate
 				Style.id = "kw-hide-acct";
 				document.head.appendChild(Style);
 			}
-			Style.textContent = bHidden ? "#kw-acct{visibility:hidden!important;pointer-events:none!important}" : "";
+			Style.textContent = bHidden ? "#kw-acct,#kw-pc{visibility:hidden!important;pointer-events:none!important}" : "";
 		} catch (e) {}
 	});
 
@@ -1723,6 +1724,23 @@ bool AKWPlayerController::GetCursorGround(FVector& Out) const
 	if (GetWorld()->LineTraceSingleByObjectType(Hit, Origin, Origin + Dir * 20000.f, Obj, Q))
 	{
 		Out = Hit.ImpactPoint;
+		// The ray hit a wall or the top of a building: use the floor under the cursor, or the hero walks to a point beside it.
+		if (const AKWHeroCharacter* H = Hero.Get(); H && Dir.Z < -0.1f)
+		{
+			const float FloorZ = H->GetFeetLocation().Z;
+			const bool bWall = Hit.ImpactNormal.Z < 0.6f;
+			bool bRaised = !bWall && Out.Z > FloorZ + 120.f;
+			if (bRaised)
+			{
+				FNavLocation OnNav;
+				const UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+				bRaised = Nav && Nav->GetDefaultNavDataInstance() && !Nav->ProjectPointToNavigation(Out, OnNav, FVector(60.f, 60.f, 80.f));
+			}
+			if (bWall || bRaised)
+			{
+				Out = Origin + Dir * ((FloorZ - Origin.Z) / Dir.Z);
+			}
+		}
 		return true;
 	}
 	// Fallback: ground plane z = 0
@@ -1735,45 +1753,24 @@ bool AKWPlayerController::GetCursorGround(FVector& Out) const
 	return false;
 }
 
-AKWUnitBase* AKWPlayerController::PickUnitAtCursor(float PixelRadius, bool bEnemiesOnly) const
+AKWUnitBase* AKWPlayerController::PickUnitAtCursor(float PadPx, bool bEnemiesOnly) const
 {
 	float MX, MY;
-	const UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
-	if (!Events || !GetMousePosition(MX, MY))
+	if (!GetMousePosition(MX, MY))
 	{
 		return nullptr;
 	}
-	const uint8 MyTeam = GetHero() ? GetHero()->GetTeam() : KWTeam::Red;
-	const bool bHeroesOnly = bEnemiesOnly && IsTargetHeroesOnlyActive();
-	const AKWFogOfWarManager* Fow = AKWFogOfWarManager::Get(this);
-	AKWUnitBase* Best = nullptr;
-	float BestD = PixelRadius * PixelRadius;
-	for (AKWUnitBase* U : Events->GetUnits())
-	{
-		if (!U || !U->IsTargetable() || U->IsHidden() || (bEnemiesOnly && U->GetTeam() == MyTeam) || (bHeroesOnly && !U->IsHero()))
-		{
-			continue;
-		}
-		if (bEnemiesOnly && Fow && !Fow->IsUnitVisibleToTeam(U, MyTeam))
-		{
-			continue;
-		}
-		const FVector Mid = U->GetActorLocation();
-		FVector2D S;
-		if (ProjectWorldLocationToScreen(Mid, S, true))
-		{
-			const float D = FVector2D::DistSquared(S, FVector2D(MX, MY));
-			if (D < BestD)
-			{
-				BestD = D;
-				Best = U;
-			}
-		}
-	}
-	return Best;
+	int32 VX = 0, VY = 0;
+	GetViewportSize(VX, VY);
+	return PickAttackTargetAtScreen(FVector2D(MX, MY), PadPx * FMath::Max(0.5f, VY / 1080.f), bEnemiesOnly);
 }
 
-AKWUnitBase* AKWPlayerController::PickAttackTargetAtScreen(const FVector2D& Screen) const
+AKWUnitBase* AKWPlayerController::GetHoveredEnemy() const
+{
+	return IsGameplayInputBlocked() || bAutoPlayView || bIsSpectator ? nullptr : PickUnitAtCursor(ClickPadPx, true);
+}
+
+AKWUnitBase* AKWPlayerController::PickAttackTargetAtScreen(const FVector2D& Screen, float PadPx, bool bEnemiesOnly) const
 {
 	const UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
 	if (!Events)
@@ -1781,14 +1778,13 @@ AKWUnitBase* AKWPlayerController::PickAttackTargetAtScreen(const FVector2D& Scre
 		return nullptr;
 	}
 	const uint8 MyTeam = GetHero() ? GetHero()->GetTeam() : KWTeam::Red;
-	const bool bHeroesOnly = IsTargetHeroesOnlyActive();
-	const AKWFogOfWarManager* Fow = AKWFogOfWarManager::Get(this);
-	constexpr float PadPx = 22.f;
+	const bool bHeroesOnly = bEnemiesOnly && IsTargetHeroesOnlyActive();
+	const AKWFogOfWarManager* Fow = bEnemiesOnly ? AKWFogOfWarManager::Get(this) : nullptr;
 	AKWUnitBase* Best = nullptr;
 	float BestScore = 1.f;
 	for (AKWUnitBase* U : Events->GetUnits())
 	{
-		if (!U || !U->IsTargetable() || U->IsHidden() || U->GetTeam() == MyTeam || (bHeroesOnly && !U->IsHero())
+		if (!U || !U->IsTargetable() || U->IsHidden() || (bEnemiesOnly && U->GetTeam() == MyTeam) || (bHeroesOnly && !U->IsHero())
 			|| (Fow && !Fow->IsUnitVisibleToTeam(U, MyTeam)))
 		{
 			continue;
@@ -1885,11 +1881,8 @@ void AKWPlayerController::OnCommand(const FInputActionValue& V)
 	}
 	FVector Ground;
 	const bool bGround = GetCursorGround(Ground);
-	AKWUnitBase* Target = PickUnitAtCursor(48.f, true);
-	if (!Target && bGround)
-	{
-		Target = FindEnemyNear(Ground, KW_M(2.3f));
-	}
+	// Only a click on the enemy's body attacks (the hovered ring shows it); a click beside it walks exactly there.
+	AKWUnitBase* Target = PickUnitAtCursor(ClickPadPx, true);
 	UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
 	if (Target)
 	{
@@ -1921,7 +1914,7 @@ void AKWPlayerController::OnCommandHeld(const FInputActionValue& V)
 	}
 	// Holding RMB keeps steering toward the cursor (throttled + Unreliable RPC to prevent reliable buffer overflow).
 	const double Now = GetWorld()->GetRealTimeSeconds();
-	if (Now - LastHeldCommand < 0.09)
+	if (Now - LastHeldCommand < 0.05)
 	{
 		return;
 	}
@@ -1929,7 +1922,7 @@ void AKWPlayerController::OnCommandHeld(const FInputActionValue& V)
 	FVector Ground;
 	if (H && !H->IsDead() && bLastOrderWasMove && GetCursorGround(Ground))
 	{
-		if (FVector::DistSquared2D(Ground, LastSentHeldMoveDest) < FMath::Square(40.f))
+		if (FVector::DistSquared2D(Ground, LastSentHeldMoveDest) < FMath::Square(15.f))
 		{
 			return;
 		}
@@ -1947,7 +1940,7 @@ void AKWPlayerController::OnSelect(const FInputActionValue& V)
 	}
 	if (bIsSpectator)
 	{
-		if (AKWUnitBase* U = PickUnitAtCursor(54.f, false))
+		if (AKWUnitBase* U = PickUnitAtCursor(16.f, false))
 		{
 			if (AKWHeroCharacter* ClickedHero = Cast<AKWHeroCharacter>(U))
 			{
@@ -1967,7 +1960,7 @@ void AKWPlayerController::OnSelect(const FInputActionValue& V)
 		ConfirmTargetingAtCursor();
 		return;
 	}
-	if (AKWUnitBase* U = PickUnitAtCursor(48.f, false))
+	if (AKWUnitBase* U = PickUnitAtCursor(ClickPadPx, false))
 	{
 		SelectUnit(U);
 		return;
@@ -2030,10 +2023,10 @@ void AKWPlayerController::CastAtCursor(EKWSkillSlot Slot)
 	}
 	FVector Ground = H->GetActorLocation() + H->GetActorForwardVector() * 300.f;
 	GetCursorGround(Ground);
-	AKWUnitBase* Target = PickUnitAtCursor(48.f, true);
+	AKWUnitBase* Target = PickUnitAtCursor(ClickPadPx, true);
 	if (!Target)
 	{
-		Target = FindEnemyNear(Ground, KW_M(2.3f));
+		Target = FindEnemyNear(Ground, KW_M(1.2f)); // aim where the cursor is; only a near miss still locks on
 	}
 	RequestCastSlot(Slot, Target ? Target->GetActorLocation() : Ground, Target);
 }

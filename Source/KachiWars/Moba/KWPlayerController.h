@@ -70,8 +70,10 @@ public:
 	void RequestMoveToHeld(const FVector& Destination);
 	/** bRetarget (A key): after the target dies keep attacking the next minion / tower / building / hero nearby. */
 	void RequestAttackTarget(AKWUnitBase* Target, bool bRetarget = false);
-	/** A key: the enemy whose body (feet to top, so towers count along their whole height) is under this screen point. */
-	AKWUnitBase* PickAttackTargetAtScreen(const FVector2D& Screen) const;
+	/** The unit whose body (feet to top, so towers count along their whole height) is under this screen point. A key: wide pad. */
+	AKWUnitBase* PickAttackTargetAtScreen(const FVector2D& Screen, float PadPx = 22.f, bool bEnemiesOnly = true) const;
+	/** The enemy a right-click would attack right now (the HUD rings it), or null. */
+	AKWUnitBase* GetHoveredEnemy() const;
 	/** A key: closest enemy by body edge; minions, towers, buildings and heroes are all equal. */
 	AKWUnitBase* FindAttackTargetNear(const FVector& Point, float RadiusCm) const;
 	void RequestAttackMoveTo(const FVector& Destination, bool bHeroesOnly = false);
@@ -191,7 +193,9 @@ public:
 
 protected:
 	UInputAction* MakeAction(FName Name, int32 ValueType);
-	AKWUnitBase* PickUnitAtCursor(float PixelRadius, bool bEnemiesOnly) const;
+	/** Pixels (at 1080p) a click may miss a unit's body and still hit it. */
+	static constexpr float ClickPadPx = 10.f;
+	AKWUnitBase* PickUnitAtCursor(float PadPx, bool bEnemiesOnly) const;
 	AKWUnitBase* FindEnemyNear(const FVector& Point, float RadiusCm) const;
 	void CastAtCursor(EKWSkillSlot Slot);
 	void ExecuteAttackMoveAtCursor();

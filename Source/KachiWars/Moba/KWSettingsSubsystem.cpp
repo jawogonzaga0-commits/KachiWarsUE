@@ -287,7 +287,7 @@ void UKWSettingsSubsystem::LoadFromDisk()
 	ReadBool(TEXT("ShowOverheadBars"), Data.bShowOverheadBars);
 	ReadBool(TEXT("ShowTooltips"), Data.bShowTooltips);
 	ReadBool(TEXT("ShowMinimap"), Data.bShowMinimap);
-	ReadInt(TEXT("HudScale"), Data.HudScale, 60, 120);
+	ReadInt(TEXT("HudScale"), Data.HudScale, 60, 110);
 }
 
 void UKWSettingsSubsystem::SaveToDisk() const

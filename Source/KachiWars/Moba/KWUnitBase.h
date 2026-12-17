@@ -134,6 +134,8 @@ public:
 	UAnimSequenceBase* ResolveFallbackSequence(const TCHAR* SequencePath);
 	/** Feet (capsule bottom) location. */
 	FVector GetFeetLocation() const;
+	/** Online clients: how far the smoothed body is drawn from the last network position (zero elsewhere). */
+	FVector GetNetSmoothOffset() const;
 	/** VFX size factor: capsule height / 250 cm (Contracts VFX are authored for a ~2.5 m hero). */
 	float GetVfxBodyScale() const;
 

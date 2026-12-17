@@ -366,7 +366,18 @@ float AKWUnitBase::EdgeDistanceTo(const AKWUnitBase* Other) const
 
 FVector AKWUnitBase::GetPopupLocation() const
 {
-	return GetActorLocation() + FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 30.f);
+	return GetNetSmoothOffset() + GetActorLocation() + FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 30.f);
+}
+
+FVector AKWUnitBase::GetNetSmoothOffset() const
+{
+	const USkeletalMeshComponent* SkMesh = GetMesh();
+	if (GetLocalRole() != ROLE_SimulatedProxy || !SkMesh)
+	{
+		return FVector::ZeroVector;
+	}
+	const FVector Offset = GetActorRotation().RotateVector(SkMesh->GetRelativeLocation() - GetBaseTranslationOffset());
+	return Offset.SizeSquared2D() < FMath::Square(600.f) ? FVector(Offset.X, Offset.Y, 0.f) : FVector::ZeroVector;
 }
 
 FVector AKWUnitBase::GetFeetLocation() const

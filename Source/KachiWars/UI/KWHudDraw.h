@@ -93,6 +93,8 @@ public:
 	FVector2f Text(const FString& S, float X, float Y, const FSlateFontInfo& F, const FLinearColor& C, KWUI::EAlign Align = KWUI::EAlign::Left);
 	/** Text vertically centred on CenterY. */
 	FVector2f TextV(const FString& S, float X, float CenterY, const FSlateFontInfo& F, const FLinearColor& C, KWUI::EAlign Align = KWUI::EAlign::Left);
+	/** The same font, made smaller when the text is wider than MaxW. */
+	FSlateFontInfo FitFont(const FString& S, FSlateFontInfo F, float MaxW) const;
 	/** Text with a soft drop shadow (drawn twice). */
 	FVector2f TextShadow(const FString& S, float X, float Y, const FSlateFontInfo& F, const FLinearColor& C, KWUI::EAlign Align = KWUI::EAlign::Left, float Offset = 2.f);
 	/** Scaled text (for pop animations) centred at (Cx, Cy). */

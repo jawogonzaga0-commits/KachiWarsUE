@@ -108,7 +108,12 @@ power-aware bot brain are documented in **`gameplay_content.md`** (supersedes th
 ## HUD and tower changes (2026-12-17, after v1.3.22)
 
 - **Towers vs heroes:** every tower shot adds 20 % of the hero's *current* HP at impact (`AKWDefenseTower::HeroCurrentHpDamagePct`, applied in `UKWCombat::ApplyDamage` after armor; guard / Fortress still reduce it). Check with `kw.TestTower`.
-- **HUD size:** Options > Interface > Match HUD Size, 60-120 % (`HudScale` in `KWSettingsSubsystem`, `AKWHUD::GetHudScaleFactor`). Paint and mouse both go through `SKWHudWidget::HudScale`; menus and big panels never grow past 100 %.
+- **HUD size:** Options > Interface > Match HUD Size, 60-110 % (`HudScale` in `KWSettingsSubsystem`, `AKWHUD::GetHudScaleFactor`). 100 % draws the 1920x1080 design 1.15x larger so small text can be read; above about 1.3x the top-left card meets the team portraits. Paint and mouse both go through `SKWHudWidget::HudScale`; menus stay at 1x.
+- **Text:** `KWUI::Font` lifts sizes under 12 pt. `FKWDraw::Measure` measures at the drawn scale. Use `D.FitFont(text, font, maxWidth)` for text in a fixed box.
+- **Announcements:** `PaintBanners` draws one slim line over the info pills under the score; it must not cover the arena.
+- **Clicks:** a right-click attacks only when the cursor is on the enemy body (`PickUnitAtCursor`, 10 px pad; the HUD rings that enemy through `GetHoveredEnemy`), otherwise the hero walks to the point. Wall and roof hits use the floor under the cursor. The A key keeps its wide search. Skills lock on within 1.2 m of the cursor.
+- **Hero movement:** acceleration 16000, friction 22 (about 0.06 s to full speed, 0.07 s to reverse). `kw.TestMove [old]` logs it. Online clients follow the smoothed body (`AKWUnitBase::GetNetSmoothOffset`) with the camera and health bars.
+- **PC download link:** `#kw-pc` in `Build/Wasm/Template/index.html`, always the latest Windows release; hidden during a match, on phones, tablets and iPads.
 - **Announcement card:** compact 54 px card in `AKWHUD::PaintBanners`. `kw.TestKill` shows one.
 - **Player name:** drawn under the hero card during a match. The website's `#kw-acct` pill is hidden by the game outside the main menu (`SyncAccountPillHidden`), where it stays as the "change IGN" button.
 - **Dev tests:** `-KWExecAt` commands only run on the 10-second perf tick, so leave at least 10 s before `-Seconds`.

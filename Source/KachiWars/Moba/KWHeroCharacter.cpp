@@ -169,6 +169,14 @@ AKWHeroCharacter::AKWHeroCharacter(const FObjectInitializer& ObjectInitializer)
 	// Old game: units pass through each other (no body blocking). World / wall channels keep the Pawn profile's Block.
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 	GetCharacterMovement()->bUseRVOAvoidance = false;
+	// Crisp League-style steering: full speed and direction changes within a few frames, no sliding through turns or stops.
+	GetCharacterMovement()->MaxAcceleration = 16000.f;
+	GetCharacterMovement()->BrakingDecelerationWalking = 12000.f;
+	GetCharacterMovement()->GroundFriction = 22.f;
+	GetCharacterMovement()->RotationRate = FRotator(0.f, 1300.f, 0.f);
+#if !PLATFORM_WASM
+	GetMesh()->bEnableUpdateRateOptimizations = false; // heroes animate every frame (the browser build keeps the saving)
+#endif
 	CooldownEnd.Init(0.0, (int32)EKWSkillSlot::MAX);
 	CooldownTotal.Init(0.f, (int32)EKWSkillSlot::MAX);
 }

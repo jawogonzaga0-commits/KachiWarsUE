@@ -1,4 +1,5 @@
 #include "KWCameraPawn.h"
+#include "KWUnitBase.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SceneComponent.h"
 #include "Engine/Engine.h"
@@ -166,7 +167,9 @@ void AKWCameraPawn::Tick(float DeltaSeconds)
 		{
 			if (const AActor* T = FollowTarget.Get())
 			{
-				const FVector L = T->GetActorLocation();
+				// Online: follow the smoothed body, not the network position that moves in steps.
+				const AKWUnitBase* Unit = Cast<AKWUnitBase>(T);
+				const FVector L = T->GetActorLocation() + (Unit ? Unit->GetNetSmoothOffset() : FVector::ZeroVector);
 				const FVector2D Offset = ComputeFollowOffset();
 				FocusTarget = FVector2D(L.X, L.Y) + Offset;
 				FocusZ = bSmoothCamera ? FMath::FInterpTo(FocusZ, L.Z - 120.f, Dt, 6.f) : (L.Z - 120.f);

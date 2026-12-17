@@ -1816,7 +1816,7 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 	}
 
 	D.L = BaseL + 2;
-	D.Text(UKWHeroData::GetClassAttrBonusSummary(Sel), InfoX, DY + 183.f, Font(TEXT("Medium"), 7.0f), WithA(SelAttrCol, 0.92f));
+	D.Text(UKWHeroData::GetClassAttrBonusSummary(Sel), InfoX, DY + 183.f, D.FitFont(UKWHeroData::GetClassAttrBonusSummary(Sel), Font(TEXT("Medium"), 7.0f), DX + DW - 14.f - InfoX), WithA(SelAttrCol, 0.92f));
 
 	// Base Combat Stat Bars (right column of dock top section)
 	const FBox2f ProfileRect(FVector2f(StatX - 8.f, DY + 12.f), FVector2f(DX + DW - 12.f, DY + 198.f));
@@ -1938,7 +1938,7 @@ void AKWHUD::PaintMainMenu(FKWDraw& D)
 			bSel ? Cyan : (bHov ? White : (bFilterMatch ? WithA(AttrCol, 0.72f) : Hex(TEXT("22618A"), 0.35f))), bSel ? 2.f : 1.1f);
 		D.L = BaseL + 4;
 		D.TextV(UKWHeroData::GetAttrShort(C.Classification), TX + 17.f, TY + 10.5f, Font(TEXT("Black"), 6.0f), Ink, EAlign::Center);
-		D.TextV(ShortClassTag(C), TX + TileW * 0.5f, TY + TileH - 9.f, Font(TEXT("Black"), 6.6f),
+		D.TextV(ShortClassTag(C), TX + TileW * 0.5f, TY + TileH - 9.f, D.FitFont(ShortClassTag(C), Font(TEXT("Black"), 6.6f), TileW - 4.f),
 			bSel ? Gold : (bHov ? White : WithA(Silver, Dim)), EAlign::Center);
 	}
 

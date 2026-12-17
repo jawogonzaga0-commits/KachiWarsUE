@@ -142,6 +142,13 @@ void AKWHUD::PaintSkillTargeting(FKWDraw& D)
 	const float GroundZ = Hero->GetFeetLocation().Z + 7.f;
 	const float Pulse = 0.65f + 0.35f * FMath::Sin((float)Now() * 6.5f);
 
+	// Ring the enemy a right-click would attack, so it is clear whether the cursor is on it.
+	if (const AKWUnitBase* Hov = PC ? PC->GetHoveredEnemy() : nullptr)
+	{
+		DrawGroundRing(D, ProjFn, Hov->GetActorLocation() + Hov->GetNetSmoothOffset(), FMath::Max(60.f, Hov->GetUnitRadius() + 18.f), Hov->GetFeetLocation().Z + 8.f,
+			WithA(KWUI::Red, 0.12f), WithA(Hex(TEXT("FF5A5F")), 0.95f), WithA(KWUI::Red, 0.25f), 2.4f, false, 40);
+	}
+
 	// Optional Turret / Structure range indicators (Options -> Game -> Show Turret range indicators)
 	if (GetSettingsData().bShowTurretRange)
 	{

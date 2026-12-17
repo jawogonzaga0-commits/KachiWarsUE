@@ -301,7 +301,8 @@ void AKWHUD::PaintConsole(FKWDraw& D)
 		}
 		D.Text(PortTitle, PX + PS * 0.5f, PY + PS + 6.f, TitleF, White, EAlign::Center);
 	}
-	D.Text(FString::Printf(TEXT("%s  \u00B7  %s"), *Def.Role.ToString(), *UKWHeroData::GetAttrShort(Def.Classification)), PX + PS * 0.5f, PY + PS + 22.f, Font(TEXT("Medium"), 7.5f), AttrCol, EAlign::Center);
+	const FString RoleLine = Def.Role.ToString();
+	D.Text(RoleLine, PX + PS * 0.5f, PY + PS + 22.f, D.FitFont(RoleLine, Font(TEXT("Medium"), 7.5f), PS + 8.f), AttrCol, EAlign::Center);
 
 	// header stats (hero's primary classification attribute is starred & highlighted)
 	{
@@ -1279,10 +1280,10 @@ void AKWHUD::PaintHeroCard(FKWDraw& D)
 			{
 				CardName = CardName.Left(CardName.Len() - 3) + TEXT("..");
 			}
-			D.Text(CardName, BX, Y + 8.f, NameF, White);
+			D.Text(CardName, BX, Y + 6.f, NameF, White);
 		}
 		D.Text(FString::Printf(TEXT("LV %d"), H->GetHeroLevel()), X + W - 10.f, Y + 9.f, Font(TEXT("Bold"), 7.5f), Gold, EAlign::Right);
-		D.Text(FString::Printf(TEXT("%d / %d / %d"), H->Kills, H->Deaths, H->Assists), BX, Y + 21.f, Font(TEXT("Bold"), 7.5f), Hex(TEXT("9AD7FF")));
+		D.Text(FString::Printf(TEXT("%d / %d / %d"), H->Kills, H->Deaths, H->Assists), BX, Y + 22.f, Font(TEXT("Bold"), 7.f), Hex(TEXT("9AD7FF")));
 		// buffs
 		float Bx = BX + 64.f;
 		auto Buff = [&](const TCHAR* Label, const FLinearColor& C)
@@ -1504,10 +1505,10 @@ void AKWHUD::PaintBuildGuide(FKWDraw& D)
 	const FString StageProgTag = Stages.Num() > 0
 		? FString::Printf(TEXT("T%d-T%d/T%d"), StageIdx[0] + 1, StageIdx.Last() + 1, UKWItemComponent::SuggestedBuildMaxTier)
 		: FString();
-	D.Text(FString::Printf(TEXT("%s  \u00B7  %s%s%s"), *CDef.DisplayName.ToString().ToUpper(),
+	const FString GuideSub = FString::Printf(TEXT("%s  \u00B7  %s%s%s"), *CDef.DisplayName.ToString().ToUpper(),
 		bDead ? TEXT("DEAD SHOP") : (bInRange ? TEXT("SHOP READY") : TEXT("BASE SHOP")),
-		StageProgTag.IsEmpty() ? TEXT("") : TEXT("  \u00B7  "), *StageProgTag),
-		GX + 41.f, GY + 19.f, Font(TEXT("Bold"), 6.3f), bDead ? Cyan : (bInRange ? Emerald : Hex(TEXT("8FB3CC"))));
+		StageProgTag.IsEmpty() ? TEXT("") : TEXT("  \u00B7  "), *StageProgTag);
+	D.Text(GuideSub, GX + 41.f, GY + 19.f, D.FitFont(GuideSub, Font(TEXT("Bold"), 6.3f), GW - 49.f), bDead ? Cyan : (bInRange ? Emerald : Hex(TEXT("8FB3CC"))));
 
 	// Build progression window up to T5 (shows the next 3 stages that still have something to buy so panel never overlaps HeroCard or Minimap)
 	static const FLinearColor StageCols[6] = {
@@ -1684,7 +1685,7 @@ void AKWHUD::PaintBuildGuide(FKWDraw& D)
 		: (bInRange
 			? TEXT("1-CLICK ROW TO BUY / UPGRADE  \u00B7  N = FULL STORE")
 			: TEXT("RETURN TO BASE (OR WHILE DEAD) FOR 1-CLICK BUY"));
-	D.TextV(FootHint, GX + GW * 0.5f, GY + TotalH - FooterH * 0.5f - 1.f, Font(TEXT("Bold"), 6.2f), bDead ? Cyan : Hex(TEXT("8FB3CC")), EAlign::Center);
+	D.TextV(FootHint, GX + GW * 0.5f, GY + TotalH - FooterH * 0.5f - 1.f, D.FitFont(FootHint, Font(TEXT("Bold"), 6.2f), GW - 12.f), bDead ? Cyan : Hex(TEXT("8FB3CC")), EAlign::Center);
 
 	// Right-side Hover Tooltip for hovered Build Guide item (suppressed while modal panels are open)
 	const bool bCanShowTooltips = GetSettingsData().bShowTooltips

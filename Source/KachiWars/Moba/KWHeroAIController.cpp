@@ -206,6 +206,10 @@ void AKWHeroAIController::IssueMove(FVector Destination)
 	bRetargetAfterKill = false;
 	// Forget the previous projected goal so a hero standing on it does not finish the new order at once.
 	LastNavDest = FVector(BIG_NUMBER);
+	if (!bBrainEnabled)
+	{
+		LastMoveDest = FVector(BIG_NUMBER); // a player's click always counts, also right next to the previous one
+	}
 	if (AKWHeroCharacter* Hero = GetHero())
 	{
 		Hero->CancelRecall();
@@ -223,12 +227,12 @@ void AKWHeroAIController::IssueAttack(AKWUnitBase* Target)
 	bHoldPosition = false;
 	bRetargetAfterKill = false;
 	AKWHeroCharacter* Hero = GetHero();
-	const bool bWasMovingOrder = (Order == EKWOrder::Move || Order == EKWOrder::AttackMove);
 	if (Hero)
 	{
 		Hero->CancelScoreChannel(false);
 		// Slight crisp stop when locking an attack target (eliminates sliding momentum before pivoting / attacking).
-		if (!bBrainEnabled && (bWasMovingOrder || Hero->EdgeDistanceTo(Target) <= Hero->GetAttackRangeCm()))
+		// A target out of range is chased without stopping first.
+		if (!bBrainEnabled && Hero->EdgeDistanceTo(Target) <= Hero->GetAttackRangeCm())
 		{
 			StopMovement();
 			Hero->ClearDirectMove();
@@ -240,6 +244,10 @@ void AKWHeroAIController::IssueAttack(AKWUnitBase* Target)
 		}
 	}
 	const bool bSame = Order == EKWOrder::Attack && OrderTarget.Get() == Target;
+	if (!bSame && !bBrainEnabled)
+	{
+		LastMoveDest = FVector(BIG_NUMBER); // path to the new target now, even when it stands near the old goal
+	}
 	Order = EKWOrder::Attack;
 	OrderTarget = Target;
 	if (!bSame || !bBrainEnabled)
@@ -442,7 +450,7 @@ void AKWHeroAIController::UpdateOrder()
 		else
 		{
 			// No overlap stop: UE would count the goal reached at acceptance + ~1.1 x capsule radius (~93 cm).
-			MoveTowards(OrderLocation, 22.f, false);
+			MoveTowards(OrderLocation, 8.f, false);
 		}
 		break;
 	case EKWOrder::Attack:
@@ -584,7 +592,7 @@ void AKWHeroAIController::UpdateOrder()
 		}
 		else
 		{
-			MoveTowards(OrderLocation, 22.f, false);
+			MoveTowards(OrderLocation, 8.f, false);
 		}
 		break;
 	}

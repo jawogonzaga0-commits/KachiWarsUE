@@ -1985,7 +1985,6 @@ void AKWHUD::PaintBanners(FKWDraw& D)
 	const float In = FMath::Clamp(Age / 0.18f, 0.f, 1.f);
 	const float OutA = FMath::Clamp((Dur - Age) / 0.45f, 0.f, 1.f);
 	const float A = In * OutA;
-	const float Ease = 1.f - FMath::Pow(1.f - In, 3.f);
 
 	const AKWHeroCharacter* KH = Cast<AKWHeroCharacter>(B.Killer.Get());
 	const AKWHeroCharacter* VH = Cast<AKWHeroCharacter>(B.Victim.Get());
@@ -2000,60 +1999,43 @@ void AKWHUD::PaintBanners(FKWDraw& D)
 	const FLinearColor C = B.A.Color.A > 0.f ? B.A.Color : KWUI::Red;
 	const float Cx = D.Size.X * 0.5f;
 
-	// Compact card: small portrait(s), headline and one line of play-by-play, so the fight behind it stays visible.
-	const FSlateFontInfo TitleF = Font(TEXT("Black"), 17.f, 2.f, FLinearColor(0, 0, 0, 0.85f * A));
-	const FSlateFontInfo SubF = Font(TEXT("Bold"), 8.8f, 1.f, FLinearColor(0, 0, 0, 0.88f * A));
+	// One slim line laid over the info pills under the score: it never covers the arena.
+	const FSlateFontInfo TitleF = Font(TEXT("Black"), 10.5f);
+	const FSlateFontInfo SubF = Font(TEXT("Bold"), 8.f);
 	const FString Line = SubStr.IsEmpty() ? KickerStr : SubStr;
-	const float PortraitR = 18.f;
-	const float LeftPad = bHasHeroHeader ? PortraitR * 2.f + 30.f : 18.f;
-	const float RightPad = bShowVictimFace ? PortraitR * 2.f + 30.f : 18.f;
-	const float TextW = FMath::Max(D.Measure(TitleStr, TitleF).X, D.Measure(Line, SubF).X);
-	const float W = FMath::Max(250.f, TextW + LeftPad + RightPad);
-	const float Hh = 54.f;
+	constexpr float Hh = 23.f, PortraitR = 9.f, Gap = 9.f, MaxLineW = 330.f;
+	const FSlateFontInfo LineF = D.FitFont(Line, SubF, MaxLineW);
+	const float TitleW = D.Measure(TitleStr, TitleF).X;
+	const float LineW = Line.IsEmpty() ? 0.f : D.Measure(Line, LineF).X + Gap;
+	const float LeftPad = bHasHeroHeader ? PortraitR * 2.f + 16.f : 12.f;
+	const float RightPad = bShowVictimFace ? PortraitR * 2.f + 16.f : 12.f;
+	const float W = LeftPad + TitleW + LineW + RightPad;
 	const float X = Cx - W * 0.5f;
-	const float Y = 132.f + (bContextBar ? 44.f : 0.f) + (bFinalStretchBanner ? 30.f : 0.f);
-	const float Ch = 9.f;
+	const float Y = 84.f;
+	const float Mid = Y + Hh * 0.5f;
 
 	D.L = BaseL;
-	D.ChamferGradV(X, Y, W, Hh, Ch, Ch, Ch, Ch, Hex(TEXT("0D243A"), 0.80f * A), Hex(TEXT("071320"), 0.86f * A));
-	D.ChamferStroke(X, Y, W, Hh, Ch, Ch, Ch, Ch, WithA(C, 0.96f * A), 1.8f);
-	D.Rect(X + 22.f, Y + Hh - 2.5f, W - 44.f, 2.5f, WithA(C, 0.95f * A));
+	D.Chamfer(X, Y, W, Hh, 5.f, 5.f, 5.f, 5.f, WithA(Hex(TEXT("071320")), 0.96f * A));
+	D.ChamferStroke(X, Y, W, Hh, 5.f, 5.f, 5.f, 5.f, WithA(C, A), 1.4f);
 
 	if (bHasHeroHeader)
 	{
 		const FLinearColor RingCol = KH->IsPlayerHero() ? Gold : (KH->GetTeam() == KWTeam::Red ? Hex(TEXT("FF4757")) : Hex(TEXT("38BDF8")));
-		const FVector2f PPos(X + PortraitR + 12.f, Y + Hh * 0.5f);
-		D.Disc(PPos, PortraitR + 2.5f, WithA(RingCol, A));
+		const FVector2f PPos(X + PortraitR + 7.f, Mid);
+		D.Disc(PPos, PortraitR + 1.2f, WithA(RingCol, A));
 		DrawPortraitCircle(D, KH, PPos, PortraitR);
-		const FVector2f VPos(X + W - PortraitR - 12.f, Y + Hh * 0.5f);
 		if (bShowVictimFace)
 		{
-			D.Disc(VPos, PortraitR + 0.5f, WithA(VH->GetTeam() == KWTeam::Red ? KWUI::Red : Blue, A));
-			DrawPortraitCircle(D, VH, VPos, PortraitR - 2.f);
-		}
-		D.L = BaseL + 1;
-		if (bShowVictimFace)
-		{
-			D.Line(VPos + FVector2f(-12.f, 12.f), VPos + FVector2f(12.f, -12.f), WithA(KWUI::Red, A), 2.6f);
-		}
-		// Streak / multi-kill count on the killer portrait
-		const int32 StreakNum = FMath::Max(B.A.StreakCount, KH->Streak);
-		const int32 MultiNum = FMath::Max(B.A.MultiKillCount, KH->MultiKillCount);
-		const FString BadgeStr = StreakNum >= 3 ? FString::FromInt(StreakNum) : (MultiNum >= 2 ? FString::Printf(TEXT("%dX"), MultiNum) : FString());
-		if (!BadgeStr.IsEmpty())
-		{
-			const FSlateFontInfo BF = Font(TEXT("Black"), 7.5f);
-			const float BW = FMath::Max(19.f, D.Measure(BadgeStr, BF).X + 8.f);
-			const float BX = PPos.X + PortraitR - BW * 0.6f, BY = PPos.Y + PortraitR - 10.f;
-			D.Chamfer(BX, BY, BW, 14.f, 4.f, 4.f, 4.f, 4.f, WithA(Hex(TEXT("EA381F")), 0.98f * A));
-			D.ChamferStroke(BX, BY, BW, 14.f, 4.f, 4.f, 4.f, 4.f, WithA(Gold, 0.95f * A), 1.1f);
-			D.TextV(BadgeStr, BX + BW * 0.5f, BY + 7.f, BF, WithA(White, A), EAlign::Center);
+			const FVector2f VPos(X + W - PortraitR - 7.f, Mid);
+			D.Disc(VPos, PortraitR + 1.2f, WithA(VH->GetTeam() == KWTeam::Red ? KWUI::Red : Blue, A));
+			DrawPortraitCircle(D, VH, VPos, PortraitR);
+			D.L = BaseL + 1;
+			D.Line(VPos + FVector2f(-6.f, 6.f), VPos + FVector2f(6.f, -6.f), WithA(KWUI::Red, A), 2.f);
 		}
 	}
 
 	D.L = BaseL + 1;
-	const float TextCx = X + LeftPad + (W - LeftPad - RightPad) * 0.5f;
-	D.TextScaled(TitleStr, TextCx, Y + 20.f, 1.f + 0.20f * (1.f - Ease), TitleF, WithA(White, A));
-	D.TextV(Line, TextCx, Y + 40.f, SubF, WithA(Lerp(C, White, 0.75f), A), EAlign::Center);
+	D.TextV(TitleStr, X + LeftPad, Mid, TitleF, WithA(Lerp(C, White, 0.35f), A));
+	D.TextV(Line, X + LeftPad + TitleW + Gap, Mid, LineF, WithA(White, A));
 	D.L = BaseL;
 }

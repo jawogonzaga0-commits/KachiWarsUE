@@ -353,7 +353,7 @@ void AKWHUD::PaintOptions(FKWDraw& D)
 				bRebind ? Gold : Hex(TEXT("F0E4C3")), EAlign::Center);
 			if (SubTag && SubTag[0] != 0)
 			{
-				D.Text(SubTag, KX + KW * 0.5f, KY + KH - 14.f, Font(TEXT("Bold"), 6.2f), Hex(TEXT("6FA3BE")), EAlign::Center);
+				D.Text(SubTag, KX + KW * 0.5f, KY + KH - 16.f, D.FitFont(SubTag, Font(TEXT("Bold"), 6.2f), KW - 6.f), Hex(TEXT("6FA3BE")), EAlign::Center);
 			}
 
 			if (QcIdx != INDEX_NONE)
@@ -533,9 +533,9 @@ void AKWHUD::PaintOptions(FKWDraw& D)
 		DrawCheckbox(D, BaseL, OptCheckRects[13], CX + 8.f, CY + 146.f, 420.f, TEXT("Show Skill & Item Hover Tooltips"), OptionsDraft.bShowTooltips, MouseRef);
 		DrawCheckbox(D, BaseL, OptCheckRects[14], CX + 8.f, CY + 192.f, 420.f, TEXT("Show Tactical Minimap"), OptionsDraft.bShowMinimap, MouseRef);
 		DrawCheckbox(D, BaseL, OptCheckRects[15], CX + 8.f, CY + 238.f, 460.f, TEXT("Lock Mouse Cursor Inside Viewport During Match (Dota 2 Edge Pan)"), OptionsDraft.bLockMouseToViewport, MouseRef);
-		DrawSlider(D, BaseL, OptSliderRects[6], CX + 8.f, CY + 296.f, CW - 20.f, TEXT("Match HUD Size"), OptionsDraft.HudScale, MouseRef, OptionsDragSlider == 6, 60, 120, TEXT("%"));
+		DrawSlider(D, BaseL, OptSliderRects[6], CX + 8.f, CY + 296.f, CW - 20.f, TEXT("Match HUD Size"), OptionsDraft.HudScale, MouseRef, OptionsDragSlider == 6, 60, 110, TEXT("%"));
 		D.L = BaseL + 2;
-		D.Text(TEXT("60% = smallest, 100% = normal, 120% = largest. Applies after Okay."), CX + 8.f, CY + 348.f, Font(TEXT("Regular"), 8.5f), Silver);
+		D.Text(TEXT("60% = smallest, 100% = normal, 110% = largest. Applies after Okay."), CX + 8.f, CY + 348.f, Font(TEXT("Regular"), 8.5f), Silver);
 	}
 	// =========================================================================
 	// TAB 4: GAME (Camera Speed Sliders, Lock Mode, Gameplay checkboxes — Screenshot 2)

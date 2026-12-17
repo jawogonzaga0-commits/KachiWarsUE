@@ -3229,9 +3229,11 @@ float AKWHUD::GetHudScaleFactor() const
 	static const int32 TestPct = []() { int32 V = 0; FParse::Value(FCommandLine::Get(), TEXT("KWHudScale="), V); return V; }();
 	Pct = TestPct > 0 ? TestPct : Pct;
 #endif
-	const float Scale = FMath::Clamp(Pct, 60, 120) / 100.f;
+	// 100 % draws the 1920x1080 design 1.15x larger, so the small labels can be read.
+	constexpr float ReadableScale = 1.15f;
+	const float Scale = FMath::Min(1.3f, ReadableScale * FMath::Clamp(Pct, 60, 110) / 100.f); // above 1.3 the top-left card meets the team portraits
 	const bool bBigPanel = IsEndScreenVisible() || IsPauseMenuOpen() || IsOptionsOpen() || bShopOpen || bScoreboardOpen || bScoreboardForced;
-	return bBigPanel ? FMath::Min(Scale, 1.f) : Scale;
+	return bBigPanel ? FMath::Min(Scale, ReadableScale) : Scale;
 }
 
 void AKWHUD::PaintHud(FKWDraw& D)

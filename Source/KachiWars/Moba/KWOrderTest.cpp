@@ -20,6 +20,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "HAL/IConsoleManager.h"
 #include "TimerManager.h"
@@ -73,6 +74,52 @@ namespace KWOrderTest
 		UE_LOG(LogKachiWars, Display, TEXT("KWOrderTest: minions -> minion %d, hero %d (player %d), structure %d, marching %d, hero-while-enemy-minion-near %d"),
 			OnMinion, OnHero, OnPlayer, OnStruct, Idle, Bad);
 	}
+
+	// kw.TestMove [old]: walk, reverse, re-click nearby; logs how fast the hero reacts and how close it stops. "old" = previous tuning.
+	struct FMoveTest { TWeakObjectPtr<AKWPlayerController> PC; FTimerHandle Timer; FVector Start, Goal; double T0 = 0.; int32 Phase = 0; bool bHit = false; };
+	FAutoConsoleCommandWithWorldAndArgs MoveCmd(TEXT("kw.TestMove"), TEXT("Measures how the player hero answers move orders; see the log."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			AKWPlayerController* PC0 = World ? Cast<AKWPlayerController>(World->GetFirstPlayerController()) : nullptr;
+			AKWHeroCharacter* H0 = PC0 ? PC0->GetHero() : nullptr;
+			if (!H0) return;
+			if (AKWHeroAIController* C = H0->GetHeroController(); C && C->IsBrainEnabled()) C->SetBrainEnabled(false);
+			PC0->DisableInput(PC0);
+			if (Args.Num() > 0)
+			{
+				UCharacterMovementComponent* M = H0->GetCharacterMovement();
+				M->MaxAcceleration = M->BrakingDecelerationWalking = 4096.f;
+				M->GroundFriction = 8.f;
+			}
+			TSharedRef<FMoveTest> S = MakeShared<FMoveTest>();
+			S->PC = PC0;
+			S->Start = H0->GetActorLocation();
+			World->GetTimerManager().SetTimer(S->Timer, FTimerDelegate::CreateLambda([S]()
+			{
+				AKWPlayerController* PC = S->PC.Get();
+				AKWHeroCharacter* H = PC ? PC->GetHero() : nullptr;
+				if (!H) return;
+				const double Now = PC->GetWorld()->GetTimeSeconds();
+				const float T = (float)(Now - S->T0);
+				const float Along = (float)FVector::DotProduct(H->GetVelocity(), (S->Goal - H->GetActorLocation()).GetSafeNormal2D());
+				auto Go = [&](const FVector& To) { S->Goal = To; S->T0 = Now; S->bHit = false; ++S->Phase; PC->RequestMoveTo(To); };
+				const FVector Side(0.f, 700.f, 0.f);
+				if (S->Phase == 0) { Go(S->Start + Side); return; }
+				if (!S->bHit && S->Phase <= 2 && Along > 0.9f * H->GetCharacterMovement()->MaxWalkSpeed)
+				{
+					S->bHit = true;
+					UE_LOG(LogKachiWars, Display, TEXT("KWMoveTest: %s: 90%% speed after %.3f s"), S->Phase == 1 ? TEXT("start") : TEXT("reverse"), T);
+				}
+				if (S->Phase == 1 && T > 0.7f) { Go(S->Start - Side * 0.5f); }
+				else if (S->Phase == 2 && T > 0.7f) { Go(S->Goal + FVector(60.f, 0.f, 0.f)); } // a click 60 cm beside the last one
+				else if (S->Phase == 3 && T > 0.3f && H->GetVelocity().Size2D() < 5.f)
+				{
+					UE_LOG(LogKachiWars, Display, TEXT("KWMoveTest: stopped %.0f cm from the last click after %.2f s"), FVector::Dist2D(H->GetActorLocation(), S->Goal), T);
+					PC->EnableInput(PC);
+					PC->GetWorldTimerManager().ClearTimer(S->Timer);
+				}
+			}), 0.01f, true);
+		}));
 
 	AKWUnitBase* NearestEnemy(UKWEventsSubsystem* Events, const AKWHeroCharacter* H, EKWUnitKind Kind)
 	{

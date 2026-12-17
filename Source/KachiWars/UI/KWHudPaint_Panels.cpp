@@ -983,9 +983,9 @@ void AKWHUD::PaintShop(FKWDraw& D)
 			: (bCore ? (OwnedCoreSlot != INDEX_NONE ? FString::Printf(TEXT("CORE %d/%d"), CoreLvl, CoreMaxLvl) : TEXT("CORE 1-5"))
 				: UKWItemData::GetTierLabel(Def));
 		const float BadgeW = D.Measure(TierBadgeTxt, BadgeF).X + 10.f;
-		const FString DisplayNameStr = FitShopLine(Def.DisplayName.ToString(), NameF, FMath::Max(55.f, TitleAreaW - BadgeW - 8.f));
+		const FString DisplayNameStr = FitShopLine(Def.DisplayName.ToString(), NameF, FMath::Max(55.f, TitleAreaW - BadgeW - 11.f));
 		const float NameW = D.Measure(DisplayNameStr, NameF).X;
-		const float BadgeX = TextX + NameW + 6.f;
+		const float BadgeX = TextX + NameW + 9.f;
 		const float BadgeY = R.Min.Y + 4.f;
 		D.L = BaseL + 1;
 		D.Chamfer(BadgeX, BadgeY, BadgeW, 13.f, 3.f, 1.f, 3.f, 1.f, WithA(TierAccentCol, 0.24f));

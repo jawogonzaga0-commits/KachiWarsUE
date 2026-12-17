@@ -42,9 +42,9 @@ namespace KWUI
 
 	FSlateFontInfo Font(const TCHAR* Face, float Size, float Outline, const FLinearColor& OutlineColor)
 	{
-		// Readability floor: small HUD labels are lifted towards 12 pt so they stay legible at 1600x900 (scale 0.83);
+		// Readability floor: small HUD labels are lifted most of the way to 12 pt (6 pt draws at 8.5, 8 pt at 9.7), on top of the 1.15x match HUD;
 		// big display text is untouched. Layout code measures text, so panels adapt automatically.
-		const float Eff = Size < 12.f ? Size + (12.f - Size) * 0.28f : Size;
+		const float Eff = Size < 12.f ? Size + (12.f - Size) * 0.42f : Size;
 		FSlateFontInfo F = FCoreStyle::GetDefaultFontStyle(FName(Face), Eff);
 		if (Outline > 0.f)
 		{
@@ -582,7 +582,23 @@ FVector2f FKWDraw::Measure(const FString& S, const FSlateFontInfo& F) const
 		return FVector2f::ZeroVector;
 	}
 	const TSharedRef<FSlateFontMeasure> M = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-	return FVector2f(M->Measure(S, F, 1.f));
+	// Measure at the size the text is drawn: glyph advances round to whole pixels, so a 1x measure is several percent off.
+	return FVector2f(M->Measure(S, F, PxPerUnit)) / PxPerUnit;
+}
+
+FSlateFontInfo FKWDraw::FitFont(const FString& S, FSlateFontInfo F, float MaxW) const
+{
+	// Glyph sizes round to whole pixels, so one proportional step can change nothing: keep going until it fits.
+	for (int32 I = 0; I < 8 && F.Size > 5.f; ++I)
+	{
+		const float W = Measure(S, F).X;
+		if (W <= MaxW)
+		{
+			break;
+		}
+		F.Size = FMath::Max(5.f, FMath::Min(F.Size - 0.4f, F.Size * MaxW / W));
+	}
+	return F;
 }
 
 FVector2f FKWDraw::Text(const FString& S, float X, float Y, const FSlateFontInfo& F, const FLinearColor& C, EAlign Align)
