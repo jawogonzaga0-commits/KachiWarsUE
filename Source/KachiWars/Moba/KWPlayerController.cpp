@@ -109,6 +109,40 @@ namespace KWBrowserViewportPrivate
 		} catch (e) {}
 	});
 
+	// The website's account pill (#kw-acct, "Playing as ..." / "Sign in") covers the score bar: hide it during a match, the HUD shows the name.
+	EM_JS(void, WasmKW_SetAccountPillHidden, (int bHidden), {
+		try {
+			var Style = document.getElementById("kw-hide-acct");
+			if (!Style) {
+				Style = document.createElement("style");
+				Style.id = "kw-hide-acct";
+				document.head.appendChild(Style);
+			}
+			Style.textContent = bHidden ? "#kw-acct{visibility:hidden!important;pointer-events:none!important}" : "";
+		} catch (e) {}
+	});
+
+	static std::atomic<int32> GLastPillHidden{ -1 };
+
+	static void SyncAccountPillHidden(bool bHidden)
+	{
+		const int32 Flag = bHidden ? 1 : 0;
+		if (GLastPillHidden.exchange(Flag, std::memory_order_acq_rel) == Flag)
+		{
+			return;
+		}
+		if (emscripten_is_main_runtime_thread())
+		{
+			WasmKW_SetAccountPillHidden(static_cast<int>(Flag));
+		}
+		else
+		{
+			emscripten_proxy_async(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
+				[](void* Arg) { WasmKW_SetAccountPillHidden(static_cast<int>(reinterpret_cast<intptr_t>(Arg))); },
+				reinterpret_cast<void*>(static_cast<intptr_t>(Flag)));
+		}
+	}
+
 	static std::atomic<int32> GLastSyncedLockAllowed{ -1 };
 
 	static void SyncBrowserMouseLockAllowed(bool bAllowed)
@@ -1653,6 +1687,10 @@ void AKWPlayerController::UpdateMouseLockMode(bool bForce)
 	// In browsers, keep mouse confinement allowed across menus/lobby/match whenever the Lock Mouse setting is enabled
 	// (pressing Escape releases browser pointer lock back to browser controls; clicking back inside the game re-confines it).
 	KWBrowserViewportPrivate::SyncBrowserMouseLockAllowed(!bAutoPlayView && GetSettings().bLockMouseToViewport);
+	if (const AKWHUD* MatchHud = Cast<AKWHUD>(GetHUD()))
+	{
+		KWBrowserViewportPrivate::SyncAccountPillHidden(!MatchHud->IsInMainMenu());
+	}
 #endif
 	const bool bWantLock = !bAutoPlayView && GetSettings().bLockMouseToViewport && !IsGameplayInputBlocked();
 	if (!bForce && bMouseLockInitialized && bWantLock == bMouseLockedApplied)

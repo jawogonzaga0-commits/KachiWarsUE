@@ -441,6 +441,10 @@ namespace
 		AddPct(B.Tenacity - A.Tenacity, TEXT("TEN"));
 		AddPct(B.DamageReflect - A.DamageReflect, TEXT("THORN"));
 		AddInt(B.AllyAuraArmor - A.AllyAuraArmor, TEXT("AURA ARM"));
+		AddPct(B.Lifesteal - A.Lifesteal, TEXT("PHYS LIFESTEAL"));
+		AddPct(B.SpellLifesteal - A.SpellLifesteal, TEXT("MAGIC LIFESTEAL"));
+		AddInt(B.MagicShield - A.MagicShield, TEXT("MAGIC SHIELD"));
+		AddPct(B.PhysicalReduction - A.PhysicalReduction, TEXT("PHYS DMG CUT"));
 		const float SpdGain = Def.GetScoreSpeedBonusAtLevel(ToLevel) - Def.GetScoreSpeedBonusAtLevel(FromLevel);
 		AddPct(SpdGain, TEXT("SCORE SPD"));
 		const float CdDrop = Def.GetActiveCooldownAtLevel(FromLevel) - Def.GetActiveCooldownAtLevel(ToLevel);
@@ -1013,7 +1017,7 @@ void AKWHUD::PaintUnitStatusTooltip(FKWDraw& D, const AKWUnitBase* Unit, const F
 	}
 	else if (Core)
 	{
-		KindTag = TEXT("ANCIENT REACTOR CORE");
+		KindTag = Cast<AKWInhibitor>(Core) ? TEXT("CRYSTAL INHIBITOR") : TEXT("ANCIENT REACTOR CORE");
 		Accent = Gold;
 	}
 	else if (Pillar)
@@ -1105,6 +1109,7 @@ void AKWHUD::PaintUnitStatusTooltip(FKWDraw& D, const AKWUnitBase* Unit, const F
 	}
 	else if (Tower)
 	{
+		StatCells.Add({ TEXT("VS HEROES"), FString::Printf(TEXT("+%d%% CURRENT HP"), FMath::RoundToInt(AKWDefenseTower::HeroCurrentHpDamagePct * 100.f)), Hex(TEXT("FF8A8D")), Hex(TEXT("FCA5A5")) });
 		if (Tower->GetDefensePenetrationPct() > 0.001f)
 		{
 			StatCells.Add({ TEXT("DEFENSE PEN"), FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Tower->GetDefensePenetrationPct() * 100.f)), Orange, Hex(TEXT("FDBA74")) });
@@ -1118,6 +1123,12 @@ void AKWHUD::PaintUnitStatusTooltip(FKWDraw& D, const AKWUnitBase* Unit, const F
 		const int32 FortDrPct = FMath::RoundToInt(Tower->GetNoMinionDamageReductionPct() * 100.f);
 		StatCells.Add({ TEXT("BACKDOOR FORTIFY"), FString::Printf(TEXT("+%d%% DMG / %d%% DR"), FortDmgPct, FortDrPct), Hex(TEXT("F59E0B")), Tower->IsFortifiedNoMinions() ? Hex(TEXT("FDE68A")) : Light });
 		StatCells.Add({ TEXT("TEAM BOUNTY"), FormatNum(Tower->GetTeamGoldBounty()) + TEXT(" g"), Gold, Hex(TEXT("FFE27A")) });
+	}
+	else if (Cast<AKWInhibitor>(Unit))
+	{
+		StatCells.Add({ TEXT("DAMAGE TYPE"), TEXT("IGNORES DEFENSE"), Orange, Hex(TEXT("FDBA74")) });
+		StatCells.Add({ TEXT("SAME-TARGET RAMP"), FString::Printf(TEXT("+%d%%/HIT (MAX %.1fx)"), FMath::RoundToInt(AKWInhibitor::RampPerHit * 100.f),
+			AKWInhibitor::DamageMultiplier(AKWInhibitor::MaxStacks)), Hex(TEXT("FF8A8D")), Hex(TEXT("FCA5A5")) });
 	}
 	else if (Unit->GetGoldBounty() > 0.f)
 	{
@@ -1177,7 +1188,15 @@ void AKWHUD::PaintUnitStatusTooltip(FKWDraw& D, const AKWUnitBase* Unit, const F
 	}
 	if (Core)
 	{
-		Pills.Add({ TEXT("SIEGE DAMAGE ONLY"), Gold, Ink, true });
+		Pills.Add({ TEXT("BASIC ATTACKS & MINIONS ONLY"), Gold, Ink, true });
+		if (const AKWInhibitor* Inhib = Cast<AKWInhibitor>(Core))
+		{
+			Pills.Add({ TEXT("BURNS HEROES WHEN NO MINIONS ARE NEAR"), Orange, White, false });
+			if (Inhib->GetHitStacks() > 0)
+			{
+				Pills.Add({ FString::Printf(TEXT("HEAT x%d (%.1fx DMG)"), Inhib->GetHitStacks(), AKWInhibitor::DamageMultiplier(Inhib->GetHitStacks())), HpLow, White, true });
+			}
+		}
 	}
 	if (Pillar)
 	{

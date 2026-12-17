@@ -5,13 +5,18 @@
 #if !UE_BUILD_SHIPPING
 
 #include "KachiWars.h"
+#include "KWAttributeSet.h"
 #include "KWCameraPawn.h"
+#include "KWDefenseTower.h"
+#include "EngineUtils.h"
+#include "KWCombat.h"
 #include "KWEventsSubsystem.h"
 #include "KWHeroAIController.h"
 #include "KWHeroCharacter.h"
 #include "KWItemComponent.h"
 #include "KWMinion.h"
 #include "KWPlayerController.h"
+#include "KWStructures.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
@@ -240,6 +245,147 @@ namespace KWOrderTest
 				}
 			}
 			UE_LOG(LogKachiWars, Display, TEXT("KWSwapTest: %d switches, %d wrong materials"), Ids.Num(), Bad);
+		}));
+
+	// kw.TestInhibitor: stand next to the enemy inhibitor (alone, then with a minion, then attacking one of its heroes).
+	FAutoConsoleCommandWithWorld InhibCmd(TEXT("kw.TestInhibitor"), TEXT("Checks inhibitor damage, ramp and target priority; see the log."),
+		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+		{
+			AKWPlayerController* PC = World ? Cast<AKWPlayerController>(World->GetFirstPlayerController()) : nullptr;
+			if (!PC) return;
+			TSharedRef<FState> S = MakeShared<FState>();
+			S->PC = PC;
+			World->GetTimerManager().SetTimer(S->Timer, FTimerDelegate::CreateLambda([S]()
+			{
+				AKWPlayerController* P = S->PC.Get();
+				AKWHeroCharacter* H = P ? P->GetHero() : nullptr;
+				UKWEventsSubsystem* Events = P ? UKWEventsSubsystem::Get(P) : nullptr;
+				if (!H || !Events || H->IsDead()) return;
+				H->Heal(H->GetMaxHealth(), H, false);
+				if (AKWHeroAIController* C = H->GetHeroController(); C && C->IsBrainEnabled()) C->SetBrainEnabled(false);
+				AKWInhibitor* Inhib = nullptr;
+				for (AKWUnitBase* U : Events->GetUnits())
+				{
+					if (AKWInhibitor* I = Cast<AKWInhibitor>(U); I && I->GetTeam() != H->GetTeam()) Inhib = I;
+				}
+				if (!Inhib) { UE_LOG(LogKachiWars, Warning, TEXT("KWInhibTest: no enemy inhibitor")); P->GetWorldTimerManager().ClearTimer(S->Timer); return; }
+				const int32 Step = S->Step++;
+				const FVector Side = H->GetTeam() == KWTeam::Red ? FVector(-1, 0, 0) : FVector(1, 0, 0);
+				FVector Spot = Inhib->GetActorLocation() + Side * 700.f; Spot.Z = H->GetActorLocation().Z;
+				if (FVector::Dist2D(Spot, H->GetActorLocation()) > 150.f) { H->TeleportTo(Spot, FRotator::ZeroRotator, false, true); if (AKWCameraPawn* Cam = P->GetCameraPawn()) Cam->CenterOnActor(H, true); }
+				if (Step >= 28)
+				{
+					if (!S->Minion.IsValid() || !S->Minion->IsTargetable() || S->Minion->GetTeam() != H->GetTeam())
+					{
+						S->Minion = nullptr;
+						for (AKWUnitBase* U : Events->GetUnits())
+						{
+							if (U && U->GetKind() == EKWUnitKind::Minion && U->GetTeam() == H->GetTeam() && U->IsTargetable()) { S->Minion = U; break; }
+						}
+					}
+					if (S->Minion.IsValid())
+					{
+						S->Minion->Heal(S->Minion->GetMaxHealth(), S->Minion.Get(), false);
+						S->Minion->TeleportTo(Inhib->GetActorLocation() + FVector(0, 600, 0), FRotator::ZeroRotator, false, true);
+					}
+				}
+				if (Step == 40)
+				{
+					if (AKWUnitBase* Enemy = NearestEnemy(Events, H, EKWUnitKind::Hero))
+					{
+						FKWDamageSpec Hit;
+						Hit.RawAmount = 10.f;
+						Hit.Type = EKWDamageType::Pure;
+						UKWCombat::ApplyDamage(H, Enemy, Hit);
+						UE_LOG(LogKachiWars, Display, TEXT("KWInhibTest: hero hits allied hero %s of the inhibitor"), *Enemy->GetDisplayName().ToString());
+					}
+				}
+				UE_LOG(LogKachiWars, Display, TEXT("KWInhibTest: step %d phase %s hp %.0f/%.0f target %s stacks %d x%.1f"), Step, Step < 28 ? TEXT("alone") : (Step < 40 ? TEXT("with-minion") : TEXT("hero-attack")),
+					Inhib->GetHealth(), Inhib->GetMaxHealth(), *Describe(Inhib->GetCurrentTarget()), Inhib->GetHitStacks(), AKWInhibitor::DamageMultiplier(Inhib->GetHitStacks()));
+				if (Step >= 50) { UE_LOG(LogKachiWars, Display, TEXT("KWInhibTest: done")); P->GetWorldTimerManager().ClearTimer(S->Timer); }
+			}), 0.5f, true);
+		}));
+
+	// kw.TestItems: buy the lifesteal / tank cores to Lv.5 and measure one 400-damage hit of each type in both directions.
+	FAutoConsoleCommandWithWorld ItemCmd(TEXT("kw.TestItems"), TEXT("Measures lifesteal, magic shield and physical reduction; see the log."),
+		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+		{
+			AKWPlayerController* PC = World ? Cast<AKWPlayerController>(World->GetFirstPlayerController()) : nullptr;
+			AKWHeroCharacter* H = PC ? PC->GetHero() : nullptr;
+			UKWEventsSubsystem* Events = PC ? UKWEventsSubsystem::Get(PC) : nullptr;
+			AKWUnitBase* Enemy = H && Events ? NearestEnemy(Events, H, EKWUnitKind::Hero) : nullptr;
+			UKWItemComponent* Items = H ? H->GetItems() : nullptr;
+			if (!Items || !Enemy) return;
+			Items->bRequireShopRange = false;
+			auto Measure = [&](const FString& What)
+			{
+				FString Out;
+				for (const EKWDamageType Type : { EKWDamageType::Physical, EKWDamageType::Magical, EKWDamageType::Pure })
+				{
+					FKWDamageSpec Hit;
+					Hit.RawAmount = 400.f;
+					Hit.Type = Type;
+					H->Heal(H->GetMaxHealth(), H, false);
+					const FKWDamageEvent In = UKWCombat::ApplyDamage(Enemy, H, Hit);
+					H->SetHealth(H->GetMaxHealth() * 0.55f);
+					Enemy->Heal(Enemy->GetMaxHealth(), Enemy, false);
+					const float Before = H->GetHealth();
+					const FKWDamageEvent OutEv = UKWCombat::ApplyDamage(H, Enemy, Hit);
+					Out += FString::Printf(TEXT(" | %s: taken %.0f (shield %.0f), dealt %.0f healed %.0f"), *UEnum::GetValueAsString(Type).RightChop(15),
+						In.Amount, In.ShieldAbsorbed, OutEv.Amount, H->GetHealth() - Before);
+				}
+				UE_LOG(LogKachiWars, Display, TEXT("KWItemTest: %s%s | shield left %.0f"), *What, *Out, H->GetMagicShield());
+			};
+			Measure(TEXT("no item"));
+			for (const FName Id : { FName("core_blood_loop_gpu"), FName("core_soul_drain_chip"), FName("tank_core_arcane_firewall"), FName("tank_core_blast_plate") })
+			{
+				for (int32 Lv = 1; Lv <= 5; ++Lv)
+				{
+					Items->AddGold(60000.f);
+					const bool bOk = Items->BuyItem(Id);
+					if (Lv == 1 || Lv == 5 || !bOk) Measure(FString::Printf(TEXT("%s Lv%d %s"), *Id.ToString(), Lv, bOk ? TEXT("ok") : *Items->GetBuyBlocker(Id).ToString()));
+				}
+			}
+			H->Heal(H->GetMaxHealth(), H, false);
+		}));
+
+	// kw.TestTower: five shots of one enemy tower on the player's hero, from full health down.
+	FAutoConsoleCommandWithWorld TowerCmd(TEXT("kw.TestTower"), TEXT("Measures tower shots on the player's hero; see the log."),
+		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+		{
+			AKWPlayerController* PC = World ? Cast<AKWPlayerController>(World->GetFirstPlayerController()) : nullptr;
+			AKWHeroCharacter* H = PC ? PC->GetHero() : nullptr;
+			if (!H) return;
+			for (TActorIterator<AKWDefenseTower> It(World); It; ++It)
+			{
+				if (It->GetTeam() == H->GetTeam()) continue;
+				H->Heal(H->GetMaxHealth(), H, false);
+				for (int32 I = 0; I < 5; ++I)
+				{
+					FKWDamageSpec Hit;
+					Hit.RawAmount = 130.f;
+					Hit.Type = EKWDamageType::Physical;
+					const float Before = H->GetHealth();
+					UKWCombat::ApplyDamage(*It, H, Hit);
+					UE_LOG(LogKachiWars, Display, TEXT("KWTowerTest: shot %d hp %.0f -> %.0f, lost %.0f, 20%% of hp %.0f"), I + 1, Before, H->GetHealth(), Before - H->GetHealth(), Before * 0.2f);
+				}
+				return;
+			}
+		}));
+
+	// kw.TestKill: the player's hero kills the nearest enemy hero (kill announcement card screenshots).
+	FAutoConsoleCommandWithWorld KillCmd(TEXT("kw.TestKill"), TEXT("Kills the nearest enemy hero as the player's hero."),
+		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+		{
+			AKWPlayerController* PC = World ? Cast<AKWPlayerController>(World->GetFirstPlayerController()) : nullptr;
+			AKWHeroCharacter* H = PC ? PC->GetHero() : nullptr;
+			UKWEventsSubsystem* Events = PC ? UKWEventsSubsystem::Get(PC) : nullptr;
+			AKWUnitBase* Enemy = H && Events ? NearestEnemy(Events, H, EKWUnitKind::Hero) : nullptr;
+			if (!Enemy) return;
+			FKWDamageSpec Hit;
+			Hit.RawAmount = 100000.f;
+			Hit.Type = EKWDamageType::Pure;
+			UKWCombat::ApplyDamage(H, Enemy, Hit);
 		}));
 }
 

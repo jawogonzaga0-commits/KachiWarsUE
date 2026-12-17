@@ -19,9 +19,15 @@ float SKWHudWidget::RefScale(const FGeometry& G)
 	return FMath::Max(0.05f, FMath::Min((float)Sz.X / 1920.f, (float)Sz.Y / 1080.f));
 }
 
-FVector2f SKWHudWidget::ToRef(const FGeometry& G, const FVector2D& ScreenPos)
+float SKWHudWidget::HudScale(const FGeometry& G) const
 {
-	return FVector2f(G.AbsoluteToLocal(ScreenPos)) / RefScale(G);
+	const AKWHUD* H = Hud.Get();
+	return RefScale(G) * (H ? H->GetHudScaleFactor() : 1.f);
+}
+
+FVector2f SKWHudWidget::ToRef(const FGeometry& G, const FVector2D& ScreenPos) const
+{
+	return FVector2f(G.AbsoluteToLocal(ScreenPos)) / HudScale(G);
 }
 
 int32 SKWHudWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
@@ -32,7 +38,7 @@ int32 SKWHudWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeo
 	{
 		return LayerId;
 	}
-	const float S = RefScale(AllottedGeometry);
+	const float S = HudScale(AllottedGeometry);
 	const FVector2f Local = FVector2f(AllottedGeometry.GetLocalSize());
 	const FGeometry RefGeo = AllottedGeometry.MakeChild(Local / S, FSlateLayoutTransform(S));
 	const float PxPerUnit = RefGeo.GetAccumulatedLayoutTransform().GetScale();

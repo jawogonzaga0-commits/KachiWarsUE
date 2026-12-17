@@ -3218,6 +3218,22 @@ void AKWHUD::SubmitRoomPassPrompt()
 
 // -------------------------------------------------------------------------------------------------------------- paint
 
+float AKWHUD::GetHudScaleFactor() const
+{
+	if (IsInRoomLobby() || IsInHeroSelect() || IsInPreMatch() || IsInMainMenu())
+	{
+		return 1.f;
+	}
+	int32 Pct = GetSettingsData().HudScale;
+#if !UE_BUILD_SHIPPING
+	static const int32 TestPct = []() { int32 V = 0; FParse::Value(FCommandLine::Get(), TEXT("KWHudScale="), V); return V; }();
+	Pct = TestPct > 0 ? TestPct : Pct;
+#endif
+	const float Scale = FMath::Clamp(Pct, 60, 120) / 100.f;
+	const bool bBigPanel = IsEndScreenVisible() || IsPauseMenuOpen() || IsOptionsOpen() || bShopOpen || bScoreboardOpen || bScoreboardForced;
+	return bBigPanel ? FMath::Min(Scale, 1.f) : Scale;
+}
+
 void AKWHUD::PaintHud(FKWDraw& D)
 {
 	const double PaintStart = FPlatformTime::Seconds();

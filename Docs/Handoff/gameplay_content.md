@@ -79,3 +79,14 @@ safe retreats prefer Recall and Blink is only bought late; Blink in TryEscape un
 - Kill pace is modest (about 20-40 kills in 8 game-minutes); a 50-kill match takes 10-20 game-minutes.
 - Concurrent edits by other areas inside Moba (menu showcase camera, a boss "GPU Hyper-Laser" skill, class gear) were not reviewed beyond the showcase-camera fix noted above.
 - Player mouse/keyboard shop and item hotkeys are verified only by code path; bots exercise BuyItem / UseItemSlot(At) in every autoplay run.
+
+## Lifesteal and tank cores (Lv.1-5, ×2.4 at Lv.5)
+
+| Item id | Effect at Lv.1 → Lv.5 |
+|---|---|
+| `core_blood_loop_gpu` | physical lifesteal 10 % → 24 %, +35 ATK |
+| `core_soul_drain_chip` | magical / pure lifesteal 10 % → 24 %, +10 % spell amp, +200 MP |
+| `tank_core_arcane_firewall` | shield that absorbs 400 → 960 magical damage, refills 8 s after the last magical hit, +300 HP, +8 % MR |
+| `tank_core_blast_plate` | 10 % → 24 % less physical damage after armour (all sources capped at 35 %), +300 HP, +10 ARM |
+
+Lifesteal follows the damage **type** (attacks and skills alike); creep tax and off-spec dampening still apply. Measure with `kw.TestItems`.

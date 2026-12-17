@@ -4291,7 +4291,9 @@ void AKWGameMode::SpawnStructures()
 		const bool bUseAuthoredCore = bThreeLaneMap || bSkybridgeMap || (bHasMarker && HasAuthoredCoreMeshNear(RawCore));
 		// When an authored 3D Core mesh + Block_Core blocker sits at KW.Core.*, anchor directly to marker Z so SnapToGround doesn't stack on top of the blocker.
 		const FVector P = bUseAuthoredCore ? (RawCore + FVector(0.f, 0.f, 300.f)) : SnapToGround(RawCore, 300.f);
-		if (AKWCore* Core = World->SpawnActor<AKWCore>(AKWCore::StaticClass(), P, FRotator::ZeroRotator, SP))
+		// Classic Coliseum: the base structure is the armed crystal inhibitor; the other maps keep their passive Nexus.
+		UClass* CoreClass = (bThreeLaneMap || bSkybridgeMap) ? AKWCore::StaticClass() : AKWInhibitor::StaticClass();
+		if (AKWCore* Core = World->SpawnActor<AKWCore>(CoreClass, P, FRotator::ZeroRotator, SP))
 		{
 			Core->SetTeam(Team);
 			if (bUseAuthoredCore)
@@ -4846,7 +4848,7 @@ void AKWGameMode::HandleUnitKilled(AKWUnitBase* Victim, AKWUnitBase* Killer)
 	}
 	if (Victim->GetKind() == EKWUnitKind::Structure && Cast<AKWCore>(Victim))
 	{
-		EndMatch(Victim->GetTeam() == KWTeam::Red ? KWTeam::Blue : KWTeam::Red, TEXT("Ancient Core destroyed"));
+		EndMatch(Victim->GetTeam() == KWTeam::Red ? KWTeam::Blue : KWTeam::Red, Cast<AKWInhibitor>(Victim) ? TEXT("Inhibitor destroyed") : TEXT("Ancient Core destroyed"));
 	}
 }
 

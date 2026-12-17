@@ -217,6 +217,7 @@ void AKWHeroCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 	DOREPLIFETIME(AKWHeroCharacter, SeraphinaFatalRegenRemaining);
 	DOREPLIFETIME(AKWHeroCharacter, SeraphinaFatalCooldownRemaining);
 	DOREPLIFETIME(AKWHeroCharacter, FortressDrRemaining);
+	DOREPLIFETIME(AKWHeroCharacter, MagicShield);
 	DOREPLIFETIME(AKWHeroCharacter, StunImmuneRemaining);
 	DOREPLIFETIME(AKWHeroCharacter, BlazeEmberCooldownRemaining);
 	DOREPLIFETIME(AKWHeroCharacter, NearbyAllyAuraArmor);
@@ -1201,6 +1202,19 @@ float AKWHeroCharacter::GetTotalHealPowerBonus() const
 	return ItemHeal + GetSeraphinaRegenPowerBonus();
 }
 
+float AKWHeroCharacter::AbsorbMagicDamage(float Amount)
+{
+	MagicShieldRecharge = MagicShieldRechargeSeconds;
+	const float Absorbed = FMath::Min(MagicShield, Amount);
+	MagicShield -= Absorbed;
+	return Absorbed;
+}
+
+float AKWHeroCharacter::GetPhysicalReduction() const
+{
+	return Items ? Items->GetItemStats().PhysicalReduction : 0.f;
+}
+
 float AKWHeroCharacter::GetDamageReflectPct() const
 {
 	return Items ? FMath::Clamp(Items->GetItemStats().DamageReflect, 0.f, 0.50f) : 0.f;
@@ -1344,6 +1358,8 @@ void AKWHeroCharacter::RecomputeStats()
 	A->SetNumericAttributeBase(UKWAttributeSet::GetCritMultiplierAttribute(), FMath::Max(1.75f, It.CritMult));
 	A->SetNumericAttributeBase(UKWAttributeSet::GetCooldownReductionAttribute(), FMath::Min(UKWItemData::GetArchetypeMaxCdrCap(Arch), It.Cdr));
 	A->SetNumericAttributeBase(UKWAttributeSet::GetSpellAmpAttribute(), FMath::Min(UKWItemData::GetArchetypeMaxSpellAmpCap(Arch), CurInt * 0.0020f + It.SpellAmp));
+	A->SetNumericAttributeBase(UKWAttributeSet::GetLifestealAttribute(), It.Lifesteal);
+	A->SetNumericAttributeBase(UKWAttributeSet::GetSpellLifestealAttribute(), It.SpellLifesteal);
 	const float IntMr = FMath::Min(0.20f, CurInt * 0.0006f);
 	const float AuraMr = FMath::Clamp(NearbyAllyAuraArmor * 0.005f, 0.f, 0.25f);
 	const float RawMr = 1.f - (1.f - 0.25f) * (1.f - IntMr) * (1.f - It.MagicResist) * (1.f - AuraMr);
@@ -1358,6 +1374,9 @@ void AKWHeroCharacter::RecomputeStats()
 	{
 		RepOffSpecItemCount = OffSpecCnt;
 		RepSkillDamageScale = DamageScale;
+		// Buying or upgrading the shield item adds its new capacity at once; selling it removes the shield.
+		MagicShield = FMath::Clamp(MagicShield + FMath::Max(0.f, It.MagicShield - MagicShieldMax), 0.f, It.MagicShield);
+		MagicShieldMax = It.MagicShield;
 		RepAtk = Atk;
 		RepArmor = Armor;
 		RepMagicResist = Attributes->GetMagicResist();
@@ -2111,6 +2130,14 @@ void AKWHeroCharacter::UpdateBuffs(float Dt)
 	if (BlazeEmberCooldownRemaining > 0.f)
 	{
 		BlazeEmberCooldownRemaining = FMath::Max(0.f, BlazeEmberCooldownRemaining - Dt);
+	}
+	if (MagicShield < MagicShieldMax)
+	{
+		MagicShieldRecharge -= Dt;
+		if (MagicShieldRecharge <= 0.f)
+		{
+			MagicShield = MagicShieldMax;
+		}
 	}
 	if (FortressDrRemaining > 0.f)
 	{

@@ -23,6 +23,10 @@ void FKWItemStats::Accumulate(const FKWItemStats& O)
 	Tenacity += O.Tenacity;
 	DamageReflect = FMath::Min(0.50f, DamageReflect + O.DamageReflect);
 	AllyAuraArmor = FMath::Max(AllyAuraArmor, O.AllyAuraArmor);
+	Lifesteal += O.Lifesteal;
+	SpellLifesteal += O.SpellLifesteal;
+	MagicShield += O.MagicShield;
+	PhysicalReduction = FMath::Min(0.35f, PhysicalReduction + O.PhysicalReduction);
 }
 
 FKWItemStats FKWItemDef::GetStatsAtLevel(int32 Level) const
@@ -62,6 +66,10 @@ FKWItemStats FKWItemDef::GetStatsAtLevel(int32 Level) const
 	Out.Tenacity = FMath::Min(0.35f, Out.Tenacity * Mult);
 	Out.DamageReflect = FMath::Min(0.45f, Out.DamageReflect * Mult);
 	Out.AllyAuraArmor *= Mult;
+	Out.Lifesteal *= Mult;
+	Out.SpellLifesteal *= Mult;
+	Out.MagicShield *= Mult;
+	Out.PhysicalReduction *= Mult;
 	return Out;
 }
 
@@ -632,6 +640,34 @@ const TArray<FKWItemDef>& UKWItemData::GetItems()
 	}
 
 	// =========================================================================
+	// LIFESTEAL & DAMAGE-TYPE DEFENCE CORES (Lv.1-5, so they stay useful next to T5/T6 builds)
+	// =========================================================================
+	{
+		FKWItemDef D = MakeItem(TEXT("core_blood_loop_gpu"), TEXT("Blood-Loop GPU"), TEXT("BLD"), TEXT("core"), 1, 4800, TEXT("E11D48"), TEXT("Upgradeable Lifesteal Core (Lv.1-5). +35 ATK. Physical Lifesteal: heals 10% of the physical damage you deal (24% at Lv.5), attacks and skills. Reduced on minions."));
+		D.Stats.Atk = 35.f; D.Stats.Lifesteal = 0.10f;
+		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("core_soul_drain_chip"), TEXT("Soul-Drain AI Chip"), TEXT("SOU"), TEXT("core"), 1, 4800, TEXT("A855F7"), TEXT("Upgradeable Spell Lifesteal Core (Lv.1-5). +10% Spell Amp, +200 MP. Magic Lifesteal: heals 10% of the magic damage you deal (24% at Lv.5), pure damage included. Reduced on minions."), EKWHeroAttr::Intelligence);
+		D.Stats.SpellAmp = 0.10f; D.Stats.Mp = 200.f; D.Stats.SpellLifesteal = 0.10f;
+		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("tank_core_arcane_firewall"), TEXT("Arcane Firewall Shield"), TEXT("AFW"), TEXT("core"), 1, 4600, TEXT("38BDF8"), TEXT("Upgradeable Tank Core (Lv.1-5). +300 HP, +8% MR. Magic Shield: absorbs 400 magic damage (960 at Lv.5). Recharges after 8s without taking magic damage."), EKWHeroAttr::Strength);
+		D.Stats.Hp = 300.f; D.Stats.MagicResist = 0.08f; D.Stats.MagicShield = 400.f;
+		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5; D.bIsTankItem = true;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("tank_core_blast_plate"), TEXT("Titanium Blast Plate"), TEXT("TBP"), TEXT("core"), 1, 4600, TEXT("F59E0B"), TEXT("Upgradeable Tank Core (Lv.1-5). +300 HP, +10 ARM. Physical Reduction: takes 10% less physical damage (24% at Lv.5), on top of armor."), EKWHeroAttr::Strength);
+		D.Stats.Hp = 300.f; D.Stats.Armor = 10.f; D.Stats.PhysicalReduction = 0.10f;
+		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5; D.bIsTankItem = true;
+		Items.Add(D);
+	}
+
+	// =========================================================================
 	// SECRET-TIER BLACK-MARKET CYBER ITEMS (Unlocked ONLY inside Jungle Secret Shops!)
 	// =========================================================================
 	{
@@ -763,6 +799,9 @@ FKWItemStats UKWItemData::GetEffectiveStatsForHero(const FKWItemDef& Item, int32
 		S.CritMult = 0.f;
 		S.Tenacity *= 0.45f;
 		S.DamageReflect *= 0.45f;
+		S.Lifesteal *= 0.45f;
+		S.MagicShield *= 0.45f;
+		S.PhysicalReduction *= 0.45f;
 		S.AllyAuraArmor *= 0.50f;
 		break;
 	case EKWHeroAttr::Agility:
@@ -778,6 +817,9 @@ FKWItemStats UKWItemData::GetEffectiveStatsForHero(const FKWItemDef& Item, int32
 		S.MpRegen *= 0.50f;
 		S.Tenacity *= 0.50f;
 		S.DamageReflect *= 0.50f;
+		S.SpellLifesteal *= 0.50f;
+		S.MagicShield *= 0.50f;
+		S.PhysicalReduction *= 0.50f;
 		S.AllyAuraArmor *= 0.50f;
 		break;
 	case EKWHeroAttr::Strength:
@@ -791,6 +833,7 @@ FKWItemStats UKWItemData::GetEffectiveStatsForHero(const FKWItemDef& Item, int32
 		S.Cdr *= 0.50f;
 		S.Mp *= 0.50f;
 		S.MpRegen *= 0.50f;
+		S.SpellLifesteal *= 0.50f;
 		break;
 	default:
 		break;
@@ -932,7 +975,7 @@ const TArray<FName>& UKWItemData::GetBotBuild(FName ClassId)
 	// all the way through T2 -> T3 -> T4 -> T5 -> T6 Singularity flagships so late-game scaling stays smooth.
 	static const TArray<FName> AgiStriker = {
 		TEXT("greater_healing_potion"), TEXT("boots_of_speed"), TEXT("crimson_claws"), TEXT("gloves_of_haste"), TEXT("phantom_demon_edge"),
-		TEXT("blade_of_alacrity"), TEXT("pcworth_esports_apex"), TEXT("warriors_axe"), TEXT("zephyr_butterfly"), TEXT("pcworth_overdrive_rig"),
+		TEXT("core_blood_loop_gpu"), TEXT("blade_of_alacrity"), TEXT("pcworth_esports_apex"), TEXT("warriors_axe"), TEXT("zephyr_butterfly"), TEXT("pcworth_overdrive_rig"),
 		TEXT("blink_charm"),
 		TEXT("pcworth_t4_hyperion_720hz"), TEXT("pcworth_t4_nvme_phantom"),
 		TEXT("pcworth_t5_lightspeed_apex"), TEXT("pcworth_t5_chronos_overdrive"),
@@ -940,7 +983,7 @@ const TArray<FName>& UKWItemData::GetBotBuild(FName ClassId)
 	};
 	static const TArray<FName> AgiMarksman = {
 		TEXT("greater_healing_potion"), TEXT("boots_of_speed"), TEXT("blade_of_alacrity"), TEXT("warriors_axe"), TEXT("zephyr_butterfly"),
-		TEXT("pcworth_overdrive_rig"), TEXT("crimson_claws"), TEXT("gloves_of_haste"), TEXT("phantom_demon_edge"), TEXT("pcworth_esports_apex"),
+		TEXT("core_blood_loop_gpu"), TEXT("pcworth_overdrive_rig"), TEXT("crimson_claws"), TEXT("gloves_of_haste"), TEXT("phantom_demon_edge"), TEXT("pcworth_esports_apex"),
 		TEXT("blink_charm"),
 		TEXT("pcworth_t4_nvme_phantom"), TEXT("pcworth_t4_hyperion_720hz"),
 		TEXT("pcworth_t5_chronos_overdrive"), TEXT("pcworth_t5_lightspeed_apex"),
@@ -948,7 +991,7 @@ const TArray<FName>& UKWItemData::GetBotBuild(FName ClassId)
 	};
 	static const TArray<FName> TankBastion = {
 		TEXT("greater_healing_potion"), TEXT("boots_of_speed"), TEXT("tank_core_fortress_module"), TEXT("tank_t1_thorn_heatsink"), TEXT("mithril_shield"),
-		TEXT("tank_t2_thornmail_chassis"), TEXT("tank_t1_cryo_bulkhead"), TEXT("tank_t3_cryo_bulwark"), TEXT("champion_belt"), TEXT("titan_gauntlet"),
+		TEXT("tank_core_blast_plate"), TEXT("tank_t2_thornmail_chassis"), TEXT("tank_core_arcane_firewall"), TEXT("tank_t1_cryo_bulkhead"), TEXT("tank_t3_cryo_bulwark"), TEXT("champion_belt"), TEXT("titan_gauntlet"),
 		TEXT("colossus_heart"), TEXT("stone_of_health"), TEXT("tank_t4_obsidian_bastion"), TEXT("pcworth_juggernaut_rig"),
 		TEXT("tank_t5_leviathan_hull"), TEXT("pcworth_t4_behemoth_rack"),
 		TEXT("tank_t6_immortal_colossus"), TEXT("pcworth_t5_aegis_fortress"), TEXT("pcworth_t6_singularity_monolith")
@@ -963,14 +1006,14 @@ const TArray<FName>& UKWItemData::GetBotBuild(FName ClassId)
 	static const TArray<FName> StrVanguard = {
 		TEXT("greater_healing_potion"), TEXT("boots_of_speed"), TEXT("champion_belt"), TEXT("titan_gauntlet"), TEXT("colossus_heart"),
 		TEXT("tank_t1_thorn_heatsink"), TEXT("mithril_shield"), TEXT("tank_t2_thornmail_chassis"), TEXT("warriors_axe"), TEXT("imperial_sword"),
-		TEXT("pcworth_warlord_rig"), TEXT("tank_t1_cryo_bulkhead"), TEXT("tank_t3_cryo_bulwark"),
+		TEXT("core_blood_loop_gpu"), TEXT("pcworth_warlord_rig"), TEXT("tank_t1_cryo_bulkhead"), TEXT("tank_t3_cryo_bulwark"),
 		TEXT("pcworth_t4_liquid_titan"), TEXT("tank_t4_obsidian_bastion"),
 		TEXT("pcworth_t5_omega_warframe"), TEXT("tank_t5_leviathan_hull"),
 		TEXT("pcworth_t6_sovereign_colossus"), TEXT("tank_t6_immortal_colossus")
 	};
 	static const TArray<FName> IntArchmage = {
 		TEXT("greater_healing_potion"), TEXT("boots_of_speed"), TEXT("staff_of_wizardry"), TEXT("chrono_gem"), TEXT("ethereal_scepter"),
-		TEXT("mana_crystal"), TEXT("pcworth_quantum_cluster"), TEXT("arcane_codex"), TEXT("spellweaver_cloak"), TEXT("void_aegis_grimoire"), TEXT("pcworth_cyber_datacenter"),
+		TEXT("core_soul_drain_chip"), TEXT("mana_crystal"), TEXT("pcworth_quantum_cluster"), TEXT("arcane_codex"), TEXT("spellweaver_cloak"), TEXT("void_aegis_grimoire"), TEXT("pcworth_cyber_datacenter"),
 		TEXT("pcworth_t4_tensor_superpod"), TEXT("pcworth_t4_zero_trust_core"),
 		TEXT("pcworth_t5_neural_nexus"), TEXT("pcworth_t5_quantum_citadel"),
 		TEXT("pcworth_t6_asi_mainframe"), TEXT("pcworth_t6_eternal_protocol")
@@ -1002,8 +1045,8 @@ const TArray<FKWBuildGuideStage>& UKWItemData::GetRecommendedBuildStages(FName C
 {
 	static const TArray<FKWBuildGuideStage> TankBastionStages = {
 		{ TEXT("STAGE 1  \u00B7  TANK STARTER & CORE"), { TEXT("tank_core_fortress_module"), TEXT("tank_t1_thorn_heatsink"), TEXT("tank_t1_cryo_bulkhead") } },
-		{ TEXT("STAGE 2  \u00B7  THORNMAIL & CHASSIS (T2)"), { TEXT("tank_t2_thornmail_chassis"), TEXT("colossus_heart") } },
-		{ TEXT("STAGE 3  \u00B7  CRYO-FORTRESS RIG (T3)"), { TEXT("tank_t3_cryo_bulwark"), TEXT("pcworth_juggernaut_rig") } },
+		{ TEXT("STAGE 2  \u00B7  THORNMAIL & CHASSIS (T2)"), { TEXT("tank_t2_thornmail_chassis"), TEXT("colossus_heart"), TEXT("tank_core_blast_plate") } },
+		{ TEXT("STAGE 3  \u00B7  CRYO-FORTRESS RIG (T3)"), { TEXT("tank_t3_cryo_bulwark"), TEXT("pcworth_juggernaut_rig"), TEXT("tank_core_arcane_firewall") } },
 		{ TEXT("STAGE 4  \u00B7  OBSIDIAN CITADEL (T4)"), { TEXT("tank_t4_obsidian_bastion"), TEXT("pcworth_t4_behemoth_rack") } },
 		{ TEXT("STAGE 5  \u00B7  LEVIATHAN OMEGA (T5)"), { TEXT("tank_t5_leviathan_hull"), TEXT("pcworth_t5_aegis_fortress") } },
 		{ TEXT("STAGE 6  \u00B7  IMMORTAL TITAN (T6)"), { TEXT("tank_t6_immortal_colossus"), TEXT("pcworth_t6_singularity_monolith") } }
@@ -1018,7 +1061,7 @@ const TArray<FKWBuildGuideStage>& UKWItemData::GetRecommendedBuildStages(FName C
 	};
 	static const TArray<FKWBuildGuideStage> StrStages = {
 		{ TEXT("STAGE 1  \u00B7  BRUISER STARTER PARTS"), { TEXT("boots_of_speed"), TEXT("champion_belt"), TEXT("tank_t1_thorn_heatsink") } },
-		{ TEXT("STAGE 2  \u00B7  MID-RANGE PC BUILD (T2)"), { TEXT("imperial_sword"), TEXT("tank_t2_thornmail_chassis") } },
+		{ TEXT("STAGE 2  \u00B7  MID-RANGE PC BUILD (T2)"), { TEXT("imperial_sword"), TEXT("tank_t2_thornmail_chassis"), TEXT("core_blood_loop_gpu") } },
 		{ TEXT("STAGE 3  \u00B7  FLAGSHIP UPGRADE (T3)"), { TEXT("pcworth_warlord_rig"), TEXT("tank_t3_cryo_bulwark") } },
 		{ TEXT("STAGE 4  \u00B7  EXASCALE TIER 4 (T4)"), { TEXT("pcworth_t4_liquid_titan"), TEXT("tank_t4_obsidian_bastion") } },
 		{ TEXT("STAGE 5  \u00B7  OMEGA TIER 5 (T5)"), { TEXT("pcworth_t5_omega_warframe"), TEXT("tank_t5_leviathan_hull") } },
@@ -1026,7 +1069,7 @@ const TArray<FKWBuildGuideStage>& UKWItemData::GetRecommendedBuildStages(FName C
 	};
 	static const TArray<FKWBuildGuideStage> AgiStrikerStages = {
 		{ TEXT("STAGE 1  \u00B7  STARTER PARTS"), { TEXT("boots_of_speed"), TEXT("crimson_claws"), TEXT("gloves_of_haste") } },
-		{ TEXT("STAGE 2  \u00B7  MID-RANGE PC BUILD (T2)"), { TEXT("phantom_demon_edge"), TEXT("zephyr_butterfly") } },
+		{ TEXT("STAGE 2  \u00B7  MID-RANGE PC BUILD (T2)"), { TEXT("phantom_demon_edge"), TEXT("zephyr_butterfly"), TEXT("core_blood_loop_gpu") } },
 		{ TEXT("STAGE 3  \u00B7  FLAGSHIP UPGRADE (T3)"), { TEXT("pcworth_esports_apex"), TEXT("pcworth_overdrive_rig") } },
 		{ TEXT("STAGE 4  \u00B7  EXASCALE TIER 4 (T4)"), { TEXT("pcworth_t4_hyperion_720hz"), TEXT("pcworth_t4_nvme_phantom") } },
 		{ TEXT("STAGE 5  \u00B7  OMEGA TIER 5 (T5)"), { TEXT("pcworth_t5_lightspeed_apex"), TEXT("pcworth_t5_chronos_overdrive") } },
@@ -1034,7 +1077,7 @@ const TArray<FKWBuildGuideStage>& UKWItemData::GetRecommendedBuildStages(FName C
 	};
 	static const TArray<FKWBuildGuideStage> AgiMarksmanStages = {
 		{ TEXT("STAGE 1  \u00B7  STARTER PARTS"), { TEXT("boots_of_speed"), TEXT("blade_of_alacrity"), TEXT("warriors_axe") } },
-		{ TEXT("STAGE 2  \u00B7  MID-RANGE PC BUILD (T2)"), { TEXT("zephyr_butterfly"), TEXT("phantom_demon_edge") } },
+		{ TEXT("STAGE 2  \u00B7  MID-RANGE PC BUILD (T2)"), { TEXT("zephyr_butterfly"), TEXT("phantom_demon_edge"), TEXT("core_blood_loop_gpu") } },
 		{ TEXT("STAGE 3  \u00B7  FLAGSHIP UPGRADE (T3)"), { TEXT("pcworth_overdrive_rig"), TEXT("pcworth_esports_apex") } },
 		{ TEXT("STAGE 4  \u00B7  EXASCALE TIER 4 (T4)"), { TEXT("pcworth_t4_nvme_phantom"), TEXT("pcworth_t4_hyperion_720hz") } },
 		{ TEXT("STAGE 5  \u00B7  OMEGA TIER 5 (T5)"), { TEXT("pcworth_t5_chronos_overdrive"), TEXT("pcworth_t5_lightspeed_apex") } },
@@ -1042,7 +1085,7 @@ const TArray<FKWBuildGuideStage>& UKWItemData::GetRecommendedBuildStages(FName C
 	};
 	static const TArray<FKWBuildGuideStage> IntStages = {
 		{ TEXT("STAGE 1  \u00B7  STARTER PARTS"), { TEXT("boots_of_speed"), TEXT("staff_of_wizardry"), TEXT("chrono_gem") } },
-		{ TEXT("STAGE 2  \u00B7  MID-RANGE PC BUILD (T2)"), { TEXT("ethereal_scepter"), TEXT("void_aegis_grimoire") } },
+		{ TEXT("STAGE 2  \u00B7  MID-RANGE PC BUILD (T2)"), { TEXT("ethereal_scepter"), TEXT("void_aegis_grimoire"), TEXT("core_soul_drain_chip") } },
 		{ TEXT("STAGE 3  \u00B7  FLAGSHIP UPGRADE (T3)"), { TEXT("pcworth_quantum_cluster"), TEXT("pcworth_cyber_datacenter") } },
 		{ TEXT("STAGE 4  \u00B7  EXASCALE TIER 4 (T4)"), { TEXT("pcworth_t4_tensor_superpod"), TEXT("pcworth_t4_zero_trust_core") } },
 		{ TEXT("STAGE 5  \u00B7  OMEGA TIER 5 (T5)"), { TEXT("pcworth_t5_neural_nexus"), TEXT("pcworth_t5_quantum_citadel") } },

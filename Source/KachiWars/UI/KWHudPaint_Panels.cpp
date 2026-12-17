@@ -35,6 +35,10 @@ FString KWItemStatLine(const FKWItemStats& S)
 	if (S.Tenacity) P.Add(FString::Printf(TEXT("+%d%% TEN"), FMath::RoundToInt(S.Tenacity * 100.f)));
 	if (S.DamageReflect) P.Add(FString::Printf(TEXT("%d%% THORN"), FMath::RoundToInt(S.DamageReflect * 100.f)));
 	if (S.AllyAuraArmor) P.Add(FString::Printf(TEXT("+%d AURA ARM"), FMath::RoundToInt(S.AllyAuraArmor)));
+	if (S.Lifesteal) P.Add(FString::Printf(TEXT("+%d%% PHYS LIFESTEAL"), FMath::RoundToInt(S.Lifesteal * 100.f)));
+	if (S.SpellLifesteal) P.Add(FString::Printf(TEXT("+%d%% MAGIC LIFESTEAL"), FMath::RoundToInt(S.SpellLifesteal * 100.f)));
+	if (S.MagicShield) P.Add(FString::Printf(TEXT("+%d MAGIC SHIELD"), FMath::RoundToInt(S.MagicShield)));
+	if (S.PhysicalReduction) P.Add(FString::Printf(TEXT("-%d%% PHYS DMG"), FMath::RoundToInt(S.PhysicalReduction * 100.f)));
 	return FString::Join(P, TEXT("  "));
 }
 

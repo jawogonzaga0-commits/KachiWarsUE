@@ -45,6 +45,14 @@ struct KACHIWARS_API FKWItemStats
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float DamageReflect = 0.f;
 	/** Guardian Aura Armor granted to nearby allied heroes within 12m (plus AllyAuraArmor * 0.5% Magic Resist). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float AllyAuraArmor = 0.f;
+	/** Fraction of physical damage dealt that heals the hero. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Lifesteal = 0.f;
+	/** Fraction of magical / pure damage dealt that heals the hero. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float SpellLifesteal = 0.f;
+	/** Size of the shield that absorbs magical damage only (recharges 8 s after the last magical hit). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MagicShield = 0.f;
+	/** Fraction of physical damage removed after armour (capped at 35 %). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float PhysicalReduction = 0.f;
 
 	void Accumulate(const FKWItemStats& O);
 };

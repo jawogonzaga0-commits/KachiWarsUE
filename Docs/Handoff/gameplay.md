@@ -19,7 +19,7 @@ UI agent: start with **`Source\KachiWars\Moba\KWPublicApi.h`** (header comment l
 | `KWHeroData.*` | the 10 class stat rows, Kachi Blaze kit (spec numbers), XP/respawn/streak tables (original streak names, Contracts §4b) |
 | `KWHeroAIController.*` | one controller per hero (player too): orders (move / attack) on a 0.1 s timer; brain on a 0.42 s think timer (normal profile): retreat <22 % HP (flash away, recall when safe) → engage hero ≤19 m (score = missing HP + proximity, parry chance, Limit Burst) → farm minions ≤18 m → advance along a lane; skills F→R→D→Q→W→E (R/F heroes only). `FKWBotProfile` = difficulty extension point |
 | `KWMinion.*` | `AKWMinion` (340 HP, 24 ATK, 4.15 m/s, 2.55 m range, 10.5 m aggro, CD 1.18–1.40 s, 220 g/120 XP, targets enemy minions + the enemy *player* hero only) and `AKWWaveManager` (pool, waves every 18 s, robots = min(7, 4+floor(t/35)), 18/team cap, initial wave at ±16.5 m, central 0.2 s think loop) |
-| `KWStructures.*` | `AKWCore` (25,000 HP, Siege-only), `AKWPillar` (2,500 HP, destructible, 90 s respawn, blocking cylinder = wall-slam collider) — engine-shape visuals |
+| `KWStructures.*` | `AKWCore` (25,000 HP, Siege-only), `AKWPillar` (2,500 HP, destructible, 90 s respawn, blocking cylinder = wall-slam collider) — engine-shape visuals. `AKWInhibitor` replaces the Core on the classic map `L_Arena` only (crystal meshes placed by `Tools/Scripts/arena/a05_inhibitors.py`, run after `a04`): 50,000 HP, 9.5 m range, 130 pure damage per second, +20 % per further hit on the same target (max +200 %), targets enemy hero attacking an allied hero → minions → closest hero; destroying it wins the match. Check with `kw.TestInhibitor` |
 | `KWProjectile.*` | pooled homing bolt (`UKWProjectilePool`) for ranged class basic attacks (+ optional `NS_BasicProjectile`) |
 | `KWGameMode.*`, `KWGameState.*` | Kill Race director (see below), `FKWArenaMarkers` |
 | `KWPlayerController.*`, `KWCameraPawn.*` | Enhanced Input created at runtime in C++ (no assets) + Dota camera rig |
@@ -104,3 +104,11 @@ NS_CritImpact, NS_BasicProjectile, NS_LevelUp, NS_Death, NS_Respawn, NS_MoveClic
 ## Content layer (later session)
 Neutral camps (T1), the world boss, power runes, shop/items, teleport pads, class kits, the role-mirrored 4v4 draft and the
 power-aware bot brain are documented in **`gameplay_content.md`** (supersedes the "not implemented" items above for those features).
+
+## HUD and tower changes (2026-12-17, after v1.3.22)
+
+- **Towers vs heroes:** every tower shot adds 20 % of the hero's *current* HP at impact (`AKWDefenseTower::HeroCurrentHpDamagePct`, applied in `UKWCombat::ApplyDamage` after armor; guard / Fortress still reduce it). Check with `kw.TestTower`.
+- **HUD size:** Options > Interface > Match HUD Size, 60-120 % (`HudScale` in `KWSettingsSubsystem`, `AKWHUD::GetHudScaleFactor`). Paint and mouse both go through `SKWHudWidget::HudScale`; menus and big panels never grow past 100 %.
+- **Announcement card:** compact 54 px card in `AKWHUD::PaintBanners`. `kw.TestKill` shows one.
+- **Player name:** drawn under the hero card during a match. The website's `#kw-acct` pill is hidden by the game outside the main menu (`SyncAccountPillHidden`), where it stays as the "change IGN" button.
+- **Dev tests:** `-KWExecAt` commands only run on the 10-second perf tick, so leave at least 10 s before `-Seconds`.

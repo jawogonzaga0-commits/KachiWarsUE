@@ -686,6 +686,11 @@ void AKWHUD::PaintConsole(FKWDraw& D)
 			DrawConsolePill(FString::Printf(TEXT("\u26E8 FORTRESS -35%% DMG (%.1fs)"), H->GetFortressDrRemaining()),
 				Hex(TEXT("451A03"), 0.96f), Hex(TEXT("F59E0B"), 0.96f), Hex(TEXT("FDE68A")));
 		}
+		if (H->GetMagicShield() >= 1.f)
+		{
+			DrawConsolePill(FString::Printf(TEXT("MAGIC SHIELD %d"), FMath::RoundToInt(H->GetMagicShield())),
+				Hex(TEXT("082F49"), 0.94f), Hex(TEXT("38BDF8"), 0.90f), Hex(TEXT("BAE6FD")));
+		}
 		if (H->GetDamageReflectPct() > 0.01f)
 		{
 			DrawConsolePill(FString::Printf(TEXT("THORNMAIL %d%%"), FMath::RoundToInt(H->GetDamageReflectPct() * 100.f)),
@@ -1240,6 +1245,9 @@ void AKWHUD::PaintHeroCard(FKWDraw& D)
 		D.L = BaseL;
 		return;
 	}
+	// The signed-in player's name sits in its own strip under the card (the website's "Playing as" pill is hidden during a match).
+	const FString PlayerName = H ? H->GetPlayerProfileName() : FString();
+	const float NameStripH = PlayerName.IsEmpty() ? 0.f : 24.f;
 	if (H)
 	{
 		const float W = 250.f, Hh = 62.f;
@@ -1257,7 +1265,8 @@ void AKWHUD::PaintHeroCard(FKWDraw& D)
 		D.L = BaseL + 2;
 		D.TextV(FKWUserSettingsData::KeyShortLabel(GetSettingsData().CenterHeroKey), X + 17.f, Y + 14.f, Font(TEXT("Black"), 6.5f), Ink, EAlign::Center);
 		{
-			FString CardName = H->GetDisplayName().ToString();
+			const FText ClassName = H->GetClassDef().DisplayName;
+			FString CardName = (PlayerName.IsEmpty() || ClassName.IsEmpty() ? H->GetDisplayName() : ClassName).ToString();
 			const float MaxCardNameW = FMath::Max(80.f, BW - 42.f);
 			float NameSz = 9.f;
 			FSlateFontInfo NameF = Font(TEXT("Black"), NameSz);
@@ -1294,6 +1303,24 @@ void AKWHUD::PaintHeroCard(FKWDraw& D)
 		if (H->GetDefenseBreakStacks() > 0) Buff(TEXT("DEF-BRK"), Orange);
 		if (H->IsStunned()) Buff(TEXT("STUN"), Hex(TEXT("FF3B4E")));
 		if (H->IsInFountain()) Buff(TEXT("FOUNTAIN"), Emerald);
+		if (NameStripH > 0.f)
+		{
+			const float NY = Y + Hh + 4.f;
+			const FSlateFontInfo LabelF = Font(TEXT("Bold"), 7.5f);
+			const float LabelW = D.Measure(TEXT("PLAYING AS"), LabelF).X;
+			FString Shown = PlayerName;
+			float NameSz = 10.f;
+			while (NameSz > 7.f && D.Measure(Shown, Font(TEXT("Black"), NameSz)).X > W - LabelW - 32.f)
+			{
+				NameSz -= 0.5f;
+			}
+			D.L = BaseL;
+			D.Chamfer(X, NY, W, NameStripH, 6.f, 3.f, 6.f, 3.f, Hex(TEXT("071A2A"), 0.88f));
+			D.ChamferStroke(X, NY, W, NameStripH, 6.f, 3.f, 6.f, 3.f, WithA(Cyan, 0.45f), 1.1f);
+			D.L = BaseL + 2;
+			D.TextV(TEXT("PLAYING AS"), X + 12.f, NY + NameStripH * 0.5f, LabelF, Silver);
+			D.TextV(Shown, X + 20.f + LabelW, NY + NameStripH * 0.5f, Font(TEXT("Black"), NameSz), Cyan);
+		}
 		D.L = BaseL;
 	}
 
@@ -1304,7 +1331,7 @@ void AKWHUD::PaintHeroCard(FKWDraw& D)
 	bool bTargetCardHover = false;
 	if (Sel && Sel != H && !Sel->IsDead())
 	{
-		const float TY = Y + 72.f, W = 250.f, Hh = 70.f;
+		const float TY = Y + 72.f + (NameStripH > 0.f ? NameStripH + 2.f : 0.f), W = 250.f, Hh = 70.f;
 		TargetCardRect = FBox2f(FVector2f(X, TY), FVector2f(X + W, TY + Hh));
 		bTargetCardHover = bCanShowTooltips && TargetCardRect.IsInside(MouseRef);
 		const bool bFriend = IsFriendly(Sel);

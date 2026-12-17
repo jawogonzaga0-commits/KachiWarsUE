@@ -94,6 +94,7 @@ void FKWUserSettingsData::ResetToDefaults()
 	bShowOverheadBars = true;
 	bShowTooltips = true;
 	bShowMinimap = true;
+	HudScale = 100;
 }
 
 void FKWUserSettingsData::SetQuickCastAll(bool bQuickCast)
@@ -286,6 +287,7 @@ void UKWSettingsSubsystem::LoadFromDisk()
 	ReadBool(TEXT("ShowOverheadBars"), Data.bShowOverheadBars);
 	ReadBool(TEXT("ShowTooltips"), Data.bShowTooltips);
 	ReadBool(TEXT("ShowMinimap"), Data.bShowMinimap);
+	ReadInt(TEXT("HudScale"), Data.HudScale, 60, 120);
 }
 
 void UKWSettingsSubsystem::SaveToDisk() const
@@ -357,6 +359,7 @@ void UKWSettingsSubsystem::SaveToDisk() const
 	WriteBool(TEXT("ShowOverheadBars"), Data.bShowOverheadBars);
 	WriteBool(TEXT("ShowTooltips"), Data.bShowTooltips);
 	WriteBool(TEXT("ShowMinimap"), Data.bShowMinimap);
+	WriteInt(TEXT("HudScale"), Data.HudScale);
 
 	Cfg.Dirty = true;
 	Cfg.Write(GetIniPath());

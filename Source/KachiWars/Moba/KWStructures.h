@@ -9,8 +9,10 @@
 #include "KWUnitBase.h"
 #include "KWStructures.generated.h"
 
+class AKWHeroCharacter;
 class UStaticMeshComponent;
 class UMaterialInterface;
+class UMaterialInstanceDynamic;
 
 UCLASS(Abstract)
 class KACHIWARS_API AKWStructureBase : public AKWUnitBase
@@ -46,6 +48,51 @@ protected:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Base;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Orb;
 	float Phase = 0.f;
+};
+
+/**
+ * Crystal inhibitor that replaces the Ancient Core in the Classic Coliseum (same spot, destroying it still wins the match).
+ *  - 50,000 HP. One hit per second, pure damage: armour, magic resist and team-defence buffs are ignored.
+ *  - Target order: enemy hero who is attacking an allied hero, then minions, then (no enemy minions left) the closest hero.
+ *  - Heroes are burned by a continuous beam; every further hit on the same target adds +20 % damage, up to +200 %.
+ */
+UCLASS()
+class KACHIWARS_API AKWInhibitor : public AKWCore
+{
+	GENERATED_BODY()
+public:
+	AKWInhibitor();
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void Die(AKWUnitBase* Killer) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	/** An enemy hero in range who damages an allied hero becomes the target at once, and stays it until dead or out of range. */
+	static void NotifyHeroDamagedByHero(UWorld* World, AKWHeroCharacter* Attacker, AKWHeroCharacter* Victim);
+	AKWUnitBase* GetCurrentTarget() const { return Target; }
+	int32 GetHitStacks() const { return HitStacks; }
+	static float DamageMultiplier(int32 Stacks) { return 1.f + RampPerHit * (float)Stacks; }
+	static constexpr float MaxHP = 50000.f;
+	static constexpr float HitDamage = 130.f;
+	static constexpr float HitInterval = 1.f;
+	static constexpr float RangeCm = 950.f;
+	static constexpr float RampPerHit = 0.20f;
+	static constexpr int32 MaxStacks = 10;
+protected:
+	virtual void ApplyTint(const FLinearColor& Tint) override;
+	bool IsInRange(const AKWUnitBase* Unit) const;
+	AKWUnitBase* AcquireTarget();
+	void HitTarget();
+	void UpdateBeam();
+	FVector GetBeamOrigin() const { return GetActorLocation() + FVector(0.f, 0.f, 260.f); }
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Beam;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> RangeRing;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BeamMid;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> RangeMid;
+	UPROPERTY(Replicated) TObjectPtr<AKWUnitBase> Target;
+	UPROPERTY(Replicated) int32 HitStacks = 0;
+	TWeakObjectPtr<AKWUnitBase> AggroHero;
+	TWeakObjectPtr<AKWUnitBase> LastHit;
+	double NextHitTime = 0.0;
 };
 
 UCLASS()

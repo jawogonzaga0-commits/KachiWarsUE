@@ -79,6 +79,7 @@ for wid, d in WEAPONS.items():
             mesh_smooth_type="FACE", use_tspace=False, bake_anim=False, path_mode="STRIP", embed_textures=False)
         e = Q[np.argmax(Q @ (np.array([0, 1., 0]) if d["kind"] == "karambit" else Bm[:, 2] if ax == 2 else -Bm[:, 0]))]; socket = d["socket"] if len(d["sides"]) == 1 else d["socket"] + ("_l" if side > 0 else "_r")
         piv = d.get("pivot") or PIVOT[socket]; out.append(dict(asset=nm, fbx=f"{OUT}/{nm}.fbx", socket=socket, pivot=piv, tip=[piv[0] + e[0], piv[1] - e[1], piv[2] + e[2]]))
+    # w11_red_weapons.py paints the claws and the Treasure Blade bright red afterwards
     man[wid] = dict(meshes=out, tex=textures(glb, wid, d.get("size", 1024)))
     print("KWW", wid, "tris", tris0, "->", len(o.data.polygons), "cm", np.round(L * s, 1), "grip", np.round(g, 3), "tip", np.round(out[0]["tip"], 1), list(man[wid]["tex"]))
 json.dump(man, open(mp, "w"), indent=1)

@@ -356,6 +356,10 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 		const float RawArmor = TA->GetArmor();
 		const float EffArmor = RawArmor > 0.f ? RawArmor * (1.f - Pen) : RawArmor;
 		Amount *= ArmorMultiplier(EffArmor);
+		if (TargetHero)
+		{
+			Amount *= 1.f - TargetHero->GetPhysicalReduction();	// Titanium Blast Plate
+		}
 		break;
 	}
 	case EKWDamageType::Magical:
@@ -380,17 +384,27 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 	default:
 		break; // pure
 	}
+	// Tower shots also burn a share of the hero's current HP; armor does not reduce that part (guard and Fortress do).
+	if (TargetHero && Cast<AKWDefenseTower>(Source))
+	{
+		Amount += AKWDefenseTower::HeroCurrentHpDamagePct * FMath::Max(0.f, TA->GetHealth());
+	}
 	Amount *= PostMitigationMult;
 	Amount = FMath::Max(0.f, Amount);
 
-	// 12. Shield
+	// 12. Shield (Arcane Firewall soaks magical damage before the normal shield)
+	if (TargetHero && Spec.Type == EKWDamageType::Magical && Amount > 0.f)
+	{
+		Ev.ShieldAbsorbed = TargetHero->AbsorbMagicDamage(Amount);
+		Amount -= Ev.ShieldAbsorbed;
+	}
 	const float Shield = TA->GetShield();
 	if (Shield > 0.f && Amount > 0.f)
 	{
 		const float Absorbed = FMath::Min(Shield, Amount);
 		TASC->SetNumericAttributeBase(UKWAttributeSet::GetShieldAttribute(), Shield - Absorbed);
 		Amount -= Absorbed;
-		Ev.ShieldAbsorbed = Absorbed;
+		Ev.ShieldAbsorbed += Absorbed;
 	}
 
 	// Health (Kachi Seraphina Passive — Divine Grace: 1-hit or fatal attack leaves 1 HP + 20% regen surge for 3s)
@@ -434,7 +448,7 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 	if (!Spec.bIsReflectedDamage && SourceHero && SourceHero->GetAttributes() && Ev.Amount > 0.f && Target->GetKind() != EKWUnitKind::Structure)
 	{
 		const UKWAttributeSet* SA = SourceHero->GetAttributes();
-		const bool bSpellDamage = !Spec.bBasicAttack;
+		const bool bSpellDamage = Spec.Type == EKWDamageType::Magical || Spec.Type == EKWDamageType::Pure;
 		float RawRate = bSpellDamage ? SA->GetSpellLifesteal() : SA->GetLifesteal();
 		if (SourceHero->GetClassDef().Id == TEXT("brutus") && Target->IsHero())
 		{

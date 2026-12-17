@@ -129,6 +129,12 @@ public:
 	float GetStunImmuneRemaining() const { return StunImmuneRemaining; }
 	/** Grant Fortress Mode (Unstoppable + 35% Damage Reduction) for Duration seconds (Tank item active). */
 	void GrantFortressStance(float Duration);
+	/** Item shield against magical damage only; refills MagicShieldRechargeSeconds after the last magical hit. */
+	static constexpr float MagicShieldRechargeSeconds = 8.f;
+	float GetMagicShield() const { return MagicShield; }
+	/** Server: takes a magical hit, returns the damage the magic shield absorbed. */
+	float AbsorbMagicDamage(float Amount);
+	float GetPhysicalReduction() const;
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Items") bool HasFortressStance() const { return FortressDrRemaining > 0.f; }
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Items") float GetFortressDrRemaining() const { return FortressDrRemaining; }
 	/** Combined outgoing Heal & Shield amplification fraction (Support items + Seraphina regen power). */
@@ -339,6 +345,9 @@ protected:
 	UPROPERTY(Replicated) float SeraphinaFatalCooldownRemaining = 0.f;
 	float SeraphinaFatalGraceRemaining = 0.f;
 	UPROPERTY(Replicated) float FortressDrRemaining = 0.f;
+	UPROPERTY(Replicated) float MagicShield = 0.f;
+	float MagicShieldMax = 0.f;
+	float MagicShieldRecharge = 0.f;
 	UPROPERTY(Replicated) float StunImmuneRemaining = 0.f;
 	UPROPERTY(Replicated) float BlazeEmberCooldownRemaining = 0.f;
 	UPROPERTY(Replicated) float NearbyAllyAuraArmor = 0.f;

@@ -1,12 +1,18 @@
 #include "KWStructures.h"
+#include "KachiWars.h"
 #include "KWAttributeSet.h"
+#include "KWCombat.h"
 #include "KWEventsSubsystem.h"
 #include "KWGameMode.h"
+#include "KWGameState.h"
+#include "KWHeroCharacter.h"
+#include "KWProjectile.h"
 #include "AbilitySystemComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -168,6 +174,206 @@ void AKWCore::Die(AKWUnitBase* Killer)
 		Events->SpawnVfx(TEXT("NS_CoreExplosion"), GetFeetLocation(), FRotator::ZeroRotator, KWTeam::Color(TeamId), 2.f, KW_M(6.f));
 	}
 	if (Orb) Orb->SetVisibility(false);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+AKWInhibitor::AKWInhibitor()
+{
+	DisplayName = NSLOCTEXT("KW", "Inhibitor", "Inhibitor");
+	Beam = MakeShape(TEXT("InhibitorBeam"), TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), FVector::ZeroVector, FVector(0.2f, 0.2f, 1.f), false);
+	Beam->SetUsingAbsoluteLocation(true);
+	Beam->SetUsingAbsoluteRotation(true);
+	Beam->SetUsingAbsoluteScale(true);
+	Beam->SetCastShadow(false);
+	Beam->SetVisibility(false);
+	RangeRing = MakeShape(TEXT("InhibitorRing"), TEXT("/Game/KachiWars/Environment/Meshes/SM_KW_HoloRing.SM_KW_HoloRing"),
+		FVector(0.f, 0.f, -296.f), FVector(RangeCm / 100.f, RangeCm / 100.f, 1.f), false);
+	RangeRing->SetCastShadow(false);
+}
+
+void AKWInhibitor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AKWInhibitor, Target);
+	DOREPLIFETIME(AKWInhibitor, HitStacks);
+}
+
+void AKWInhibitor::BeginPlay()
+{
+	Super::BeginPlay();
+	InitStructure(MaxHP, 0.f);
+	AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetAttackDamageAttribute(), HitDamage);
+	AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetAttackRangeAttribute(), RangeCm);
+	AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetAttackIntervalAttribute(), HitInterval);
+	if (UMaterialInterface* Emissive = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/EmissiveMeshMaterial.EmissiveMeshMaterial")))
+	{
+		BeamMid = Beam->CreateDynamicMaterialInstance(0, Emissive);
+	}
+	if (UMaterialInterface* Holo = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/KachiWars/Environment/Materials/M_KW_Holo.M_KW_Holo")))
+	{
+		RangeMid = RangeRing->CreateDynamicMaterialInstance(0, Holo);
+		if (RangeMid)
+		{
+			RangeMid->SetScalarParameterValue(TEXT("ScanAmount"), 0.f);
+			RangeMid->SetScalarParameterValue(TEXT("FresnelAmount"), 0.f);
+			RangeMid->SetScalarParameterValue(TEXT("VerticalFade"), 0.f);
+			RangeMid->SetScalarParameterValue(TEXT("Opacity"), 0.24f);
+			RangeMid->SetScalarParameterValue(TEXT("Intensity"), 4.2f);
+		}
+	}
+	ApplyTint(KWTeam::Color(TeamId));
+}
+
+void AKWInhibitor::ApplyTint(const FLinearColor& Tint)
+{
+	Super::ApplyTint(Tint);
+	if (RangeMid)
+	{
+		RangeMid->SetVectorParameterValue(TEXT("Color"), Tint);
+	}
+}
+
+bool AKWInhibitor::IsInRange(const AKWUnitBase* Unit) const
+{
+	return Unit && Unit->IsTargetable() && Unit->GetTeam() != TeamId
+		&& FVector::Dist2D(GetActorLocation(), Unit->GetActorLocation()) <= RangeCm + Unit->GetUnitRadius();
+}
+
+void AKWInhibitor::NotifyHeroDamagedByHero(UWorld* World, AKWHeroCharacter* Attacker, AKWHeroCharacter* Victim)
+{
+	if (!World || !Attacker || !Victim || Attacker->GetTeam() == Victim->GetTeam())
+	{
+		return;
+	}
+	for (TActorIterator<AKWInhibitor> It(World); It; ++It)
+	{
+		if (!It->bDead && It->HasAuthority() && It->GetTeam() == Victim->GetTeam()
+			&& It->IsInRange(Attacker) && !It->IsInRange(It->AggroHero.Get()))
+		{
+			It->AggroHero = Attacker;
+		}
+	}
+}
+
+AKWUnitBase* AKWInhibitor::AcquireTarget()
+{
+	if (IsInRange(AggroHero.Get()))
+	{
+		return AggroHero.Get();
+	}
+	AggroHero.Reset();
+	const UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
+	if (!Events)
+	{
+		return nullptr;
+	}
+	AKWUnitBase* Best[2] = { nullptr, nullptr };	// 0 minion, 1 hero
+	double BestDist[2] = { BIG_NUMBER, BIG_NUMBER };
+	for (const TObjectPtr<AKWUnitBase>& UnitPtr : Events->GetUnits())
+	{
+		AKWUnitBase* U = UnitPtr.Get();
+		if (!IsInRange(U) || U->GetTeam() == KWTeam::Neutral || (U->GetKind() != EKWUnitKind::Minion && U->GetKind() != EKWUnitKind::Hero))
+		{
+			continue;
+		}
+		const int32 Slot = U->GetKind() == EKWUnitKind::Hero ? 1 : 0;
+		// The current target wins over a closer one of the same kind, so the damage ramp is not lost by units shuffling around.
+		const double Dist = U == Target ? -1.0 : FVector::DistSquared2D(GetActorLocation(), U->GetActorLocation());
+		if (Dist < BestDist[Slot])
+		{
+			BestDist[Slot] = Dist;
+			Best[Slot] = U;
+		}
+	}
+	return Best[0] ? Best[0] : Best[1];
+}
+
+void AKWInhibitor::HitTarget()
+{
+	HitStacks = LastHit.Get() == Target ? FMath::Min(HitStacks + 1, MaxStacks) : 0;
+	LastHit = Target;
+	FKWDamageSpec Spec;
+	Spec.RawAmount = HitDamage * DamageMultiplier(HitStacks);
+	Spec.Type = EKWDamageType::Pure;	// ignores all defence
+	Spec.Slot = EKWSkillSlot::Basic;
+	const FLinearColor Col = KWTeam::Color(TeamId);
+	if (Target->IsHero())
+	{
+		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		{
+			Events->SpawnVfx(TEXT("NS_HitImpact"), Target->GetActorLocation(), FRotator::ZeroRotator, Col, 0.6f + 0.05f * HitStacks, 60.f);
+		}
+		const AKWUnitBase* Victim = Target;
+		const FKWDamageEvent Ev = UKWCombat::ApplyDamage(this, Target, Spec);
+		UE_LOG(LogKachiWars, Verbose, TEXT("KWInhibitor: team %d burns %s raw %.0f dealt %.0f (stack %d, aggro %d)"),
+			(int32)TeamId, *Victim->GetDisplayName().ToString(), Spec.RawAmount, Ev.Amount + Ev.ShieldAbsorbed, HitStacks, AggroHero.Get() == Victim ? 1 : 0);
+	}
+	else if (AKWProjectile* Bolt = UKWProjectilePool::Fire(this, Target, Spec, Col, 2600.f))
+	{
+		Bolt->SetActorLocation(GetBeamOrigin());
+	}
+	else
+	{
+		UKWCombat::ApplyDamage(this, Target, Spec);
+	}
+}
+
+void AKWInhibitor::UpdateBeam()
+{
+	const bool bShow = !bDead && Target && Target->IsHero() && Target->IsTargetable();
+	if (Beam->IsVisible() != bShow)
+	{
+		Beam->SetVisibility(bShow);
+	}
+	if (!bShow)
+	{
+		return;
+	}
+	const FVector From = GetBeamOrigin();
+	const FVector Span = Target->GetActorLocation() - From;
+	const float Heat = (float)HitStacks / (float)MaxStacks;
+	const float Width = 0.10f + 0.14f * Heat + 0.02f * FMath::Sin(Phase * 22.f);
+	Beam->SetWorldLocationAndRotation(From + Span * 0.5f, FRotationMatrix::MakeFromZ(Span).Rotator());
+	Beam->SetWorldScale3D(FVector(Width, Width, Span.Size() / 100.f));
+	if (BeamMid)
+	{
+		BeamMid->SetVectorParameterValue(TEXT("Color"), FMath::Lerp(KWTeam::Color(TeamId), FLinearColor::White, 0.15f + 0.45f * Heat) * 6.f);
+	}
+}
+
+void AKWInhibitor::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (HasAuthority() && !bDead)
+	{
+		const AKWGameState* GS = GetWorld()->GetGameState<AKWGameState>();
+		const double Now = GetWorld()->GetTimeSeconds();
+		Target = !GS || GS->GetPhase() == EKWMatchPhase::Active ? AcquireTarget() : nullptr;
+		if (!Target || LastHit.Get() != Target)
+		{
+			HitStacks = 0;
+			LastHit.Reset();
+		}
+		if (Target && Now >= NextHitTime)
+		{
+			NextHitTime = Now + HitInterval;
+			HitTarget();
+		}
+	}
+	UpdateBeam();
+}
+
+void AKWInhibitor::Die(AKWUnitBase* Killer)
+{
+	if (bDead)
+	{
+		return;
+	}
+	Super::Die(Killer);
+	Target = nullptr;
+	RangeRing->SetVisibility(false);
+	UpdateBeam();
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

@@ -12,7 +12,10 @@ EAL = unreal.EditorAssetLibrary
 
 AUDIO_SRC = r"C:\Users\My PC\Documents\Unreal Projects\KachiWarsUE\SourceArt\Audio"
 
-HERO_IDS = ["kachi", "ryuji", "aegis", "seraphina", "vex", "nova", "kage", "freya", "ignis", "volt"]
+HERO_IDS = ["kachi", "ryuji", "aegis", "seraphina", "vex", "nova", "kage", "freya", "ignis", "volt", "titan", "brutus"]
+# KW_VOICE_HEROES=titan,brutus imports only those heroes and leaves the announcer alone.
+ONLY = [h for h in os.environ.get("KW_VOICE_HEROES", "").split(",") if h]
+HERO_IDS = ONLY or HERO_IDS
 VOICE_EVENTS = ["select", "move", "attack", "skill", "ult", "kill", "death", "respawn"]
 ANN_CLIPS = [
     "first_blood", "double_kill", "triple_kill", "quadra_kill", "rampage", "killing_spree",
@@ -42,7 +45,7 @@ def main():
             tasks.append(t)
             dest_paths.append(f"{dest_dir}/{name}")
 
-    for clip in ANN_CLIPS:
+    for clip in ([] if ONLY else ANN_CLIPS):
         name = f"SW_Ann_{clip}"
         src = os.path.join(AUDIO_SRC, "Announcer", f"{name}.wav")
         assert os.path.isfile(src), f"Missing announcer WAV: {src}"

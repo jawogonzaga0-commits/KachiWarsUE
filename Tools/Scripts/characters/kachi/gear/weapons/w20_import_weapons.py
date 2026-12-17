@@ -5,7 +5,7 @@ from weapon_defs import WEAPONS, OUT
 R = "/Game/KachiWars/Characters/Kachi/Gear/Weapons"; eal = unreal.EditorAssetLibrary; mel = unreal.MaterialEditingLibrary
 at = unreal.AssetToolsHelpers.get_asset_tools(); man = json.load(open(OUT + "/weapons.json")); MP = unreal.MaterialProperty
 only = [a for a in sys.argv[1:] if a in WEAPONS] or list(WEAPONS)
-LOOK = {"WarHammer": dict(MetalScale=.5, SelfLight=.12), "Grimoire": dict(Glow=1.6, MetalScale=.2, SelfLight=.12), "EnergyRifle": dict(Glow=2.5), "Battleaxe": dict(MetalScale=.55), "RoundShield": dict(MetalScale=.5), "KiteShield": dict(MetalScale=.4, SelfLight=.12), "Karambit": dict(MetalScale=.5, SelfLight=.14), "CelestialClaw": dict(SelfLight=.1)}
+LOOK = {"WarHammer": dict(MetalScale=.5, SelfLight=.12), "Grimoire": dict(Glow=1.6, MetalScale=.2, SelfLight=.12), "EnergyRifle": dict(Glow=2.5), "Battleaxe": dict(MetalScale=.55), "RoundShield": dict(MetalScale=.5), "KiteShield": dict(MetalScale=.4, SelfLight=.12), "Karambit": dict(MetalScale=.5, SelfLight=.14), "CelestialClaw": dict(SelfLight=.1), "TreasureBlade": dict(SelfLight=.22)}
 
 
 def task(fn, name, opts=None):

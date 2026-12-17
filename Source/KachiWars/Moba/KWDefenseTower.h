@@ -45,6 +45,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|Tower")
 	void HideVisualMeshes();
 
+	/** Every shot on a hero adds this share of the hero's current HP (applied in UKWCombat::ApplyDamage). */
+	static constexpr float HeroCurrentHpDamagePct = 0.20f;
+
 	/**
 	 * Enable Skybridge ARAM tower combat rules:
 	 *  - Consecutive-hit damage ramp on the same target (+40% per consecutive hit, up to 2.20x at 3 bonus stacks)

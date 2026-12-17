@@ -525,6 +525,7 @@ void AKWDefenseTower::NotifyHeroDamagedByHero(UWorld* World, AKWHeroCharacter* A
 		return;
 	}
 
+	AKWInhibitor::NotifyHeroDamagedByHero(World, Attacker, Victim);
 	for (TActorIterator<AKWDefenseTower> It(World); It; ++It)
 	{
 		AKWDefenseTower* Tower = *It;

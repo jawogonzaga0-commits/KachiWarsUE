@@ -39,17 +39,18 @@ namespace
 		D.TextV(Label, X + BoxS + 10.f, Y + BoxS * 0.5f, Font(TEXT("Bold"), 9.f), bHov ? White : Light);
 	}
 
-	void DrawSlider(FKWDraw& D, int32 BaseL, FBox2f& OutTrackRect, float X, float Y, float W, const TCHAR* Label, int32 Value, const FVector2f& MouseRef, bool bDragging)
+	void DrawSlider(FKWDraw& D, int32 BaseL, FBox2f& OutTrackRect, float X, float Y, float W, const TCHAR* Label, int32 Value, const FVector2f& MouseRef, bool bDragging,
+		int32 MinValue = 0, int32 MaxValue = 100, const TCHAR* Suffix = TEXT(""))
 	{
 		D.L = BaseL + 2;
 		D.Text(Label, X, Y, Font(TEXT("Bold"), 9.2f), Light);
-		D.Text(FString::FromInt(Value), X + W, Y, Font(TEXT("Black"), 10.f), Gold, EAlign::Right);
+		D.Text(FString::FromInt(Value) + Suffix, X + W, Y, Font(TEXT("Black"), 10.f), Gold, EAlign::Right);
 
 		const float TY = Y + 24.f;
 		const float TH = 14.f;
 		OutTrackRect = FBox2f(FVector2f(X, TY - 6.f), FVector2f(X + W, TY + TH + 6.f));
 		const bool bHov = OutTrackRect.IsInside(MouseRef) || bDragging;
-		const float Frac = FMath::Clamp(Value / 100.f, 0.f, 1.f);
+		const float Frac = FMath::Clamp((float)(Value - MinValue) / (float)(MaxValue - MinValue), 0.f, 1.f);
 		const float FillW = W * Frac;
 
 		D.L = BaseL + 1;
@@ -105,6 +106,7 @@ namespace
 		case 3: return &S.SfxVolume;
 		case 4: return &S.MusicVolume;
 		case 5: return &S.UiVolume;
+		case 6: return &S.HudScale;
 		default: return nullptr;
 		}
 	}
@@ -531,6 +533,9 @@ void AKWHUD::PaintOptions(FKWDraw& D)
 		DrawCheckbox(D, BaseL, OptCheckRects[13], CX + 8.f, CY + 146.f, 420.f, TEXT("Show Skill & Item Hover Tooltips"), OptionsDraft.bShowTooltips, MouseRef);
 		DrawCheckbox(D, BaseL, OptCheckRects[14], CX + 8.f, CY + 192.f, 420.f, TEXT("Show Tactical Minimap"), OptionsDraft.bShowMinimap, MouseRef);
 		DrawCheckbox(D, BaseL, OptCheckRects[15], CX + 8.f, CY + 238.f, 460.f, TEXT("Lock Mouse Cursor Inside Viewport During Match (Dota 2 Edge Pan)"), OptionsDraft.bLockMouseToViewport, MouseRef);
+		DrawSlider(D, BaseL, OptSliderRects[6], CX + 8.f, CY + 296.f, CW - 20.f, TEXT("Match HUD Size"), OptionsDraft.HudScale, MouseRef, OptionsDragSlider == 6, 60, 120, TEXT("%"));
+		D.L = BaseL + 2;
+		D.Text(TEXT("60% = smallest, 100% = normal, 120% = largest. Applies after Okay."), CX + 8.f, CY + 348.f, Font(TEXT("Regular"), 8.5f), Silver);
 	}
 	// =========================================================================
 	// TAB 4: GAME (Camera Speed Sliders, Lock Mode, Gameplay checkboxes — Screenshot 2)
@@ -835,7 +840,7 @@ void AKWHUD::HandleOptionsMouseMove(FVector2f P)
 		const float Frac = FMath::Clamp((P.X - Track.Min.X) / W, 0.f, 1.f);
 		if (int32* ValPtr = GetSliderIntPtr(OptionsDraft, OptionsDragSlider))
 		{
-			*ValPtr = FMath::RoundToInt(Frac * 100.f);
+			*ValPtr = OptionsDragSlider == 6 ? 60 + 5 * FMath::RoundToInt(Frac * 12.f) : FMath::RoundToInt(Frac * 100.f); // HUD size: 60..120 % in steps of 5
 			// Live-preview sound volume sliders (Master/SFX/Music/UI = indices 2..5)
 			if (OptionsDragSlider >= 2 && OptionsDragSlider <= 5)
 			{
