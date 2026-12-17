@@ -280,13 +280,14 @@ bool UKWAbility_BasicAttack::BeginAction(AKWHeroCharacter* Hero)
 	const bool bGun = Hero->IsGunHero();
 	const bool bRanged = Hero->GetAttackRangeCm() >= 600.f;
 	const int32 Combo = Hero->BasicComboIndex++;
-	bKick = !bRanged && !bTitan && !bBrutus && (Combo % 2 == 1);
+	bKick = !bRanged && !bTitan && !bBrutus && HeroId != TEXT("aegis") && (Combo % 2 == 1);
 	static const FName Sections[] = { TEXT("A1"), TEXT("A2"), TEXT("A3") };
 	FallbackHitDelay = FMath::Clamp((bGun ? 0.11f : 0.25f) / Rate, 0.08f, 0.25f);
 	SafetyHitDelay = 0.6f;
 	static const TMap<FName, FName> ClassBasics = {
 		{ TEXT("titan"), TEXT("AM_Kachi_TitanBasic") },
 		{ TEXT("brutus"), TEXT("AM_Kachi_BrutusBasic") },
+		{ TEXT("aegis"), TEXT("AM_Kachi_BrutusBasic") },		// hammer cleave, shield bash, overhead slam
 		{ TEXT("ignis"), TEXT("AM_Kachi_GreatswordBasic") },
 		{ TEXT("kage"), TEXT("AM_Kachi_KarambitBasic") },
 		{ TEXT("vex"), TEXT("AM_Kachi_GrimoireBasic") },
@@ -402,6 +403,10 @@ bool UKWAbility_Skill::BeginAction(AKWHeroCharacter* Hero)
 {
 	Def = Hero->GetSkillDef(Slot);
 	CastRank = FMath::Max(1, Hero->GetSkillRank(Slot));
+	if (Def.StunImmuneSeconds > 0.f)
+	{
+		Hero->GrantStunImmunity(Def.StunImmuneSeconds);
+	}
 	// Root the caster for the wind-up: path following keeps running while busy (UpdateOrder is skipped) and
 	// bOrientRotationToMovement would turn the hero away from the target mid-montage. Bots resume their order after the
 	// cast; player heroes stand still (old game: resuming the old walk turned the hero round right after the cast).

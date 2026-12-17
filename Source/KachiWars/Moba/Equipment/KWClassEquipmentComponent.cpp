@@ -34,6 +34,24 @@ UKWClassEquipmentComponent::UKWClassEquipmentComponent()
 	GearTable = TSoftObjectPtr<UDataTable>(FSoftObjectPath(KWGear::DefaultTablePath));
 }
 
+FString UKWClassEquipmentComponent::GetAnimClassPath(FName ClassId)
+{
+	if (ClassId == TEXT("volt") || ClassId == TEXT("nova"))
+	{
+		return TEXT("/Game/KachiWars/Characters/Kachi/ABP_Kachi_Gun.ABP_Kachi_Gun_C");
+	}
+	if (!ClassId.IsNone())
+	{
+		const FString Name = FString::Printf(TEXT("ABP_Kachi_%s"), *ClassId.ToString().ToLower());
+		const FString Package = FString(KWGear::ClassBodyFolder) + Name;
+		if (FPackageName::DoesPackageExist(Package))
+		{
+			return Package + TEXT(".") + Name + TEXT("_C");
+		}
+	}
+	return TEXT("/Game/KachiWars/Characters/Kachi/ABP_Kachi.ABP_Kachi_C");
+}
+
 FString UKWClassEquipmentComponent::GetBodyMeshPath(FName ClassId)
 {
 	static const bool bClassic = FParse::Param(FCommandLine::Get(), TEXT("KWClassicBodies"));
@@ -371,7 +389,6 @@ bool UKWClassEquipmentComponent::ApplyClass(FName ClassId, FLinearColor TeamColo
 			Grip.bTrailingStance = true;
 			Grip.bCloseLeft = true;
 		}
-		Grip.bGuardStance = ClassId == TEXT("kage");
 		GripBody->SetGrip(Grip);
 	}
 

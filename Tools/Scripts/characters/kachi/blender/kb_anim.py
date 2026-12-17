@@ -9,6 +9,7 @@
 # Character space used in the pose dictionaries: (r, f, u) = (right, forward, up) in metres, ground at u = 0.
 # Kachi faces -Y in Blender; right = -X.  Angles are degrees.
 import bpy, mathutils, math, json, os, sys
+import numpy as np
 V = mathutils.Vector
 Q = mathutils.Quaternion
 Mtx = mathutils.Matrix
@@ -97,7 +98,7 @@ class AnimRig:
             for limb, mid, end in (("hand", "lowerarm", "hand"), ("foot", "calf", "foot")):
                 tgt = empty("IK_%s_%s" % (limb, s)); pole = empty("PL_%s_%s" % (limb, s))
                 c = pb["%s_%s" % (mid, s)].constraints.new('IK')
-                c.target = tgt; c.pole_target = pole; c.chain_count = 2; c.pole_angle = math.radians(90)   # Z-forward rolls: +90 gives zero twist at rest
+                c.target = tgt; c.pole_target = pole; c.chain_count = 2; c.pole_angle = math.radians(90 if limb == "foot" else -90)   # Z-forward rolls: the knee points along +Z, the elbow along -Z (+90 on the arms wrings them by 180 degrees)
                 c.use_tail = False
                 # place the IK target at the END bone's head (wrist/ankle): use_tail False => constraint on mid bone
                 # drives mid bone's tail (= end bone head) to the target
@@ -128,6 +129,36 @@ class AnimRig:
         if yaw: self.rot_world(name, (0, 0, 1), yaw)
         if pitch: self.rot_world(name, (1, 0, 0), -pitch)   # cs right axis: + rotation leans back, so negate
         if roll: self.rot_world(name, (0, 1, 0), roll)
+
+    def roll_arm(self, s, deg, share):
+        """turn the hand around the forearm axis; `share` of it already happens in the forearm (there are no twist bones)"""
+        pb = self.pb; ax = (pb["hand_" + s].matrix.to_translation() - pb["lowerarm_" + s].matrix.to_translation()).normalized()
+        for n, w in (("lowerarm_", share), ("hand_", 1 - share)):
+            m = pb[n + s].matrix.copy(); t = m.to_translation()
+            pb[n + s].matrix = Mtx.Translation(t) @ Mtx.Rotation(math.radians(deg * w), 4, ax) @ Mtx.Translation(-t) @ m
+            bpy.context.view_layer.update()
+
+    def _twist(self, M, MP, b, p):
+        """turn of bone b around its own length against its parent p, in degrees from the bind pose"""
+        q = (self.rest_anim[p].to_3x3().inverted() @ self.rest_anim[b].to_3x3()).to_quaternion().inverted() @ (MP.inverted() @ M).to_quaternion()
+        return (math.degrees(2 * math.atan2(q.y, q.w)) + 180) % 360 - 180
+
+    PHI = list(range(-110, 111, 10))
+    def elbow_costs(self, P, s):
+        """cost of swinging the elbow by each PHI around the shoulder-hand line: shoulder twist past 75, wrist twist past 75, distance from the authored elbow"""
+        pb = self.pb; S, E, H = (pb[n + s].matrix.to_translation() for n in ("upperarm_", "lowerarm_", "hand_")); ax = (H - S).normalized(); bulge = E - S; bulge -= ax * bulge.dot(ax)
+        if "hand_" + s not in P or bulge.length < 1e-4: return [abs(f) * .02 for f in self.PHI]
+        clav = pb["clavicle_" + s].matrix.to_3x3(); hand = pb["hand_" + s].matrix.to_3x3(); fixed = P.get("wrist_" + s) is not None; res = []
+        over = lambda v, lim: max(0.0, abs(v) - lim)
+        for f in self.PHI:
+            e = S + ax * (E - S).dot(ax) + Mtx.Rotation(math.radians(f), 3, ax) @ bulge; out = (e - S) - ax * (e - S).dot(ax)
+            def frame(y):
+                y = y.normalized(); z = -(out - y * out.dot(y)).normalized(); x = y.cross(z); return Mtx((x, y, z)).transposed()
+            U, L = frame(e - S), frame(H - e)
+            c = (over(self._twist(U, clav, "upperarm_" + s, "clavicle_" + s), 75) / 15) ** 2 + (f / 55) ** 2
+            if fixed: c += (over(self._twist(hand, L, "hand_" + s, "lowerarm_" + s), 75) / 15) ** 2
+            res.append(c)
+        return res
 
     def apply(self, P):
         """Pose dictionary -> rig pose.  Channels (character space r,f,u metres; degrees):
@@ -187,7 +218,9 @@ class AnimRig:
             if "hand_" + s in P:
                 self.ctrl["IK_hand_" + s].location = body(P["hand_" + s])
                 pole = P.get("elbow_" + s, (1.0 if s == "r" else -1.0, -0.4, -1.0))
-                self.ctrl["PL_hand_" + s].location = body(P["hand_" + s]) + Rb @ cs(pole) * 0.6
+                T = body(P["hand_" + s]); d = Rb @ cs(pole)
+                if P.get("phi_" + s): d = Mtx.Rotation(math.radians(P["phi_" + s]), 3, (T - pb["upperarm_" + s].matrix.to_translation()).normalized()) @ d
+                self.ctrl["PL_hand_" + s].location = T + d * 0.6
                 self.pb["lowerarm_" + s].constraints[0].influence = 1.0
             else:
                 self.pb["lowerarm_" + s].constraints[0].influence = 0.0
@@ -203,17 +236,38 @@ class AnimRig:
                 cr.influence = 0.0
             # legs (always IK; default = rest ankle position)
             fp = P.get("foot_" + s)
+            fr = list(P.get("footrot_" + s, (0, 0, 0))); knee = P.get("knee_" + s, (0.25 if s == "r" else -0.25, 1.0, 0.0))
+            planted = 1.0 - ease("smooth", ((fp[2] if fp is not None else 0.1) - 0.20) / 0.14)        # raised legs (kicks, jumps) keep their authored knee
+            if planted > 0 and not P.get("free_legs"):
+                # a planted foot can only turn so far against the hips (outwards 42, inwards 18); the knee tracks over the toes
+                out = 1.0 if s == "l" else -1.0; hip = P.get("pelvis_rot", (0, 0, 0))[0]
+                rel = (fr[0] - hip) * out; fy = hip + out * max(-18.0, min(42.0, rel)); fr[0] += (fy - fr[0]) * planted
+                ky = math.radians(fy * 0.8 + hip * 0.2); knee = lerp(knee, (-math.sin(ky), math.cos(ky), 0.0), planted)
             tgt = W(fp) if fp is not None else self.Rroot @ self.head["foot_" + s]
             self.ctrl["IK_foot_" + s].location = tgt
-            knee = P.get("knee_" + s, (0.25 if s == "r" else -0.25, 1.0, 0.0))
             self.ctrl["PL_foot_" + s].location = tgt + self.Rroot @ cs(knee) * 0.8 + V((0, 0, 0.45))
             self.pb["calf_" + s].constraints[0].influence = 1.0
-            fr = P.get("footrot_" + s, (0, 0, 0))
             e = self.Rroot @ Mtx.Rotation(math.radians(fr[0]), 3, V((0, 0, 1))) @ Mtx.Rotation(math.radians(-fr[1]), 3, cs((1, 0, 0)))                 @ Mtx.Rotation(math.radians(fr[2] if len(fr) > 2 else 0), 3, cs((0, 1, 0)))
             self.ctrl["ROT_foot_" + s].rotation_mode = 'QUATERNION'
             self.ctrl["ROT_foot_" + s].rotation_quaternion = e.to_quaternion() @ self.rest_anim["foot_" + s].to_quaternion()
             self.ctrl["CR_foot_" + s].influence = 1.0
         bpy.context.view_layer.update()
+        for s in "lr":                      # a hand held in a fixed direction (weapons): the forearm takes its part of the turn
+            if P.get("wrist_" + s) is not None and "hand_" + s in P:
+                t = self._twist(pb["hand_" + s].matrix.to_3x3(), pb["lowerarm_" + s].matrix.to_3x3(), "hand_" + s, "lowerarm_" + s)
+                if abs(t) < 150:
+                    m = pb["lowerarm_" + s].matrix.copy(); p0 = m.to_translation(); ax = (pb["hand_" + s].matrix.to_translation() - p0).normalized()
+                    pb["lowerarm_" + s].matrix = Mtx.Translation(p0) @ Mtx.Rotation(math.radians(t * .4), 4, ax) @ Mtx.Translation(-p0) @ m
+                    bpy.context.view_layer.update()
+        for s in "lr":
+            k = P.get("punch", 0.0)         # bare fists: thumb up in the guard, knuckles flat (palm down) as the arm reaches full length
+            if k and P.get("wrist_" + s) is None and "hand_" + s in P:
+                a, b, h = (pb[n + s].matrix.to_translation() for n in ("upperarm_", "lowerarm_", "hand_"))
+                x = (h - a).length / ((b - a).length + (h - b).length); ax = (h - b).normalized()
+                kn = [pb[f + "_01_" + s].matrix.to_translation() - h for f in ("index", "pinky")]
+                palm = kn[0].cross(kn[1]) * (1 if s == "r" else -1); palm -= ax * palm.dot(ax); down = V((0, 0, -1)); down -= ax * down.dot(ax)
+                deg = math.degrees(math.atan2(palm.cross(down).dot(ax), palm.dot(down))) if down.length > 0.2 else 0.0
+                self.roll_arm(s, max(-75.0, min(75.0, deg)) * k * ease("smooth", (x - 0.80) / 0.17), .35)
         for s in "lr":
             tb = P.get("toe_" + s, 0.0)
             if tb: self.rot_world("ball_" + s, (1, 0, 0), tb)
@@ -270,7 +324,19 @@ def build_clip(rig, keys, length=None, fps=FPS, face=None):
             for ch in set(P0) | set(P1):
                 a = P0.get(ch, P1.get(ch)); b = P1.get(ch, a)
                 P[ch] = lerp(a, b, w)
-        frames.append(P)
+        frames.append(dict(P))
+    cost = {"l": [], "r": []}
+    for P in frames:
+        rig.apply(P)
+        for s in "lr": cost[s].append(rig.elbow_costs(P, s))
+    for s in "lr":                          # smoothest elbow path that stays inside human shoulder and wrist limits
+        ph = np.array(rig.PHI, float); C = np.array(cost[s]); move = ((ph[:, None] - ph[None]) / 18) ** 2; best = C[0]; back = []
+        for row in C[1:]:
+            t = best[:, None] + move; back.append(t.argmin(0)); best = t.min(0) + row
+        k = [int(best.argmin())]
+        for b in back[::-1]: k.append(int(b[k[-1]]))
+        v = np.pad(ph[k[::-1]], 3, mode="edge"); v = np.convolve(v, np.array([1, 2, 3, 4, 3, 2, 1]) / 16, "valid")
+        for P, x in zip(frames, v): P["phi_" + s] = float(x)
     samples = []
     for P in frames:
         rig.apply(P)

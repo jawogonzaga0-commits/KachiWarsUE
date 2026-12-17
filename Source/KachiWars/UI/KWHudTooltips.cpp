@@ -1365,6 +1365,10 @@ void AKWHUD::PaintSkillTooltip(FKWDraw& D, FName ClassId, const FKWSkillDef& Sk,
 	{
 		EffectPills.Add({ FString::Printf(TEXT("STUN %.1fs"), Sk.Stun), Gold, Ink, true });
 	}
+	if (Sk.StunImmuneSeconds > 0.f)
+	{
+		EffectPills.Add({ FString::Printf(TEXT("STUN IMMUNE %.1fs"), Sk.StunImmuneSeconds), Hex(TEXT("FF5A5F")), White, true });
+	}
 	if (Sk.PullStrength > 0.f)
 	{
 		EffectPills.Add({ FString::Printf(TEXT("PULL %.1fm"), Sk.PullStrength), Hex(TEXT("A855F7")), White, false });

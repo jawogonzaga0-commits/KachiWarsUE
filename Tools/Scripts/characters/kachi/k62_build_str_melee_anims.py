@@ -18,6 +18,9 @@ mesh = unreal.load_asset(ROOT + "/SKM_Kachi")
 morphs = set(str(n) for n in mesh.get_all_morph_target_names()) if hasattr(mesh, "get_all_morph_target_names") else set()
 
 CLIPS = [
+    ("Kachi_TitanKiWave",  "AM_Kachi_TitanKiWave",  False, 0.06, 0.22),
+    ("Kachi_TitanKiField", "AM_Kachi_TitanKiField", False, 0.06, 0.22),
+    ("Kachi_TitanKiBurst", "AM_Kachi_TitanKiBurst", False, 0.06, 0.24),
     ("Kachi_TitanBasic",      "AM_Kachi_TitanBasic",      True,  0.05, 0.18),
     ("Kachi_TitanUppercut",   "AM_Kachi_TitanUppercut",   False, 0.06, 0.22),
     ("Kachi_TitanQuake",      "AM_Kachi_TitanQuake",      False, 0.06, 0.22),
@@ -118,6 +121,25 @@ CLIPS += [
     ("Kachi_StaffBasic", "AM_Kachi_StaffBasic", True, 0.05, 0.18),
     ("Kachi_Gun_BasicAttack", "AM_Kachi_GunAttack", True, 0.04, 0.14),
 ]
+
+
+def update_in_place(clip):
+    """new keys into the existing sequence (same length): montages, blend spaces and anim blueprints keep pointing at it"""
+    js = json.load(open(os.path.join(SRC, clip + ".json"))); path = AUTH + "/" + clip
+    if not eal.does_asset_exist(path):
+        log("skipped, not in the project:", clip); return
+    seq = unreal.load_asset(path); c = seq.controller
+    assert js["frames"] - 1 == round(AL.get_sequence_length(seq) * js["fps"]), clip + ": length changed"
+    c.open_bracket("KW keys", False)
+    for bone, tr in js["tracks"].items():
+        c.set_bone_track_keys(bone, [unreal.Vector(*p) for p in tr["t"]], [unreal.Quat(*q) for q in tr["q"]], [unreal.Vector(1, 1, 1)] * len(tr["t"]), False)
+    c.close_bracket(False); eal.save_asset(path); log("keys updated", clip)
+
+
+if sys.argv[1:2] == ["keys"]:                  # -ScriptArgs "keys [clips...]": only refresh the motion of clips that already exist
+    for clip in sys.argv[2:] or sorted(f[:-5] for f in os.listdir(SRC) if f.startswith("Kachi_") and f.endswith(".json")):
+        update_in_place(clip)
+    log("ALL_DONE keys"); sys.argv[1:] = ["-"]
 only = [a for a in sys.argv[1:] if a]          # -ScriptArgs "Kachi_GreatswordBasic ..." limits the run
 for clip_name, montage_name, is_combo, bi, bo in [c for c in CLIPS if not only or c[0] in only]:
     p = os.path.join(SRC, clip_name + ".json")
@@ -126,4 +148,43 @@ for clip_name, montage_name, is_combo, bi, bo in [c for c in CLIPS if not only o
     seq = build_sequence(js)
     build_montage(montage_name, seq, js, is_combo, bi, bo)
 
+# idle stances: one clip and one copy of ABP_Kachi per class (the copy only swaps the Idle state's sequence)
+IDLES = ["kachi", "ryuji", "aegis", "seraphina", "vex", "kage", "freya", "ignis", "titan", "brutus"]
+for cid in IDLES:
+    clip = "Kachi_Idle_" + cid
+    if only and clip not in only:
+        continue
+    seq = build_sequence(json.load(open(os.path.join(SRC, clip + ".json"))))
+    path = ROOT + "/Classes/ABP_Kachi_" + cid
+    if eal.does_asset_exist(path):
+        eal.delete_asset(path)
+    abp = eal.duplicate_asset(ROOT + "/ABP_Kachi", path)
+    n = errs = 0
+    for g in unreal.BlueprintEditorLibrary.list_graphs(abp):
+        for node in list(unreal.BlueprintGraphEditor.get_graph_editor(g).list_all_nodes()):
+            if node.get_class().get_name() == "AnimGraphNode_SequencePlayer":
+                st = node.get_editor_property("node")
+                old = st.get_editor_property("sequence")
+                if old and old.get_name() == "MM_Idle":
+                    st.set_editor_property("sequence", seq)
+                    node.set_editor_property("node", st)
+                    n += 1
+    unreal.BlueprintEditorLibrary.compile_blueprint(abp)
+    for g in unreal.BlueprintEditorLibrary.list_graphs(abp):
+        errs += len(list(unreal.BlueprintGraphEditor.get_graph_editor(g).list_nodes_with_errors()))
+    eal.save_asset(path)
+    log("abp", path, "idle nodes", n, "errors", errs)
+    assert n and not errs, path
+if not only or "Kachi_Gun_Idle" in only:
+    # rebuilt in place: BS_Kachi_Gun_Locomotion and ABP_Kachi_Gun keep pointing at it
+    js = json.load(open(os.path.join(SRC, "Kachi_Gun_Idle.json")))
+    seq = unreal.load_asset(AUTH + "/Kachi_Gun_Idle")
+    c = seq.controller
+    c.open_bracket("KW idle", False)
+    assert js["frames"] - 1 == round(AL.get_sequence_length(seq) * js["fps"]), "gun idle length changed"
+    for bone, tr in js["tracks"].items():
+        c.set_bone_track_keys(bone, [unreal.Vector(*p) for p in tr["t"]], [unreal.Quat(*q) for q in tr["q"]], [unreal.Vector(1, 1, 1)] * len(tr["t"]), False)
+    c.close_bracket(False)
+    eal.save_asset(seq.get_path_name())
+    log("gun idle updated")
 log("ALL_DONE", len(CLIPS))

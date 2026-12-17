@@ -28,6 +28,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "KW|Data") static bool IsRangedClass(FName ClassId);
 	/** Support / healer class forms (heal allies with self-centred heal skills). */
 	UFUNCTION(BlueprintPure, Category = "KW|Data") static bool IsSupportClass(FName ClassId);
+	/** Short-range agility heroes (Blaze, Kurogane, Viper): deal MeleeAgilityDamageMult times the damage. */
+	static bool IsMeleeAgilityClass(FName ClassId);
+	static constexpr float MeleeAgilityDamageMult = 1.15f;
 	/** Hero classification helpers (STR / AGI / INT). */
 	UFUNCTION(BlueprintPure, Category = "KW|Data") static EKWHeroAttr AttrFromName(FName AttrName);
 	UFUNCTION(BlueprintPure, Category = "KW|Data") static FString GetAttrShort(EKWHeroAttr Attr);

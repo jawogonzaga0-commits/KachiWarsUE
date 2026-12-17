@@ -44,6 +44,8 @@ public:
 	 * shared SKM_Kachi when there is none. -KWClassicBodies restores the old shared body + armour pieces.
 	 */
 	static FString GetBodyMeshPath(FName ClassId);
+	/** Locomotion graph of a class: the gun graph, its own copy with the class idle stance, or the shared one. */
+	static FString GetAnimClassPath(FName ClassId);
 	/** True when Mesh is a class outfit body (armour is modelled in, so only weapons are attached). */
 	static bool IsClassBody(const USkeletalMesh* Mesh);
 

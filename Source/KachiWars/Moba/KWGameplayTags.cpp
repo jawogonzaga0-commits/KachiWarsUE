@@ -16,6 +16,7 @@ namespace KWTags
 	UE_DEFINE_GAMEPLAY_TAG(Buff_LimitBreak, "KW.Buff.LimitBreak");
 	UE_DEFINE_GAMEPLAY_TAG(Buff_Shield, "KW.Buff.Shield");
 	UE_DEFINE_GAMEPLAY_TAG(Buff_Unstoppable, "KW.Buff.Unstoppable");
+	UE_DEFINE_GAMEPLAY_TAG(Buff_StunImmune, "KW.Buff.StunImmune");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Basic, "KW.Ability.Basic");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Skill, "KW.Ability.Skill");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Universal, "KW.Ability.Universal");

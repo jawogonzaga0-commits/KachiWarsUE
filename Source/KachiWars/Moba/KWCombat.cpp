@@ -416,6 +416,10 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 	Target->SetHealth(NewHealth);
 	Ev.Amount = FMath::Max(0.f, OldHealth - NewHealth);
 	Ev.bKilled = NewHealth <= 0.f;
+	if (TargetHero && !Ev.bKilled && Ev.Amount > 0.f && TargetHero->CanTriggerBlazeEmber())
+	{
+		TargetHero->TriggerBlazeEmber();
+	}
 	if (!bDivineGraceSaved)
 	{
 		if (!Ev.bParried && Ev.PopupText.IsEmpty() && Ev.bGuarded)
@@ -435,6 +439,10 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 		if (SourceHero->GetClassDef().Id == TEXT("brutus") && Target->IsHero())
 		{
 			RawRate += 0.12f; // Executioner's Bloodlust: 12% hero-damage siphon
+		}
+		if (SourceHero->IsBlazeEmberLow())
+		{
+			RawRate += AKWHeroCharacter::BlazeEmberLifesteal;
 		}
 		if (RawRate > 0.f)
 		{

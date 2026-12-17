@@ -667,6 +667,20 @@ void AKWHUD::PaintConsole(FKWDraw& D)
 			DrawConsolePill(FString::Printf(TEXT("\u26E8 TEAM DEF +%d (%.1fs)"), FMath::RoundToInt(H->GetDivineDefenseBonus()), H->GetDivineDefenseRemaining()),
 				Hex(TEXT("422C04"), 0.96f), Hex(TEXT("FFE27A"), 0.98f), Hex(TEXT("FEF08A")));
 		}
+		if (H->GetBlazeEmberRemaining() > 0.f)
+		{
+			DrawConsolePill(FString::Printf(TEXT("LAST EMBER: INVULNERABLE (%.1fs)"), H->GetBlazeEmberRemaining()),
+				Hex(TEXT("451A03"), 0.96f), Hex(TEXT("FF5A1F"), 0.98f), Hex(TEXT("FED7AA")));
+		}
+		if (H->IsBlazeEmberLow())
+		{
+			DrawConsolePill(TEXT("LIFESTEAL +5%"), Hex(TEXT("3B1016"), 0.94f), Hex(TEXT("EF4444"), 0.90f), Hex(TEXT("FCA5A5")));
+		}
+		if (H->GetStunImmuneRemaining() > 0.f)
+		{
+			DrawConsolePill(FString::Printf(TEXT("STUN & FREEZE IMMUNE (%.1fs)"), H->GetStunImmuneRemaining()),
+				Hex(TEXT("3B1016"), 0.96f), Hex(TEXT("FF5A5F"), 0.96f), Hex(TEXT("FECACA")));
+		}
 		if (H->HasFortressStance())
 		{
 			DrawConsolePill(FString::Printf(TEXT("\u26E8 FORTRESS -35%% DMG (%.1fs)"), H->GetFortressDrRemaining()),

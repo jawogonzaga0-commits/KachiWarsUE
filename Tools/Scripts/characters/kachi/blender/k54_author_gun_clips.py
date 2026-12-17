@@ -22,7 +22,7 @@ sys.path.insert(0, THIS_DIR)
 from kb_anim import AnimRig, build_clip, save_clip, FPS, cs
 from kb_common import WORK
 
-SCRATCH = Path(r"C:\Users\My PC\.gemini\antigravity\brain\100855bc-0653-4ab2-8498-4a7ff0344578\scratch")
+SCRATCH = Path(r"C:\Users\My PC\Documents\Kachi Wars\UnrealRig\Kachi\renders\clips")
 OUT_ANIMS = os.path.join(WORK, "anims")
 GEAR_FBX = os.path.join(WORK, "Gear", "fbx")
 A = 0.096  # ankle height at rest (metres)
@@ -85,8 +85,8 @@ def make_gun_pose(
 
 # ------------------------------------------------------------------------------------------------
 # Base tactical stances (verified IK poles for kb_anim.py pole_angle=+90 deg!)
-#   elbow_r = (-1.0, 1.0, 1.0) -> RIGHT elbow cleanly DOWN & OUT-RIGHT
-#   elbow_l = ( 1.0, 1.0, 1.0) -> LEFT  elbow cleanly DOWN & OUT-LEFT
+#   elbow_r = ( 1.0,-1.0,-1.0) -> RIGHT elbow cleanly DOWN & OUT-RIGHT
+#   elbow_l = (-1.0,-1.0,-1.0) -> LEFT  elbow cleanly DOWN & OUT-LEFT
 # ------------------------------------------------------------------------------------------------
 
 # 1. Heroic Low-Ready Carry Stance (Menu Showcase + In-Game Idle!)
@@ -109,8 +109,8 @@ GUN_CARRY = make_gun_pose(
     footrot_r=(28.0, 0.0, 0.0),
     knee_l=(-0.3, 1.0, 0.0),
     knee_r=(0.35, 1.0, 0.0),
-    elbow_r=(-1.0, 1.0, 1.0),
-    elbow_l=(1.0, 1.0, 1.0),
+    elbow_r=(1.0, -1.0, -1.0),
+    elbow_l=(-1.0, -1.0, -1.0),
     clav_l=(0.0, 12.0),
     clav_r=(0.0, 4.0),
     spread_l=0.0,
@@ -139,8 +139,8 @@ GUN_AIM = make_gun_pose(
     foot_r=(0.18, -0.24, A),
     footrot_l=(-12.0, 0.0, 0.0),
     footrot_r=(36.0, 0.0, 0.0),
-    elbow_r=(-1.0, 0.8, 0.8),
-    elbow_l=(1.0, 1.0, 1.0),
+    elbow_r=(1.0, -0.8, -0.8),
+    elbow_l=(-1.0, -1.0, -1.0),
     clav_l=(2.0, 18.0),
     clav_r=(2.0, 6.0),
 )
@@ -150,12 +150,17 @@ GUN_AIM = make_gun_pose(
 # 6 Gun Animation Clips
 # ------------------------------------------------------------------------------------------------
 
+# rifleman's stand: upright, feet well apart front to back
+RIFLE_STAND = dict(foot_l=(-0.11, 0.26, A), foot_r=(0.11, -0.22, A), footrot_r=(-40.0, 0.0, 0.0))
+
+
 def clip_gun_idle():
     """2.4s seamless tactical gun-carry idle with natural breathing and subtle alert scan."""
+    carry = dict(GUN_CARRY, **RIFLE_STAND)
     b_up = make_gun_pose(
         hand_r=(0.16, 0.175, 1.045),
         wrist_r=(47.0, -8.5, -4.0),
-        base=GUN_CARRY,
+        base=carry,
         pelvis=(0.0, 0.0, -0.042),
         spine=(9.0, 1.5, 0.0),
         head=(22.0, -4.5, 1.5),
@@ -163,17 +168,17 @@ def clip_gun_idle():
     b_mid = make_gun_pose(
         hand_r=(0.16, 0.168, 1.022),
         wrist_r=(49.5, -11.0, -4.0),
-        base=GUN_CARRY,
+        base=carry,
         pelvis=(0.005, 0.0, -0.060),
         spine=(7.0, 4.0, 0.0),
         head=(17.0, -2.0, -1.5),
     )
     keys = [
-        (0.00, GUN_CARRY, "smooth"),
+        (0.00, carry, "smooth"),
         (0.65, b_up, "smooth"),
         (1.30, b_mid, "smooth"),
         (1.90, P(b_up, head=(19.0, -3.5, 0.0)), "smooth"),
-        (2.40, GUN_CARRY, "smooth"),
+        (2.40, carry, "smooth"),
     ]
     return dict(keys=keys, notifies=[], loop=True)
 
@@ -230,8 +235,8 @@ def clip_gun_run():
             footrot_r=(4.0, r_pitch, 0.0),
             knee_l=(-0.18, 1.0, 0.0),
             knee_r=(0.18, 1.0, 0.0),
-            elbow_r=(-1.0, 1.0, 1.0),
-            elbow_l=(1.0, 1.0, 1.0),
+            elbow_r=(1.0, -1.0, -1.0),
+            elbow_l=(-1.0, -1.0, -1.0),
         )
 
     k0 = stride( 0.36, -0.34, 0.02, 0.15, -18.0, 52.0, -0.020, -12.0,  1.0)

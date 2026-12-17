@@ -728,6 +728,7 @@ bool AKWBossDropItem::TryTriggerAegisRevive(AKWHeroCharacter* Hero, AKWUnitBase*
 	if (UAbilitySystemComponent* ASC = Hero->GetAbilitySystemComponent())
 	{
 		ASC->SetLooseGameplayTagCount(KWTags::Buff_Unstoppable, 0);
+		ASC->SetLooseGameplayTagCount(KWTags::Buff_StunImmune, 0);
 	}
 	Hero->SetInvulnerable(AegisStasisSeconds + 0.25f);
 	Hero->ApplyStun(AegisStasisSeconds, true);

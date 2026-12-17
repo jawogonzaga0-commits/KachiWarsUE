@@ -1287,7 +1287,7 @@ void AKWHUD::GetClassGearNames(FName ClassId, FString& OutWeapon, FString& OutAr
 	static const TMap<FName, TPair<FString, FString>> Fallback = {
 		{ TEXT("kachi"), { TEXT("Cyber-Alloy Strike Gauntlets"), TEXT("PC Worth Striker Vest & Holo-Scarf") } },
 		{ TEXT("ryuji"), { TEXT("Dragonbone Cyber-Katana"), TEXT("Ronin Oni Pauldrons & Haori") } },
-		{ TEXT("aegis"), { TEXT("Gravity Warhammer & Hex Shield"), TEXT("Titan Aegis Heavy Plate") } },
+		{ TEXT("aegis"), { TEXT("Spiked War Hammer & Kite Shield"), TEXT("Titan Aegis Heavy Plate") } },
 		{ TEXT("seraphina"), { TEXT("Prism Radiant Staff"), TEXT("Valkyrie Winged Halo Mantle") } },
 		{ TEXT("vex"), { TEXT("Chronos Astrolabe Staff"), TEXT("Astral Archmage Mantle & Rings") } },
 		{ TEXT("nova"), { TEXT("Orbital Rail Sniper"), TEXT("Recon Tactical Visor & Exo-Rig") } },

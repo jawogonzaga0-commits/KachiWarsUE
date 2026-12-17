@@ -520,6 +520,11 @@ void AKWUnitBase::ApplyStun(float Seconds, bool bIgnoreTenacity)
 	{
 		return;
 	}
+	if (AbilitySystem->HasMatchingGameplayTag(KWTags::Buff_StunImmune))
+	{
+		UE_LOG(LogKachiWars, Log, TEXT("KWStunImmune: %s blocked a %.1fs stun"), *GetName(), Seconds);
+		return;
+	}
 	const float Dur = bIgnoreTenacity ? Seconds : FMath::Max(FMath::Min(Seconds, 0.2f), Seconds * (1.f - FMath::Clamp(Attributes->GetTenacity(), 0.f, 0.65f)));
 	const bool bWasStunned = StunRemaining > 0.f || bRepStunned;
 	StunRemaining = FMath::Max(StunRemaining, Dur);

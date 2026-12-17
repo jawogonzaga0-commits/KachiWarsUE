@@ -247,6 +247,8 @@ struct KACHIWARS_API FKWSkillDef : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float PullStrength = 0.f;
 	/** seconds */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Stun = 0.f;
+	/** Caster ignores stuns and stasis freezes for this long, from the moment the cast starts. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float StunImmuneSeconds = 0.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float HealAmount = 0.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float ShieldAmount = 0.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float AwakeningDuration = 0.f;

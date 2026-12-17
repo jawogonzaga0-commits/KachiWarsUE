@@ -14,10 +14,10 @@ GUARD = {
     "pelvis": (0.0, 0.0, -0.09), "pelvis_rot": (-20, 2, 0),
     "spine": (14, 2, 0), "head": (6, -6, 0),
     "foot_l": (-0.13, 0.15, A), "foot_r": (0.16, -0.17, A),
-    "footrot_l": (-12, 0, 0), "footrot_r": (35, 0, 0),
+    "footrot_l": (-12, 0, 0), "footrot_r": (-42, 0, 0),          # rear foot turned out with the hips
     "knee_l": (-0.3, 1, 0), "knee_r": (0.4, 1, 0),
     "hand_l": (-0.08, 0.30, 1.28), "hand_r": (0.07, 0.20, 1.26),
-    "elbow_l": (-0.7, 0.1, -1), "elbow_r": (0.8, 0.0, -1),
+    "elbow_l": (-0.45, -0.2, -1), "elbow_r": (0.45, -0.3, -1),    # elbows down over the ribs
     "fist_l": 1.0, "fist_r": 1.0, "spread_l": 0.0, "spread_r": 0.0,
     "clav_l": (0, 0), "clav_r": (0, 0), "toe_l": 0.0, "toe_r": 0.0,
 }
@@ -266,178 +266,194 @@ def clip_victory():
                 face=[(0, {}), (0.45, {"Fcl_ALL_Joy": 1.0}), (2.2, {"Fcl_ALL_Joy": 1.0})])
 
 
-# ------------------------------------------------------------------------------------------------ Kachi Titan (Dual Hydraulic Power-Fists)
-def titan_hook_l(t0=0.0):
-    # Heavy wide left hydraulic piston hook swing
-    wind = P(GUARD, pelvis=(0.02, -0.04, -0.15), pelvis_rot=(32, 8, 0), spine=(18, 10, 0), head=(-26, -6, 0),
-             hand_l=(-0.44, -0.06, 1.18), elbow_l=(-1.0, -0.6, -0.5), clav_l=(0, -14),
-             hand_r=(0.24, 0.20, 1.24), elbow_r=(0.9, 0.1, -0.8),
-             foot_l=(-0.22, 0.18, A), foot_r=(0.24, -0.22, A))
-    hit = P(GUARD, pelvis=(0.0, 0.12, -0.16), pelvis_rot=(-42, 14, -4), spine=(-26, 14, -4), head=(44, -10, 0),
-            hand_l=(0.14, 0.68, 1.26), elbow_l=(-0.7, 0.6, -0.2), clav_l=(0, 22),
-            hand_r=(0.30, -0.05, 1.12), elbow_r=(1.0, -0.4, -0.5),
-            foot_l=(-0.18, 0.34, A), foot_r=(0.24, -0.24, A + 0.03), footrot_r=(20, 35, 0))
-    return [
-        (t0 + 0.00, GUARD, "smooth"),
-        (t0 + 0.14, wind, "smooth"),
-        (t0 + 0.25, hit, "snap"),
-        (t0 + 0.38, P(hit, hand_l=(0.20, 0.56, 1.24), pelvis_rot=(-48, 12, -4)), "out"),
-        (t0 + 0.66, GUARD, "smooth"),
-    ], [("Hit", t0 + 0.25)]
+# ------------------------------------------------------------------------------------------------ Kachi Titan (ki brawler: open palms, gathered energy)
+# Ready stance: side-on, left palm reaching out at shoulder height, right palm drawn back beside the chest, long split stance.
+KI = P(GUARD, punch=1.0, pelvis=(0, 0, -0.14), pelvis_rot=(-36, 3, 0), spine=(-14, 6, 0), head=(46, -6, 0),
+       foot_l=(-0.13, 0.36, A), foot_r=(0.13, -0.28, A), footrot_l=(-16, 0, 0), footrot_r=(-60, 10, 0),
+       hand_l=(-0.02, 0.46, 1.22), elbow_l=(-0.45, -0.1, -1), hand_r=(0.30, -0.02, 1.16), elbow_r=(0.6, -1, -0.5),
+       fist_l=0.12, fist_r=0.35, spread_l=0.5, spread_r=0.3)
+# every blow: front knee drives over the toes, the rear foot slides back onto its ball
+KI_LUNGE = dict(foot_l=(-0.15, 0.48, A), foot_r=(0.14, -0.42, A + 0.03), footrot_r=(-30, 44, 0))
 
 
-def titan_haymaker_r(t0=0.0):
-    # Massive coiled right hydraulic haymaker punch
-    wind = P(GUARD, pelvis=(-0.03, -0.06, -0.18), pelvis_rot=(-38, 10, 0), spine=(-22, 12, 0), head=(34, -8, 0),
-             hand_r=(0.48, -0.14, 1.14), elbow_r=(1.0, -0.8, -0.4), clav_r=(0, -16),
-             hand_l=(-0.18, 0.28, 1.26), elbow_l=(-0.9, 0.2, -0.8),
-             foot_l=(-0.22, 0.22, A), foot_r=(0.24, -0.26, A))
-    hit = P(GUARD, pelvis=(0.02, 0.16, -0.17), pelvis_rot=(44, 16, 4), spine=(28, 16, 4), head=(-46, -12, 0),
-            hand_r=(-0.06, 0.74, 1.26), elbow_r=(0.8, 0.5, -0.2), clav_r=(0, 24),
-            hand_l=(-0.32, -0.06, 1.12), elbow_l=(-1.0, -0.5, -0.5),
-            foot_l=(-0.18, 0.36, A), foot_r=(0.20, -0.22, A + 0.04), footrot_r=(12, 42, 0))
-    return [
-        (t0 + 0.00, GUARD, "smooth"),
-        (t0 + 0.15, wind, "smooth"),
-        (t0 + 0.27, hit, "snap"),
-        (t0 + 0.40, P(hit, hand_r=(-0.12, 0.62, 1.24)), "out"),
-        (t0 + 0.70, GUARD, "smooth"),
-    ], [("Hit", t0 + 0.27)]
+def ki_cross(t0):
+    # 1: the lead hand measures, then the rear fist goes through; the chest turns much further than the hips, lead elbow snaps back to the ribs
+    ch = P(KI, pelvis=(0, -0.04, -0.17), pelvis_rot=(-50, 2, 0), spine=(-26, 2, 0), head=(70, -4, 0), hand_l=(0.02, 0.54, 1.24), hand_r=(0.36, -0.16, 1.12), clav_r=(0, -10), fist_r=1.0, spread_r=0.0)
+    hit = P(KI, pelvis=(0, 0.17, -0.22), pelvis_rot=(-20, 6, 0), spine=(48, 8, 0), head=(-26, -10, 0), hand_r=(0.06, 0.74, 1.24), elbow_r=(1, 0, -0.5), clav_r=(0, 22), fist_r=1.0, spread_r=0.0,
+            hand_l=(-0.32, 0.18, 1.10), elbow_l=(-0.8, -1, -0.2), fist_l=0.8, spread_l=0.0, **KI_LUNGE)
+    back = P(hit, pelvis=(0, 0.15, -0.21), spine=(40, 8, 0), head=(-18, -10, 0), hand_r=(0.10, 0.44, 1.14), elbow_r=(0.8, -0.2, -1), clav_r=(0, 8))
+    return [(t0, KI, "smooth"), (t0 + 0.15, ch, "smooth"), (t0 + 0.25, hit, "in"), (t0 + 0.33, P(hit, pelvis=(0, 0.18, -0.23)), "out"), (t0 + 0.45, back, "smooth"), (t0 + 0.66, KI, "smooth")], [("Hit", t0 + 0.25)]
 
 
-def titan_double_crush(t0=0.0):
-    # Heavy A3 two-fisted overhead hydraulic crush slam
-    raise_f = P(GUARD, pelvis=(0, -0.05, 0.02), pelvis_rot=(0, -10, 0), spine=(0, -20, 0), head=(0, -16, 0),
-                hand_l=(-0.22, 0.04, 1.84), hand_r=(0.22, 0.04, 1.84), elbow_l=(-1, -0.2, 0.2), elbow_r=(1, -0.2, 0.2),
-                clav_l=(24, 0), clav_r=(24, 0), foot_l=(-0.22, 0.16, A), foot_r=(0.22, -0.16, A))
-    crush = P(GUARD, pelvis=(0, 0.14, -0.36), pelvis_rot=(0, 28, 0), spine=(0, 34, 0), head=(0, -28, 0),
-              hand_l=(-0.14, 0.66, 0.42), hand_r=(0.14, 0.66, 0.42), elbow_l=(-1, 0, 0.3), elbow_r=(1, 0, 0.3),
-              clav_l=(0, 20), clav_r=(0, 20), foot_l=(-0.26, 0.32, A), foot_r=(0.26, -0.20, A),
-              knee_l=(-0.6, 1, 0), knee_r=(0.6, 1, 0))
-    return [
-        (t0 + 0.00, GUARD, "smooth"),
-        (t0 + 0.18, raise_f, "smooth"),
-        (t0 + 0.31, crush, "snap"),
-        (t0 + 0.48, P(crush, pelvis=(0, 0.14, -0.33), hand_l=(-0.15, 0.64, 0.46), hand_r=(0.15, 0.64, 0.46)), "out"),
-        (t0 + 0.84, GUARD, "smooth"),
-    ], [("Hit", t0 + 0.31)]
+def ki_straight(t0):
+    # 2: both hands load at the chest, the lead fist drives out with the body fully side-on
+    ch = P(KI, pelvis=(0, -0.05, -0.19), pelvis_rot=(-36, 5, 0), spine=(-2, 8, 0), head=(34, -10, 0), hand_l=(-0.10, 0.20, 1.14), elbow_l=(-0.8, -0.8, -0.6), hand_r=(0.20, 0.16, 1.18), fist_l=1.0, fist_r=0.8, spread_l=0.0)
+    hit = P(KI, pelvis=(0, 0.17, -0.23), pelvis_rot=(-58, 3, 0), spine=(-24, 4, 0), head=(76, -6, 0), hand_l=(0.02, 0.76, 1.27), elbow_l=(-1, 0, -0.5), clav_l=(0, 22), fist_l=1.0, spread_l=0.0,
+            hand_r=(0.30, 0.04, 1.12), elbow_r=(0.6, -1, -0.3), fist_r=0.8, **KI_LUNGE)
+    back = P(hit, pelvis=(0, 0.14, -0.21), hand_l=(-0.04, 0.46, 1.10), elbow_l=(-0.6, -0.3, -1), clav_l=(0, 8))
+    return [(t0, KI, "smooth"), (t0 + 0.15, ch, "smooth"), (t0 + 0.27, hit, "in"), (t0 + 0.35, P(hit, pelvis=(0, 0.18, -0.24)), "out"), (t0 + 0.48, back, "smooth"), (t0 + 0.70, KI, "smooth")], [("Hit", t0 + 0.27)]
+
+
+def ki_rising(t0):
+    # 3: sink right down behind the lead arm, drive the rear fist forward, carry it overhead and hold it there
+    sink = P(KI, pelvis=(0, 0.02, -0.36), pelvis_rot=(-42, 14, 0), spine=(-6, 22, 0), head=(44, -28, 0), hand_r=(0.32, 0.02, 0.78), elbow_r=(0.6, -1, 0), clav_r=(-6, -8), hand_l=(0.02, 0.44, 1.06), fist_r=1.0, spread_r=0.0, foot_l=(-0.15, 0.40, A))
+    hit = P(KI, pelvis=(0, 0.19, -0.20), pelvis_rot=(-22, 14, 0), spine=(40, 16, 0), head=(-14, -30, 0), hand_r=(0.12, 0.72, 1.32), elbow_r=(0.9, -0.2, -1), clav_r=(10, 20), fist_r=1.0, spread_r=0.0,
+            hand_l=(-0.28, 0.26, 1.04), elbow_l=(-0.8, -1, -0.2), fist_l=0.8, spread_l=0.0, **KI_LUNGE)
+    top = P(hit, pelvis=(0, 0.14, -0.07), pelvis_rot=(-8, -4, 0), spine=(32, -8, -4), head=(-22, -8, 0), hand_r=(0.16, 0.36, 1.86), elbow_r=(0.9, 0.5, -0.4), clav_r=(28, 8), hand_l=(-0.32, 0.08, 1.02), footrot_r=(-20, 55, 0), foot_r=(0.14, -0.36, A + 0.07))
+    return [(t0, KI, "smooth"), (t0 + 0.18, sink, "smooth"), (t0 + 0.31, hit, "in"), (t0 + 0.40, top, "out"), (t0 + 0.54, P(top, pelvis=(0, 0.13, -0.09)), "smooth"), (t0 + 0.84, KI, "smooth")], [("Hit", t0 + 0.31)]
+
+
+KI_GATHER = P(KI, pelvis=(0, -0.10, -0.28), pelvis_rot=(-46, 8, 0), spine=(-26, 14, 0), head=(66, -16, 0),        # energy ball held at the right hip
+              hand_l=(0.20, 0.06, 1.02), elbow_l=(-0.5, 0.6, -0.8), hand_r=(0.27, -0.08, 0.90), elbow_r=(0.7, -1, 0), clav_l=(0, 14),
+              foot_l=(-0.17, 0.36, A), foot_r=(0.19, -0.32, A), fist_l=0.3, fist_r=0.3)
+KI_PUSH = P(KI, pelvis=(0, 0.20, -0.28), pelvis_rot=(4, 14, 0), spine=(0, 12, 0), head=(-4, -20, 0),                # both palms out, wrists together
+            hand_l=(-0.09, 0.76, 1.18), hand_r=(0.09, 0.76, 1.12), elbow_l=(-1, 0, -0.6), elbow_r=(1, 0, -0.6), clav_l=(0, 20), clav_r=(0, 20),
+            fist_l=0.0, fist_r=0.0, spread_l=1.0, spread_r=1.0, **KI_LUNGE)
 
 
 def clip_titan_basic():
-    k1, n1 = titan_hook_l(0.0)
-    k2, n2 = titan_haymaker_r(0.66)
-    k3, n3 = titan_double_crush(1.36)
+    k1, n1 = ki_cross(0.0)
+    k2, n2 = ki_straight(0.66)
+    k3, n3 = ki_rising(1.36)
     return dict(keys=k1 + k2[1:] + k3[1:], notifies=n1 + n2 + n3, sections=[("A1", 0.0), ("A2", 0.66), ("A3", 1.36)])
 
 
-def clip_titan_uppercut():
-    # Explosive deep crouch -> sky-shattering hydraulic piston uppercut (Q / D)
-    crouch = P(GUARD, pelvis=(0, -0.06, -0.34), pelvis_rot=(-34, 24, 0), spine=(-18, 28, 0), head=(32, -24, 0),
-               hand_r=(0.24, 0.08, 0.56), elbow_r=(0.8, -0.6, -0.4), hand_l=(-0.28, 0.24, 0.92),
-               foot_l=(-0.24, 0.24, A), foot_r=(0.24, -0.24, A), knee_l=(-0.5, 1, 0), knee_r=(0.5, 1, 0))
-    upper = P(GUARD, pelvis=(0, 0.18, 0.18), pelvis_rot=(32, -16, 0), spine=(18, -22, -6), head=(-30, -18, 0),
-              hand_r=(0.06, 0.48, 2.08), elbow_r=(0.8, 0.3, 0.4), clav_r=(32, 16),
-              hand_l=(-0.34, -0.14, 1.04), elbow_l=(-1, -0.4, -0.4),
-              foot_l=(-0.18, 0.32, A + 0.22), foot_r=(0.20, -0.10, A + 0.30), footrot_l=(-10, 45, 0), footrot_r=(10, 50, 0))
-    land = P(GUARD, pelvis=(0, 0.14, -0.18), pelvis_rot=(18, 6, 0), spine=(10, 6, 0),
-             hand_r=(0.14, 0.40, 1.72), hand_l=(-0.24, 0.18, 1.18),
-             foot_l=(-0.22, 0.26, A), foot_r=(0.22, -0.18, A))
-    keys = [(0.00, GUARD, "smooth"), (0.20, crouch, "smooth"), (0.31, upper, "snap"),
-            (0.52, P(upper, pelvis=(0, 0.18, 0.10), hand_r=(0.08, 0.44, 1.98)), "out"),
-            (0.68, land, "in"), (0.98, GUARD, "smooth")]
-    face = [(0.0, {}), (0.18, {"Fcl_ALL_Angry": 1.0}), (0.72, {"Fcl_ALL_Angry": 1.0}), (0.98, {})]
-    return dict(keys=keys, notifies=[("Hit", 0.31)], face=face)
+def _angry(t, end, mouth=0.0):
+    return [(0.0, {}), (t, {"Fcl_ALL_Angry": 1.0, "Fcl_MTH_Large": mouth}), (end * 0.75, {"Fcl_ALL_Angry": 1.0, "Fcl_MTH_Large": mouth * 0.6}), (end, {})]
+
+
+def clip_titan_kiwave():
+    # Q: gather at the hip, dash behind a two-palm energy wave, hold the push, recoil back
+    keys = [(0.00, KI, "smooth"), (0.16, KI_GATHER, "smooth"), (0.24, P(KI_GATHER, pelvis=(0, -0.12, -0.32)), "smooth"), (0.31, KI_PUSH, "in"),
+            (0.50, P(KI_PUSH, pelvis=(0, 0.22, -0.30)), "linear"), (0.62, P(KI_PUSH, pelvis=(0, 0.06, -0.20), pelvis_rot=(0, -4, 0), spine=(0, -6, 0), head=(0, 2, 0), hand_l=(-0.12, 0.58, 1.30), hand_r=(0.12, 0.58, 1.26)), "out"),
+            (0.98, KI, "smooth")]
+    return dict(keys=keys, notifies=[("Hit", 0.31)], face=_angry(0.2, 0.98, 0.6))
 
 
 def clip_titan_quake():
-    # Two-fisted seismic ground shatter pound + hydraulic pressure burst (W / E)
-    charge = P(HORSE, pelvis=(0, -0.04, 0.04), spine=(0, -24, 0), head=(0, -20, 0),
-               hand_l=(-0.44, 0.06, 1.88), hand_r=(0.44, 0.06, 1.88), elbow_l=(-1, -0.2, 0.1), elbow_r=(1, -0.2, 0.1),
-               clav_l=(28, 0), clav_r=(28, 0))
-    pound = P(HORSE, pelvis=(0, 0.14, -0.44), spine=(0, 38, 0), head=(0, -32, 0),
-              hand_l=(-0.22, 0.62, 0.22), hand_r=(0.22, 0.62, 0.22), elbow_l=(-1, 0, 0.4), elbow_r=(1, 0, 0.4),
-              clav_l=(0, 22), clav_r=(0, 22), foot_l=(-0.34, 0.22, A), foot_r=(0.34, 0.22, A))
-    keys = [(0.00, GUARD, "smooth"), (0.26, charge, "smooth"), (0.38, pound, "in"),
-            (0.60, P(pound, pelvis=(0, 0.14, -0.40)), "out"), (1.02, GUARD, "smooth")]
-    face = [(0.0, {}), (0.22, {"Fcl_ALL_Angry": 1.0, "Fcl_MTH_Large": 0.7}), (0.76, {"Fcl_ALL_Angry": 1.0}), (1.02, {})]
-    return dict(keys=keys, notifies=[("Hit", 0.38)], face=face)
+    # W: left hand draws the energy down from overhead, then a kneeling right palm drives it into the floor
+    draw = P(KI, pelvis=(0, -0.08, -0.12), pelvis_rot=(-40, -8, 0), spine=(-20, -12, 0), head=(56, 6, 0), hand_l=(-0.16, 0.26, 1.72), elbow_l=(-0.9, 0.2, -0.4), clav_l=(22, 0),
+             hand_r=(0.34, -0.10, 1.02), elbow_r=(0.7, -1, 0))
+    load = P(draw, pelvis=(0, -0.04, -0.10), hand_r=(0.26, 0.00, 1.62), elbow_r=(1, -0.4, 0.2), clav_r=(22, 0), hand_l=(-0.18, 0.40, 1.36), clav_l=(0, 8))
+    slam = P(KI, pelvis=(0, 0.14, -0.52), pelvis_rot=(16, 26, 0), spine=(18, 40, 0), head=(-24, -34, 0), hand_r=(0.08, 0.58, 0.16), elbow_r=(1, -0.2, 0.5), clav_r=(0, 22),
+             hand_l=(-0.46, -0.10, 0.92), elbow_l=(-0.7, -1, 0.4), foot_l=(-0.20, 0.46, A), foot_r=(0.18, -0.34, A + 0.04), footrot_r=(-5, 55, 0), knee_r=(0.3, 1, -0.8), fist_r=0.0, spread_r=1.0)
+    keys = [(0.00, KI, "smooth"), (0.16, draw, "smooth"), (0.28, load, "smooth"), (0.38, slam, "in"), (0.46, P(slam, pelvis=(0, 0.14, -0.50)), "out"),
+            (0.64, P(slam, pelvis=(0, 0.13, -0.49)), "linear"), (1.02, KI, "smooth")]
+    return dict(keys=keys, notifies=[("Hit", 0.38)], face=_angry(0.24, 1.02, 0.6))
+
+
+KI_X = P(HORSE, pelvis=(0, -0.02, -0.12), spine=(0, 4, 0), head=(0, -2, 0), foot_l=(-0.34, 0.06, A), foot_r=(0.34, 0.06, A),
+         hand_l=(0.12, 0.30, 1.52), hand_r=(-0.12, 0.33, 1.48), elbow_l=(-0.8, 0, -1), elbow_r=(0.8, 0, -1), fist_l=0.2, fist_r=0.2)
+
+
+def clip_titan_kifield():
+    # E: wrists crossed before the face, then both arms sweep down and out: barrier up, enemies dragged in
+    out = P(HORSE, pelvis=(0, 0.0, -0.22), spine=(0, -8, 0), head=(0, -6, 0), foot_l=(-0.38, 0.06, A), foot_r=(0.38, 0.06, A),
+            hand_l=(-0.52, 0.16, 0.98), hand_r=(0.52, 0.16, 0.98), elbow_l=(-0.9, -0.4, 0.2), elbow_r=(0.9, -0.4, 0.2), fist_l=0.0, fist_r=0.0, spread_l=1.0, spread_r=1.0)
+    pull = P(out, pelvis=(0, -0.04, -0.28), spine=(0, 10, 0), head=(0, -10, 0), hand_l=(-0.26, 0.20, 1.02), hand_r=(0.26, 0.20, 1.02), elbow_l=(-0.8, -1, -0.2), elbow_r=(0.8, -1, -0.2), fist_l=0.9, fist_r=0.9, spread_l=0.0, spread_r=0.0)
+    keys = [(0.00, KI, "smooth"), (0.18, KI_X, "smooth"), (0.29, P(KI_X, pelvis=(0, -0.02, -0.16)), "smooth"), (0.38, out, "in"), (0.48, P(out, pelvis=(0, 0, -0.20)), "out"),
+            (0.66, pull, "smooth"), (1.02, KI, "smooth")]
+    return dict(keys=keys, notifies=[("Hit", 0.38)], face=_angry(0.24, 1.02))
+
+
+def clip_titan_uppercut():
+    # D: deep coil, then a rising right palm that carries the whole body off the floor
+    coil = P(KI, pelvis=(0, -0.04, -0.40), pelvis_rot=(-44, 22, 0), spine=(-24, 26, 0), head=(62, -30, 0), hand_r=(0.28, 0.02, 0.58), elbow_r=(0.7, -1, 0.2), hand_l=(0.04, 0.34, 1.02),
+             foot_l=(-0.22, 0.30, A), foot_r=(0.22, -0.26, A), knee_l=(-0.5, 1, 0), knee_r=(0.5, 1, 0))
+    up = P(KI, pelvis=(0, 0.18, 0.18), pelvis_rot=(34, -14, 0), spine=(22, -22, -6), head=(-40, -6, 0), hand_r=(0.08, 0.44, 2.02), elbow_r=(0.9, 0.3, 0), clav_r=(32, 10), hand_l=(-0.40, -0.12, 0.96), elbow_l=(-0.9, -0.8, 0),
+           foot_l=(-0.15, 0.30, A + 0.24), foot_r=(0.18, -0.14, A + 0.22), footrot_l=(0, 35, 0), footrot_r=(0, 55, 0), knee_l=(-0.2, 1, 0.4), fist_r=0.0, spread_r=1.0)
+    land = P(KI, pelvis=(0, 0.14, -0.22), pelvis_rot=(6, 8, 0), spine=(4, 8, 0), head=(-8, -12, 0), hand_r=(0.18, 0.40, 1.46), hand_l=(-0.28, 0.16, 1.08), foot_l=(-0.18, 0.34, A), foot_r=(0.20, -0.22, A))
+    keys = [(0.00, KI, "smooth"), (0.20, coil, "smooth"), (0.31, up, "snap"), (0.50, P(up, pelvis=(0, 0.18, 0.12)), "out"), (0.66, land, "in"), (0.98, KI, "smooth")]
+    return dict(keys=keys, notifies=[("Hit", 0.31)], face=_angry(0.18, 0.98, 0.5))
 
 
 def clip_titan_cataclysm():
-    # Colossus sky piledriver leap slamming twin hydraulic gauntlets straight into the earth (R / F)
-    coil = P(HORSE, pelvis=(0, -0.04, -0.34), spine=(0, 32, 0), head=(0, -22, 0),
-             hand_l=(-0.42, -0.24, 0.72), hand_r=(0.42, -0.24, 0.72))
-    launch = P(coil, pelvis=(0, 0.08, 0.20), spine=(0, -18, 0), head=(0, -14, 0),
-               hand_l=(-0.38, 0.14, 1.98), hand_r=(0.38, 0.14, 1.98), clav_l=(28, 0), clav_r=(28, 0),
-               foot_l=(-0.18, 0.10, A + 0.16), foot_r=(0.18, -0.06, A + 0.18))
-    apex = P(launch, pelvis=(0, 0.14, 0.96), spine=(0, -26, 0), head=(0, 12, 0),
-             hand_l=(-0.16, 0.18, 2.74), hand_r=(0.16, 0.18, 2.74),
-             foot_l=(-0.18, 0.12, 1.24), foot_r=(0.18, -0.06, 1.32))
-    impact = P(HORSE, pelvis=(0, 0.18, -0.46), spine=(0, 40, 0), head=(0, -34, 0),
-               hand_l=(-0.20, 0.68, 0.20), hand_r=(0.20, 0.68, 0.20), elbow_l=(-1, 0, 0.4), elbow_r=(1, 0, 0.4),
-               clav_l=(0, 24), clav_r=(0, 24), foot_l=(-0.36, 0.24, A), foot_r=(0.36, 0.24, A))
-    keys = [(0.00, GUARD, "smooth"), (0.24, coil, "smooth"), (0.32, launch, "snap"), (0.58, apex, "out"),
-            (0.84, P(apex, pelvis=(0, 0.18, 0.34), hand_l=(-0.18, 0.48, 1.95), hand_r=(0.18, 0.48, 1.95)), "in"),
-            (0.92, impact, "in"), (1.16, P(impact, pelvis=(0, 0.18, -0.42)), "out"), (1.52, GUARD, "smooth")]
-    face = [(0.0, {}), (0.24, {"Fcl_ALL_Angry": 1.0, "Fcl_MTH_Large": 0.9}), (1.20, {"Fcl_ALL_Angry": 0.9}), (1.52, {})]
-    return dict(keys=keys, notifies=[("Hit", 0.32)], face=face)
+    # R: arms circle the energy wide, leap with it overhead, both palms drive it into the ground
+    circle = P(KI, pelvis=(0, -0.02, -0.16), pelvis_rot=(-30, -4, 0), spine=(-14, -8, 0), head=(42, 4, 0), hand_l=(-0.30, 0.46, 1.34), hand_r=(0.56, -0.24, 1.30), elbow_r=(0.6, -0.6, -0.8), fist_l=0.0, fist_r=0.0)
+    coil = P(HORSE, pelvis=(0, -0.04, -0.36), pelvis_rot=(0, 14, 0), spine=(0, 28, 0), head=(0, -24, 0), hand_l=(-0.15, 0.30, 0.86), hand_r=(0.15, 0.30, 0.78), elbow_l=(-1, -0.3, 0), elbow_r=(1, -0.3, 0), fist_l=0.2, fist_r=0.2,
+             foot_l=(-0.20, 0.14, A), foot_r=(0.20, -0.10, A))
+    launch = P(coil, pelvis=(0, 0.06, 0.16), pelvis_rot=(0, -6, 0), spine=(0, -14, 0), head=(0, -6, 0), hand_l=(-0.16, 0.20, 1.96), hand_r=(0.16, 0.20, 1.96), clav_l=(24, 0), clav_r=(24, 0),
+               foot_l=(-0.15, 0.14, A + 0.16), foot_r=(0.15, -0.08, A + 0.14), footrot_l=(0, 45, 0), footrot_r=(0, 50, 0))
+    apex = P(launch, pelvis=(0, 0.12, 0.90), pelvis_rot=(0, -10, 0), spine=(0, -24, 0), head=(0, 10, 0), hand_l=(-0.14, 0.02, 2.62), hand_r=(0.14, 0.02, 2.62),
+             foot_l=(-0.15, 0.16, 1.20), foot_r=(0.15, -0.20, 1.14), knee_l=(-0.2, 1, 0.4), knee_r=(0.2, 1, 0.2))
+    slam = P(KI, pelvis=(0, 0.14, -0.50), pelvis_rot=(0, 28, 0), spine=(0, 38, 0), head=(0, -36, 0), hand_l=(-0.13, 0.62, 0.18), hand_r=(0.13, 0.62, 0.18), elbow_l=(-1, 0, 0.4), elbow_r=(1, 0, 0.4), clav_l=(0, 20), clav_r=(0, 20),
+             foot_l=(-0.28, 0.30, A), foot_r=(0.26, -0.24, A), footrot_l=(15, 0, 0), footrot_r=(-20, 25, 0), knee_l=(-0.8, 1, 0), knee_r=(0.8, 1, 0), fist_l=0.0, fist_r=0.0, spread_l=1.0, spread_r=1.0)
+    keys = [(0.00, KI, "smooth"), (0.12, circle, "smooth"), (0.25, coil, "smooth"), (0.32, launch, "snap"), (0.58, apex, "out"),
+            (0.82, P(apex, pelvis=(0, 0.16, 0.30), spine=(0, 18, 0), head=(0, -12, 0), hand_l=(-0.13, 0.44, 1.85), hand_r=(0.13, 0.44, 1.85), foot_l=(-0.22, 0.24, 0.46), foot_r=(0.22, -0.10, 0.50)), "in"),
+            (0.90, slam, "in"), (1.16, P(slam, pelvis=(0, 0.14, -0.47)), "out"), (1.52, KI, "smooth")]
+    return dict(keys=keys, notifies=[("Hit", 0.32)], face=_angry(0.2, 1.52, 0.9))
+
+
+def clip_titan_kiburst():
+    # F: fold low around the gathered energy, tremble, then burst upright with the arms thrown wide
+    fold = P(HORSE, pelvis=(0, -0.06, -0.46), pelvis_rot=(0, 22, 0), spine=(0, 44, 0), head=(0, -10, 0), hand_l=(0.08, 0.26, 0.92), hand_r=(-0.08, 0.30, 0.86), elbow_l=(-1, 0.2, -0.3), elbow_r=(1, 0.2, -0.3), clav_l=(0, 14), clav_r=(0, 14),
+             foot_l=(-0.26, 0.10, A), foot_r=(0.26, -0.02, A))
+    burst = P(HORSE, pelvis=(0, 0.04, -0.02), pelvis_rot=(0, -10, 0), spine=(0, -30, 0), head=(0, -6, 0), hand_l=(-0.46, 0.10, 1.80), hand_r=(0.46, 0.10, 1.80), elbow_l=(-1, -0.2, -0.3), elbow_r=(1, -0.2, -0.3), clav_l=(24, 0), clav_r=(24, 0),
+              foot_l=(-0.28, 0.10, A), foot_r=(0.28, -0.02, A), fist_l=0.0, fist_r=0.0, spread_l=1.0, spread_r=1.0)
+    keys = [(0.00, KI, "smooth"), (0.22, fold, "smooth"), (0.30, P(fold, pelvis=(0.01, -0.06, -0.48)), "linear"), (0.36, P(fold, pelvis=(-0.01, -0.06, -0.47)), "linear"), (0.42, P(fold, pelvis=(0, -0.06, -0.49)), "linear"),
+            (0.52, burst, "snap"), (0.90, P(burst, pelvis=(0, 0.04, -0.05)), "out"), (1.10, P(burst, pelvis=(0, 0.03, -0.04)), "smooth"), (1.50, KI, "smooth")]
+    return dict(keys=keys, notifies=[("Hit", 0.52)], face=_angry(0.3, 1.5, 1.0))
 
 
 # ------------------------------------------------------------------------------------------------ Kachi Brutus (Double-Bladed Plasma Greataxe)
+# One-handed heavy weapon (Brutus' axe, Aegis' war hammer) with a shield on the other arm.  wrist_r aims the weapon: see "weapon classes" below.
+BG = P(GUARD, pelvis=(0, 0, -0.14), footrot_r=(-42, 0, 0), hand_r=(0.30, 0.10, 1.04), wrist_r=(-30, 56, 90), elbow_r=(0.7, -0.9, -0.5), hand_l=(-0.20, 0.32, 1.08), elbow_l=(-0.8, -0.2, -0.7))
+
+
 def brutus_axe_cleave_r(t0=0.0):
     # Wide right-to-left horizontal greataxe cleave sweep
-    wind = P(GUARD, pelvis=(0.0, -0.04, -0.14), pelvis_rot=(-46, 10, 0), spine=(-26, 12, 0), head=(42, -6, 0),
+    wind = P(BG, wrist_r=(-125, 25, 150), pelvis=(0.0, -0.04, -0.14), pelvis_rot=(-46, 10, 0), spine=(-26, 12, 0), head=(42, -6, 0),
              hand_r=(0.56, -0.12, 1.34), elbow_r=(1.0, -0.6, -0.2), clav_r=(8, -18),
              hand_l=(-0.22, 0.32, 1.24), elbow_l=(-0.9, 0.3, -0.8),
              foot_l=(-0.20, 0.20, A), foot_r=(0.24, -0.22, A))
-    slash = P(GUARD, pelvis=(0.0, 0.12, -0.18), pelvis_rot=(50, 14, 0), spine=(34, 16, 0), head=(-50, -10, 0),
-              hand_r=(-0.44, 0.54, 1.18), elbow_r=(0.4, 0.9, -0.3), clav_r=(0, 26),
+    slash = P(BG, wrist_r=(25, 0, 180), pelvis=(0.0, 0.12, -0.18), pelvis_rot=(50, 14, 0), spine=(34, 16, 0), head=(-50, -10, 0),
+              hand_r=(-0.44, 0.54, 1.18), elbow_r=(0.7, -0.1, -0.9), clav_r=(0, 26),
               hand_l=(-0.38, -0.12, 1.08), elbow_l=(-1.0, -0.5, -0.5),
               foot_l=(-0.18, 0.36, A), foot_r=(0.22, -0.24, A + 0.03), footrot_r=(15, 40, 0))
     return [
-        (t0 + 0.00, GUARD, "smooth"),
+        (t0 + 0.00, BG, "smooth"),
         (t0 + 0.16, wind, "smooth"),
         (t0 + 0.28, slash, "snap"),
-        (t0 + 0.42, P(slash, hand_r=(-0.50, 0.40, 1.12), pelvis_rot=(56, 12, 0)), "out"),
-        (t0 + 0.72, GUARD, "smooth"),
+        (t0 + 0.42, P(slash, wrist_r=(75, 0, 180), hand_r=(-0.50, 0.40, 1.12), pelvis_rot=(56, 12, 0)), "out"),
+        (t0 + 0.72, BG, "smooth"),
     ], [("Hit", t0 + 0.28)]
 
 
 def brutus_backhand_ripper(t0=0.0):
     # Reverse backhand greataxe sweep + left ripper-claw slash follow-through
-    wind = P(GUARD, pelvis=(0.0, -0.02, -0.15), pelvis_rot=(42, 12, 0), spine=(24, 12, 0), head=(-36, -8, 0),
-             hand_r=(-0.36, 0.34, 1.16), elbow_r=(0.3, 0.8, -0.4),
+    wind = P(BG, wrist_r=(95, 10, 0), pelvis=(0.0, -0.02, -0.15), pelvis_rot=(42, 12, 0), spine=(24, 12, 0), head=(-36, -8, 0),
+             hand_r=(-0.36, 0.34, 1.16), elbow_r=(0.7, 0.0, -0.9),
              hand_l=(-0.34, 0.12, 1.24), elbow_l=(-1.0, -0.4, -0.5),
              foot_l=(-0.20, 0.24, A), foot_r=(0.22, -0.20, A))
-    sweep = P(GUARD, pelvis=(0.0, 0.14, -0.16), pelvis_rot=(-48, 14, 0), spine=(-30, 14, 0), head=(48, -10, 0),
+    sweep = P(BG, wrist_r=(-5, 5, 0), pelvis=(0.0, 0.14, -0.16), pelvis_rot=(-48, 14, 0), spine=(-30, 14, 0), head=(48, -10, 0),
               hand_r=(0.58, 0.32, 1.28), elbow_r=(1.0, 0.2, -0.2), clav_r=(4, 18),
-              hand_l=(0.14, 0.64, 1.22), elbow_l=(-0.6, 0.7, -0.2), clav_l=(0, 22),
+              hand_l=(0.14, 0.64, 1.22), elbow_l=(-0.8, 0.0, -0.8), clav_l=(0, 22),
               foot_l=(-0.16, 0.36, A), foot_r=(0.24, -0.22, A))
     return [
-        (t0 + 0.00, GUARD, "smooth"),
+        (t0 + 0.00, BG, "smooth"),
         (t0 + 0.15, wind, "smooth"),
         (t0 + 0.27, sweep, "snap"),
-        (t0 + 0.40, P(sweep, hand_r=(0.60, 0.18, 1.26), hand_l=(0.20, 0.56, 1.20)), "out"),
-        (t0 + 0.70, GUARD, "smooth"),
+        (t0 + 0.40, P(sweep, wrist_r=(-60, 10, 0), hand_r=(0.60, 0.18, 1.26), hand_l=(0.20, 0.56, 1.20)), "out"),
+        (t0 + 0.70, BG, "smooth"),
     ], [("Hit", t0 + 0.27)]
 
 
 def brutus_overhead_chop(t0=0.0):
     # Brutal A3 vertical executioner overhead greataxe split
-    lift = P(GUARD, pelvis=(0, -0.06, 0.04), pelvis_rot=(-10, -14, 0), spine=(-8, -24, 0), head=(14, -18, 0),
+    lift = P(BG, wrist_r=(0, 150, 90), pelvis=(0, -0.06, 0.04), pelvis_rot=(-10, -14, 0), spine=(-8, -24, 0), head=(14, -18, 0),
              hand_r=(0.12, -0.10, 1.94), elbow_r=(1, -0.3, 0.3), clav_r=(32, 0),
              hand_l=(-0.08, 0.02, 1.82), elbow_l=(-1, -0.2, 0.2), clav_l=(26, 0),
              foot_l=(-0.22, 0.18, A), foot_r=(0.22, -0.18, A))
-    chop = P(GUARD, pelvis=(0, 0.18, -0.34), pelvis_rot=(18, 30, 0), spine=(14, 34, 0), head=(-20, -28, 0),
+    chop = P(BG, wrist_r=(0, -16, 90), pelvis=(0, 0.18, -0.34), pelvis_rot=(18, 30, 0), spine=(14, 34, 0), head=(-20, -28, 0),
              hand_r=(0.04, 0.74, 0.46), elbow_r=(0.9, 0.2, 0.4), clav_r=(0, 24),
              hand_l=(-0.18, 0.46, 0.62), elbow_l=(-0.9, 0.2, 0.2),
              foot_l=(-0.22, 0.44, A), foot_r=(0.24, -0.30, A), knee_l=(-0.5, 1, 0), knee_r=(0.4, 1, 0))
     return [
-        (t0 + 0.00, GUARD, "smooth"),
+        (t0 + 0.00, BG, "smooth"),
         (t0 + 0.19, lift, "smooth"),
         (t0 + 0.32, chop, "snap"),
         (t0 + 0.48, P(chop, hand_r=(0.04, 0.70, 0.50), pelvis=(0, 0.16, -0.31)), "out"),
-        (t0 + 0.86, GUARD, "smooth"),
+        (t0 + 0.86, BG, "smooth"),
     ], [("Hit", t0 + 0.32)]
 
 
@@ -450,54 +466,54 @@ def clip_brutus_basic():
 
 def clip_brutus_cleave():
     # Wide charging war-axe rend (Q / D)
-    coil = P(GUARD, pelvis=(0, -0.08, -0.22), pelvis_rot=(-56, 16, 0), spine=(-32, 18, 0), head=(52, -16, 0),
+    coil = P(BG, wrist_r=(-125, 25, 150), pelvis=(0, -0.08, -0.22), pelvis_rot=(-56, 16, 0), spine=(-32, 18, 0), head=(52, -16, 0),
              hand_r=(0.60, -0.22, 1.38), elbow_r=(1.0, -0.8, 0), clav_r=(12, -20),
              hand_l=(-0.16, 0.38, 1.18), foot_l=(-0.22, 0.28, A), foot_r=(0.24, -0.32, A))
-    rend = P(GUARD, pelvis=(0, 0.26, -0.26), pelvis_rot=(58, 24, 0), spine=(38, 22, 0), head=(-58, -22, 0),
-             hand_r=(-0.52, 0.62, 1.06), elbow_r=(0.3, 0.9, -0.2), clav_r=(0, 28),
+    rend = P(BG, wrist_r=(20, 0, 180), pelvis=(0, 0.26, -0.26), pelvis_rot=(58, 24, 0), spine=(38, 22, 0), head=(-58, -22, 0),
+             hand_r=(-0.52, 0.62, 1.06), elbow_r=(0.7, -0.1, -0.9), clav_r=(0, 28),
              hand_l=(-0.44, -0.18, 1.02), foot_l=(-0.20, 0.52, A), foot_r=(0.22, -0.40, A + 0.05), footrot_r=(12, 48, 0))
-    keys = [(0.00, GUARD, "smooth"), (0.20, coil, "smooth"), (0.31, rend, "snap"),
-            (0.52, P(rend, hand_r=(-0.56, 0.44, 1.02), pelvis=(0, 0.22, -0.22)), "out"),
-            (0.92, GUARD, "smooth")]
+    keys = [(0.00, BG, "smooth"), (0.20, coil, "smooth"), (0.31, rend, "snap"),
+            (0.52, P(rend, wrist_r=(70, 0, 180), hand_r=(-0.56, 0.44, 1.02), pelvis=(0, 0.22, -0.22)), "out"),
+            (0.92, BG, "smooth")]
     face = [(0.0, {}), (0.18, {"Fcl_ALL_Angry": 1.0}), (0.72, {"Fcl_ALL_Angry": 1.0}), (0.92, {})]
     return dict(keys=keys, notifies=[("Hit", 0.31)], face=face)
 
 
 def clip_brutus_whirlwind():
     # 720-degree Executioner Greataxe Cyclone Spin (W / E)
-    wind = P(GUARD, root_yaw=-55, pelvis=(0, 0, -0.20), pelvis_rot=(-24, 14, 0), spine=(-20, 14, 0), head=(24, -8, 0),
+    wind = P(BG, wrist_r=(-110, 15, 170), root_yaw=-55, pelvis=(0, 0, -0.20), pelvis_rot=(-24, 14, 0), spine=(-20, 14, 0), head=(24, -8, 0),
              hand_r=(0.54, -0.16, 1.24), hand_l=(-0.22, 0.30, 1.16),
              foot_l=(-0.22, 0.14, A), foot_r=(0.22, -0.14, A))
-    spin = P(GUARD, pelvis=(0, 0, -0.18), pelvis_rot=(0, 16, 0), spine=(0, 14, 0), head=(0, -10, 0),
+    spin = P(BG, wrist_r=(-70, 0, 180), pelvis=(0, 0, -0.18), pelvis_rot=(0, 16, 0), spine=(0, 14, 0), head=(0, -10, 0),
              hand_r=(0.68, 0.24, 1.18), elbow_r=(1.0, 0.2, 0.0), clav_r=(0, 14),
              hand_l=(-0.58, -0.10, 1.14), elbow_l=(-1.0, -0.2, 0.0),
              foot_l=(-0.26, 0.16, A + 0.04), foot_r=(0.26, -0.16, A + 0.04))
-    keys = [(0.00, GUARD, "smooth"), (0.17, wind, "smooth"),
+    keys = [(0.00, BG, "smooth"), (0.17, wind, "smooth"),
             (0.26, P(spin, root_yaw=50), "in"),
             (0.42, P(spin, root_yaw=340), "linear"),
             (0.58, P(spin, root_yaw=640), "linear"),
             (0.72, P(spin, root_yaw=745), "out"),
-            (0.98, P(GUARD, root_yaw=720), "smooth")]
+            (0.98, P(BG, root_yaw=720), "smooth")]
     face = [(0.0, {}), (0.18, {"Fcl_ALL_Angry": 1.0, "Fcl_MTH_Large": 0.7}), (0.78, {"Fcl_ALL_Angry": 1.0}), (0.98, {})]
     return dict(keys=keys, notifies=[("Hit", 0.26)], face=face)
 
 
 def clip_brutus_guillotine():
     # Towering overhead greataxe leap -> devastating downward guillotine execution (R / F)
-    crouch = P(GUARD, pelvis=(0, -0.04, -0.32), pelvis_rot=(0, 20, 0), spine=(0, 30, 0), head=(0, -22, 0),
+    crouch = P(BG, wrist_r=(-40, 10, 90), pelvis=(0, -0.04, -0.32), pelvis_rot=(0, 20, 0), spine=(0, 30, 0), head=(0, -22, 0),
                hand_r=(0.36, -0.24, 0.86), hand_l=(-0.34, -0.20, 0.84),
                foot_l=(-0.20, 0.12, A), foot_r=(0.20, -0.10, A))
-    apex = P(crouch, pelvis=(0, 0.12, 0.92), pelvis_rot=(0, -18, 0), spine=(0, -28, 0), head=(0, 10, 0),
+    apex = P(crouch, wrist_r=(0, 150, 90), pelvis=(0, 0.12, 0.92), pelvis_rot=(0, -18, 0), spine=(0, -28, 0), head=(0, 10, 0),
              hand_r=(0.08, -0.12, 2.74), elbow_r=(1, -0.2, 0.3), clav_r=(34, 0),
              hand_l=(-0.08, -0.06, 2.62), elbow_l=(-1, -0.2, 0.3), clav_l=(28, 0),
              foot_l=(-0.18, 0.12, 1.20), foot_r=(0.18, -0.06, 1.28))
-    cleave = P(GUARD, pelvis=(0, 0.20, -0.44), pelvis_rot=(16, 34, 0), spine=(14, 38, 0), head=(-18, -32, 0),
+    cleave = P(BG, wrist_r=(0, -16, 90), pelvis=(0, 0.20, -0.44), pelvis_rot=(16, 34, 0), spine=(14, 38, 0), head=(-18, -32, 0),
                hand_r=(0.02, 0.82, 0.32), elbow_r=(0.8, 0.3, 0.4), clav_r=(0, 26),
                hand_l=(-0.24, 0.42, 0.56), elbow_l=(-0.9, 0.2, 0.2),
                foot_l=(-0.28, 0.40, A), foot_r=(0.28, -0.24, A), knee_l=(-0.7, 1, 0), knee_r=(0.6, 1, 0))
-    keys = [(0.00, GUARD, "smooth"), (0.24, crouch, "smooth"), (0.32, P(crouch, pelvis=(0, 0.06, 0.18), hand_r=(0.18, 0.04, 1.96), hand_l=(-0.18, 0.04, 1.88)), "snap"),
-            (0.58, apex, "out"), (0.82, P(apex, pelvis=(0, 0.18, 0.34), hand_r=(0.06, 0.42, 1.92)), "in"),
-            (0.90, cleave, "in"), (1.14, P(cleave, pelvis=(0, 0.20, -0.40)), "out"), (1.50, GUARD, "smooth")]
+    keys = [(0.00, BG, "smooth"), (0.24, crouch, "smooth"), (0.32, P(crouch, wrist_r=(0, 115, 90), pelvis=(0, 0.06, 0.18), hand_r=(0.18, 0.04, 1.96), hand_l=(-0.18, 0.04, 1.88)), "snap"),
+            (0.58, apex, "out"), (0.82, P(apex, wrist_r=(0, 120, 90), pelvis=(0, 0.18, 0.34), hand_r=(0.06, 0.42, 1.92)), "in"),
+            (0.90, cleave, "in"), (1.14, P(cleave, pelvis=(0, 0.20, -0.40)), "out"), (1.50, BG, "smooth")]
     face = [(0.0, {}), (0.24, {"Fcl_ALL_Angry": 1.0, "Fcl_MTH_Large": 0.9}), (1.18, {"Fcl_ALL_Angry": 0.9}), (1.50, {})]
     return dict(keys=keys, notifies=[("Hit", 0.32)], face=face)
 
@@ -735,9 +751,9 @@ def clip_kt_basic():
 
 
 # claw gauntlets (brawler): straight from the back hip, crossing rake, rising double
-CG = P(GUARD, pelvis=(0, 0, -0.14), pelvis_rot=(-28, 6, 0), spine=(-4, 8, 0), head=(30, -10, 0),
+CG = P(GUARD, punch=1.0, pelvis=(0, 0, -0.14), pelvis_rot=(-28, 6, 0), spine=(-4, 8, 0), head=(30, -10, 0),
        foot_l=(-0.15, 0.24, A), foot_r=(0.18, -0.24, A), footrot_r=(-30, 0, 0),
-       hand_l=(-0.18, 0.36, 0.98), hand_r=(0.20, 0.22, 0.94), elbow_l=(-0.2, -0.6, -1), elbow_r=(0.2, -0.6, -1))
+       hand_l=(-0.09, 0.38, 1.21), hand_r=(0.13, 0.20, 1.19), elbow_l=(-0.35, -0.2, -1), elbow_r=(0.45, -0.3, -1))
 
 
 def cg_straight(t0):
@@ -804,7 +820,72 @@ def clip_st_basic():
     return d
 
 
+# ------------------------------------------------------------------------------------------------ idle stances (one per weapon style)
+def nudge(p, **d):
+    """pose with small offsets added to the named channels"""
+    q = dict(p)
+    for k, v in d.items():
+        q[k] = tuple(a + b for a, b in zip(q[k], v))
+    return q
+
+
+def idle(b, beat=1.4, bob=0.02, hands=0.015, sway=1.0):
+    """Two breaths: the knees give, the chest folds a little and the hands follow late; the head scans on the second breath."""
+    ch = [("grip_" if "grip_" + s in b else "hand_") + s for s in "lr"]
+    import math
+    def at(t):
+        a = 2 * math.pi * t / beat                              # breath; the hands follow a little later
+        d, h, w = (1 - math.cos(a)) / 2, (1 - math.cos(a - 0.7)) / 2, (1 - math.cos(a / 2)) / 2
+        off = (0.005 * sway * w, 0, -bob * 0.5 * d - hands * h)
+        return nudge(b, pelvis=(0.005 * sway * w, 0, -bob * d), spine=(0, 1.8 * sway * d, 0), head=(4 * sway * w, -1.3 * sway * d, 0), **{ch[0]: off, ch[1]: off})
+    n = 24
+    return dict(keys=[(2 * beat * i / n, at(2 * beat * i / n), "linear") for i in range(n + 1)], notifies=[], loop=True)
+
+
+IDLE = {
+    # boxer's guard: hips and chest half side-on, rear heel up, chin down, lead fist at cheek height, rear fist at the chin, elbows over the ribs
+    "kachi": (P(CG, pelvis=(0, 0, -0.12), pelvis_rot=(-34, 4, 0), spine=(-6, 12, 0), head=(38, -4, 0), foot_l=(-0.14, 0.26, A), foot_r=(0.16, -0.24, A + 0.02), footrot_l=(-16, 0, 0), footrot_r=(-55, 16, 0),
+                hand_l=(-0.09, 0.38, 1.21), hand_r=(0.13, 0.20, 1.19), elbow_l=(-0.35, -0.2, -1), elbow_r=(0.45, -0.3, -1)), 1.1, 0.032, 0.035),
+    # sword low at the side, point forward and down, free hand measuring the distance
+    "ryuji": (P(KT, pelvis=(0, 0, -0.13), pelvis_rot=(-34, 6, 0), spine=(-12, 8, 0), head=(44, -10, 0), foot_l=(-0.14, 0.30, A), foot_r=(0.16, -0.30, A),
+                grip_r=(0.36, -0.08, 0.96), wrist_r=(-14, 4, 90), elbow_r=(0.7, -0.9, -0.6), hand_l=(-0.10, 0.38, 1.04)), 1.4, 0.030, 0.02),
+    # shield shoulder first, weight sunk behind it
+    "aegis": (P(GUARD, pelvis=(0, 0, -0.15), pelvis_rot=(-36, 6, 0), spine=(-14, 8, 0), head=(46, -10, 0), foot_l=(-0.18, 0.30, A), foot_r=(0.20, -0.28, A), footrot_r=(-45, 0, 0),
+                hand_l=(-0.22, 0.34, 0.90), elbow_l=(-0.9, -0.3, -0.5), grip_r=(0.36, 0.06, 1.00), wrist_r=(-40, 58, 90), elbow_r=(0.7, -1, -0.4)), 1.4, 0.018, 0.012),
+    # relaxed caster, staff upright at the side, free hand low and open
+    "seraphina": (P(ST, pelvis=(0, 0, -0.04), pelvis_rot=(-18, 0, 0), spine=(-6, 0, 0), head=(24, 0, 0), foot_l=(-0.09, 0.20, A), foot_r=(0.08, -0.10, A), footrot_r=(-35, 0, 0),
+                    grip_r=(0.30, 0.14, 1.06), wrist_r=(0, 74, 90), hand_l=(-0.20, 0.24, 1.02), elbow_l=(-0.7, -0.3, -1)), 1.7, 0.010, 0.02),
+    # reading stance: weight on the rear leg, casting hand raised
+    "vex": (P(GR, pelvis=(0, 0, -0.04), pelvis_rot=(-10, 0, 0), spine=(-4, 0, 0), head=(14, 2, 0), foot_l=(-0.18, 0.20, A), foot_r=(0.06, -0.06, A), footrot_l=(6, 0, 0), footrot_r=(-35, 0, 0),
+              grip_r=(0.24, 0.24, 1.12), wrist_r=(0, 66, 90)), 1.7, 0.008, 0.025),
+    # low assassin crouch, both blades up
+    "kage": (P(KG, pelvis=(0, 0, -0.20), pelvis_rot=(-30, 10, 0), spine=(-8, 14, 0), head=(36, -20, 0), foot_l=(-0.20, 0.36, A), foot_r=(0.20, -0.30, A), footrot_r=(-45, 18, 0)), 1.2, 0.024, 0.02),
+    # wand forward, feet crossed under her
+    "freya": (P(GUARD, pelvis=(0, 0, -0.04), pelvis_rot=(-20, 0, 0), spine=(-8, 0, 0), head=(28, 0, 0), foot_l=(-0.06, 0.20, A), foot_r=(0.04, -0.12, A), footrot_r=(-35, 0, 0),
+                hand_r=(0.26, 0.22, 1.08), elbow_r=(0.4, -0.6, -1), hand_l=(-0.22, 0.16, 1.04), elbow_l=(-0.7, -0.4, -1), fist_l=0.2, spread_l=0.4), 1.7, 0.010, 0.022),
+    # two-handed sword trailing: deep bent knees, body coiled over the hilt (the game keeps both hands on the handle)
+    "ignis": (P(GS, pelvis=(0, 0, -0.20), pelvis_rot=(-30, 8, 0), spine=(-18, 12, 0), head=(44, -14, 0), foot_l=(-0.18, 0.38, A), foot_r=(0.20, -0.30, A)), 1.2, 0.022, 0.015),
+    "titan": (KI, 1.4, 0.022, 0.025),
+    # axe carried low and wide, chest open
+    "brutus": (P(GUARD, pelvis=(0, 0, -0.15), pelvis_rot=(-20, 6, 0), spine=(-8, 8, 0), head=(26, -10, 0), foot_l=(-0.26, 0.32, A), foot_r=(0.24, -0.30, A), footrot_l=(6, 0, 0), footrot_r=(-40, 0, 0),
+                 hand_l=(-0.32, 0.28, 1.00), elbow_l=(-1, -0.4, -0.6), hand_r=(0.34, 0.06, 0.96), elbow_r=(0.8, -0.8, -0.6)), 1.4, 0.024, 0.015),
+}
+
+
 CLIPS = {
+    "Kachi_Idle_kachi": lambda: idle(*IDLE["kachi"]),
+    "Kachi_Idle_ryuji": lambda: idle(*IDLE["ryuji"]),
+    "Kachi_Idle_aegis": lambda: idle(*IDLE["aegis"]),
+    "Kachi_Idle_seraphina": lambda: idle(*IDLE["seraphina"]),
+    "Kachi_Idle_vex": lambda: idle(*IDLE["vex"]),
+    "Kachi_Idle_kage": lambda: idle(*IDLE["kage"]),
+    "Kachi_Idle_freya": lambda: idle(*IDLE["freya"]),
+    "Kachi_Idle_ignis": lambda: idle(*IDLE["ignis"]),
+    "Kachi_Idle_titan": lambda: idle(*IDLE["titan"]),
+    "Kachi_Idle_brutus": lambda: idle(*IDLE["brutus"]),
+    "Kachi_TitanKiWave": clip_titan_kiwave,
+    "Kachi_TitanKiField": clip_titan_kifield,
+    "Kachi_TitanKiBurst": clip_titan_kiburst,
     "Kachi_KatanaBasic": clip_kt_basic,
     "Kachi_ClawBasic": clip_cg_basic,
     "Kachi_StaffBasic": clip_st_basic,

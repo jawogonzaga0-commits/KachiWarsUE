@@ -77,7 +77,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|Hero") UKWItemComponent* GetItems() const { return Items; }
 	UFUNCTION(BlueprintCallable, Category = "KW|Hero") UKWClassEquipmentComponent* GetClassEquipment() const { return ClassEquipment; }
 	UFUNCTION(BlueprintCallable, Category = "KW|Hero") bool IsGunHero() const;
-	const TCHAR* GetHeroAnimClassPath() const;
+	FString GetHeroAnimClassPath() const;
 	FVector GetWeaponTipLocation() const;
 	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetStrength() const { return CurStr; }
 	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetAgility() const { return CurAgi; }
@@ -114,6 +114,19 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Seraphina") float GetSeraphinaFatalCooldownRemaining() const { return SeraphinaFatalCooldownRemaining; }
 
 	// ---------------- Support & Tank item actives, auras & passives ----------------
+	/** Kachi Blaze passive "Last Ember": a hit that leaves her below 50% HP makes her invulnerable for 2 s (20 s cooldown),
+	 *  and she has +5% lifesteal on all damage while below 50% HP. */
+	static constexpr float BlazeEmberHpPct = 0.5f;
+	static constexpr float BlazeEmberInvulnSeconds = 2.f;
+	static constexpr float BlazeEmberCooldownSeconds = 20.f;
+	static constexpr float BlazeEmberLifesteal = 0.05f;
+	bool IsBlazeEmberLow() const;
+	bool CanTriggerBlazeEmber() const;
+	void TriggerBlazeEmber();
+	float GetBlazeEmberRemaining() const { return FMath::Max(0.f, BlazeEmberCooldownRemaining - (BlazeEmberCooldownSeconds - BlazeEmberInvulnSeconds)); }
+	/** Stuns and stasis freezes do nothing for Duration seconds (Kachi Blaze Q / W). Knockback and pull still apply. */
+	void GrantStunImmunity(float Duration);
+	float GetStunImmuneRemaining() const { return StunImmuneRemaining; }
 	/** Grant Fortress Mode (Unstoppable + 35% Damage Reduction) for Duration seconds (Tank item active). */
 	void GrantFortressStance(float Duration);
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Items") bool HasFortressStance() const { return FortressDrRemaining > 0.f; }
@@ -326,6 +339,8 @@ protected:
 	UPROPERTY(Replicated) float SeraphinaFatalCooldownRemaining = 0.f;
 	float SeraphinaFatalGraceRemaining = 0.f;
 	UPROPERTY(Replicated) float FortressDrRemaining = 0.f;
+	UPROPERTY(Replicated) float StunImmuneRemaining = 0.f;
+	UPROPERTY(Replicated) float BlazeEmberCooldownRemaining = 0.f;
 	UPROPERTY(Replicated) float NearbyAllyAuraArmor = 0.f;
 	float HotRemaining = 0.f;
 	float HotRate = 0.f;

@@ -217,6 +217,8 @@ void AKWHeroCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 	DOREPLIFETIME(AKWHeroCharacter, SeraphinaFatalRegenRemaining);
 	DOREPLIFETIME(AKWHeroCharacter, SeraphinaFatalCooldownRemaining);
 	DOREPLIFETIME(AKWHeroCharacter, FortressDrRemaining);
+	DOREPLIFETIME(AKWHeroCharacter, StunImmuneRemaining);
+	DOREPLIFETIME(AKWHeroCharacter, BlazeEmberCooldownRemaining);
 	DOREPLIFETIME(AKWHeroCharacter, NearbyAllyAuraArmor);
 	DOREPLIFETIME(AKWHeroCharacter, Kills);
 	DOREPLIFETIME(AKWHeroCharacter, Deaths);
@@ -472,7 +474,7 @@ void AKWHeroCharacter::ApplyClientClassVisuals()
 	const float Half = HeightCm * 0.5f;
 	const float Radius = FMath::Clamp(HeightCm * 0.18f, 34.f, 60.f);
 	GetCapsuleComponent()->SetCapsuleSize(Radius, Half);
-	SetupVisual(*UKWClassEquipmentComponent::GetBodyMeshPath(ClassDef.Id), GetHeroAnimClassPath(), HeightCm, KWTeam::Color(TeamId));
+	SetupVisual(*UKWClassEquipmentComponent::GetBodyMeshPath(ClassDef.Id), *GetHeroAnimClassPath(), HeightCm, KWTeam::Color(TeamId));
 	UpdateTeamRingTransform(Half);
 	ConfigureHeroClassRing(ClassRing, ClassRingMid, Half, RingRadiusCm, ClassDef.Color, bTeamRingUsesHoloMesh);
 	ApplyTint(KWTeam::Color(TeamId));
@@ -504,7 +506,7 @@ void AKWHeroCharacter::InitHero(FName ClassId, uint8 InTeam, bool bInPlayerHero)
 	const FVector Loc = GetActorLocation();
 	GetCapsuleComponent()->SetCapsuleSize(Radius, Half);
 	SetActorLocation(Loc + FVector(0, 0, Half - 133.f));
-	SetupVisual(*UKWClassEquipmentComponent::GetBodyMeshPath(ClassDef.Id), GetHeroAnimClassPath(), HeightCm, KWTeam::Color(TeamId));
+	SetupVisual(*UKWClassEquipmentComponent::GetBodyMeshPath(ClassDef.Id), *GetHeroAnimClassPath(), HeightCm, KWTeam::Color(TeamId));
 	UpdateTeamRingTransform(Half);
 	ConfigureHeroClassRing(ClassRing, ClassRingMid, Half, RingRadiusCm, ClassDef.Color, bTeamRingUsesHoloMesh);
 
@@ -551,14 +553,14 @@ void AKWHeroCharacter::SwapPreviewClass(FName ClassId)
 	if (CurrentBody && CurrentBody->GetPathName() != BodyPath)
 	{
 		// Each class form has its own outfit body: swap the mesh, scale and tint materials together.
-		SetupVisual(*BodyPath, GetHeroAnimClassPath(), HeightCm, KWTeam::Color(TeamId));
+		SetupVisual(*BodyPath, *GetHeroAnimClassPath(), HeightCm, KWTeam::Color(TeamId));
 		ApplyTint(KWTeam::Color(TeamId));
 	}
 	else if (USkeletalMeshComponent* Skel = GetMesh())
 	{
 		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 		{
-			if (UClass* AnimClass = Cast<UClass>(Events->LoadSoft(GetHeroAnimClassPath(), UClass::StaticClass())))
+			if (UClass* AnimClass = Cast<UClass>(Events->LoadSoft(*GetHeroAnimClassPath(), UClass::StaticClass())))
 			{
 				if (Skel->GetAnimClass() != AnimClass)
 				{
@@ -592,11 +594,9 @@ bool AKWHeroCharacter::IsGunHero() const
 	return ClassDef.Id == TEXT("volt") || ClassDef.Id == TEXT("nova");
 }
 
-const TCHAR* AKWHeroCharacter::GetHeroAnimClassPath() const
+FString AKWHeroCharacter::GetHeroAnimClassPath() const
 {
-	return IsGunHero()
-		? TEXT("/Game/KachiWars/Characters/Kachi/ABP_Kachi_Gun.ABP_Kachi_Gun_C")
-		: TEXT("/Game/KachiWars/Characters/Kachi/ABP_Kachi.ABP_Kachi_C");
+	return UKWClassEquipmentComponent::GetAnimClassPath(ClassDef.Id);
 }
 
 FVector AKWHeroCharacter::GetWeaponTipLocation() const
@@ -1139,6 +1139,43 @@ void AKWHeroCharacter::TriggerSeraphinaFatalSurvive()
 	}
 }
 
+bool AKWHeroCharacter::IsBlazeEmberLow() const
+{
+	return ClassDef.Id == TEXT("kachi") && !bDead && GetHealthPct() < BlazeEmberHpPct;
+}
+
+bool AKWHeroCharacter::CanTriggerBlazeEmber() const
+{
+	return IsBlazeEmberLow() && BlazeEmberCooldownRemaining <= 0.f;
+}
+
+void AKWHeroCharacter::TriggerBlazeEmber()
+{
+	BlazeEmberCooldownRemaining = BlazeEmberCooldownSeconds;
+	SetInvulnerable(BlazeEmberInvulnSeconds);
+	UE_LOG(LogKachiWars, Log, TEXT("KWBlazeEmber: %s invulnerable at %.0f%% HP, t=%.2f"), *GetName(), GetHealthPct() * 100.f, GetWorld()->GetTimeSeconds());
+	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+	{
+		Events->SpawnVfx(TEXT("NS_PowerEnhancement"), GetFeetLocation(), FRotator::ZeroRotator,
+			KWColors::Hex(TEXT("FF5A1F")), 1.25f, GetUnitRadius() * 3.0f);
+	}
+	NotifyOwnerToast(FText::FromString(TEXT("LAST EMBER: INVULNERABLE (2s)  \u00B7  +5% LIFESTEAL BELOW 50% HP!")));
+	if (HasAuthority())
+	{
+		ForceNetUpdate();
+	}
+}
+
+void AKWHeroCharacter::GrantStunImmunity(float Duration)
+{
+	if (bDead || Duration <= 0.f || !AbilitySystem)
+	{
+		return;
+	}
+	StunImmuneRemaining = FMath::Max(StunImmuneRemaining, Duration);
+	AbilitySystem->SetLooseGameplayTagCount(KWTags::Buff_StunImmune, 1);
+}
+
 void AKWHeroCharacter::GrantFortressStance(float Duration)
 {
 	if (bDead || Duration <= 0.f)
@@ -1240,7 +1277,8 @@ void AKWHeroCharacter::RecomputeStats()
 	float SynAttrMult = 1.f, SynPowerMult = 1.f, SynAsBonus = 0.f, SynMsPct = 0.f;
 	ComputePairingSynergyBonuses(Arch, PairingSynergyMask, SynAttrMult, SynPowerMult, SynAsBonus, SynMsPct);
 
-	const float DamageScale = FMath::Max(0.40f, (1.f - OffSpecPenalty) * SynPowerMult);
+	const float ClassDamageMult = UKWHeroData::IsMeleeAgilityClass(C.Id) ? UKWHeroData::MeleeAgilityDamageMult : 1.f;	// attacks and skills alike
+	const float DamageScale = FMath::Max(0.40f, (1.f - OffSpecPenalty) * SynPowerMult) * ClassDamageMult;
 	const float L = (float)(Level - 1);
 	const float AllStats = (1.f + (AwakeningRemaining > 0.f ? AwakeningStatPct : 0.f)) * SynAttrMult;
 	CurStr = (C.Str + L * C.StrGain + It.Str) * AllStats;
@@ -1883,7 +1921,7 @@ void AKWHeroCharacter::Die(AKWUnitBase* Killer)
 	SetInFountain(false);
 	Super::Die(Killer);
 	OverdriveRemaining = AwakeningRemaining = LimitBreakRemaining = 0.f;
-	GuardRemaining = PerfectParryRemaining = IFramesRemaining = InvulnRemaining = UnstoppableRemaining = 0.f;
+	GuardRemaining = PerfectParryRemaining = IFramesRemaining = InvulnRemaining = UnstoppableRemaining = StunImmuneRemaining = 0.f;
 	HasteRemaining = DoubleDamageRemaining = HotRemaining = 0.f;
 	DivineDefenseBonus = DivineDefenseRemaining = 0.f;
 	SeraphinaDefStacks = 0;
@@ -1892,7 +1930,7 @@ void AKWHeroCharacter::Die(AKWUnitBase* Killer)
 	if (ClassRing) ClassRing->SetVisibility(false);
 	if (HasteVfx) { HasteVfx->DeactivateImmediate(); HasteVfx->ReleaseToPool(); HasteVfx = nullptr; }
 	if (DoubleDamageVfx) { DoubleDamageVfx->DeactivateImmediate(); DoubleDamageVfx->ReleaseToPool(); DoubleDamageVfx = nullptr; }
-	const FGameplayTag ClearTags[] = { KWTags::Buff_Overdrive, KWTags::Buff_Awakened, KWTags::Buff_LimitBreak, KWTags::Buff_Unstoppable,
+	const FGameplayTag ClearTags[] = { KWTags::Buff_Overdrive, KWTags::Buff_Awakened, KWTags::Buff_LimitBreak, KWTags::Buff_Unstoppable, KWTags::Buff_StunImmune,
 		KWTags::State_Guarding, KWTags::State_PerfectParry, KWTags::State_IFrames, KWTags::State_Invulnerable };
 	for (const FGameplayTag& T : ClearTags)
 	{
@@ -1962,6 +2000,7 @@ void AKWHeroCharacter::Respawn(const FVector& Location, const FRotator& Rotation
 	DivineDefenseBonus = DivineDefenseRemaining = 0.f;
 	SeraphinaDefStacks = 0;
 	SeraphinaDefStackTimer = SeraphinaFatalRegenRemaining = SeraphinaFatalGraceRemaining = SeraphinaFatalCooldownRemaining = 0.f;
+	BlazeEmberCooldownRemaining = 0.f;
 	FortressDrRemaining = 0.f;
 	if (ClassRing) ClassRing->SetVisibility(true);
 	TeleportTo(Location, Rotation, false, true);
@@ -2016,6 +2055,7 @@ void AKWHeroCharacter::UpdateBuffs(float Dt)
 	TickTimer(IFramesRemaining, KWTags::State_IFrames, false);
 	TickTimer(InvulnRemaining, KWTags::State_Invulnerable, false);
 	TickTimer(UnstoppableRemaining, KWTags::Buff_Unstoppable, false);
+	TickTimer(StunImmuneRemaining, KWTags::Buff_StunImmune, false);
 
 	// Power runes
 	if (HasteRemaining > 0.f)
@@ -2066,6 +2106,10 @@ void AKWHeroCharacter::UpdateBuffs(float Dt)
 	if (SeraphinaFatalCooldownRemaining > 0.f)
 	{
 		SeraphinaFatalCooldownRemaining = FMath::Max(0.f, SeraphinaFatalCooldownRemaining - Dt);
+	}
+	if (BlazeEmberCooldownRemaining > 0.f)
+	{
+		BlazeEmberCooldownRemaining = FMath::Max(0.f, BlazeEmberCooldownRemaining - Dt);
 	}
 	if (FortressDrRemaining > 0.f)
 	{

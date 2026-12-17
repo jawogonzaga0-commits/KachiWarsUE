@@ -135,18 +135,18 @@ const TArray<FKWHeroClassDef>& UKWHeroData::GetClasses()
 	if (Classes.Num() == 0)
 	{
 		//                    id            name                                         role           prim   range  HP    MP   ATK  Arm  MS    AtkCD Crit  STR AGI INT  +S   +A   +I   HPr  MPr  H     colour
-		Classes.Add(MakeClass(TEXT("kachi"), TEXT("Kachi Blaze"), TEXT("Martial Striker"), TEXT("AGI"), 3.4f, 1280, 540, 82, 8, 6.6f, 0.62f, 0.14f, 26, 34, 20, 2.8f, 3.9f, 2.0f, 6.8f, 4.4f, 2.66f, TEXT("CF151A")));
-		Classes.Add(MakeClass(TEXT("ryuji"), TEXT("Kachi Kurogane"), TEXT("Cyber Blade Duelist"), TEXT("AGI"), 3.9f, 1180, 520, 92, 7, 6.75f, 0.58f, 0.22f, 23, 38, 19, 2.4f, 4.3f, 1.8f, 5.8f, 4.2f, 2.66f, TEXT("E11D48")));
-		Classes.Add(MakeClass(TEXT("aegis"), TEXT("Kachi Aegis"), TEXT("Iron Vanguard"), TEXT("STR"), 3.6f, 1860, 560, 74, 16, 5.75f, 0.78f, 0.08f, 40, 17, 21, 4.8f, 1.7f, 2.1f, 11.5f, 4.5f, 2.82f, TEXT("0C304A")));
+		Classes.Add(MakeClass(TEXT("kachi"), TEXT("Kachi Blaze"), TEXT("Martial Striker"), TEXT("AGI"), 3.4f, 1280, 540, 82, 8, 6.6f, 0.62f, 0.34f, 26, 34, 20, 2.8f, 3.9f, 2.0f, 6.8f, 4.4f, 2.66f, TEXT("CF151A")));
+		Classes.Add(MakeClass(TEXT("ryuji"), TEXT("Kachi Kurogane"), TEXT("Cyber Blade Duelist"), TEXT("AGI"), 3.9f, 1180, 520, 92, 7, 6.75f, 0.58f, 0.42f, 23, 38, 19, 2.4f, 4.3f, 1.8f, 5.8f, 4.2f, 2.66f, TEXT("E11D48")));
+		Classes.Add(MakeClass(TEXT("aegis"), TEXT("Kachi Aegis"), TEXT("Iron Vanguard"), TEXT("STR"), 3.6f, 1720, 560, 74, 14, 5.75f, 0.78f, 0.08f, 40, 17, 21, 4.4f, 1.7f, 2.1f, 11.5f, 4.5f, 2.82f, TEXT("0C304A")));
 		Classes.Add(MakeClass(TEXT("seraphina"), TEXT("Kachi Seraphina"), TEXT("Prism Radiant Cleric"), TEXT("INT"), 9.5f, 1120, 860, 64, 6, 6.25f, 0.72f, 0.08f, 18, 21, 41, 2.0f, 2.0f, 4.8f, 6.4f, 8.8f, 2.58f, TEXT("FBBF24")));
 		Classes.Add(MakeClass(TEXT("vex"), TEXT("Kachi Chronos"), TEXT("Astral Archmage"), TEXT("INT"), 10.5f, 1050, 920, 68, 5, 6.2f, 0.70f, 0.10f, 16, 22, 44, 1.8f, 2.1f, 5.2f, 5.2f, 9.2f, 2.64f, TEXT("8B5CF6")));
 		Classes.Add(MakeClass(TEXT("nova"), TEXT("Kachi Nova"), TEXT("Orbital Rail Sniper"), TEXT("AGI"), 11.5f, 1020, 540, 74, 5, 6.55f, 0.64f, 0.16f, 18, 36, 20, 1.9f, 4.0f, 2.0f, 5.0f, 4.6f, 2.62f, TEXT("1D8FE1")));
-		Classes.Add(MakeClass(TEXT("kage"), TEXT("Kachi Viper"), TEXT("Abyssal Phantom"), TEXT("AGI"), 3.5f, 1080, 510, 98, 6, 7.05f, 0.54f, 0.28f, 20, 44, 20, 2.1f, 5.0f, 1.9f, 5.5f, 4.5f, 2.58f, TEXT("9333EA")));
+		Classes.Add(MakeClass(TEXT("kage"), TEXT("Kachi Viper"), TEXT("Abyssal Phantom"), TEXT("AGI"), 3.5f, 1080, 510, 98, 6, 7.05f, 0.54f, 0.48f, 20, 44, 20, 2.1f, 5.0f, 1.9f, 5.5f, 4.5f, 2.58f, TEXT("9333EA")));
 		Classes.Add(MakeClass(TEXT("freya"), TEXT("Kachi Frost"), TEXT("Glacier Warden"), TEXT("INT"), 9.0f, 1180, 840, 70, 8, 6.25f, 0.68f, 0.10f, 20, 22, 40, 2.3f, 2.2f, 4.6f, 6.2f, 8.2f, 2.64f, TEXT("06B6D4")));
-		Classes.Add(MakeClass(TEXT("ignis"), TEXT("Kachi Ignis"), TEXT("Inferno Warlord"), TEXT("STR"), 4.2f, 1580, 620, 88, 12, 6.1f, 0.72f, 0.14f, 37, 20, 26, 4.4f, 2.0f, 2.8f, 9.2f, 5.4f, 2.82f, TEXT("F97316")));
+		Classes.Add(MakeClass(TEXT("ignis"), TEXT("Kachi Ignis"), TEXT("Inferno Warlord"), TEXT("STR"), 4.2f, 1470, 620, 88, 11, 6.1f, 0.72f, 0.14f, 37, 20, 26, 4.1f, 2.0f, 2.8f, 9.2f, 5.4f, 2.82f, TEXT("F97316")));
 		Classes.Add(MakeClass(TEXT("volt"), TEXT("Kachi Volt"), TEXT("Cyber Orbital Tactician"), TEXT("INT"), 10.0f, 1150, 880, 56, 7, 6.35f, 0.74f, 0.08f, 19, 25, 36, 2.1f, 2.5f, 4.1f, 6.0f, 8.6f, 2.66f, TEXT("00E5FF")));
-		Classes.Add(MakeClass(TEXT("titan"), TEXT("Kachi Titan"), TEXT("Seismic Mech Brawler"), TEXT("STR"), 3.6f, 1920, 560, 80, 17, 5.85f, 0.76f, 0.10f, 42, 18, 20, 5.0f, 1.8f, 2.0f, 11.8f, 4.6f, 2.88f, TEXT("10B981")));
-		Classes.Add(MakeClass(TEXT("brutus"), TEXT("Kachi Brutus"), TEXT("Crimson War-Axe Berserker"), TEXT("STR"), 4.2f, 1720, 580, 90, 14, 6.05f, 0.72f, 0.14f, 39, 21, 20, 4.6f, 2.2f, 2.0f, 10.2f, 4.8f, 2.84f, TEXT("FF2E63")));
+		Classes.Add(MakeClass(TEXT("titan"), TEXT("Kachi Titan"), TEXT("Seismic Mech Brawler"), TEXT("STR"), 3.6f, 1770, 560, 80, 14, 5.85f, 0.76f, 0.10f, 42, 18, 20, 4.5f, 1.8f, 2.0f, 11.8f, 4.6f, 2.88f, TEXT("10B981")));
+		Classes.Add(MakeClass(TEXT("brutus"), TEXT("Kachi Brutus"), TEXT("Crimson War-Axe Berserker"), TEXT("STR"), 4.2f, 1590, 580, 90, 12, 6.05f, 0.72f, 0.14f, 39, 21, 20, 4.2f, 2.2f, 2.0f, 10.2f, 4.8f, 2.84f, TEXT("FF2E63")));
 	}
 	return Classes;
 }
@@ -209,7 +209,7 @@ FString UKWHeroData::GetAttrBonusSummary(EKWHeroAttr Attr)
 	switch (Attr)
 	{
 	case EKWHeroAttr::Strength: return TEXT("STR/POW: +1.5 ATK (Primary) · +22 HP · Tank Cap (High HP/ARM/MR, Crit 35%, SpellAmp 40%) · Off-spec AGI/INT items -10% DMG");
-	case EKWHeroAttr::Agility: return TEXT("AGI: +1.5 ATK (Primary) · +1.2% AS · +0.25 ARM · +0.08% Crit · Carry Cap (Mod HP/ARM, SpellAmp 35%) · Off-spec STR/INT items -10% DMG");
+	case EKWHeroAttr::Agility: return TEXT("AGI: +1.5 ATK (Primary) · Melee +15% DMG · +1.2% AS · +0.25 ARM · +0.08% Crit · Carry Cap (Mod HP/ARM, SpellAmp 35%) · Off-spec STR/INT items -10% DMG");
 	case EKWHeroAttr::Intelligence: return TEXT("INT: +1.5 ATK (Primary) · +15 MP · +0.20% Spell Amp · Glass-Cannon Cap (Low HP/ARM, MR 50%) · Off-spec STR/AGI items -12% DMG");
 	default: return TEXT("All attributes scale hero survivability, speed, and spell power");
 	}
@@ -225,12 +225,12 @@ const TArray<FKWSkillDef>& UKWHeroData::GetKachiBlazeSkills()
 		using T = EKWDamageType;
 		// Q Fastest Fist — dash corridor (spec: ground-target, dashDist 5)
 		FKWSkillDef Q = MakeSkill(S::Q, TEXT("fastest_fist"), TEXT("Fastest Fist"), Sh::DashCorridor, T::Physical, TEXT("kinetic"), 75, 6.0f, 9.5f, 4.4f, 225, 92, TEXT("PunchCombo"), TEXT("NS_FistFlurry"), TEXT("FF5A5F"));
-		Q.DashDist = 5.f; Q.AudioArchetype = TEXT("fist_flurry");
-		Q.Description = FText::FromString(TEXT("Surges 5m forward in a rapid kinetic fist flurry, dealing Physical damage to every enemy caught along the dash corridor and impact zone."));
+		Q.DashDist = 5.f; Q.StunImmuneSeconds = 1.5f; Q.AudioArchetype = TEXT("fist_flurry");
+		Q.Description = FText::FromString(TEXT("Surges 5m forward in a rapid kinetic fist flurry, dealing Physical damage to every enemy caught along the dash corridor and impact zone. Immune to stun and freeze for 1.5s on cast."));
 		// W Wind Cyclone — pull (dashDist 4.5, knockback 3, pullStrength 2.2)
 		FKWSkillDef W = MakeSkill(S::W, TEXT("wind_cyclone"), TEXT("Wind Cyclone"), Sh::GroundCircle, T::Physical, TEXT("wind"), 85, 7.8f, 10.5f, 5.2f, 235, 96, TEXT("SpinKick"), TEXT("NS_CycloneVortex"), TEXT("00FF9D"));
-		W.DashDist = 4.5f; W.Knockback = 3.f; W.PullStrength = 2.2f; W.AudioArchetype = TEXT("cyclone_vortex");
-		W.Description = FText::FromString(TEXT("Vaults toward the target area and unleashes a spinning cyclone kick that deals Physical damage and pulls nearby enemies inward."));
+		W.DashDist = 4.5f; W.Knockback = 3.f; W.PullStrength = 2.2f; W.StunImmuneSeconds = 1.5f; W.AudioArchetype = TEXT("cyclone_vortex");
+		W.Description = FText::FromString(TEXT("Vaults toward the target area and unleashes a spinning cyclone kick that deals Physical damage and pulls nearby enemies inward. Immune to stun and freeze for 1.5s on cast."));
 		// E One-Hand Smash — stun (knockback 2.6, stun 1.5)
 		FKWSkillDef E = MakeSkill(S::E, TEXT("one_hand_smash"), TEXT("One-Hand Smash"), Sh::GroundCircle, T::Physical, TEXT("kinetic"), 95, 10.5f, 6.5f, 5.4f, 260, 105, TEXT("Uppercut"), TEXT("NS_GroundSmash"), TEXT("FFC83D"));
 		E.Knockback = 2.6f; E.Stun = 1.5f; E.bGrantsOverdrive = true; E.AudioArchetype = TEXT("meteor_crash");
@@ -238,7 +238,7 @@ const TArray<FKWSkillDef>& UKWHeroData::GetKachiBlazeSkills()
 		// D Power Enhancement — self buff + shield
 		FKWSkillDef D = MakeSkill(S::D, TEXT("power_enhancement"), TEXT("Power Enhancement"), Sh::SelfCircle, T::Physical, TEXT("kinetic"), 80, 12.5f, 0.f, 5.0f, 165, 65, TEXT("Idle"), TEXT("NS_PowerEnhancement"), TEXT("FF5A5F"));
 		D.HealAmount = 190.f; D.ShieldAmount = 220.f; D.bGrantsOverdrive = true; D.AudioArchetype = TEXT("guardian_shield");
-		D.Description = FText::FromString(TEXT("Channels martial overdrive in a burst around Kachi, damaging nearby foes while restoring HP to self and nearby allies, raising a protective shield, and granting 5.5s Overdrive."));
+		D.Description = FText::FromString(TEXT("Channels martial overdrive in a burst around Kachi, damaging nearby foes while restoring HP to self and nearby allies, raising a protective shield, and granting 5.5s Overdrive. Passive (Last Ember): a hit that leaves Blaze below 50% HP makes her invulnerable for 2s (20s cooldown), and she gains +5% lifesteal while below 50% HP."));
 		// R Meteor Strike — delayed sky strike (dashDist 11.5, knockback 4.2, stun 1.8)
 		FKWSkillDef R = MakeSkill(S::R, TEXT("meteor_strike"), TEXT("Meteor Strike"), Sh::SkyStrike, T::Magical, TEXT("fire"), 195, 24.f, 13.5f, 7.4f, 615, 255, TEXT("PowerSmash"), TEXT("NS_MeteorCrash"), TEXT("FF5A1F"));
 		R.DashDist = 11.5f; R.Knockback = 4.2f; R.Stun = 1.8f; R.AudioArchetype = TEXT("meteor_crash");
@@ -369,18 +369,25 @@ const TArray<FKWSkillDef>& UKWHeroData::GetClassSkills(FName ClassId)
 			WithDesc(Row(S::F, TEXT("sword_boundary"), TEXT("Sword Boundary"), TEXT("blade_slash"), TEXT("Uppercut"), Pu, TEXT("arcane"), 280, 62.f, 0.f, 6.4f, 780, 340, TEXT("E11D48"), 0, 0, 0, 1.8f, 0, 480, 14.f),
 				TEXT("Manifests an omnidirectional cyber-blade domain around Kurogane, dealing Pure damage, stunning foes for 1.8s, raising a shield, and Awakening (+25% all stats, +30% Limit Break) for 14s.")) });
 		Kits.Add(FName(TEXT("aegis")), TArray<FKWSkillDef>{
-			WithDesc(Row(S::Q, TEXT("ground_scatter"), TEXT("Ground Scatter"), TEXT("meteor_crash"), TEXT("PunchCombo"), Ph, TEXT("kinetic"), 75, 6.8f, 8.5f, 5.2f, 215, 82, TEXT("22618A"), 0, 2.4f, 0, 1.2f),
-				TEXT("Shatters the ground at the target location with a gravity hammer slam, dealing Physical damage, knocking enemies back 2.4m, and stunning them for 1.2s.")),
-			WithDesc(Row(S::W, TEXT("guardian_shield"), TEXT("Guardian Shield"), TEXT("guardian_shield"), TEXT("Idle"), Ma, TEXT("holy"), 80, 10.5f, 0.f, 5.f, 135, 55, TEXT("22618A"), 0, 0, 0, 0, 0, 440),
+			WithDesc(Row(S::Q, TEXT("ground_scatter"), TEXT("Ground Scatter"), TEXT("meteor_crash"), TEXT("PunchCombo"), Ph, TEXT("kinetic"), 75, 7.6f, 8.5f, 5.2f, 215, 82, TEXT("22618A"), 0, 2.4f, 0, 0.9f),
+				TEXT("Shatters the ground at the target location with a gravity hammer slam, dealing Physical damage, knocking enemies back 2.4m, and stunning them for 0.9s.")),
+			WithDesc(Row(S::W, TEXT("guardian_shield"), TEXT("Guardian Shield"), TEXT("guardian_shield"), TEXT("Idle"), Ma, TEXT("holy"), 80, 10.5f, 0.f, 5.f, 135, 55, TEXT("22618A"), 0, 0, 0, 0, 0, 340),
 				TEXT("Projects a fortified hexagonal Aegis barrier around the vanguard, damaging nearby enemies and absorbing heavy incoming damage with a 6.5s shield.")),
-			WithDesc(Row(S::E, TEXT("lion_roar"), TEXT("Lion Roar"), TEXT("lightning_emp"), TEXT("Uppercut"), Ma, TEXT("kinetic"), 95, 11.5f, 0.f, 6.4f, 230, 88, TEXT("22618A"), 0, 0, 3.6f, 1.9f),
-				TEXT("Unleashes a thunderous shockwave roar around Aegis, dealing Magical damage while dragging nearby enemies 3.6m inward and stunning them for 1.9s.")),
-			WithDesc(Row(S::D, TEXT("inner_core_release"), TEXT("Inner Core Release"), TEXT("meteor_crash"), TEXT("Uppercut"), Ma, TEXT("lightning"), 95, 12.f, 0.f, 6.2f, 270, 100, TEXT("22618A"), 0, 3.8f, 0, 0, 0, 260),
+			WithDesc(Row(S::E, TEXT("lion_roar"), TEXT("Lion Roar"), TEXT("lightning_emp"), TEXT("Uppercut"), Ma, TEXT("kinetic"), 95, 13.f, 0.f, 6.4f, 230, 88, TEXT("22618A"), 0, 0, 3.6f, 1.3f),
+				TEXT("Unleashes a thunderous shockwave roar around Aegis, dealing Magical damage while dragging nearby enemies 3.6m inward and stunning them for 1.3s.")),
+			WithDesc(Row(S::D, TEXT("inner_core_release"), TEXT("Inner Core Release"), TEXT("meteor_crash"), TEXT("Uppercut"), Ma, TEXT("lightning"), 95, 12.f, 0.f, 6.2f, 270, 100, TEXT("22618A"), 0, 3.8f, 0, 0, 0, 200),
 				TEXT("Vents supercharged reactor energy in a 6.2m ring around Aegis, dealing Magical lightning damage, knocking enemies back 3.8m, and activating a protective shield.")),
-			WithDesc(Row(S::R, TEXT("planet_crash"), TEXT("Planet Crash"), TEXT("meteor_crash"), TEXT("PowerSmash"), Ph, TEXT("kinetic"), 210, 28.f, 12.5f, 8.2f, 560, 230, TEXT("22618A"), 10.f, 4.2f, 0, 2.2f),
-				TEXT("Catapults up to 10m toward the target zone and slams down after 0.36s with seismic Physical force, knocking back foes and stunning all targets in an 8.2m radius for 2.2s.")),
-			WithDesc(Row(S::F, TEXT("planet_disaster"), TEXT("Planet Disaster"), TEXT("meteor_crash"), TEXT("PowerSmash"), Pu, TEXT("fire"), 290, 64.f, 12.f, 7.5f, 740, 320, TEXT("22618A"), 0, 4.8f, 0, 2.3f, 0, 600, 14.f),
-				TEXT("Calls down a cataclysmic planetary impact after 0.36s that deals Pure fire damage, knocks back 4.8m and stuns foes for 2.3s, raises a heavy shield, and Awakens Aegis for 14s (+30% Limit Break).")) });
+			WithDesc(Row(S::R, TEXT("planet_crash"), TEXT("Planet Crash"), TEXT("meteor_crash"), TEXT("PowerSmash"), Ph, TEXT("kinetic"), 210, 28.f, 12.5f, 8.2f, 560, 230, TEXT("22618A"), 10.f, 4.2f, 0, 1.6f),
+				TEXT("Catapults up to 10m toward the target zone and slams down after 0.36s with seismic Physical force, knocking back foes and stunning all targets in an 8.2m radius for 1.6s.")),
+			WithDesc(Row(S::F, TEXT("planet_disaster"), TEXT("Planet Disaster"), TEXT("meteor_crash"), TEXT("PowerSmash"), Pu, TEXT("fire"), 290, 64.f, 12.f, 7.5f, 740, 320, TEXT("22618A"), 0, 4.8f, 0, 1.7f, 0, 480, 14.f),
+				TEXT("Calls down a cataclysmic planetary impact after 0.36s that deals Pure fire damage, knocks back 4.8m and stuns foes for 1.7s, raises a heavy shield, and Awakens Aegis for 14s (+30% Limit Break).")) });
+		// the war hammer does the work: sweeping blow (Q) and leaping overhead slams (R, F)
+		if (TArray<FKWSkillDef>* Aegis = Kits.Find(FName(TEXT("aegis"))))
+		{
+			(*Aegis)[KWSkillIndex(S::Q)].Montage = TEXT("AM_Kachi_BrutusCleave");
+			(*Aegis)[KWSkillIndex(S::R)].Montage = TEXT("AM_Kachi_BrutusGuillotine");
+			(*Aegis)[KWSkillIndex(S::F)].Montage = TEXT("AM_Kachi_BrutusGuillotine");
+		}
 		auto MakeSeraphinaSkill = [](FKWSkillDef Sk, bool bGlobalHeal, float DefBreakPerHit, float TeamDefBonus, float TeamDefDur, const TCHAR* Desc)
 		{
 			Sk.bGlobalHeal = bGlobalHeal;
@@ -471,16 +478,16 @@ const TArray<FKWSkillDef>& UKWHeroData::GetClassSkills(FName ClassId)
 		Kits.Add(FName(TEXT("ignis")), TArray<FKWSkillDef>{
 			WithDesc(Row(S::Q, TEXT("fire_ball"), TEXT("Fire Ball"), TEXT("projectile_barrage"), TEXT("PunchCombo"), Ma, TEXT("fire"), 75, 5.8f, 12.5f, 4.6f, 245, 96, TEXT("F97316"), 0, 2.2f),
 				TEXT("Launches a blazing magma orb to the target area that explodes for Magical fire damage and knocks enemies back 2.2m.")),
-			WithDesc(Row(S::W, TEXT("flame_prison"), TEXT("Flame Prison"), TEXT("flame_wave"), TEXT("Uppercut"), Ma, TEXT("fire"), 90, 10.5f, 11.f, 5.8f, 270, 105, TEXT("F97316"), 0, 0, 0, 1.7f),
-				TEXT("Traps enemies inside a scorching ring of fire across a 5.8m zone, dealing Magical fire damage and stunning targets for 1.7s.")),
+			WithDesc(Row(S::W, TEXT("flame_prison"), TEXT("Flame Prison"), TEXT("flame_wave"), TEXT("Uppercut"), Ma, TEXT("fire"), 90, 10.5f, 11.f, 5.8f, 270, 105, TEXT("F97316"), 0, 0, 0, 1.3f),
+				TEXT("Traps enemies inside a scorching ring of fire across a 5.8m zone, dealing Magical fire damage and stunning targets for 1.3s.")),
 			WithDesc(Row(S::E, TEXT("flame_breath"), TEXT("Flame Breath"), TEXT("flame_wave"), TEXT("KickHigh"), Ma, TEXT("fire"), 95, 9.5f, 10.5f, 5.5f, 300, 115, TEXT("F97316"), 0, 3.f),
 				TEXT("Exhales a roaring wave of inferno flame at the target zone, scorching enemies for heavy Magical fire damage and knocking them back 3.0m.")),
-			WithDesc(Row(S::D, TEXT("flame_wall"), TEXT("Flame Wall"), TEXT("flame_wave"), TEXT("Idle"), Ma, TEXT("fire"), 85, 10.5f, 11.f, 5.8f, 255, 98, TEXT("F97316"), 0, 2.6f, 0, 0, 0, 240),
+			WithDesc(Row(S::D, TEXT("flame_wall"), TEXT("Flame Wall"), TEXT("flame_wave"), TEXT("Idle"), Ma, TEXT("fire"), 85, 10.5f, 11.f, 5.8f, 255, 98, TEXT("F97316"), 0, 2.6f, 0, 0, 0, 190),
 				TEXT("Ignites a defensive curtain of fire at the target area that deals Magical damage, pushes enemies back 2.6m, and wraps Ignis in a molten 6.5s shield.")),
-			WithDesc(Row(S::R, TEXT("flame_tsunami"), TEXT("Flame Tsunami"), TEXT("flame_wave"), TEXT("PowerSmash"), Ma, TEXT("fire"), 210, 26.f, 14.f, 8.2f, 670, 275, TEXT("F97316"), 0, 5.f, 0, 1.4f),
-				TEXT("Unleashes an 8.2m tidal surge of molten fire that inflicts massive Magical damage, hurls enemies back 5.0m, and stuns them for 1.4s.")),
-			WithDesc(Row(S::F, TEXT("blast_flame"), TEXT("Blast Flame"), TEXT("flame_wave"), TEXT("PowerSmash"), Pu, TEXT("fire"), 290, 64.f, 12.f, 6.6f, 810, 350, TEXT("F97316"), 0, 4.8f, 0, 1.5f, 0, 0, 14.f),
-				TEXT("Triggers a superheated volcanic detonation that inflicts colossal Pure fire damage, blasts enemies back 4.8m, stuns for 1.5s, and Awakens Ignis for 14s (+30% Limit Break).")) });
+			WithDesc(Row(S::R, TEXT("flame_tsunami"), TEXT("Flame Tsunami"), TEXT("flame_wave"), TEXT("PowerSmash"), Ma, TEXT("fire"), 210, 26.f, 14.f, 8.2f, 670, 275, TEXT("F97316"), 0, 5.f, 0, 1.1f),
+				TEXT("Unleashes an 8.2m tidal surge of molten fire that inflicts massive Magical damage, hurls enemies back 5.0m, and stuns them for 1.1s.")),
+			WithDesc(Row(S::F, TEXT("blast_flame"), TEXT("Blast Flame"), TEXT("flame_wave"), TEXT("PowerSmash"), Pu, TEXT("fire"), 290, 64.f, 12.f, 6.6f, 810, 350, TEXT("F97316"), 0, 4.8f, 0, 1.2f, 0, 0, 14.f),
+				TEXT("Triggers a superheated volcanic detonation that inflicts colossal Pure fire damage, blasts enemies back 4.8m, stuns for 1.2s, and Awakens Ignis for 14s (+30% Limit Break).")) });
 		Kits.Add(FName(TEXT("volt")), TArray<FKWSkillDef>{
 			WithDesc(Row(S::Q, TEXT("electric_field"), TEXT("Electric Field"), TEXT("lightning_emp"), TEXT("PunchCombo"), Ma, TEXT("lightning"), 75, 6.2f, 12.5f, 5.4f, 180, 70, TEXT("00E5FF"), 0, 0, 0, 1.3f),
 				TEXT("Deploys a crackling high-voltage plasma grid at the target zone, dealing Magical lightning damage and jolting enemies with a 1.3s stun.")),
@@ -506,52 +513,52 @@ const TArray<FKWSkillDef>& UKWHeroData::GetClassSkills(FName ClassId)
 		};
 		Kits.Add(FName(TEXT("titan")), TArray<FKWSkillDef>{
 			MakeCustomMelee(
-				Row(S::Q, TEXT("piston_haymaker"), TEXT("Piston Haymaker"), TEXT("fist_flurry"), TEXT("PunchCombo"), Ph, TEXT("kinetic"), 70, 6.2f, 8.5f, 4.6f, 235, 92, TEXT("10B981"), 5.5f, 2.8f, 0, 0.9f),
-				TEXT("AM_Kachi_TitanUppercut"), TEXT("NS_TitanPistonRush"), TEXT("10B981"), 0.f, false,
-				TEXT("Rockets 5.5m forward driving twin hydraulic power-fists through foes for Physical damage, blasting enemies back 2.8m (triggers Wall Slam) and stunning for 0.9s. Passive: every 3rd melee punch unleashes a 3.6m hydraulic cleave shockwave.")),
+				Row(S::Q, TEXT("piston_haymaker"), TEXT("Piston Haymaker"), TEXT("fist_flurry"), TEXT("PunchCombo"), Ph, TEXT("kinetic"), 70, 7.0f, 8.5f, 4.6f, 235, 92, TEXT("10B981"), 5.5f, 2.8f, 0, 0.7f),
+				TEXT("AM_Kachi_TitanKiWave"), TEXT("NS_TitanPistonRush"), TEXT("10B981"), 0.f, false,
+				TEXT("Rockets 5.5m forward behind a two-palm energy wave that tears through foes for Physical damage, blasting enemies back 2.8m (triggers Wall Slam) and stunning for 0.7s. Passive: every 3rd strike unleashes a 3.6m hydraulic cleave shockwave.")),
 			MakeCustomMelee(
-				Row(S::W, TEXT("seismic_rupture"), TEXT("Seismic Rupture"), TEXT("meteor_crash"), TEXT("Uppercut"), Ph, TEXT("kinetic"), 85, 9.5f, 0.f, 5.8f, 245, 96, TEXT("10B981"), 0, 0, 0, 1.4f),
+				Row(S::W, TEXT("seismic_rupture"), TEXT("Seismic Rupture"), TEXT("meteor_crash"), TEXT("Uppercut"), Ph, TEXT("kinetic"), 85, 9.5f, 0.f, 5.8f, 245, 96, TEXT("10B981"), 0, 0, 0, 1.1f),
 				TEXT("AM_Kachi_TitanQuake"), TEXT("NS_TitanSeismicSlam"), TEXT("10B981"), 0.f, false,
-				TEXT("Drives both hydraulic power-fists straight into the arena floor, shattering a 5.8m zone for Physical seismic damage and stunning every caught enemy for 1.4s.")),
+				TEXT("Draws energy down and drives a kneeling palm into the arena floor, shattering a 5.8m zone for Physical seismic damage and stunning every caught enemy for 1.1s.")),
 			MakeCustomMelee(
-				Row(S::E, TEXT("hydraulic_guard"), TEXT("Hydraulic Guard"), TEXT("guardian_shield"), TEXT("Idle"), Ma, TEXT("kinetic"), 80, 10.8f, 0.f, 5.4f, 175, 68, TEXT("10B981"), 0, 0, 3.2f, 0, 0, 420),
-				TEXT("AM_Kachi_TitanQuake"), TEXT("NS_TitanSeismicSlam"), TEXT("F59E0B"), 0.f, false,
+				Row(S::E, TEXT("hydraulic_guard"), TEXT("Hydraulic Guard"), TEXT("guardian_shield"), TEXT("Idle"), Ma, TEXT("kinetic"), 80, 12.0f, 0.f, 5.4f, 175, 68, TEXT("10B981"), 0, 0, 3.2f, 0, 0, 330),
+				TEXT("AM_Kachi_TitanKiField"), TEXT("NS_TitanSeismicSlam"), TEXT("F59E0B"), 0.f, false,
 				TEXT("Pressurizes the hydraulic exo-frame into a heavy 6.5s barrier while firing an electromagnetic pulse that drags enemies 3.2m inward into melee brawling range.")),
 			MakeCustomMelee(
-				Row(S::D, TEXT("tectonic_uppercut"), TEXT("Tectonic Uppercut"), TEXT("meteor_crash"), TEXT("Uppercut"), Ph, TEXT("kinetic"), 90, 9.8f, 7.5f, 5.0f, 285, 112, TEXT("10B981"), 4.5f, 3.4f, 0, 1.2f),
+				Row(S::D, TEXT("tectonic_uppercut"), TEXT("Tectonic Uppercut"), TEXT("meteor_crash"), TEXT("Uppercut"), Ph, TEXT("kinetic"), 90, 9.8f, 7.5f, 5.0f, 285, 112, TEXT("10B981"), 4.5f, 3.4f, 0, 0.9f),
 				TEXT("AM_Kachi_TitanUppercut"), TEXT("NS_TitanSeismicSlam"), TEXT("10B981"), 0.f, true,
-				TEXT("Vaults 4.5m forward and erupts with a sky-shattering hydraulic uppercut, dealing heavy Physical damage, launching foes 3.4m, stunning for 1.2s, and triggering 5.5s Overdrive.")),
+				TEXT("Vaults 4.5m forward and erupts with a sky-shattering rising palm, dealing heavy Physical damage, launching foes 3.4m, stunning for 0.9s, and triggering 5.5s Overdrive.")),
 			MakeCustomMelee(
-				Row(S::R, TEXT("colossus_cataclysm"), TEXT("Colossus Cataclysm"), TEXT("meteor_crash"), TEXT("PowerSmash"), Ph, TEXT("kinetic"), 200, 27.f, 12.5f, 8.4f, 595, 245, TEXT("10B981"), 10.5f, 4.0f, 0, 2.1f),
+				Row(S::R, TEXT("colossus_cataclysm"), TEXT("Colossus Cataclysm"), TEXT("meteor_crash"), TEXT("PowerSmash"), Ph, TEXT("kinetic"), 200, 27.f, 12.5f, 8.4f, 595, 245, TEXT("10B981"), 10.5f, 4.0f, 0, 1.6f),
 				TEXT("AM_Kachi_TitanCataclysm"), TEXT("NS_TitanSeismicSlam"), TEXT("10B981"), 0.f, false,
-				TEXT("Launches high overhead and slams down with twin hydraulic gauntlets after 0.36s, unleashing a colossal 8.4m seismic shockwave dome for massive Physical damage, 4.0m knockback, and a 2.1s stun.")),
+				TEXT("Launches high overhead and drives both palms into the ground after 0.36s, unleashing a colossal 8.4m seismic shockwave dome for massive Physical damage, 4.0m knockback, and a 1.6s stun.")),
 			MakeCustomMelee(
-				Row(S::F, TEXT("overclocked_juggernaut"), TEXT("Overclocked Juggernaut"), TEXT("meteor_crash"), TEXT("PowerSmash"), Pu, TEXT("kinetic"), 280, 62.f, 0.f, 7.2f, 735, 315, TEXT("10B981"), 0, 4.2f, 0, 1.6f, 380, 720, 14.f),
-				TEXT("AM_Kachi_TitanCataclysm"), TEXT("NS_TitanSeismicSlam"), TEXT("F59E0B"), 0.f, true,
-				TEXT("Detonates both seismic back reactors in a Pure hydraulic nova, blasting enemies back 4.2m with a 1.6s stun, healing, raising a massive 720 shield, and Awakening (+25% all stats, +30% Limit Break) for 14s.")) });
+				Row(S::F, TEXT("overclocked_juggernaut"), TEXT("Overclocked Juggernaut"), TEXT("meteor_crash"), TEXT("PowerSmash"), Pu, TEXT("kinetic"), 280, 62.f, 0.f, 7.2f, 735, 315, TEXT("10B981"), 0, 4.2f, 0, 1.3f, 380, 560, 14.f),
+				TEXT("AM_Kachi_TitanKiBurst"), TEXT("NS_TitanSeismicSlam"), TEXT("F59E0B"), 0.f, true,
+				TEXT("Detonates both seismic back reactors in a Pure hydraulic nova, blasting enemies back 4.2m with a 1.3s stun, healing, raising a massive 560 shield, and Awakening (+25% all stats, +30% Limit Break) for 14s.")) });
 		Kits.Add(FName(TEXT("brutus")), TArray<FKWSkillDef>{
 			MakeCustomMelee(
-				Row(S::Q, TEXT("rupture_rush"), TEXT("Rupture Rush"), TEXT("blade_slash"), TEXT("PunchCombo"), Ph, TEXT("kinetic"), 65, 5.8f, 9.0f, 4.6f, 255, 102, TEXT("FF2E63"), 5.6f, 0, 0, 0, 140),
+				Row(S::Q, TEXT("rupture_rush"), TEXT("Rupture Rush"), TEXT("blade_slash"), TEXT("PunchCombo"), Ph, TEXT("kinetic"), 65, 5.8f, 9.0f, 4.6f, 255, 102, TEXT("FF2E63"), 5.6f, 0, 0, 0, 110),
 				TEXT("AM_Kachi_BrutusCleave"), TEXT("NS_BrutusCrimsonCleave"), TEXT("FF2E63"), 0.f, false,
 				TEXT("Charges 5.6m forward sweeping the plasma executioner greataxe across a wide corridor for Physical damage while siphoning vitality. Passive: heals for 12% of hero damage dealt and deals +25% Execute damage to foes below 40% HP.")),
 			MakeCustomMelee(
-				Row(S::W, TEXT("executioner_whirlwind"), TEXT("Executioner Whirlwind"), TEXT("cyclone_vortex"), TEXT("SpinKick"), Ph, TEXT("kinetic"), 80, 8.8f, 0.f, 5.6f, 270, 108, TEXT("FF2E63"), 0, 0, 3.0f, 0, 160),
+				Row(S::W, TEXT("executioner_whirlwind"), TEXT("Executioner Whirlwind"), TEXT("cyclone_vortex"), TEXT("SpinKick"), Ph, TEXT("kinetic"), 80, 8.8f, 0.f, 5.6f, 270, 108, TEXT("FF2E63"), 0, 0, 3.0f, 0, 125),
 				TEXT("AM_Kachi_BrutusWhirlwind"), TEXT("NS_BrutusBloodWhirlwind"), TEXT("FF2E63"), 0.f, false,
 				TEXT("Spins 720 degrees with the double-bladed greataxe extended, dragging nearby foes 3.0m inward and shredding them for heavy Physical damage while healing Brutus.")),
 			MakeCustomMelee(
-				Row(S::E, TEXT("warlord_chain_ram"), TEXT("Warlord Chain-Ram"), TEXT("blade_slash"), TEXT("Uppercut"), Ph, TEXT("kinetic"), 85, 10.2f, 8.5f, 5.0f, 260, 102, TEXT("FF2E63"), 6.0f, 2.6f, 0, 1.4f),
+				Row(S::E, TEXT("warlord_chain_ram"), TEXT("Warlord Chain-Ram"), TEXT("blade_slash"), TEXT("Uppercut"), Ph, TEXT("kinetic"), 85, 10.2f, 8.5f, 5.0f, 260, 102, TEXT("FF2E63"), 6.0f, 2.6f, 0, 1.1f),
 				TEXT("AM_Kachi_BrutusCleave"), TEXT("NS_BrutusCrimsonCleave"), TEXT("F59E0B"), 0.f, false,
-				TEXT("Lunges up to 6.0m leading with his spiked ripper claw-vambrace and greataxe haft, slamming enemies for Physical damage, knocking them back 2.6m, and stunning for 1.4s.")),
+				TEXT("Lunges up to 6.0m leading with his spiked ripper claw-vambrace and greataxe haft, slamming enemies for Physical damage, knocking them back 2.6m, and stunning for 1.1s.")),
 			MakeCustomMelee(
-				Row(S::D, TEXT("sunder_cleave"), TEXT("Sunder Cleave"), TEXT("blade_slash"), TEXT("Uppercut"), Ph, TEXT("kinetic"), 85, 9.0f, 6.5f, 5.2f, 305, 118, TEXT("FF2E63"), 0, 0, 0, 0.8f),
+				Row(S::D, TEXT("sunder_cleave"), TEXT("Sunder Cleave"), TEXT("blade_slash"), TEXT("Uppercut"), Ph, TEXT("kinetic"), 85, 9.0f, 6.5f, 5.2f, 305, 118, TEXT("FF2E63"), 0, 0, 0, 0.6f),
 				TEXT("AM_Kachi_BrutusCleave"), TEXT("NS_BrutusCrimsonCleave"), TEXT("FF2E63"), 0.16f, false,
-				TEXT("Brings the plasma greataxe down in a crushing overhead split that shatters enemy Armor (-16% Defense Break for 6s), stuns for 0.8s, and deals +35% Execute damage to targets below 40% HP.")),
+				TEXT("Brings the plasma greataxe down in a crushing overhead split that shatters enemy Armor (-16% Defense Break for 6s), stuns for 0.6s, and deals +35% Execute damage to targets below 40% HP.")),
 			MakeCustomMelee(
-				Row(S::R, TEXT("guillotine_descent"), TEXT("Guillotine Descent"), TEXT("meteor_crash"), TEXT("PowerSmash"), Pu, TEXT("kinetic"), 195, 25.f, 12.0f, 7.4f, 650, 270, TEXT("FF2E63"), 9.5f, 3.2f, 0, 1.6f),
+				Row(S::R, TEXT("guillotine_descent"), TEXT("Guillotine Descent"), TEXT("meteor_crash"), TEXT("PowerSmash"), Pu, TEXT("kinetic"), 195, 25.f, 12.0f, 7.4f, 650, 270, TEXT("FF2E63"), 9.5f, 3.2f, 0, 1.3f),
 				TEXT("AM_Kachi_BrutusGuillotine"), TEXT("NS_BrutusCrimsonCleave"), TEXT("FF2E63"), 0.f, false,
-				TEXT("Vaults skyward and slams the executioner greataxe down after 0.36s for devastating Pure damage (+35% Execute bonus vs enemies below 40% HP), 3.2m knockback, and a 1.6s stun.")),
+				TEXT("Vaults skyward and slams the executioner greataxe down after 0.36s for devastating Pure damage (+35% Execute bonus vs enemies below 40% HP), 3.2m knockback, and a 1.3s stun.")),
 			MakeCustomMelee(
-				Row(S::F, TEXT("bloodforged_rampage"), TEXT("Bloodforged Rampage"), TEXT("cyclone_vortex"), TEXT("PowerSmash"), Pu, TEXT("kinetic"), 275, 60.f, 0.f, 6.8f, 790, 340, TEXT("FF2E63"), 0, 0, 3.8f, 0, 520, 520, 14.f),
+				Row(S::F, TEXT("bloodforged_rampage"), TEXT("Bloodforged Rampage"), TEXT("cyclone_vortex"), TEXT("PowerSmash"), Pu, TEXT("kinetic"), 275, 60.f, 0.f, 6.8f, 790, 340, TEXT("FF2E63"), 0, 0, 3.8f, 0, 400, 400, 14.f),
 				TEXT("AM_Kachi_BrutusWhirlwind"), TEXT("NS_BrutusBloodWhirlwind"), TEXT("FF2E63"), 0.f, true,
 				TEXT("Erupts in a berserk crimson plasma cyclone pulling enemies 3.8m inward for colossal Pure damage, restoring massive HP & Shield, triggering Overdrive, and Awakening (+25% all stats, +30% Limit Break) for 14s.")) });
 	}
@@ -572,6 +579,12 @@ FKWSkillDef UKWHeroData::GetClassSkill(FName ClassId, EKWSkillSlot Slot)
 bool UKWHeroData::IsRangedClass(FName ClassId)
 {
 	return GetClassDef(ClassId).AttackRange >= 6.f;
+}
+
+bool UKWHeroData::IsMeleeAgilityClass(FName ClassId)
+{
+	const FKWHeroClassDef D = GetClassDef(ClassId);
+	return D.Classification == EKWHeroAttr::Agility && D.AttackRange < 6.f;
 }
 
 bool UKWHeroData::IsSupportClass(FName ClassId)

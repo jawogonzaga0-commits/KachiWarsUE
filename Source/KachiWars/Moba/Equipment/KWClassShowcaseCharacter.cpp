@@ -44,7 +44,7 @@ void AKWClassShowcaseCharacter::BeginPlay()
 		}
 	}
 	USkeletalMesh* KachiMesh = LoadObject<USkeletalMesh>(nullptr, *UKWClassEquipmentComponent::GetBodyMeshPath(bEquipGear ? ClassId : NAME_None));
-	UClass* Abp = LoadObject<UClass>(nullptr, TEXT("/Game/KachiWars/Characters/Kachi/ABP_Kachi.ABP_Kachi_C"));
+	UClass* Abp = LoadObject<UClass>(nullptr, *UKWClassEquipmentComponent::GetAnimClassPath(bEquipGear ? ClassId : NAME_None));
 	if (!KachiMesh)
 	{
 		UE_LOG(LogKWGear, Warning, TEXT("KWShowcase: SKM_Kachi missing"));

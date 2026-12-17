@@ -10,6 +10,7 @@ PIVOT = {"weapon_r": [-57.451, -2.3384, 129.7153], "weapon_l": [57.451, -2.3384,
 WEAPONS = {
     "Battleaxe": dict(file="Fantasy_Battleaxe", kind="shaft", length=160, tris=9000, measure=.3, grip=(0, 0, .30), sides=(-1,), socket="weapon_r", flip=True),
     "RoundShield": dict(file="Round_Iron_Shield", kind="shield", length=62, tris=6000, grip=(0, 0, 0), sides=(1,), socket="shield_l"),
+    "WarHammer": dict(file="www", kind="shaft", length=118, measure=.36, grip=(0, 0, .36), sides=(-1,), socket="weapon_r"),          # from www.blend through w05
     "KiteShield": dict(file="Medieval_Kite_Shield", kind="shield", length=84, tris=4000, grip=(0, 0, .1), sides=(1,), socket="shield_l"),
     "TreasureBlade": dict(file="Dynamic_Treasure_Blade", kind="shaft", length=150, measure=.05, grip=(0, 0, .15), sides=(-1,), socket="weapon_r"),
     "NinjaBlade": dict(file="Ninja_Blade", kind="shaft", length=128, measure=.13, grip=(0, 0, .13), sides=(-1,), socket="weapon_r"),
@@ -23,7 +24,7 @@ WEAPONS = {
 # hero -> new weapon name, gear pieces that go away, weapons that come in (first one gives the weapon tip used by effects)
 HEROES = {
     "brutus": ("Fantasy Battleaxe & Round Iron Shield", ["RipperClaw_L", "ExecutionerGreataxe", "AxeCoreRotor"], ["Battleaxe", "RoundShield"]),
-    "aegis": ("Gravity Warhammer & Medieval Kite Shield", ["HexShield"], ["KiteShield"]),
+    "aegis": ("Spiked War Hammer & Medieval Kite Shield", ["HexShield", "GravityWarhammer", "GravityRing"], ["WarHammer", "KiteShield"]),
     "ignis": ("Dynamic Treasure Blade", ["MagmaGreatsword"], ["TreasureBlade"]),
     "ryuji": ("Ninja Blade", ["PlasmaKatana"], ["NinjaBlade"]),
     "vex": ("Supreme ZhuQue Wand & Ancient Grimoire", ["StarCoreStaff", "StarCore", "StarOrbit", "AstralGrimoire"], ["ZhuQueWand", "Grimoire"]),
@@ -32,4 +33,4 @@ HEROES = {
     "kage": ("Twin Curved Karambits", ["VoidDagger_L", "VoidDagger_R"], ["Karambit"]),
     "kachi": ("Yongkyuk Celestial Claw Gauntlets", ["WristRing_L", "WristRing_R", "StrikeGauntlet_L", "StrikeGauntlet_R"], ["CelestialClaw"]),
 }
-KEEP_TIP = {"aegis"}        # the hammer still leads
+KEEP_TIP = set()        # heroes whose old weapon still gives the tip

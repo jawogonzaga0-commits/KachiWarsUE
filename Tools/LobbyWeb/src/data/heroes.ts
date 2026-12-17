@@ -22,7 +22,7 @@ export const HEROES: HeroDef[] = [
       moveSpeed: 6.6,
       attackRange: 3.4,
       attackCd: 0.62,
-      critPct: 14,
+      critPct: 34,
       str: 26,
       agi: 34,
       int: 20,
@@ -46,7 +46,7 @@ export const HEROES: HeroDef[] = [
         perRank: 92,
         color: '#ff5a5f',
         description:
-          'Surges 5m forward in a rapid kinetic fist flurry, dealing Physical damage to every enemy caught along the dash corridor and impact zone.',
+          'Surges 5m forward in a rapid kinetic fist flurry, dealing Physical damage to every enemy caught along the dash corridor and impact zone. Immune to stun and freeze for 1.5s on cast.',
         tags: ['DASH', 'CORRIDOR'],
       },
       {
@@ -63,7 +63,7 @@ export const HEROES: HeroDef[] = [
         perRank: 96,
         color: '#00ff9d',
         description:
-          'Vaults toward the target area and unleashes a spinning cyclone kick that deals Physical damage and pulls nearby enemies inward.',
+          'Vaults toward the target area and unleashes a spinning cyclone kick that deals Physical damage and pulls nearby enemies inward. Immune to stun and freeze for 1.5s on cast.',
         tags: ['PULL', 'GAP CLOSE'],
       },
       {
@@ -97,7 +97,7 @@ export const HEROES: HeroDef[] = [
         perRank: 65,
         color: '#ff5a5f',
         description:
-          'Channels martial overdrive in a burst around Kachi, damaging nearby foes while restoring HP, raising a 220 shield, and granting Overdrive.',
+          'Channels martial overdrive in a burst around Kachi, damaging nearby foes while restoring HP, raising a 220 shield, and granting Overdrive. Passive (Last Ember): a hit that leaves Blaze below 50% HP makes her invulnerable for 2s (20s cooldown), and she gains +5% lifesteal while below 50% HP.',
         tags: ['SHIELD', 'HEAL'],
       },
       {
@@ -157,7 +157,7 @@ export const HEROES: HeroDef[] = [
       moveSpeed: 6.75,
       attackRange: 3.9,
       attackCd: 0.58,
-      critPct: 22,
+      critPct: 42,
       str: 23,
       agi: 38,
       int: 19,
@@ -285,10 +285,10 @@ export const HEROES: HeroDef[] = [
     portrait: './portraits/portrait_aegis.png',
     tagline: 'Unbreakable reactor-armored titan engineered to shatter enemy engages and anchor teamfights.',
     stats: {
-      hp: 1860,
+      hp: 1720,
       mp: 560,
       atk: 74,
-      armor: 16,
+      armor: 14,
       moveSpeed: 5.75,
       attackRange: 3.6,
       attackCd: 0.78,
@@ -296,11 +296,11 @@ export const HEROES: HeroDef[] = [
       str: 40,
       agi: 17,
       int: 21,
-      strGain: 4.8,
+      strGain: 4.4,
       agiGain: 1.7,
       intGain: 2.1,
     },
-    ratings: { offense: 58, defense: 98, control: 92, mobility: 54 },
+    ratings: { offense: 58, defense: 90, control: 82, mobility: 54 },
     skills: [
       {
         slot: 'Q',
@@ -309,15 +309,15 @@ export const HEROES: HeroDef[] = [
         damageType: 'Physical',
         element: 'Kinetic',
         mana: 75,
-        cooldown: 6.8,
+        cooldown: 7.6,
         range: 8.5,
         radius: 5.2,
         baseDamage: 215,
         perRank: 82,
         color: '#38bdf8',
         description:
-          'Shatters the ground at the target location with a gravity hammer slam, dealing Physical damage, knocking back 2.4m, and stunning for 1.2s.',
-        tags: ['STUN 1.2s', 'SLAM'],
+          'Shatters the ground at the target location with a gravity hammer slam, dealing Physical damage, knocking back 2.4m, and stunning for 0.9s.',
+        tags: ['STUN 0.9s', 'SLAM'],
       },
       {
         slot: 'W',
@@ -333,8 +333,8 @@ export const HEROES: HeroDef[] = [
         perRank: 55,
         color: '#fbbf24',
         description:
-          'Projects a fortified hexagonal Aegis barrier around the vanguard, damaging nearby enemies and absorbing heavy incoming damage with a 440 shield.',
-        tags: ['SHIELD 440', 'TANK'],
+          'Projects a fortified hexagonal Aegis barrier around the vanguard, damaging nearby enemies and absorbing heavy incoming damage with a 340 shield.',
+        tags: ['SHIELD 340', 'TANK'],
       },
       {
         slot: 'E',
@@ -343,15 +343,15 @@ export const HEROES: HeroDef[] = [
         damageType: 'Magical',
         element: 'Kinetic',
         mana: 95,
-        cooldown: 11.5,
+        cooldown: 13.0,
         range: 0,
         radius: 6.4,
         baseDamage: 230,
         perRank: 88,
         color: '#00e5ff',
         description:
-          'Unleashes a thunderous shockwave roar around Aegis, dealing Magical damage while dragging nearby enemies 3.6m inward and stunning them for 1.9s.',
-        tags: ['PULL', 'STUN 1.9s'],
+          'Unleashes a thunderous shockwave roar around Aegis, dealing Magical damage while dragging nearby enemies 3.6m inward and stunning them for 1.3s.',
+        tags: ['PULL', 'STUN 1.3s'],
       },
       {
         slot: 'D',
@@ -367,7 +367,7 @@ export const HEROES: HeroDef[] = [
         perRank: 100,
         color: '#00e5ff',
         description:
-          'Vents supercharged reactor energy in a 6.2m ring around Aegis, dealing Magical lightning damage, knocking enemies back 3.8m, and activating a 260 shield.',
+          'Vents supercharged reactor energy in a 6.2m ring around Aegis, dealing Magical lightning damage, knocking enemies back 3.8m, and activating a 200 shield.',
         tags: ['KNOCKBACK', 'SHIELD'],
       },
       {
@@ -384,8 +384,8 @@ export const HEROES: HeroDef[] = [
         perRank: 230,
         color: '#38bdf8',
         description:
-          'Catapults up to 10m toward the target zone and slams down with seismic Physical force, knocking back foes and stunning all targets in an 8.2m radius for 2.2s.',
-        tags: ['ULTIMATE', 'STUN 2.2s'],
+          'Catapults up to 10m toward the target zone and slams down with seismic Physical force, knocking back foes and stunning all targets in an 8.2m radius for 1.6s.',
+        tags: ['ULTIMATE', 'STUN 1.6s'],
       },
       {
         slot: 'F',
@@ -401,7 +401,7 @@ export const HEROES: HeroDef[] = [
         perRank: 320,
         color: '#ff5a1f',
         description:
-          'Calls down a cataclysmic planetary impact that deals Pure fire damage, knocks back 4.8m and stuns for 2.3s, raises a 600 shield, and Awakens Aegis for 14s.',
+          'Calls down a cataclysmic planetary impact that deals Pure fire damage, knocks back 4.8m and stuns for 1.7s, raises a 480 shield, and Awakens Aegis for 14s.',
         tags: ['AWAKENING', 'PURE DMG'],
       },
     ],
@@ -832,7 +832,7 @@ export const HEROES: HeroDef[] = [
       moveSpeed: 7.05,
       attackRange: 3.5,
       attackCd: 0.54,
-      critPct: 28,
+      critPct: 48,
       str: 20,
       agi: 44,
       int: 20,
@@ -1095,10 +1095,10 @@ export const HEROES: HeroDef[] = [
     portrait: './portraits/portrait_ignis.png',
     tagline: 'Molten inferno warlord who combines frontline durability with catastrophic AoE fire waves.',
     stats: {
-      hp: 1580,
+      hp: 1470,
       mp: 620,
       atk: 88,
-      armor: 12,
+      armor: 11,
       moveSpeed: 6.1,
       attackRange: 4.2,
       attackCd: 0.72,
@@ -1106,7 +1106,7 @@ export const HEROES: HeroDef[] = [
       str: 37,
       agi: 20,
       int: 26,
-      strGain: 4.4,
+      strGain: 4.1,
       agiGain: 2.0,
       intGain: 2.8,
     },
@@ -1143,8 +1143,8 @@ export const HEROES: HeroDef[] = [
         perRank: 105,
         color: '#fb923c',
         description:
-          'Traps enemies inside a scorching ring of fire across a 5.8m zone, dealing Magical fire damage and stunning targets for 1.7s.',
-        tags: ['STUN 1.7s', 'CAGE'],
+          'Traps enemies inside a scorching ring of fire across a 5.8m zone, dealing Magical fire damage and stunning targets for 1.3s.',
+        tags: ['STUN 1.3s', 'CAGE'],
       },
       {
         slot: 'E',
@@ -1177,8 +1177,8 @@ export const HEROES: HeroDef[] = [
         perRank: 98,
         color: '#f97316',
         description:
-          'Ignites a defensive curtain of fire at the target area that deals Magical damage, pushes enemies back 2.6m, and wraps Ignis in a 240 molten shield.',
-        tags: ['SHIELD 240', 'ZONE'],
+          'Ignites a defensive curtain of fire at the target area that deals Magical damage, pushes enemies back 2.6m, and wraps Ignis in a 190 molten shield.',
+        tags: ['SHIELD 190', 'ZONE'],
       },
       {
         slot: 'R',
@@ -1194,7 +1194,7 @@ export const HEROES: HeroDef[] = [
         perRank: 275,
         color: '#ea580c',
         description:
-          'Unleashes an 8.2m tidal surge of molten fire that inflicts massive Magical damage, hurls enemies back 5.0m, and stuns them for 1.4s.',
+          'Unleashes an 8.2m tidal surge of molten fire that inflicts massive Magical damage, hurls enemies back 5.0m, and stuns them for 1.1s.',
         tags: ['ULTIMATE', 'MASSIVE AOE'],
       },
       {
@@ -1211,7 +1211,7 @@ export const HEROES: HeroDef[] = [
         perRank: 350,
         color: '#ff5a1f',
         description:
-          'Triggers a superheated volcanic detonation that inflicts colossal Pure fire damage, blasts enemies back 4.8m, stuns for 1.5s, and Awakens Ignis for 14s.',
+          'Triggers a superheated volcanic detonation that inflicts colossal Pure fire damage, blasts enemies back 4.8m, stuns for 1.2s, and Awakens Ignis for 14s.',
         tags: ['AWAKENING', 'PURE DMG'],
       },
     ],
