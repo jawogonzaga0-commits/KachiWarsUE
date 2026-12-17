@@ -4985,7 +4985,9 @@ async function handleApiRequest(req, res, urlObj) {
     );
 
     let team;
-    if (body.team === 0 || body.team === 1 || body.team === '0' || body.team === '1') {
+    if (spectator) {
+      team = 2; // the match server checks the token against ?KWTeam=spectator
+    } else if (body.team === 0 || body.team === 1 || body.team === '0' || body.team === '1') {
       team = Number(body.team);
     } else if (existingMember && (existingMember.team === 0 || existingMember.team === 1)) {
       team = existingMember.team;

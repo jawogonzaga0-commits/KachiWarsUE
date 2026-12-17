@@ -2956,6 +2956,16 @@ bool UKWOnlineSubsystem::JoinOnlineMatch(APlayerController* PC, const FString& E
 			}
 		}
 	}
+	// Dedicated rooms only accept signed join tokens: get one first, the answer comes back here with it.
+	if (CleanMatchToken.IsEmpty() && !bJoinTokenAnswered && MatchedRoom && MatchedRoom->bIsDedicated
+		&& !MatchedRoom->bHasPassword && !MatchedRoom->RoomId.IsEmpty())
+	{
+		const FString TokenRoomId = MatchedRoom->RoomId;
+		const FString TokenRoomName = ResolvedRoomName.IsEmpty() ? MatchedRoom->RoomName : ResolvedRoomName;
+		SetStatus(FString::Printf(TEXT("Joining %s..."), *TokenRoomName));
+		JoinRoomWithToken(PC, TokenRoomId, TokenRoomName, ClassId, PreferredTeam, CleanRoomPass, true);
+		return true;
+	}
 	if (MatchedRoom)
 	{
 		if (!MatchedRoom->ConnectEndpoint.IsEmpty())
@@ -3224,10 +3234,24 @@ void UKWOnlineSubsystem::CancelLockedRoomJoin()
 
 void UKWOnlineSubsystem::JoinLockedRoom(APlayerController* PC, const FString& RoomId, const FString& RoomName, FName ClassId, int32 PreferredTeam, const FString& Password)
 {
+	JoinRoomWithToken(PC, RoomId, RoomName, ClassId, PreferredTeam, Password, false);
+}
+
+void UKWOnlineSubsystem::JoinRoomWithToken(APlayerController* PC, const FString& RoomId, const FString& RoomName, FName ClassId, int32 PreferredTeam, const FString& Password, bool bOpenRoom)
+{
 	if (bRoomJoinPending)
 	{
 		return;
 	}
+	// The password prompt shows RoomJoinError itself; an open room has no prompt, so its errors go to the status line
+	ON_SCOPE_EXIT
+	{
+		if (bOpenRoom && !RoomJoinError.IsEmpty())
+		{
+			SetStatus(RoomJoinError, true);
+			RoomJoinError.Reset();
+		}
+	};
 	if (bIsConnecting)
 	{
 		RoomJoinError = TEXT("Already creating or joining an online match...");
@@ -3239,7 +3263,7 @@ void UKWOnlineSubsystem::JoinLockedRoom(APlayerController* PC, const FString& Ro
 		RoomJoinError = TEXT("This room is no longer available. Refresh the room list.");
 		return;
 	}
-	if (Password.IsEmpty() || !IsValidRoomPassword(Password))
+	if ((Password.IsEmpty() && !bOpenRoom) || !IsValidRoomPassword(Password))
 	{
 		RoomJoinError = TEXT("Password must be 4-24 characters.");
 		return;
@@ -3275,13 +3299,21 @@ void UKWOnlineSubsystem::JoinLockedRoom(APlayerController* PC, const FString& Ro
 	const FString Url = FString::Printf(TEXT("%s/api/rooms/%s/join-token"), *ServerApiUrl, *FGenericPlatformHttp::UrlEncode(CleanRoomId));
 
 	RoomJoinRequest = SendJsonHttpRequest(TEXT("POST"), Url, SerializeJsonObject(BodyObj), 8.0f,
-		[WeakThis, WeakPC, CleanRoomId, RoomName, ClassId, PreferredTeam, bSpectate, Password](bool bSucceeded, int32 Code, const FString& Body)
+		[WeakThis, WeakPC, CleanRoomId, RoomName, ClassId, PreferredTeam, bSpectate, Password, bOpenRoom](bool bSucceeded, int32 Code, const FString& Body)
 		{
 			UKWOnlineSubsystem* Self = WeakThis.Get();
 			if (!Self)
 			{
 				return;
 			}
+			ON_SCOPE_EXIT
+			{
+				if (bOpenRoom && !Self->RoomJoinError.IsEmpty())
+				{
+					Self->SetStatus(Self->RoomJoinError, true);
+					Self->RoomJoinError.Reset();
+				}
+			};
 			Self->RoomJoinRequest.Reset();
 			Self->bRoomJoinPending = false;
 
@@ -3349,7 +3381,9 @@ void UKWOnlineSubsystem::JoinLockedRoom(APlayerController* PC, const FString& Ro
 			int32 JoinTeam = PreferredTeam;
 			FString JoinToken;
 			FString JoinRawHero;
-			if (!bSpectate && !SignedTok.IsEmpty())
+			// A spectator needs a token signed for team 2 (a lobby server before v1.3.24 signs a player team instead)
+			const bool bTokenFits = !bSpectate || ParseSessionTeamValue(Root, -1) == 2;
+			if (bTokenFits && !SignedTok.IsEmpty())
 			{
 				// The match token is signed for the server's heroId + team: travel with exactly those
 				JoinToken = SignedTok;
@@ -3366,6 +3400,7 @@ void UKWOnlineSubsystem::JoinLockedRoom(APlayerController* PC, const FString& Ro
 			}
 
 			Self->PendingRoomPass = !EchoedPass.IsEmpty() ? EchoedPass : Password;
+			TGuardValue<bool> TokenGuard(Self->bJoinTokenAnswered, true);
 			if (!Self->JoinOnlineMatch(LocalPC, Endpoint, JoinClassId, JoinTeam, JoinRoomName.IsEmpty() ? CleanRoomId : JoinRoomName, Relay, JoinToken, JoinRawHero, JoinMatchId))
 			{
 				Self->RoomJoinError = (Self->bLastStatusIsError && !Self->LastStatusMessage.IsEmpty())

@@ -156,6 +156,8 @@ public:
 	 * are exposed through IsRoomJoinPending() / GetRoomJoinError() for the HUD password prompt.
 	 */
 	void JoinLockedRoom(APlayerController* PC, const FString& RoomId, const FString& RoomName, FName ClassId, int32 PreferredTeam, const FString& Password);
+	/** Same for an open dedicated room (bOpenRoom: no password): its match server only lets players in with a signed token. Errors go to the status line. */
+	void JoinRoomWithToken(APlayerController* PC, const FString& RoomId, const FString& RoomName, FName ClassId, int32 PreferredTeam, const FString& Password, bool bOpenRoom);
 	/** Drops an in-flight join-token request (password prompt CANCEL / Esc) so it cannot start a travel later. */
 	void CancelLockedRoomJoin();
 	bool IsRoomJoinPending() const { return bRoomJoinPending; }
@@ -392,6 +394,8 @@ private:
 	/** Password advertised in register / heartbeat bodies for the active room (empty = open room). */
 	FString GetAdvertisedRoomPassword() const;
 	bool bRoomJoinPending = false;
+	/** The join-token answer is being used right now: JoinOnlineMatch must not ask for another one. */
+	bool bJoinTokenAnswered = false;
 	FString RoomJoinError;
 
 	// In-Flight HTTP Requests (unified Win64 FHttpModule + Wasm browser fetch() handles)
