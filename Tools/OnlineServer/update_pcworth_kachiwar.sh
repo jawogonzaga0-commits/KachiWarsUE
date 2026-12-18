@@ -8,7 +8,7 @@
 #
 # Usage:
 #   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar
-#   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar /path/to/KachiWars_Wasm_v1.3.25.zip
+#   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar /path/to/KachiWars_Wasm_v1.3.26.zip
 #   bash update_pcworth_kachiwar.sh /var/www/pcworth/kachiwar <wasm_zip> <arena_zip_url|arena_zip|arena_dist_dir>
 #
 # Kachi Arena (Blu's Three.js client) is deployed next to the Wasm game at <webroot>/arena
@@ -238,7 +238,7 @@ EOF
   echo "[arena] Kachi Arena deployed to $ARENA_DIR (WebSocket: see $ARENA_DIR/ka-config.js)"
 fi
 
-echo "[4/4] Done! Updated $WEBROOT with v1.3.25-wasm (Support & Tank Item Armory: 16 new T1-T6 + Core Lv.1-5 items with custom icons, TANK & SUP shop tabs, HealPower, Tenacity, Thornmail reflect, 12m Guardian Armor Aura, Sanctuary Wave, Rescue Cleanse & Fortress Mode actives; plus 2 new unique Strength pure-melee heroes: Kachi Titan with dual hydraulic seismic power-fists & Kachi Brutus with double-bladed crimson plasma greataxe & ripper claw, complete with bespoke melee animations, Niagara VFX, skill icons, 3D portraits & 12-hero UI)."
+echo "[4/4] Done! Updated $WEBROOT from $ZIP_SRC."
 echo "Note: Remember to purge Cloudflare cache for /kachiwar/wasm-compat.js, /kachiwar/wasm-play.js, /kachiwar/wasm-manifest.json, /kachiwar/wasm-cache.json, and /kachiwar/sw.js so browsers load the new build immediately."
 if [[ "$SKIP_ARENA" != "1" ]]; then
   echo "Kachi Arena: also purge /kachiwar/arena/, /kachiwar/arena/index.html and /kachiwar/arena/ka-config.js"

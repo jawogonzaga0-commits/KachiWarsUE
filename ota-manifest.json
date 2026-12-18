@@ -1,14 +1,14 @@
 {
-    "version": "1.3.25",
-    "tag": "v1.3.25",
-    "published_at": "2026-12-17T18:44:31Z",
-    "notes": "15 new heroes (27 in total) with their own skills, passives, weapons and animations. All heroes balanced together, no one-hit kills, new slow, burn, bleed and poison effects.",
-    "release_url": "https://github.com/jawogonzaga0-commits/KachiWarsUE/releases/tag/v1.3.25",
-    "win64_url": "https://github.com/jawogonzaga0-commits/KachiWarsUE/releases/download/v1.3.25/KachiWars_Win64_UE59.zip",
-    "win64_size": 731169083,
-    "sha256_win64": "8641cdcefa8ac6da97bbe3b16818811b4c5e0c219a22addea5a962f9b0353514",
-    "win64_installer_url": "",
-    "mac_url": "https://github.com/jawogonzaga0-commits/KachiWarsUE/releases/download/v1.1.0/KachiWars_macOS.dmg",
-    "mac_size": 0,
-    "sha256_mac": ""
+    "version":  "1.3.26",
+    "tag":  "v1.3.26",
+    "published_at": "2026-12-18T15:46:36Z",
+    "notes":  "Full-body bubble shields, thin-line magic circles, sword trails that follow the blade, hero-coloured skill effects timed to the swing, softer auras. Also voice lines for the 15 new heroes, smarter bots and new jungle monsters.",
+    "release_url":  "https://github.com/jawogonzaga0-commits/KachiWarsUE/releases/tag/v1.3.26",
+    "win64_url":  "https://github.com/jawogonzaga0-commits/KachiWarsUE/releases/download/v1.3.26/KachiWars_Win64_UE59.zip",
+    "win64_size":  787206578,
+    "sha256_win64":  "2240a55b310f2db85fa6775d0e43ca897c52eec493dd85e776c44a0d62afa24b",
+    "win64_installer_url":  "",
+    "mac_url":  "https://github.com/jawogonzaga0-commits/KachiWarsUE/releases/download/v1.1.0/KachiWars_macOS.dmg",
+    "mac_size":  0,
+    "sha256_mac":  ""
 }
