@@ -13,12 +13,13 @@ HEROES = {
 WOUT = WORK + "/Gear/weapons"
 # kind: shaft = blade / head forward (out of the thumb side); pistol = barrel along the fingers, like a real grip; rifle = muzzle forward, top up (same as EnergyRifle,
 #       made for the ABP_Kachi_Gun poses); bow = left hand, string on the arm side; worn = glove around the hand bone, modelled over the (absent) bare hand.
+# roll_x (worn): turn the glove about the forearm (deg) when the source palm faces the wrong way in the game's poses (MechFist: palms showed outward, thumbs down).
 # grip: point in the middle of the fist (source metres).  length: longest side in cm.  roll: turn about the shaft (deg).  slim: (from y, to y, diameter cm) thinner handle.
 # two_hand: off hand this many cm behind the main hand (towards the pommel).  glow: emissive of cyan texels.
 WEAPONS = {
     "AzureSword": dict(hero="azure", title="Azure Knight Sword", kind="shaft", grip=(-.677, .0, 1.455), length=132, slim=(-.10, .085, 3.9), glow=1.5),
     "CrimsonScythe": dict(hero="reaper", title="Crimson Scythe", kind="shaft", grip=(-.677, -.05, 1.455), length=166, roll=180, two_hand=28),
-    "MechFist": dict(hero="vanguard", title="Titan Mech Fists", kind="worn", tris=4000),
+    "MechFist": dict(hero="vanguard", title="Titan Mech Fists", kind="worn", tris=4000, roll_x=180),
     "HeavyCannon": dict(hero="havoc", title="Heavy Cannon", kind="rifle", grip=(-.650, .085, 1.482), length=112),
     "DragonOdachi": dict(hero="shogun", title="Dragon Odachi", kind="shaft", grip=(-.678, -.02, 1.457), length=150, roll=90, slim=(-.07, .235, 3.8), two_hand=16),
     "EmeraldBow": dict(hero="sylvan", title="Emerald Longbow", kind="bow", grip=(.500, -.06, 1.455), length=172, slim=(-.17, .10, 4.4), depth=.75),

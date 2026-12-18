@@ -28,6 +28,9 @@ for wid, d in WEAPONS.items():
         if kind == "bow":
             Q[:, 0] *= d["depth"]; b = bpy.data.objects["Bowstring"]; SV = (np.array([b.matrix_world @ v.co for v in b.data.vertices]) - g) * s * (d["depth"], 1, 1)
             e0, e1 = SV[SV[:, 1] < SV[:, 1].min() + 1].mean(0), SV[SV[:, 1] > SV[:, 1].max() - 1].mean(0)
+        if kind == "worn" and d.get("roll_x"):        # turn the glove about the forearm, around the middle of its wrist opening (it stays on the arm)
+            sd = 1 if left else -1; w = Q[:, 0] * -sd > (Q[:, 0] * -sd).max() - 3; c = np.array([0, *Q[w][:, 1:].mean(0)])
+            Q = (Q - c) @ np.array(Matrix.Rotation(math.radians(d["roll_x"]), 3, "X")).T + c; print("KWW roll_x", wid, d["roll_x"], "about", np.round(c, 1))
         Bm = RY(d.get("roll", 0)) if kind in ("shaft",) else np.eye(3)
         if kind == "rifle": Bm = np.stack([(0, 1., 0), (0, 0, -1.), (-1., 0, 0)], 1)
         if kind == "bow": Bm = RY(180 - 12)            # string to the arm side, tilted so it runs along the palm side of the forearm
