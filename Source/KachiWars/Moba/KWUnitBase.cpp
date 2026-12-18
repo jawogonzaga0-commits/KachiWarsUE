@@ -422,8 +422,9 @@ void AKWUnitBase::AddShield(float Amount, float Duration)
 		{
 			const AKWHeroCharacter* SelfHero = Cast<AKWHeroCharacter>(this);
 			const bool bGoldenShield = SelfHero && (SelfHero->GetClassDef().Id == TEXT("seraphina") || SelfHero->HasDivineDefense());
-			const FLinearColor ShieldCol = bGoldenShield ? KWColors::Hex(TEXT("FBBF24")) : KWColors::Hex(TEXT("00E5FF"));
-			ShieldVfx = Events->SpawnVfxAttached(TEXT("NS_Shield"), GetRootComponent(), ShieldCol, GetVfxBodyScale(), GetUnitRadius() * 1.6f, ShieldRemaining);
+			// heroes get the hexagon shield in their own theme colour; other units keep the plain cyan bubble
+			const FLinearColor ShieldCol = bGoldenShield ? KWColors::Hex(TEXT("FBBF24")) : (SelfHero ? SelfHero->GetClassDef().Color : KWColors::Hex(TEXT("00E5FF")));
+			ShieldVfx = Events->SpawnVfxAttached(SelfHero ? TEXT("NS_AuraShield_Loop") : TEXT("NS_Shield"), GetRootComponent(), ShieldCol, GetVfxBodyScale(), GetUnitRadius() * 1.6f, ShieldRemaining);
 		}
 	}
 }

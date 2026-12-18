@@ -42,6 +42,16 @@ namespace KWNewHeroes
 		FSkill& KillRefund(float P) { S.KillRefundPct = P; return *this; }
 		/** One effect layer. Hex null = the hero colour; RadiusScale is relative to the skill radius. */
 		FSkill& Fx(const TCHAR* System, EKWVfxAnchor At, float Scale = 1.f, float RadiusScale = 1.f, const TCHAR* Hex = nullptr, float Duration = 0.f);
+		/** Times and turns the last Fx layer to the weapon swing: seconds after the cast, swing-plane rotation (degrees, local to the facing), height in cm. */
+		FSkill& Swing(float Delay, float Pitch = 0.f, float Yaw = 0.f, float Roll = 0.f, float HeightCm = 0.f)
+		{
+			if (S.VfxLayers.Num() > 0)
+			{
+				FKWSkillVfxLayer& L = S.VfxLayers.Last();
+				L.Delay = Delay; L.RotOffset = FRotator(Pitch, Yaw, Roll); L.HeightCm = HeightCm;
+			}
+			return *this;
+		}
 
 	private:
 		FSkill& Reach(float M) { S.AllyRadius = FMath::Max(S.AllyRadius, M); return *this; }

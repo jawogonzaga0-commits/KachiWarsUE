@@ -149,6 +149,12 @@ struct KACHIWARS_API FKWSkillVfxLayer
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float RadiusScale = 1.f;
 	/** seconds, 0 = the system's own length */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Duration = 0.f;
+	/** seconds after the cast: lines a slash up with the weapon swing of the montage (Caster / Impact / DashStart anchors) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Delay = 0.f;
+	/** added to the anchor rotation (local to the caster facing): the plane of the weapon swing */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FRotator RotOffset = FRotator::ZeroRotator;
+	/** cm above the anchor point (e.g. chest height for a sword arc) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float HeightCm = 0.f;
 };
 
 /** Timed effects on a unit. Replicated; the End values are server world seconds, so nothing has to be sent while they run down. */

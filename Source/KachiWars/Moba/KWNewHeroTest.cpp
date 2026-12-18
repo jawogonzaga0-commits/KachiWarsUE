@@ -1,5 +1,5 @@
 // Kachi Wars - dev-only check that every skill and passive of the heroes of KWNewHeroes.cpp does what its data says.
-// `kw.TestNewHeroes [shots] [id ...]` (e.g. -KWExecAt=8:kw.TestNewHeroes; shots = one picture per cast in Saved/KWNewHeroShots) casts all six skills of each hero on two enemy heroes next to
+// `kw.TestNewHeroes [shots] [shotat=0.2,0.35] [id ...]` (e.g. -KWExecAt=8:kw.TestNewHeroes; shots = one picture per cast in Saved/KWNewHeroShots) casts all six skills of each hero on two enemy heroes next to
 // an ally and logs "KWNewHeroTest:" lines; a line that ends in MISSING names what did not happen.
 #include "CoreMinimal.h"
 
@@ -98,7 +98,9 @@ namespace KWNewHeroTest
 		double T0 = 0.;
 		FWatch W, WE, WE2, WA;
 		float CdAtCast = 0.f;
-		bool bShots = false, bShotTaken = false;
+		bool bShots = false;
+		TArray<float> ShotTimes = { 0.42f };	// seconds after the cast; `shotat=0.2,0.35` takes one picture at each
+		int32 ShotsTaken = 0;
 	};
 
 	void Place(AKWHeroCharacter* U, const FVector& At, const FVector& Look)
@@ -402,7 +404,18 @@ namespace KWNewHeroTest
 				return;
 			}
 			R->bShots = Args.Contains(TEXT("shots"));
-			const bool bAll = Args.Num() == (R->bShots ? 1 : 0);
+			int32 Options = R->bShots ? 1 : 0;
+			for (const FString& A : Args)
+			{
+				if (!A.StartsWith(TEXT("shotat="))) continue;
+				++Options;
+				TArray<FString> Times;
+				A.RightChop(7).ParseIntoArray(Times, TEXT(","));
+				R->ShotTimes.Reset();
+				for (const FString& T : Times) R->ShotTimes.Add(FCString::Atof(*T));
+				R->ShotTimes.Sort();
+			}
+			const bool bAll = Args.Num() == Options;
 			for (const FKWHeroClassDef& D : UKWHeroData::GetClasses())
 			{
 				if (D.Passive != EKWHeroPassive::None && (bAll || Args.Contains(D.Id.ToString()))) R->Ids.Add(D.Id);
@@ -439,10 +452,11 @@ namespace KWNewHeroTest
 					if (!bPassive)
 					{
 						R->W.Sample(Since); R->WE.Sample(Since); R->WE2.Sample(Since); R->WA.Sample(Since);
-						if (R->bShots && !R->bShotTaken && Since > 0.42f)
+						if (R->bShots && R->ShotTimes.IsValidIndex(R->ShotsTaken) && Since > R->ShotTimes[R->ShotsTaken])
 						{
-							R->bShotTaken = true;
-							FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("KWNewHeroShots") / FString::Printf(TEXT("%s_%s.png"), *R->Ids[R->Hero].ToString(), *Key(Slots[R->Step])), false, false);
+							const FString Suffix = R->ShotTimes.Num() > 1 ? FString::Printf(TEXT("_%03d"), FMath::RoundToInt(R->ShotTimes[R->ShotsTaken] * 1000.f)) : FString();
+							++R->ShotsTaken;
+							FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("KWNewHeroShots") / FString::Printf(TEXT("%s_%s%s.png"), *R->Ids[R->Hero].ToString(), *Key(Slots[R->Step]), *Suffix), false, false);
 						}
 						if (R->CdAtCast <= 0.f) R->CdAtCast = Me->GetCooldownRemaining(Slots[R->Step]);
 					}
@@ -477,7 +491,7 @@ namespace KWNewHeroTest
 				}
 				R->T0 = Now;
 				R->CdAtCast = 0.f;
-				R->bShotTaken = false;
+				R->ShotsTaken = 0;
 				R->W.Begin(Me); R->WE.Begin(E); R->WE2.Begin(E2); R->WA.Begin(A);
 				if (R->Step < 6)
 				{

@@ -66,6 +66,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "KW|Gear")
 	FVector GetWeaponTipLocation() const;
 
+	/** World position of the hand bone holding the main weapon (falls back to the tip). */
+	FVector GetWeaponGripLocation() const;
+
 	UFUNCTION(BlueprintPure, Category = "KW|Gear")
 	FName GetEquippedClass() const { return EquippedClass; }
 

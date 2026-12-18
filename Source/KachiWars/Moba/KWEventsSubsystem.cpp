@@ -11,6 +11,13 @@
 #include "Misc/PackageName.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
+
+// Looping auras attached to characters (awakening, shield, runes, recall, heal, guard...) are additive glows: at full
+// strength they wash the body out to white. Their colour is scaled by this so the character stays visible inside.
+static TAutoConsoleVariable<float> CVarKWCharacterAuraOpacity(
+	TEXT("kw.CharacterAuraOpacity"), 0.45f,
+	TEXT("Strength (0..1) of looping VFX attached to units, so the character stays visible inside its aura."));
 
 UKWEventsSubsystem* UKWEventsSubsystem::Get(const UObject* WorldContext)
 {
@@ -286,7 +293,17 @@ UNiagaraComponent* UKWEventsSubsystem::SpawnVfxAttached(FName Name, USceneCompon
 	UNiagaraComponent* C = UNiagaraFunctionLibrary::SpawnSystemAttachedWithParams(P);
 	if (C)
 	{
-		KWSetVfxParams(C, Color, Scale, RadiusCm, nullptr, Duration);
+		// character auras: fade the glow so the body shows through (the stun stars above the head stay a clear signal)
+		FLinearColor Col = Color;
+		static const FName StunLoop(TEXT("NS_Stun_Loop"));
+		if (Name != StunLoop && Cast<AKWUnitBase>(AttachTo->GetOwner()))
+		{
+			const float K = FMath::Clamp(CVarKWCharacterAuraOpacity.GetValueOnGameThread(), 0.f, 1.f);
+			Col.R *= K;
+			Col.G *= K;
+			Col.B *= K;
+		}
+		KWSetVfxParams(C, Col, Scale, RadiusCm, nullptr, Duration);
 		C->Activate(true);
 	}
 	return C;

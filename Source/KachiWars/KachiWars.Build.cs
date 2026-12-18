@@ -35,7 +35,8 @@ public class KachiWars : ModuleRules
 			"RenderCore",	// GGameThreadTime / GRenderThreadTime for the KWMatch perf log
 			"RHI",			// RHIGetGPUFrameCycles
 			"HTTP",			// GitHub OTA version check + Online Server Lobby API
-			"Json"			// Parse ota-manifest.json, GitHub Releases API & Online Lobby JSON
+			"Json",			// Parse ota-manifest.json, GitHub Releases API & Online Lobby JSON
+			"ProceduralMeshComponent"	// sword trail ribbon (KWWeaponTrailComponent)
 		});
 
 		PublicIncludePaths.AddRange(new string[] {

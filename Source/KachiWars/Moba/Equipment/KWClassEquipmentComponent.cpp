@@ -1,7 +1,9 @@
 ﻿// Kachi Wars - class armour / weapons on a Kachi body (see header).
 #include "Moba/Equipment/KWClassEquipmentComponent.h"
 #include "Moba/Equipment/KWGripMeshComponent.h"
+#include "Moba/Equipment/KWWeaponTrailComponent.h"
 #include "Moba/KWHeroData.h"
+#include "Misc/App.h"
 
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -411,6 +413,16 @@ bool UKWClassEquipmentComponent::ApplyClass(FName ClassId, FLinearColor TeamColo
 		WeaponTipSocketLocal = FTransform(Row->WeaponTip + FistFor(Row->WeaponSocket)) * InvRef;
 	}
 
+	// sword trail: melee blade heroes (one-hand, two-hand, twin) leave a ribbon where the blade swings
+	const bool bBladeStyle = Style == EKWWeaponStyle::Default || Style == EKWWeaponStyle::TwoHand || Style == EKWWeaponStyle::Twin;
+	if (FApp::CanEverRender() && bBladeStyle && !bWorn && WeaponComps.Num() > 0 && !WeaponTipAttach.IsNone() && !UKWHeroData::IsRangedClass(ClassId))
+	{
+		UKWWeaponTrailComponent* Trail = NewObject<UKWWeaponTrailComponent>(Owner, MakeUniqueObjectName(Owner, UKWWeaponTrailComponent::StaticClass(), TEXT("KWSwordTrail")));
+		Trail->RegisterComponent();
+		Trail->InitTrail(this, Body, UKWHeroData::GetClassDef(ClassId).Color);
+		Spawned.Add(Trail);
+	}
+
 	if (!bClassBody)
 	{
 		ApplyBodyParams(*Row, TeamColor);
@@ -487,6 +499,15 @@ FVector UKWClassEquipmentComponent::GetWeaponTipLocation() const
 		return (WeaponTipSocketLocal * Body->GetSocketTransform(WeaponTipAttach)).GetLocation();
 	}
 	return Body ? Body->GetComponentLocation() : (GetOwner() ? GetOwner()->GetActorLocation() : FVector::ZeroVector);
+}
+
+FVector UKWClassEquipmentComponent::GetWeaponGripLocation() const
+{
+	if (Body && !WeaponTipAttach.IsNone())
+	{
+		return Body->GetSocketLocation(WeaponTipAttach);
+	}
+	return GetWeaponTipLocation();
 }
 
 void UKWClassEquipmentComponent::PoseChainRest(FChainSim& C)

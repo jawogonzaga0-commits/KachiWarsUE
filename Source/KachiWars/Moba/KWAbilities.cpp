@@ -829,12 +829,11 @@ void UKWAbility_Skill::ApplyScopedEffects(AKWHeroCharacter* Hero)
 
 void UKWAbility_Skill::SpawnLayers(AKWHeroCharacter* Hero, const FVector& StartGround, const FVector& ImpactGround, float RadiusCm, bool bTelegraph)
 {
-	UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(Hero);
-	if (!Events)
+	if (!UKWEventsSubsystem::Get(Hero))
 	{
 		return;
 	}
-	const FRotator Facing = Hero->GetActorRotation();
+	const EKWSkillShape Shape = Def.Shape;
 	for (const FKWSkillVfxLayer& L : Def.VfxLayers)
 	{
 		if ((L.Anchor == EKWVfxAnchor::Telegraph) != bTelegraph)
@@ -842,32 +841,60 @@ void UKWAbility_Skill::SpawnLayers(AKWHeroCharacter* Hero, const FVector& StartG
 			continue;
 		}
 		const float R = RadiusCm * L.RadiusScale;
-		switch (L.Anchor)
+		// Runs now, or after L.Delay so a slash lines up with the weapon swing; a Caster layer then follows the hero.
+		auto Spawn = [L, R, Shape, StartGround, ImpactGround](AKWHeroCharacter* H)
 		{
-		case EKWVfxAnchor::Caster:
-			Events->SpawnVfx(L.System, Hero->GetFeetLocation(), Facing, L.Color, L.Scale, R, nullptr, L.Duration);
-			break;
-		case EKWVfxAnchor::DashStart:
-			Events->SpawnVfx(L.System, StartGround, (ImpactGround - StartGround).Rotation(), L.Color, L.Scale, R, &ImpactGround, L.Duration);
-			break;
-		case EKWVfxAnchor::Travel:
-		case EKWVfxAnchor::SkyBeam:
-		{
-			const bool bSky = L.Anchor == EKWVfxAnchor::SkyBeam;
-			const bool bLaser = L.System == TEXT("NS_GpuLaser");
-			const FVector From = bSky ? ImpactGround + FVector(0.f, 0.f, 1700.f) : Hero->GetWeaponTipLocation();
-			// a lane shot stays at weapon height, everything else lands on the ground
-			const FVector To = Def.Shape == EKWSkillShape::LineShot ? FVector(ImpactGround.X, ImpactGround.Y, From.Z) : ImpactGround;
-			Events->SpawnVfx(L.System, From, (To - From).Rotation(), L.Color, L.Scale, bLaser ? 0.f : 70.f * L.Scale, &To, L.Duration > 0.f ? L.Duration : 0.2f);
-			if (!bSky)
+			UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(H);
+			if (!Events)
 			{
-				Events->SpawnVfx(TEXT("NS_HitImpact"), From, (To - From).Rotation(), L.Color, 0.65f, 50.f);
+				return;
 			}
-			break;
+			const FRotator Facing = H->GetActorRotation();
+			const FVector Up(0.f, 0.f, L.HeightCm);
+			auto Turn = [&L](const FRotator& Base) { return (Base.Quaternion() * L.RotOffset.Quaternion()).Rotator(); };
+			switch (L.Anchor)
+			{
+			case EKWVfxAnchor::Caster:
+				Events->SpawnVfx(L.System, H->GetFeetLocation() + Up, Turn(Facing), L.Color, L.Scale, R, nullptr, L.Duration);
+				break;
+			case EKWVfxAnchor::DashStart:
+				Events->SpawnVfx(L.System, StartGround + Up, Turn((ImpactGround - StartGround).Rotation()), L.Color, L.Scale, R, &ImpactGround, L.Duration);
+				break;
+			case EKWVfxAnchor::Travel:
+			case EKWVfxAnchor::SkyBeam:
+			{
+				const bool bSky = L.Anchor == EKWVfxAnchor::SkyBeam;
+				const bool bLaser = L.System == TEXT("NS_GpuLaser");
+				const FVector From = bSky ? ImpactGround + FVector(0.f, 0.f, 1700.f) : H->GetWeaponTipLocation();
+				// a lane shot stays at weapon height, everything else lands on the ground
+				const FVector To = Shape == EKWSkillShape::LineShot ? FVector(ImpactGround.X, ImpactGround.Y, From.Z) : ImpactGround;
+				Events->SpawnVfx(L.System, From, (To - From).Rotation(), L.Color, L.Scale, bLaser ? 0.f : 70.f * L.Scale, &To, L.Duration > 0.f ? L.Duration : 0.2f);
+				if (!bSky)
+				{
+					Events->SpawnVfx(TEXT("NS_HitImpact"), From, (To - From).Rotation(), L.Color, 0.65f, 50.f);
+				}
+				break;
+			}
+			default:
+				Events->SpawnVfx(L.System, ImpactGround + Up, Turn(Facing), L.Color, L.Scale, R, nullptr, L.Duration);
+				break;
+			}
+		};
+		if (L.Delay <= 0.f)
+		{
+			Spawn(Hero);
 		}
-		default:
-			Events->SpawnVfx(L.System, ImpactGround, Facing, L.Color, L.Scale, R, nullptr, L.Duration);
-			break;
+		else
+		{
+			TWeakObjectPtr<AKWHeroCharacter> Weak(Hero);
+			FTimerHandle Handle;
+			Hero->GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateLambda([Weak, Spawn]()
+			{
+				if (AKWHeroCharacter* H = Weak.Get())
+				{
+					Spawn(H);
+				}
+			}), L.Delay, false);
 		}
 	}
 }
