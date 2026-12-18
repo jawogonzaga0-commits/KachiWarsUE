@@ -46,6 +46,43 @@ namespace
 	const TCHAR* MonsterAnim = TEXT("/Game/KachiWars/Characters/GpuMonster/ABP_GpuMonster.ABP_GpuMonster_C");
 	const TCHAR* MonsterFallback = TEXT("/Game/Characters/Mannequins/Meshes/SKM_Quinn_Simple.SKM_Quinn_Simple");
 
+	/** One jungle model: asset folder, mesh, anim class, montage prefix, mesh yaw, and height relative to the camp's CreepHeight. */
+	struct FKWMonsterModel
+	{
+		const TCHAR* Kind;
+		const TCHAR* Folder;
+		const TCHAR* Mesh;
+		const TCHAR* Anim;
+		const TCHAR* Prefix;
+		float YawOffset;
+		float HeightScale;
+	};
+	// PC-hardware monsters (SourceArt/Characters/Monsters, Tools/Scripts/characters/monsters). They are authored facing +Y,
+	// so they turn -90 like the mannequin. Spiders and scorpions are wide and low, so they get less height than the camp row.
+	const FKWMonsterModel MonsterModels[] = {
+		{ TEXT("GpuMonster"), MonsterFolder, MonsterMesh, MonsterAnim, TEXT("GpuMonster"), 0.f, 1.f },
+		{ TEXT("CpuSpider"), TEXT("/Game/KachiWars/Characters/Monsters/CpuSpider"), TEXT("/Game/KachiWars/Characters/Monsters/CpuSpider/SKM_CpuSpider.SKM_CpuSpider"),
+			TEXT("/Game/KachiWars/Characters/Monsters/CpuSpider/ABP_CpuSpider.ABP_CpuSpider_C"), TEXT("CpuSpider"), -90.f, 0.62f },
+		{ TEXT("GpuTitan"), TEXT("/Game/KachiWars/Characters/Monsters/GpuTitan"), TEXT("/Game/KachiWars/Characters/Monsters/GpuTitan/SKM_GpuTitan.SKM_GpuTitan"),
+			TEXT("/Game/KachiWars/Characters/Monsters/GpuTitan/ABP_GpuTitan.ABP_GpuTitan_C"), TEXT("GpuTitan"), -90.f, 1.30f },
+		{ TEXT("RamChomper"), TEXT("/Game/KachiWars/Characters/Monsters/RamChomper"), TEXT("/Game/KachiWars/Characters/Monsters/RamChomper/SKM_RamChomper.SKM_RamChomper"),
+			TEXT("/Game/KachiWars/Characters/Monsters/RamChomper/ABP_RamChomper.ABP_RamChomper_C"), TEXT("RamChomper"), -90.f, 0.85f },
+		{ TEXT("SsdScorpion"), TEXT("/Game/KachiWars/Characters/Monsters/SsdScorpion"), TEXT("/Game/KachiWars/Characters/Monsters/SsdScorpion/SKM_SsdScorpion.SKM_SsdScorpion"),
+			TEXT("/Game/KachiWars/Characters/Monsters/SsdScorpion/ABP_SsdScorpion.ABP_SsdScorpion_C"), TEXT("SsdScorpion"), -90.f, 0.72f },
+	};
+
+	const FKWMonsterModel& FindMonsterModel(FName Kind)
+	{
+		for (const FKWMonsterModel& M : MonsterModels)
+		{
+			if (Kind == FName(M.Kind))
+			{
+				return M;
+			}
+		}
+		return MonsterModels[0];
+	}
+
 	const TCHAR* JensenFolder = TEXT("/Game/KachiWars/Characters/Bosses/BossJensen");
 	const TCHAR* JensenMesh = TEXT("/Game/KachiWars/Characters/Bosses/BossJensen/SKM_BossJensen.SKM_BossJensen");
 	const TCHAR* JensenAnim = TEXT("/Game/KachiWars/Characters/Bosses/BossJensen/ABP_BossJensen.ABP_BossJensen_C");
@@ -106,6 +143,7 @@ void AKWNeutralUnit::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	DOREPLIFETIME(AKWNeutralUnit, CampId);
 	DOREPLIFETIME(AKWNeutralUnit, Tier);
 	DOREPLIFETIME(AKWNeutralUnit, CreepTint);
+	DOREPLIFETIME(AKWNeutralUnit, MonsterKind);
 	DOREPLIFETIME(AKWNeutralUnit, CustomMeshAssetPath);
 	DOREPLIFETIME(AKWNeutralUnit, CustomMeshScale);
 	DOREPLIFETIME(AKWNeutralUnit, EnergyDropCount);
@@ -121,6 +159,16 @@ void AKWNeutralUnit::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 void AKWNeutralUnit::OnRep_NeutralVisual()
 {
 	ApplyReplicatedVisual();
+}
+
+void AKWNeutralUnit::OnRep_MonsterKind()
+{
+	// The kind can arrive after the height: rebuild the body once both are known.
+	if (!IsBluMonster() && RepVisualHeight > 10.f)
+	{
+		bClientNeutralVisualApplied = false;
+		ApplyReplicatedVisual();
+	}
 }
 
 void AKWNeutralUnit::OnRep_CustomMesh()
@@ -161,12 +209,12 @@ void AKWNeutralUnit::ApplyReplicatedVisual()
 
 const TCHAR* AKWNeutralUnit::GetAnimFolder() const
 {
-	return MonsterFolder;
+	return FindMonsterModel(MonsterKind).Folder;
 }
 
 const TCHAR* AKWNeutralUnit::GetAnimPrefix() const
 {
-	return TEXT("GpuMonster");
+	return FindMonsterModel(MonsterKind).Prefix;
 }
 
 void AKWNeutralUnit::BeginPlay()
@@ -230,8 +278,9 @@ void AKWNeutralUnit::SetupNeutralVisual(float HeightCm, const FLinearColor& Tint
 	RepCapsuleHalfHeight = CapsuleHalfHeight;
 	GetCapsuleComponent()->SetCapsuleSize(CapsuleRadius, CapsuleHalfHeight);
 	RingRadiusCm = CapsuleRadius * 1.5f;
-	// SKM_GpuMonster is authored facing +X (AssetYawOffset = 0; fallback mannequin stays -90).
-	SetupVisual(MonsterMesh, MonsterAnim, HeightCm, Tint, MonsterFallback, 0.f);
+	// SKM_GpuMonster is authored facing +X (AssetYawOffset = 0; fallback mannequin stays -90); see MonsterModels.
+	const FKWMonsterModel& Model = FindMonsterModel(MonsterKind);
+	SetupVisual(Model.Mesh, Model.Anim, HeightCm * Model.HeightScale, Tint, MonsterFallback, Model.YawOffset);
 	UpdateTeamRingTransform(CapsuleHalfHeight);
 	ApplyTint(Tint);
 }

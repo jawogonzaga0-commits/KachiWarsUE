@@ -156,7 +156,7 @@ void AKWPowerRune::EndPlay(const EEndPlayReason::Type Reason)
 namespace
 {
 	FKWCampState MakeCamp(const TCHAR* Id, const TCHAR* Name, const TCHAR* Creep, float X, float Z, float HP, float ATK, float Armor, float MS, float Range,
-		float Gold, float Xp, const TCHAR* Hex, float Height)
+		float Gold, float Xp, const TCHAR* Hex, float Height, const TCHAR* MonsterKind = nullptr)
 	{
 		FKWCampState C;
 		C.Id = Id;
@@ -170,6 +170,7 @@ namespace
 		C.RespawnSeconds = 30.f;
 		C.Tint = KWColors::Hex(Hex);
 		C.CreepHeight = Height;
+		C.MonsterKind = MonsterKind ? FName(MonsterKind) : NAME_None;
 		return C;
 	}
 }
@@ -357,10 +358,11 @@ void AKWArenaDirector::StartDirector(const FKWArenaMarkers& Markers, float InGro
 	Camps.Reset();
 	if (!bThreeLaneMode && !bSkybridgeMode)
 	{
-		Camps.Add(MakeCamp(TEXT("NWScouts"), TEXT("NW Husk Scouts"), TEXT("Husk Scout"), -33.2f, -25.6f, 600, 36, 6, 3.8f, 2.3f, 280, 160, TEXT("A78BFA"), 150.f));
-		Camps.Add(MakeCamp(TEXT("SWSpiders"), TEXT("SW Forest Spiders"), TEXT("Forest Spider"), -29.5f, 22.2f, 650, 38, 5, 4.1f, 2.2f, 300, 175, TEXT("22C55E"), 140.f));
-		Camps.Add(MakeCamp(TEXT("NEBandits"), TEXT("NE Rogue Bandits"), TEXT("Rogue Bandit"), 29.5f, -22.2f, 760, 44, 8, 4.2f, 2.3f, 380, 210, TEXT("F59E0B"), 165.f));
-		Camps.Add(MakeCamp(TEXT("SESpiders"), TEXT("SE Forest Spiders"), TEXT("Forest Spider"), 33.2f, 25.6f, 650, 38, 5, 4.1f, 2.2f, 300, 175, TEXT("22C55E"), 140.f));
+		// Camp ids stay the same (bots and tags use them); the creeps are the PC-hardware monsters.
+		Camps.Add(MakeCamp(TEXT("NWScouts"), TEXT("NW RAM Chompers"), TEXT("RAM Chomper"), -33.2f, -25.6f, 600, 36, 6, 3.8f, 2.3f, 280, 160, TEXT("A78BFA"), 150.f, TEXT("RamChomper")));
+		Camps.Add(MakeCamp(TEXT("SWSpiders"), TEXT("SW CPU Spiders"), TEXT("CPU Spider"), -29.5f, 22.2f, 650, 38, 5, 4.1f, 2.2f, 300, 175, TEXT("22C55E"), 140.f, TEXT("CpuSpider")));
+		Camps.Add(MakeCamp(TEXT("NEBandits"), TEXT("NE GPU Titans"), TEXT("GPU Titan"), 29.5f, -22.2f, 760, 44, 8, 4.2f, 2.3f, 380, 210, TEXT("F59E0B"), 165.f, TEXT("GpuTitan")));
+		Camps.Add(MakeCamp(TEXT("SESpiders"), TEXT("SE SSD Scorpions"), TEXT("SSD Scorpion"), 33.2f, 25.6f, 650, 38, 5, 4.1f, 2.2f, 300, 175, TEXT("22C55E"), 140.f, TEXT("SsdScorpion")));
 		for (int32 i = 0; i < Camps.Num(); ++i)
 		{
 			FVector P;
@@ -516,6 +518,7 @@ void AKWArenaDirector::SpawnCampCreeps(int32 CampIndex, int32 Num)
 			{
 				N->InitNeutral(C.Id, C.Tier, C.HP, C.ATK, C.Armor, C.MoveSpeed, C.Range, C.Gold, C.Xp, C.RespawnSeconds);
 				N->SetDisplayName(FText::FromName(C.CreepName));
+				N->SetMonsterKind(C.MonsterKind);
 				N->SetupNeutralVisual(C.CreepHeight, C.Tint, 45.f, HalfHeight);
 				N->HomeLocation = N->GetActorLocation();
 			}

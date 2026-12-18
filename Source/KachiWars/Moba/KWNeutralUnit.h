@@ -29,8 +29,11 @@ public:
 	/** Set stats from a spec §6 row (HP, ATK, armour, MS m/s, range m). */
 	UFUNCTION(BlueprintCallable, Category = "KW|Neutral")
 	void InitNeutral(FName InCampId, int32 InTier, float HP, float ATK, float InArmor, float MoveSpeedMps, float RangeM, float Gold, float XpReward, float RespawnSeconds);
-	/** Skeletal visual (GPU monster mesh by default) scaled to HeightCm and tinted. */
+	/** Skeletal visual (GPU monster mesh by default, or the MonsterKind model) scaled to HeightCm and tinted. */
 	void SetupNeutralVisual(float HeightCm, const FLinearColor& Tint, float CapsuleRadius, float CapsuleHalfHeight);
+	/** Pick the jungle model before SetupNeutralVisual: CpuSpider, GpuTitan, RamChomper, SsdScorpion (None = GPU monster). */
+	UFUNCTION(BlueprintCallable, Category = "KW|Neutral")
+	void SetMonsterKind(FName InKind) { MonsterKind = InKind; }
 
 	/** Configure this neutral unit as a Pokémon UNITE Tropical Arena Blu 3D Monster (loads UStaticMesh dynamically on Server & Clients,
 	 *  falls back gracefully to tinted primitives if uncooked, grounds neatly on capsule bottom with hover/bob + attack lunge). */
@@ -85,6 +88,8 @@ public:
 	/** Fraction of max HP regenerated per second while walking home. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "KW|Neutral") float LeashRegenPct = 0.08f;
 	UPROPERTY(ReplicatedUsing = OnRep_NeutralVisual, EditAnywhere, BlueprintReadWrite, Category = "KW|Neutral") FLinearColor CreepTint = FLinearColor(0.2f, 0.9f, 0.4f);
+	/** PC-hardware jungle model (CpuSpider, GpuTitan, RamChomper, SsdScorpion); None keeps the GPU monster. */
+	UPROPERTY(ReplicatedUsing = OnRep_MonsterKind, EditAnywhere, BlueprintReadWrite, Category = "KW|Neutral") FName MonsterKind = NAME_None;
 
 	// ---- Pokémon UNITE / Blu's Monsters replicated properties ----
 	UPROPERTY(ReplicatedUsing = OnRep_CustomMesh, EditAnywhere, BlueprintReadWrite, Category = "KW|Unite") FString CustomMeshAssetPath;
@@ -103,6 +108,7 @@ protected:
 	virtual const TCHAR* GetAnimFolder() const;
 	virtual const TCHAR* GetAnimPrefix() const;
 	UFUNCTION() void OnRep_NeutralVisual();
+	UFUNCTION() void OnRep_MonsterKind();
 	UFUNCTION() void OnRep_CustomMesh();
 	UFUNCTION(NetMulticast, Unreliable) void MulticastBluAttackLunge(bool bHeavyLunge);
 	void ApplyCustomMeshVisual();

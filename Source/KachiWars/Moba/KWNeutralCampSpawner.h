@@ -29,6 +29,8 @@ struct KACHIWARS_API FKWCampArchetype
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) float CreepHeightCm = 140.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) float CapsuleRadiusCm = 42.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) FLinearColor Tint = FLinearColor(0.2f, 0.85f, 0.55f);
+	/** Jungle model (AKWNeutralUnit::MonsterKind): RamChomper, CpuSpider, SsdScorpion, GpuTitan. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) FName MonsterKind = NAME_None;
 };
 
 UCLASS(Blueprintable, BlueprintType)

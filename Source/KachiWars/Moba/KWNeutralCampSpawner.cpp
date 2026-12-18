@@ -40,7 +40,8 @@ FKWCampArchetype AKWNeutralCampSpawner::GetArchetypeForDifficulty(int32 InDiffic
 	{
 	case 1: // Small
 		A.CampName = NSLOCTEXT("KW", "Camp3LSmall", "Small Cyber Camp");
-		A.CreepName = NSLOCTEXT("KW", "Creep3LSmall", "Volt Skitter");
+		A.CreepName = NSLOCTEXT("KW", "Creep3LSmall", "RAM Chomper");
+		A.MonsterKind = TEXT("RamChomper");
 		A.BaseHP = 520.f;
 		A.BaseATK = 30.f;
 		A.BaseArmor = 5.f;
@@ -54,7 +55,8 @@ FKWCampArchetype AKWNeutralCampSpawner::GetArchetypeForDifficulty(int32 InDiffic
 		break;
 	case 2: // Medium
 		A.CampName = NSLOCTEXT("KW", "Camp3LMed", "Medium Cyber Camp");
-		A.CreepName = NSLOCTEXT("KW", "Creep3LMed", "Silicon Stalker");
+		A.CreepName = NSLOCTEXT("KW", "Creep3LMed", "CPU Spider");
+		A.MonsterKind = TEXT("CpuSpider");
 		A.BaseHP = 860.f;
 		A.BaseATK = 46.f;
 		A.BaseArmor = 8.f;
@@ -68,7 +70,8 @@ FKWCampArchetype AKWNeutralCampSpawner::GetArchetypeForDifficulty(int32 InDiffic
 		break;
 	case 3: // Large
 		A.CampName = NSLOCTEXT("KW", "Camp3LLarge", "Large Cyber Camp");
-		A.CreepName = NSLOCTEXT("KW", "Creep3LLarge", "Overclock Bruiser");
+		A.CreepName = NSLOCTEXT("KW", "Creep3LLarge", "SSD Scorpion");
+		A.MonsterKind = TEXT("SsdScorpion");
 		A.BaseHP = 1350.f;
 		A.BaseATK = 66.f;
 		A.BaseArmor = 12.f;
@@ -82,7 +85,8 @@ FKWCampArchetype AKWNeutralCampSpawner::GetArchetypeForDifficulty(int32 InDiffic
 		break;
 	default: // 4 = Ancient
 		A.CampName = NSLOCTEXT("KW", "Camp3LAncient", "Ancient Alien Silicon Camp");
-		A.CreepName = NSLOCTEXT("KW", "Creep3LAncient", "Quantum Leviathan");
+		A.CreepName = NSLOCTEXT("KW", "Creep3LAncient", "GPU Titan");
+		A.MonsterKind = TEXT("GpuTitan");
 		A.BaseHP = 2250.f;
 		A.BaseATK = 98.f;
 		A.BaseArmor = 16.f;
@@ -516,6 +520,7 @@ int32 AKWNeutralCampSpawner::SpawnWaveInternal(int32 CountToSpawn)
 				continue;
 			}
 			ApplyTierStatsToCreep(Creep, Arch, GlobalUpgradeTier, false);
+			Creep->SetMonsterKind(Arch.MonsterKind);
 			Creep->SetupNeutralVisual(Arch.CreepHeightCm, Arch.Tint, Arch.CapsuleRadiusCm, HalfHeight);
 			Creep->HomeLocation = Creep->GetActorLocation();
 			Creep->Tags.Add(*FString::Printf(TEXT("KW.Creep3L.%s"), *CampId.ToString()));

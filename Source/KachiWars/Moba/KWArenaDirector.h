@@ -57,6 +57,8 @@ struct KACHIWARS_API FKWCampState
 	UPROPERTY() TArray<TObjectPtr<AKWNeutralUnit>> Pool;
 	double RespawnAt = 0.0;
 	FName CreepName;
+	/** Jungle model (AKWNeutralUnit::MonsterKind): RamChomper, CpuSpider, SsdScorpion, GpuTitan. */
+	FName MonsterKind;
 	/** Pokémon UNITE Blu's 3D Monster camp configuration (used on L_Arena_Tropical). */
 	UPROPERTY(BlueprintReadOnly) bool bBluMonster = false;
 	UPROPERTY(BlueprintReadOnly) FString BluMeshAssetPath;
