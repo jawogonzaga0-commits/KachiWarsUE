@@ -25,7 +25,7 @@
 set -euo pipefail
 
 WEBROOT="${1:-}"
-ZIP_SRC="${2:-https://github.com/jawogonzaga0-commits/KachiWarsUE/releases/download/v1.3.25-wasm/KachiWars_Wasm_v1.3.25.zip}"
+ZIP_SRC="${2:-https://github.com/jawogonzaga0-commits/KachiWarsUE/releases/download/v1.3.26-wasm/KachiWars_Wasm_v1.3.26.zip}"
 ARENA_SRC="${3:-${ARENA_SRC:-}}"
 ARENA_WS_URL_EXPLICIT="${ARENA_WS_URL:+1}"
 ARENA_WS_URL="${ARENA_WS_URL:-wss://game.pcworth.com/kachiwar/arena/ws}"
