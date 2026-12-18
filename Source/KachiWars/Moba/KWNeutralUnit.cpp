@@ -708,12 +708,84 @@ AKWUnitBase* AKWNeutralUnit::FindNearestHero(float Radius) const
 void AKWNeutralUnit::OnDamaged(const FKWDamageEvent& Event)
 {
 	Super::OnDamaged(Event);
-	// Retaliate against whoever hits us (heroes only — minions never fight neutrals).
+	// Retaliate against whoever hits us: every attacker builds threat, ThinkNeutral turns on the biggest one in reach.
 	AKWUnitBase* Src = Event.Instigator;
-	if (Src && Src->IsHero() && Src->IsTargetable() && !bReturning && (!AggroTarget.IsValid() || !AggroTarget->IsTargetable()))
+	if (!Src || Src == this || Src->GetTeam() == TeamId || !Src->IsTargetable() || Src->GetKind() == EKWUnitKind::Structure || !GetWorld())
+	{
+		return;
+	}
+	AddThreat(Src, FMath::Max(Event.Amount, 1.f), GetWorld()->GetTimeSeconds());
+	if (!bReturning && (!AggroTarget.IsValid() || !AggroTarget->IsTargetable()))
 	{
 		AggroTarget = Src;
 	}
+}
+
+void AKWNeutralUnit::AddThreat(AKWUnitBase* Source, float Amount, double Now)
+{
+	int32 Slot = INDEX_NONE;
+	int32 Oldest = 0;
+	for (int32 i = 0; i < UE_ARRAY_COUNT(Threat); ++i)
+	{
+		if (Threat[i].Unit.Get() == Source)
+		{
+			Slot = i;
+			break;
+		}
+		if (Threat[i].LastHit < Threat[Oldest].LastHit)
+		{
+			Oldest = i;
+		}
+	}
+	if (Slot == INDEX_NONE)
+	{
+		Slot = Oldest;
+		Threat[Slot].Unit = Source;
+		Threat[Slot].Damage = 0.f;
+	}
+	FThreatRecord& R = Threat[Slot];
+	R.Damage = R.Damage * FMath::Pow(0.5f, (float)FMath::Max(0.0, Now - R.LastHit) / 4.f) + Amount;
+	R.LastHit = Now;
+}
+
+float AKWNeutralUnit::GetThreat(const AKWUnitBase* Unit, double Now) const
+{
+	for (const FThreatRecord& R : Threat)
+	{
+		if (Unit && R.Unit.Get() == Unit && Now - R.LastHit <= 5.0)
+		{
+			return R.Damage * FMath::Pow(0.5f, (float)(Now - R.LastHit) / 4.f);
+		}
+	}
+	return 0.f;
+}
+
+AKWUnitBase* AKWNeutralUnit::PickThreatTarget(double Now) const
+{
+	// Reach: chase radius from where we stand, and no further from home than the leash plus part of our reach, so a ranged
+	// hero poking from outside the pit cannot drag us out (we walk home instead).
+	const float Reach = LeashRadius + Attributes->GetAttackRange() * 0.6f;
+	AKWUnitBase* Best = nullptr;
+	float BestThreat = 0.f;
+	for (const FThreatRecord& R : Threat)
+	{
+		AKWUnitBase* U = R.Unit.Get();
+		if (!U || U->GetTeam() == TeamId || !U->IsTargetable() || Now - R.LastHit > 5.0)
+		{
+			continue;
+		}
+		if (DistanceTo2D(U) > ChaseRadius || FVector::Dist2D(U->GetActorLocation(), HomeLocation) > Reach)
+		{
+			continue;
+		}
+		const float T = GetThreat(U, Now);
+		if (T > BestThreat)
+		{
+			BestThreat = T;
+			Best = U;
+		}
+	}
+	return Best;
 }
 
 void AKWNeutralUnit::MoveTowardsPoint(const FVector& Dest, float Acceptance)
@@ -730,7 +802,9 @@ void AKWNeutralUnit::MoveTowardsPoint(const FVector& Dest, float Acceptance)
 		return;
 	}
 	LastMoveDest = Dest;
-	const EPathFollowingRequestResult::Type R = C->MoveToLocation(Dest, Acceptance, true, true, true, false, nullptr, true);
+	// No stop-on-overlap: callers already add both capsule radii to Acceptance. With it on, UE adds the (large) boss capsule
+	// again and the boss parked ~6 m from its target, outside its own attack range, so it never hit back (Boss Jensen bug).
+	const EPathFollowingRequestResult::Type R = C->MoveToLocation(Dest, Acceptance, false, true, true, false, nullptr, true);
 	if (R == EPathFollowingRequestResult::Failed)
 	{
 		SetDirectMoveTarget(Dest, Acceptance);
@@ -943,9 +1017,33 @@ void AKWNeutralUnit::ThinkNeutral(double Now, float Dt)
 		T = nullptr;
 		bReturning = true;
 	}
+	else if (AKWUnitBase* Attacker = PickThreatTarget(Now))
+	{
+		// Someone is hitting us inside our leash: stop walking home and fight back. Swap from the current target when it is
+		// not hitting us, is out of reach while the attacker is in reach, or the attacker's threat is clearly bigger.
+		bReturning = false;
+		if (!T)
+		{
+			T = Attacker;
+		}
+		else if (T != Attacker)
+		{
+			const float Range = Attributes->GetAttackRange();
+			const float CurThreat = GetThreat(T, Now);
+			const bool bCurOutOfReach = EdgeDistanceTo(T) > Range + 150.f && EdgeDistanceTo(Attacker) <= Range + 150.f;
+			if (CurThreat <= 0.f || bCurOutOfReach || GetThreat(Attacker, Now) > CurThreat * 1.5f)
+			{
+				T = Attacker;
+			}
+		}
+	}
 	if (!T && !bReturning)
 	{
 		T = FindNearestHero(AggroRadius);
+	}
+	if (bBoss && T != AggroTarget.Get() && T)
+	{
+		UE_LOG(LogKachiWars, Log, TEXT("KWBoss: %s targets %s (threat %.0f)"), *DisplayName.ToString(), *T->GetDisplayName().ToString(), GetThreat(T, Now));
 	}
 	AggroTarget = T;
 
@@ -1054,6 +1152,10 @@ void AKWNeutralUnit::DeactivateToPool()
 
 void AKWNeutralUnit::ReactivateAt(const FVector& Location, const FRotator& Rotation)
 {
+	for (FThreatRecord& R : Threat)
+	{
+		R = FThreatRecord();
+	}
 	bPooled = false;
 	bReturning = false;
 	AggroTarget = nullptr;

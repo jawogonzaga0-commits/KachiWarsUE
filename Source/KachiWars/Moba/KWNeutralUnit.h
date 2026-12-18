@@ -139,6 +139,11 @@ protected:
 	UPROPERTY(ReplicatedUsing = OnRep_NeutralVisual) float RepCapsuleHalfHeight = 75.f;
 	bool bClientNeutralVisualApplied = false;
 	AKWUnitBase* FindNearestHero(float Radius) const;
+	/** Threat from units that hit us: damage halves every 4 s, a unit counts while it hit us in the last 5 s. */
+	void AddThreat(AKWUnitBase* Source, float Amount, double Now);
+	float GetThreat(const AKWUnitBase* Unit, double Now) const;
+	/** Highest-threat recent attacker we can reach without leaving the leash (nullptr if none). */
+	AKWUnitBase* PickThreatTarget(double Now) const;
 	void MoveTowardsPoint(const FVector& Dest, float Acceptance);
 	void StartAttack(AKWUnitBase* Target, double Now);
 	void PerformHit();
@@ -159,6 +164,8 @@ protected:
 	FTimerHandle LaserTimer;
 	UPROPERTY(Replicated) bool bBoss = false;
 	bool bReturning = false;
+	struct FThreatRecord { TWeakObjectPtr<AKWUnitBase> Unit; float Damage = 0.f; double LastHit = -100.0; };
+	FThreatRecord Threat[6];
 };
 
 /** Separated North & South Final Bosses — Boss Lisa (North Pit, Ryzen Crimson: Ryzen Overclock Beam + Chiplet Nova)
