@@ -46,7 +46,18 @@ public:
 	void HideVisualMeshes();
 
 	/** Every shot on a hero adds this share of the hero's current HP (applied in UKWCombat::ApplyDamage). */
-	static constexpr float HeroCurrentHpDamagePct = 0.20f;
+	static constexpr float HeroCurrentHpDamagePct = 0.30f;
+	/** Rise of the current-HP share for each consecutive shot on the same hero (0.30, 0.40 ... up to 0.80). */
+	static constexpr float HeroCurrentHpRampPerHit = 0.10f;
+	/** Share of Target's current HP this tower's shot burns: grows while it keeps shooting the same hero. */
+	/** Counts a shot at Target for the same-target ramp (heroes everywhere, all units on Skybridge); returns the
+	 *  Skybridge base-damage multiplier for non-heroes (1 otherwise). Called once per shot by FirePlasmaBolt. */
+	float AdvanceTargetRamp(AKWUnitBase* Target);
+	float GetHeroHpShare(const AKWUnitBase* Target) const
+	{
+		const int32 Stacks = (Target && LastRampTarget.Get() == Target) ? ConsecutiveHitStacks : 0;
+		return FMath::Min(0.8f, HeroCurrentHpDamagePct + (float)Stacks * HeroCurrentHpRampPerHit);
+	}
 
 	/**
 	 * Enable Skybridge ARAM tower combat rules:
@@ -124,6 +135,7 @@ public:
 	/** Maximum consecutive-hit bonus stacks (3 stacks = 1.0x -> 1.4x -> 1.8x -> 2.2x damage). */
 	UPROPERTY(Replicated, EditAnywhere, BlueprintReadWrite, Category = "KW|Tower")
 	int32 MaxRampStacks = 3;
+	static constexpr int32 HeroMaxRampStacks = 5;
 
 	/** Radius in cm checked for live enemy minions; when zero live enemy minions are within range, Backdoor Fortification activates. */
 	UPROPERTY(Replicated, EditAnywhere, BlueprintReadWrite, Category = "KW|Tower")

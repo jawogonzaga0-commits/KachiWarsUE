@@ -454,6 +454,7 @@ namespace
 		AddPct(B.SpellLifesteal - A.SpellLifesteal, TEXT("MAGIC LIFESTEAL"));
 		AddInt(B.MagicShield - A.MagicShield, TEXT("MAGIC SHIELD"));
 		AddPct(B.PhysicalReduction - A.PhysicalReduction, TEXT("PHYS DMG CUT"));
+		AddInt(B.ArmorShred - A.ArmorShred, TEXT("ENEMY ARM SHRED"));
 		const float SpdGain = Def.GetScoreSpeedBonusAtLevel(ToLevel) - Def.GetScoreSpeedBonusAtLevel(FromLevel);
 		AddPct(SpdGain, TEXT("SCORE SPD"));
 		const float CdDrop = Def.GetActiveCooldownAtLevel(FromLevel) - Def.GetActiveCooldownAtLevel(ToLevel);
@@ -1141,7 +1142,7 @@ void AKWHUD::PaintUnitStatusTooltip(FKWDraw& D, const AKWUnitBase* Unit, const F
 	}
 	else if (Tower)
 	{
-		StatCells.Add({ TEXT("VS HEROES"), FString::Printf(TEXT("+%d%% CURRENT HP"), FMath::RoundToInt(AKWDefenseTower::HeroCurrentHpDamagePct * 100.f)), Hex(TEXT("FF8A8D")), Hex(TEXT("FCA5A5")) });
+		StatCells.Add({ TEXT("VS HEROES"), FString::Printf(TEXT("+%d%% CURRENT HP, +%d/HIT"), FMath::RoundToInt(AKWDefenseTower::HeroCurrentHpDamagePct * 100.f), FMath::RoundToInt(AKWDefenseTower::HeroCurrentHpRampPerHit * 100.f)), Hex(TEXT("FF8A8D")), Hex(TEXT("FCA5A5")) });
 		if (Tower->GetDefensePenetrationPct() > 0.001f)
 		{
 			StatCells.Add({ TEXT("DEFENSE PEN"), FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Tower->GetDefensePenetrationPct() * 100.f)), Orange, Hex(TEXT("FDBA74")) });

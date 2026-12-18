@@ -730,6 +730,33 @@ AKWUnitBase* AKWDefenseTower::AcquireTarget(double Now)
 	return nullptr;
 }
 
+float AKWDefenseTower::AdvanceTargetRamp(AKWUnitBase* Target)
+{
+	const bool bHeroTarget = Target && Target->IsHero();
+	float RampMult = 1.f;
+	if (bSkybridgeRules || bHeroTarget)
+	{
+		const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+		const int32 Cap = bHeroTarget ? HeroMaxRampStacks : MaxRampStacks;
+		if (LastRampTarget.Get() == Target && (Now - LastRampShotTime) <= 4.0)
+		{
+			ConsecutiveHitStacks = FMath::Min(ConsecutiveHitStacks + 1, Cap);
+		}
+		else
+		{
+			LastRampTarget = Target;
+			ConsecutiveHitStacks = 0;
+		}
+		LastRampShotTime = Now;
+		if (bSkybridgeRules && !bHeroTarget)
+		{
+			RampMult = 1.f + (float)ConsecutiveHitStacks * SameTargetRampPerHit;
+		}
+	}
+
+	return RampMult;
+}
+
 void AKWDefenseTower::FirePlasmaBolt(AKWUnitBase* Target)
 {
 	if (!Target || !Target->IsTargetable())
@@ -738,22 +765,10 @@ void AKWDefenseTower::FirePlasmaBolt(AKWUnitBase* Target)
 	}
 
 	const float BaseDamage = Attributes ? Attributes->GetAttackDamage() : 130.f;
-	float RampMult = 1.f;
-	if (bSkybridgeRules)
-	{
-		const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
-		if (LastRampTarget.Get() == Target && (Now - LastRampShotTime) <= 4.0)
-		{
-			ConsecutiveHitStacks = FMath::Min(ConsecutiveHitStacks + 1, MaxRampStacks);
-		}
-		else
-		{
-			LastRampTarget = Target;
-			ConsecutiveHitStacks = 0;
-		}
-		LastRampShotTime = Now;
-		RampMult = 1.f + (float)ConsecutiveHitStacks * SameTargetRampPerHit;
-	}
+	// Heroes: on top of the base damage every shot burns HeroCurrentHpDamagePct (30%) of the hero's current HP, +10 points
+	// for each consecutive shot on the same hero (up to 80%; see GetHeroHpShare, applied in UKWCombat::ApplyDamage).
+	// Minions and monsters keep the flat base damage (and the Skybridge ramp).
+	const float RampMult = AdvanceTargetRamp(Target);
 
 	FKWDamageSpec Spec;
 	Spec.RawAmount = BaseDamage * RampMult;

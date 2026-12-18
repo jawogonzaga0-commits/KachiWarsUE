@@ -108,6 +108,31 @@ namespace
 		}
 	}
 
+	// Mana pressure: every skill costs more, and heroes whose damage comes from physical weapon attacks (melee and ranged
+	// STR/AGI heroes that are not supports) pay the most, so they can't chain skills and lean on basic attacks instead.
+	// Casters (INT) and supports keep a smaller rise because their kits are their damage / healing.
+	constexpr float SkillManaAll = 1.25f;
+	constexpr float SkillManaPhysical = 1.6f;
+
+	bool IsPhysicalAttacker(FName ClassId)
+	{
+		if (UKWHeroData::IsSupportClass(ClassId))
+		{
+			return false;
+		}
+		const FKWHeroClassDef* D = UKWHeroData::GetClasses().FindByPredicate([ClassId](const FKWHeroClassDef& C) { return C.Id == ClassId; });
+		return D && D->Classification != EKWHeroAttr::Intelligence;
+	}
+
+	void TuneSkillMana(FName ClassId, TArray<FKWSkillDef>& Skills)
+	{
+		const float Mult = IsPhysicalAttacker(ClassId) ? SkillManaPhysical : SkillManaAll;
+		for (FKWSkillDef& S : Skills)
+		{
+			S.Mana = FMath::RoundToFloat(S.Mana * Mult / 5.f) * 5.f;
+		}
+	}
+
 	FKWSkillDef WithDesc(FKWSkillDef S, const TCHAR* Desc)
 	{
 		if (Desc && *Desc)
@@ -299,6 +324,7 @@ const TArray<FKWSkillDef>& UKWHeroData::GetKachiBlazeSkills()
 			}
 		}
 		TuneSkillDamage(TEXT("kachi"), Skills);
+		TuneSkillMana(TEXT("kachi"), Skills);
 		for (FKWSkillDef& Sk : Skills)
 		{
 			if (Sk.Description.IsEmpty())
@@ -588,6 +614,7 @@ const TArray<FKWSkillDef>& UKWHeroData::GetClassSkills(FName ClassId)
 		for (TPair<FName, TArray<FKWSkillDef>>& Pair : Kits)
 		{
 			TuneSkillDamage(Pair.Key, Pair.Value);
+			TuneSkillMana(Pair.Key, Pair.Value);
 		}
 	}
 	if (const TArray<FKWSkillDef>* Kit = Kits.Find(ClassId))

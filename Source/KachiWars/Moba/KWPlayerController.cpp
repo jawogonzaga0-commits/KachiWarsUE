@@ -1563,6 +1563,10 @@ void AKWPlayerController::SetupInputComponent()
 	IA_Recall = MakeAction(TEXT("IA_Recall"), Bool);
 	EIC->BindAction(IA_Recall, ETriggerEvent::Started, this, &AKWPlayerController::OnRecall);
 
+	IA_Ping = MakeAction(TEXT("IA_Ping"), Bool);
+	EIC->BindAction(IA_Ping, ETriggerEvent::Started, this, &AKWPlayerController::OnPingPressed);
+	EIC->BindAction(IA_Ping, ETriggerEvent::Completed, this, &AKWPlayerController::OnPingReleased);
+
 	IA_ScoreGoal = MakeAction(TEXT("IA_ScoreGoal"), Bool);
 	EIC->BindAction(IA_ScoreGoal, ETriggerEvent::Started, this, &AKWPlayerController::OnScoreGoal);
 
@@ -1624,6 +1628,7 @@ void AKWPlayerController::RebuildInputMappings()
 	SafeMap(IA_Guard, S.GuardKey);
 	SafeMap(IA_Recall, S.RecallKey);
 	SafeMap(IA_ScoreGoal, EKeys::X);
+	SafeMap(IA_Ping, EKeys::H);
 	SafeMap(IA_AttackMove, S.AttackMoveKey);
 	SafeMap(IA_Stop, S.StopKey);
 	SafeMap(IA_CameraLock, S.CameraLockKey);
@@ -2398,6 +2403,14 @@ void AKWPlayerController::OnToggleLock()
 	if (AKWCameraPawn* Cam = GetCameraPawn())
 	{
 		Cam->SetLocked(!Cam->IsLocked());
+		// locking the camera on your hero also selects it (the HUD then shows its attack range)
+		if (Cam->IsLocked())
+		{
+			if (AKWHeroCharacter* H = GetHero())
+			{
+				SelectUnit(H);
+			}
+		}
 	}
 }
 

@@ -38,6 +38,10 @@ public:
 
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	virtual void Deinitialize() override;
+	/** Starts the background preload of the match's effects and animations (see PreloadMatchAssets). */
+	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
+	/** 0..1 share of the match preload that has arrived (1 when there is nothing left to load). */
+	float GetPreloadProgress() const { return PreloadTotal > 0 ? 1.f - float(PreloadPending) / float(PreloadTotal) : 1.f; }
 
 	// ---------------- events (UI binds here) ----------------
 	/** Every damage / heal / dodge / parry result. Use Event.Location + Event.PopupColor for floating numbers. */
@@ -103,4 +107,11 @@ private:
 	UPROPERTY() TMap<FName, TObjectPtr<UNiagaraSystem>> VfxCache;
 	UPROPERTY() TMap<FString, TObjectPtr<UObject>> SoftCache;
 	TSet<FString> MissingAssets;
+	/** Effects and montages loaded in the background at match start, so the first cast of a skill doesn't stall the game
+	 *  for 30-250 ms while its Niagara system loads (measured with the "KW: slow load" log in LoadSoft). */
+	void PreloadMatchAssets();
+	UPROPERTY() TArray<TObjectPtr<UObject>> Preloaded;
+	int32 PreloadPending = 0;
+	int32 PreloadTotal = 0;
+	double PreloadStart = 0.0;
 };

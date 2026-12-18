@@ -28,6 +28,7 @@ void FKWItemStats::Accumulate(const FKWItemStats& O)
 	SpellLifesteal += O.SpellLifesteal;
 	MagicShield += O.MagicShield;
 	PhysicalReduction = FMath::Min(0.35f, PhysicalReduction + O.PhysicalReduction);
+	ArmorShred = FMath::Max(ArmorShred, O.ArmorShred);
 }
 
 FKWItemStats FKWItemDef::GetStatsAtLevel(int32 Level) const
@@ -71,6 +72,7 @@ FKWItemStats FKWItemDef::GetStatsAtLevel(int32 Level) const
 	Out.SpellLifesteal *= Mult;
 	Out.MagicShield *= Mult;
 	Out.PhysicalReduction *= Mult;
+	Out.ArmorShred = FMath::RoundToFloat(Out.ArmorShred * Mult);
 	return Out;
 }
 
@@ -665,6 +667,13 @@ const TArray<FKWItemDef>& UKWItemData::GetItems()
 		FKWItemDef D = MakeItem(TEXT("tank_core_blast_plate"), TEXT("Titanium Blast Plate"), TEXT("TBP"), TEXT("core"), 1, 4600, TEXT("F59E0B"), TEXT("Upgradeable Tank Core (Lv.1-5). +300 HP, +10 ARM. Physical Reduction: takes 10% less physical damage (24% at Lv.5), on top of armor."), EKWHeroAttr::Strength);
 		D.Stats.Hp = 300.f; D.Stats.Armor = 10.f; D.Stats.PhysicalReduction = 0.10f;
 		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5; D.bIsTankItem = true;
+		Items.Add(D);
+	}
+
+	{
+		FKWItemDef D = MakeItem(TEXT("core_breach_leech"), TEXT("Breach Leech Exploit"), TEXT("BLX"), TEXT("core"), 1, 5600, TEXT("F97316"), TEXT("Upgradeable Hybrid Core (Lv.1-5). +30 ATK, +8% Spell Amp. Minus Armor: every hit strips 6 armor from the enemy for 4s (14 at Lv.5), so your whole team hits it harder. Physical + Magic Lifesteal: heals 8% of all damage you deal (19% at Lv.5). Reduced on minions."));
+		D.Stats.Atk = 30.f; D.Stats.SpellAmp = 0.08f; D.Stats.ArmorShred = 6.f; D.Stats.Lifesteal = 0.08f; D.Stats.SpellLifesteal = 0.08f;
+		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5;
 		Items.Add(D);
 	}
 

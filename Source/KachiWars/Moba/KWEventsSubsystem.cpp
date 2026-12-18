@@ -1,4 +1,10 @@
 #include "KWEventsSubsystem.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "AssetRegistry/AssetData.h"
+#include "Animation/AnimMontage.h"
+#include "NiagaraSystem.h"
+#include "UObject/UObjectHash.h"
+#include "UObject/Package.h"
 #include "KachiWars.h"
 #include "KWGameState.h"
 #include "KWUnitBase.h"
@@ -36,7 +42,77 @@ void UKWEventsSubsystem::Deinitialize()
 	Units.Reset();
 	VfxCache.Reset();
 	SoftCache.Reset();
+	Preloaded.Reset();
 	Super::Deinitialize();
+}
+
+void UKWEventsSubsystem::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+	if (InWorld.IsGameWorld() && !IsRunningDedicatedServer())
+	{
+		PreloadMatchAssets();
+	}
+}
+
+void UKWEventsSubsystem::PreloadMatchAssets()
+{
+	IAssetRegistry& Registry = IAssetRegistry::GetChecked();
+	TArray<FAssetData> Assets;
+	// every shared effect (NS_* at the top of the VFX folder) and every hero / monster / boss animation montage
+	Registry.GetAssetsByPath(TEXT("/Game/KachiWars/VFX"), Assets, false);
+	TArray<FAssetData> Montages;
+	Registry.GetAssetsByPath(TEXT("/Game/KachiWars/Characters"), Montages, true);
+	for (const FAssetData& A : Montages)
+	{
+		if (A.AssetClassPath == UAnimMontage::StaticClass()->GetClassPathName())
+		{
+			Assets.Add(A);
+		}
+	}
+	TSet<FName> Packages;
+	for (const FAssetData& A : Assets)
+	{
+		const bool bVfx = A.AssetClassPath == UNiagaraSystem::StaticClass()->GetClassPathName();
+		const bool bMontage = A.AssetClassPath == UAnimMontage::StaticClass()->GetClassPathName();
+		if ((bVfx || bMontage) && !A.IsAssetLoaded())
+		{
+			Packages.Add(A.PackageName);
+		}
+	}
+	PreloadStart = FPlatformTime::Seconds();
+	PreloadPending = Packages.Num();
+	PreloadTotal = PreloadPending;
+	UE_LOG(LogKachiWars, Display, TEXT("KW: preloading %d effects / montages in the background"), PreloadPending);
+	TWeakObjectPtr<UKWEventsSubsystem> WeakThis(this);
+	for (const FName& Pkg : Packages)
+	{
+		LoadPackageAsync(Pkg.ToString(), FLoadPackageAsyncDelegate::CreateLambda(
+			[WeakThis](const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result)
+			{
+				UKWEventsSubsystem* Self = WeakThis.Get();
+				if (!Self)
+				{
+					return;
+				}
+				if (Package && Result == EAsyncLoadingResult::Succeeded)
+				{
+					ForEachObjectWithPackage(Package, [Self](UObject* Obj)
+					{
+						if (Obj->IsA<UNiagaraSystem>() || Obj->IsA<UAnimMontage>())
+						{
+							Self->Preloaded.Add(Obj);
+							Self->SoftCache.Add(Obj->GetPathName(), Obj);
+						}
+						return true;
+					}, false);
+				}
+				if (--Self->PreloadPending == 0)
+				{
+					UE_LOG(LogKachiWars, Display, TEXT("KW: preload done, %d assets in %.1fs"), Self->Preloaded.Num(), FPlatformTime::Seconds() - Self->PreloadStart);
+				}
+			}));
+	}
 }
 
 void UKWEventsSubsystem::RegisterUnit(AKWUnitBase* Unit)
@@ -151,7 +227,14 @@ UObject* UKWEventsSubsystem::LoadSoft(const FString& ObjectPath, UClass* Class)
 	UObject* Obj = nullptr;
 	if (FPackageName::DoesPackageExist(PackageName))
 	{
+		const double LoadStart = FPlatformTime::Seconds();
 		Obj = StaticLoadObject(Class, nullptr, *ObjectPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		const double LoadMs = (FPlatformTime::Seconds() - LoadStart) * 1000.0;
+		if (LoadMs > 4.0)
+		{
+			// a load in the middle of a match stalls the frame: these are the assets to preload (see PreloadMatchAssets)
+			UE_LOG(LogKachiWars, Display, TEXT("KW: slow load %.1fms %s"), LoadMs, *ObjectPath);
+		}
 	}
 	if (Obj)
 	{

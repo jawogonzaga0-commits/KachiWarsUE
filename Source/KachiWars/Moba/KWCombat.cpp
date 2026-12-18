@@ -390,7 +390,7 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 	case EKWDamageType::Siege:
 	{
 		const bool bFromCreep = Source && (Source->GetKind() == EKWUnitKind::Minion || Source->GetKind() == EKWUnitKind::Neutral);
-		const float RawArmor = TA->GetArmor() + (TargetHero && bFromCreep ? TargetHero->CreepArmorBonus : 0.f);
+		const float RawArmor = TA->GetArmor() + (TargetHero && bFromCreep ? TargetHero->CreepArmorBonus : 0.f) - Target->GetArmorShred();
 		const float EffArmor = RawArmor > 0.f ? RawArmor * (1.f - Pen) : RawArmor;
 		Amount *= ArmorMultiplier(EffArmor);
 		if (TargetHero)
@@ -421,10 +421,11 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 	default:
 		break; // pure
 	}
-	// Tower shots also burn a share of the hero's current HP; armor does not reduce that part (guard and Fortress do).
-	if (TargetHero && Cast<AKWDefenseTower>(Source))
+	// Tower shots also burn a share of the hero's current HP (30%, +10 points per consecutive shot on the same hero);
+	// armor does not reduce that part (guard and Fortress do).
+	if (const AKWDefenseTower* SrcTower = TargetHero ? Cast<AKWDefenseTower>(Source) : nullptr)
 	{
-		Amount += AKWDefenseTower::HeroCurrentHpDamagePct * FMath::Max(0.f, TA->GetHealth());
+		Amount += SrcTower->GetHeroHpShare(TargetHero) * FMath::Max(0.f, TA->GetHealth());
 	}
 	Amount *= PostMitigationMult;
 	Amount = FMath::Max(0.f, Amount);
@@ -577,6 +578,17 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 			SourceHero->OnPassiveHitDealt(Target, HitLocation, Spec, Ev);
 		}
 		return Ev;
+	}
+
+	// Minus-armor items (Breach Leech Exploit): every hit from the hero takes armor away from the enemy for 4 s,
+	// so the whole team's physical damage lands harder on that target.
+	if (SourceHero && !Spec.bIsReflectedDamage && Dealt > 0.f && Target->GetTeam() != SourceHero->GetTeam() && Target->GetKind() != EKWUnitKind::Structure)
+	{
+		const float Shred = SourceHero->GetItemArmorShred();
+		if (Shred > 0.f)
+		{
+			Target->ApplyArmorShred(Shred, 4.f);
+		}
 	}
 
 	// Kachi Seraphina Defense Break (-4% Defense each hit): Radiant Dash (E) & Purifier Beam (D) open Defense Break,

@@ -2522,9 +2522,9 @@ void AKWHUD::PaintControlsOverlay(FKWDraw& D)
 		{ TEXT("B"), TEXT("Recall to Base Fountain") },
 		{ TEXT("X"), TEXT("Score Energy in Enemy Goal (Unite)") },
 		{ TEXT("1 - 6"), TEXT("Use Active Inventory Items") },
-		{ TEXT("N"), TEXT("Open / Close PC Worth Store") },
-		{ TEXT("TAB"), TEXT("Hold for Match Scoreboard") },
-		{ TEXT("Y / F1-F3"), TEXT("Camera Lock / Center Self, Ally 1 & 2") },
+		{ TEXT("N / TAB"), TEXT("PC Worth Store / Hold for Scoreboard") },
+		{ TEXT("H"), TEXT("Hold for Ping Wheel · Flick · Release") },
+		{ TEXT("Y / F1-F3"), TEXT("Camera Lock / Center Self (+ Attack Range), Allies") },
 		{ TEXT("ESC / F10"), TEXT("Game Menu / Options") },
 	};
 

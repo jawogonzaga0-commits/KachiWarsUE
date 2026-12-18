@@ -39,6 +39,7 @@ FString KWItemStatLine(const FKWItemStats& S)
 	if (S.SpellLifesteal) P.Add(FString::Printf(TEXT("+%d%% MAGIC LIFESTEAL"), FMath::RoundToInt(S.SpellLifesteal * 100.f)));
 	if (S.MagicShield) P.Add(FString::Printf(TEXT("+%d MAGIC SHIELD"), FMath::RoundToInt(S.MagicShield)));
 	if (S.PhysicalReduction) P.Add(FString::Printf(TEXT("-%d%% PHYS DMG"), FMath::RoundToInt(S.PhysicalReduction * 100.f)));
+	if (S.ArmorShred) P.Add(FString::Printf(TEXT("-%d ENEMY ARM"), FMath::RoundToInt(S.ArmorShred)));
 	return FString::Join(P, TEXT("  "));
 }
 

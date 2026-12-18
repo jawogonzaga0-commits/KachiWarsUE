@@ -410,14 +410,18 @@ namespace KWOrderTest
 			{
 				if (It->GetTeam() == H->GetTeam()) continue;
 				H->Heal(H->GetMaxHealth(), H, false);
-				for (int32 I = 0; I < 5; ++I)
+				for (int32 I = 0; I < 6; ++I)
 				{
+					// full health before each shot, so the share of current HP shows the same-target ramp (30%, 40% ... 80%)
+					H->Heal(H->GetMaxHealth(), H, false);
+					It->AdvanceTargetRamp(H);
 					FKWDamageSpec Hit;
 					Hit.RawAmount = 130.f;
 					Hit.Type = EKWDamageType::Physical;
 					const float Before = H->GetHealth();
 					UKWCombat::ApplyDamage(*It, H, Hit);
-					UE_LOG(LogKachiWars, Display, TEXT("KWTowerTest: shot %d hp %.0f -> %.0f, lost %.0f, 20%% of hp %.0f"), I + 1, Before, H->GetHealth(), Before - H->GetHealth(), Before * 0.2f);
+					UE_LOG(LogKachiWars, Display, TEXT("KWTowerTest: shot %d hp %.0f -> %.0f, lost %.0f (%.0f%% of current hp, tower share %.0f%%)"), I + 1, Before, H->GetHealth(),
+						Before - H->GetHealth(), 100.f * (Before - H->GetHealth()) / FMath::Max(1.f, Before), 100.f * It->GetHeroHpShare(H));
 				}
 				return;
 			}

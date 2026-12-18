@@ -176,6 +176,9 @@ struct KACHIWARS_API FKWUnitStatus
 	/** Magic resist points taken away (0.12 = -12 points of percent). */
 	UPROPERTY() float ResistShred = 0.f;
 	UPROPERTY() float ResistShredEnd = 0.f;
+	/** Armor points taken away (flat, e.g. 8 = -8 armor; armor can go below zero). */
+	UPROPERTY() float ArmorShred = 0.f;
+	UPROPERTY() float ArmorShredEnd = 0.f;
 };
 
 UENUM(BlueprintType)

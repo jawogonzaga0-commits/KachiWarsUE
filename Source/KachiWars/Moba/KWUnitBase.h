@@ -69,6 +69,8 @@ public:
 	void ApplyMark(int32 Hits, float Pct, float Seconds);
 	/** Takes Add points of magic resist away (0.12 = 12); stacks up to Max. */
 	void ApplyResistShred(float Add, float Max, float Seconds);
+	/** Takes Amount points of armor away for Seconds; the strongest shred counts, a new hit refreshes it. */
+	void ApplyArmorShred(float Amount, float Seconds);
 	/** Damage multiplier of an active mark; uses up one of its hits. */
 	float ConsumeMark();
 	/** Removes slow, damage over time, mark and resist shred (death, respawn, cleanse). */
@@ -79,6 +81,7 @@ public:
 	float GetSlowPct() const { return GetStatusTime() < Status.SlowEnd ? Status.SlowPct : 0.f; }
 	float GetSlowMultiplier() const { return 1.f - GetSlowPct(); }
 	float GetResistShred() const { return GetStatusTime() < Status.ResistShredEnd ? Status.ResistShred : 0.f; }
+	float GetArmorShred() const { return GetStatusTime() < Status.ArmorShredEnd ? Status.ArmorShred : 0.f; }
 	bool IsBurning() const { return GetStatusTime() < Status.BurnEnd; }
 	bool HasDamageOverTime() const { const float T = GetStatusTime(); return T < Status.BurnEnd || T < Status.BleedEnd || T < Status.PoisonEnd; }
 	int32 GetMarkHits() const { return GetStatusTime() < Status.MarkEnd ? Status.MarkHits : 0; }

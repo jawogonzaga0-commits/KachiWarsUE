@@ -113,6 +113,12 @@ public:
 	UFUNCTION(Server, Reliable) void ServerSendMatchChat(const FString& Text, bool bTeamOnly);
 	UFUNCTION(Client, Reliable) void ClientReceiveMatchChat(const FKWMatchChatMessage& Message);
 
+	// ---- Ping wheel (hold H, flick toward a choice, release; tap = plain ping). See KWPlayerController_Ping.cpp ----
+	/** Type is EKWPing (UI/KWPing.h). Sent to the sender's team only, rate limited (6 per 5 s). */
+	void RequestPing(uint8 Type, const FVector& Location);
+	UFUNCTION(Server, Reliable) void ServerPing(uint8 Type, FVector_NetQuantize Location);
+	UFUNCTION(Client, Reliable) void ClientReceivePing(uint8 Type, FVector_NetQuantize Location, const FString& SenderName, const FString& HeroName, uint8 Team);
+
 	// ---- Surrender Game (Instant when solo on team, 30s team vote when 2+ humans on team) ----
 	void RequestSurrender();
 	void RequestSurrenderVote(bool bAccept);
@@ -263,6 +269,11 @@ protected:
 	UPROPERTY() TObjectPtr<UInputAction> IA_FlashStep;
 	UPROPERTY() TObjectPtr<UInputAction> IA_Guard;
 	UPROPERTY() TObjectPtr<UInputAction> IA_Recall;
+	UPROPERTY() TObjectPtr<UInputAction> IA_Ping;
+	void OnPingPressed();
+	void OnPingReleased();
+	FVector PingWorld = FVector::ZeroVector;
+	TArray<double> PingStamps;   // server: send times for the rate limit
 	UPROPERTY() TObjectPtr<UInputAction> IA_ScoreGoal;
 	UPROPERTY() TObjectPtr<UInputAction> IA_Item[6];
 	UPROPERTY() TObjectPtr<UInputAction> IA_AttackMove;

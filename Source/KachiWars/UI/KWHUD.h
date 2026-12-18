@@ -89,7 +89,35 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|HUD") void OpenMatchChat(bool bStartAllChat = false);
 	UFUNCTION(BlueprintCallable, Category = "KW|HUD") void CloseMatchChat(bool bClearInput = false);
 
+	// ---- ping wheel (KWHudPaint_Ping.cpp) ----
+	void OpenPingWheel();
+	/** Closes the wheel; returns the chosen EKWPing (centre = plain ping), or -1 if it was not open. */
+	int32 ClosePingWheel();
+	bool IsPingWheelOpen() const { return bPingWheelOpen; }
+	void AddPing(uint8 Type, const FVector& Location, const FString& Who);
+	/** Test hook (kw.PingDemo): opens the wheel with the mouse moved toward Sector (-1 = centre). */
+	void DebugOpenPingWheel(int32 Sector);
+
 protected:
+	struct FPingMarker
+	{
+		uint8 Type = 0;
+		FVector Location = FVector::ZeroVector;
+		FString Who;
+		double Time = 0.0;
+	};
+	TArray<FPingMarker> PingMarkers;
+	bool bPingWheelOpen = false;
+	FVector2f PingWheelCenter = FVector2f::ZeroVector;
+	/** Cursor position when the wheel opened: the pick is the mouse move from here. */
+	FVector2f PingPressMouse = FVector2f::ZeroVector;
+	double PingWheelTime = 0.0;
+	/** Hovered choice: -1 = centre (plain ping), 0..7 = sector clockwise from the top. */
+	int32 PingHoverSector() const;
+	void PaintPingWheel(FKWDraw& D);
+	void PaintPingMarkers(FKWDraw& D);
+	static void PaintPingIcon(FKWDraw& D, uint8 Type, FVector2f C, float S, const FLinearColor& Col);
+
 	// ---- event bindings (UKWEventsSubsystem) ----
 	UFUNCTION() void HandleDamage(const FKWDamageEvent& Event);
 	UFUNCTION() void HandleHeroKilled(const FKWKillEvent& Event);
@@ -340,6 +368,7 @@ protected:
 	bool bHeroSelectForced = false;
 	bool bLobbyAdvancedOpen = false;
 	float PreMatchLocalLoadPct = 0.f;
+	float PreMatchLoadSeconds = 0.f;
 	bool bSentPreMatchLoaded = false;
 	int32 PreMatchLastCountInt = 0;
 	double PreMatchCountPopStart = 0.0;

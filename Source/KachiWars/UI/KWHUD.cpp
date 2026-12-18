@@ -529,7 +529,12 @@ void AKWHUD::Tick(float DeltaSeconds)
 	{
 		if (GS->PreMatchStage == EKWPreMatchStage::Loading || GS->PreMatchStage == EKWPreMatchStage::Waiting)
 		{
-			PreMatchLocalLoadPct = FMath::Min(100.f, PreMatchLocalLoadPct + FMath::Clamp(DeltaSeconds, 0.f, 0.1f) * 86.f);
+			// the bar follows the real background load of the match's effects and animations (UKWEventsSubsystem preload),
+			// so skills don't stall on first use; after 25 s the match goes ahead anyway and the rest keeps loading.
+			const UKWEventsSubsystem* EvPre = UKWEventsSubsystem::Get(this);
+			PreMatchLoadSeconds += FMath::Clamp(DeltaSeconds, 0.f, 0.1f);
+			const float RealPct = (EvPre && PreMatchLoadSeconds < 25.f) ? EvPre->GetPreloadProgress() * 100.f : 100.f;
+			PreMatchLocalLoadPct = FMath::Min(RealPct, PreMatchLocalLoadPct + FMath::Clamp(DeltaSeconds, 0.f, 0.1f) * 86.f);
 			if (PreMatchLocalLoadPct >= 100.f && !bSentPreMatchLoaded)
 			{
 				bSentPreMatchLoaded = true;
@@ -562,6 +567,7 @@ void AKWHUD::Tick(float DeltaSeconds)
 	{
 		PreMatchLocalLoadPct = 0.f;
 		bSentPreMatchLoaded = false;
+		PreMatchLoadSeconds = 0.f;
 		PreMatchLastCountInt = 0;
 	}
 	const bool bEnded = IsEndScreenVisible();
@@ -3338,6 +3344,7 @@ void AKWHUD::PaintHud(FKWDraw& D)
 	D.L = 3; PaintKillFeed(D);
 	D.L = 3; PaintHeroCard(D);
 	D.L = 3; PaintNetStatusBadge(D);
+	D.L = 5; PaintPingMarkers(D);     // team pings: world badges + minimap markers
 	const bool bTab = !bPaused && !bOpt && (bScoreboardForced || bScoreboardOpen);
 	const bool bModal = bPaused || bOpt || bTab || (bShopOpen && !bEnded);
 	D.L = 6; if (!bEnded && !bModal) { PaintDeathOverlay(D); }
@@ -3381,6 +3388,10 @@ void AKWHUD::PaintHud(FKWDraw& D)
 	{
 		SurrenderYesRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 		SurrenderNoRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	}
+	if (bPingWheelOpen && !bEnded && !bPaused && !bOpt && !bTab)
+	{
+		D.L = 11; PaintPingWheel(D);
 	}
 	if (bChatOpenNow)
 	{

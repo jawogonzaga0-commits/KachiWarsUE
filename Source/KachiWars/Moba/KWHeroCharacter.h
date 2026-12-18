@@ -140,6 +140,8 @@ public:
 	/** Server: takes a magical hit, returns the damage the magic shield absorbed. */
 	float AbsorbMagicDamage(float Amount);
 	float GetPhysicalReduction() const;
+	/** Armor taken from enemies on each hit by minus-armor items (KWCombat). */
+	float GetItemArmorShred() const;
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Items") bool HasFortressStance() const { return FortressDrRemaining > 0.f; }
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "KW|Items") float GetFortressDrRemaining() const { return FortressDrRemaining; }
 	/** Combined outgoing Heal & Shield amplification fraction (Support items + Seraphina regen power). */

@@ -53,6 +53,8 @@ struct KACHIWARS_API FKWItemStats
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MagicShield = 0.f;
 	/** Fraction of physical damage removed after armour (capped at 35 %). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float PhysicalReduction = 0.f;
+	/** Minus armor: each hit takes this many armor points from the enemy for 4 s (strongest source counts, not summed). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float ArmorShred = 0.f;
 
 	void Accumulate(const FKWItemStats& O);
 };

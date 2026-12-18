@@ -4,6 +4,7 @@
 // (no widget components, no per-unit widgets).
 #include "UI/KWHUD.h"
 #include "UI/KWHudDraw.h"
+#include "KWCameraPawn.h"
 #include "KWPublicApi.h"
 #include "KWFogOfWar.h"
 #include "KWDefenseTower.h"
@@ -182,6 +183,22 @@ void AKWHUD::PaintSkillTargeting(FKWDraw& D)
 
 	const bool bForced = ForcedAimSlot != EKWSkillSlot::MAX;
 	const bool bActiveAim = bForced || (PC && PC->IsTargeting());
+
+	// Camera focused on your own hero (hold the centre-hero key, or camera lock): show the basic attack range,
+	// unless an attack-move aim is already drawing it.
+	if (const AKWCameraPawn* Cam = PC ? PC->GetCameraPawn() : nullptr)
+	{
+		const bool bFocused = Cam->GetFollowTarget() == Hero && (Cam->IsHoldFollowing() || Cam->IsLocked());
+		const bool bAimingBasic = bActiveAim && (bForced ? ForcedAimSlot : PC->GetTargetingSlot()) == EKWSkillSlot::Basic;
+		if (bFocused && !bAimingBasic)
+		{
+			DrawGroundRing(D, ProjFn, HeroLoc, Hero->GetAttackRangeCm(), GroundZ,
+				FLinearColor(0.22f, 0.74f, 0.97f, 0.05f),
+				FLinearColor(0.55f, 0.90f, 1.f, 0.80f),
+				FLinearColor(0.0f, 0.85f, 1.f, 0.16f),
+				1.6f, true, 64);
+		}
+	}
 	const bool bHoverPreview = !bActiveAim && HoverSkillSlot != EKWSkillSlot::MAX;
 	if (!bActiveAim && !bHoverPreview)
 	{

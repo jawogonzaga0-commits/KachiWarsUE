@@ -1261,6 +1261,11 @@ float AKWHeroCharacter::AbsorbMagicDamage(float Amount)
 	return Absorbed;
 }
 
+float AKWHeroCharacter::GetItemArmorShred() const
+{
+	return Items ? Items->GetItemStats().ArmorShred : 0.f;
+}
+
 float AKWHeroCharacter::GetPhysicalReduction() const
 {
 	return Items ? Items->GetItemStats().PhysicalReduction : 0.f;

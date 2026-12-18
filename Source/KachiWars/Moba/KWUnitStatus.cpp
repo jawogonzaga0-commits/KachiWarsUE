@@ -127,6 +127,21 @@ void AKWUnitBase::ApplyResistShred(float Add, float Max, float Seconds)
 	ForceNetUpdate();
 }
 
+void AKWUnitBase::ApplyArmorShred(float Amount, float Seconds)
+{
+	if (!HasAuthority() || !IsTargetable() || !CanCarryStatus(*this) || Amount <= 0.f || Seconds <= 0.f)
+	{
+		return;
+	}
+	const bool bWasOn = GetArmorShred() > 0.f;
+	Status.ArmorShred = FMath::Max(GetArmorShred(), Amount);
+	Status.ArmorShredEnd = GetStatusTime() + Seconds;
+	if (!bWasOn)
+	{
+		ForceNetUpdate();
+	}
+}
+
 void AKWUnitBase::ClearStatusEffects()
 {
 	if (!HasAuthority())
@@ -212,5 +227,9 @@ void AKWUnitBase::GetStatusBadges(TArray<FStatusBadge>& Out) const
 	if (GetResistShred() > 0.f)
 	{
 		Out.Add({ FString::Printf(TEXT("MAGIC RES -%d %.1fs"), FMath::RoundToInt(Status.ResistShred * 100.f), Left(Status.ResistShredEnd)), KWColors::Hex(TEXT("E879F9")) });
+	}
+	if (GetArmorShred() > 0.f)
+	{
+		Out.Add({ FString::Printf(TEXT("ARMOR -%d %.1fs"), FMath::RoundToInt(Status.ArmorShred), Left(Status.ArmorShredEnd)), KWColors::Hex(TEXT("FB923C")) });
 	}
 }
