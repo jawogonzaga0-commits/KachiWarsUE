@@ -49,7 +49,10 @@ namespace
 	const TCHAR* GHeroIds[] = {
 		TEXT("kachi"), TEXT("ryuji"), TEXT("aegis"), TEXT("seraphina"), TEXT("vex"),
 		TEXT("nova"), TEXT("kage"), TEXT("freya"), TEXT("ignis"), TEXT("volt"),
-		TEXT("titan"), TEXT("brutus")
+		TEXT("titan"), TEXT("brutus"),
+		TEXT("reaper"), TEXT("vanguard"), TEXT("havoc"), TEXT("azure"), TEXT("shogun"),
+		TEXT("sylvan"), TEXT("glacia"), TEXT("nightshade"), TEXT("tigra"), TEXT("maverick"),
+		TEXT("pulsar"), TEXT("stella"), TEXT("ember"), TEXT("jade"), TEXT("raven")
 	};
 
 	const TCHAR* GVoiceEvents[] = {

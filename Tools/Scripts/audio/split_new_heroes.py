@@ -1,12 +1,14 @@
 """Split one ElevenLabs take per new hero (8 lines, [long pause] between them) into its voice WAVs.
 
-Usage: python split_new_heroes.py titan=<take.mp3> brutus=<take.mp3>
+Usage: python split_new_heroes.py titan=<take.mp3> brutus=<take.mp3> reaper=<take.mp3> ...
 CUTS overrides the automatic split where a pause inside a line is as long as one between lines.
 Lines, in VOICE_EVENTS order (voice: Camille - Warm & Conversational, Eleven v4, stability 50, similarity 75):
   titan : Titan, online! Sino'ng gustong mayanig? / Tabi! Dadaan ang makina. / Tikman mo ang kamao ko! / Yayanig ang lupa! /
           Overclock! Wasak kayong lahat! / Isa na namang sirang piyesa. / System failure, babalik ako. / Reboot complete! Round two na, mga bata!
   brutus: Brutus. Handa na ang palakol. / Naaamoy ko ang takot nila. / Tagain 'yan! / Walang tatakas sa talim ko! /
           Oras na ng hatol! Lumuhod kayo! / Tapos na ang hatol mo. / Hindi pa tapos ang galit ko. / Bumalik si Brutus! Sino'ng susunod?
+  The 15 heroes added in v1.3.25 (reaper ... raven) use the same voice and settings; their lines live in
+  SourceArt/Audio/ElevenLabsRaw/new_heroes_lines.txt.
 """
 import shutil
 import sys
@@ -14,7 +16,8 @@ from pathlib import Path
 
 from split_elevenlabs_voices import AUDIO_ROOT, RAW_ARCHIVE, VOICE_EVENTS, decode_mp3_to_samples, find_exact_splits, trim_and_master, write_wav_mono
 
-CUTS = {"brutus": [3.6, 7.0, 8.4, 10.6, 13.35, 16.9, 19.7]}        # seconds, take of 2026-12-17
+CUTS = {"brutus": [3.6, 7.0, 8.4, 10.6, 13.35, 16.9, 19.7],        # seconds, take of 2026-12-17
+        "havoc": [2.9, 5.4, 6.6, 7.95, 10.4, 11.85, 13.8]}         # take of 2026-12-18
 
 for arg in sys.argv[1:]:
     hero, src = arg.split("=", 1)

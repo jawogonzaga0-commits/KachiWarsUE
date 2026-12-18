@@ -1,0 +1,17 @@
+# Voice: Camille - Warm & Conversational, Eleven v4, stability 50, similarity 75. One take per hero, lines joined with [long pause].
+# Order: select, move, attack, skill, ult, kill, death, respawn
+reaper: Reaper. Oras na ng ani. / Sundan ang amoy ng dugo. / Gapasin! / Akin ang kaluluwa mo! / Harvest Moon! Walang makakaligtas! / Isa pang kaluluwa, naani. / Babalik ako mula sa dilim. / Gising na ang Reaper. Sino ang susunod?
+vanguard: Vanguard, full charge na! / Abante, walang atrasan! / Suntok ng reactor! / Overload! / Core meltdown! Sabog kayong lahat! / Knockout! / Bumagsak ang reactor. / Bagong charge, laban ulit!
+havoc: Havoc. Kargado na ang kanyon. / Ilipat ang artilerya! / Fire! / Pasabugin! / Carpet bombing! Takbo kayo! / Direct hit! / Naubusan ako ng bala. / Reloaded! Balik sa giyera!
+azure: Azure, tagapagtanggol ng korona. / Para sa kaharian! / Sa ngalan ng hari! / Sa likod ko kayo! / Hatol ng Azure! Lumuhod kayo! / Talo ka sa harap ng korona. / Bumagsak ang bantay. / Nakatayo pa rin ang bantay!
+shogun: Shogun. Gising na ang dragon. / Sundan ang landas ng espada. / Hiwa! / Rising Dragon! / Isang libong hiwa! / Walang karangalan sa pagkatalo mo. / Nabali ang espada ko. / Bumangon muli ang dragon!
+sylvan: Sylvan, bantay ng gubat. / Tahimik, parang hangin. / Tama sa puso! / Huli ka sa bitag! / Ulan ng palaso! / Nahuli ang biktima. / Babalik ako sa lupa. / Muling sumibol ang gubat!
+glacia: Glacia. Lalamigin kita. / Dahan-dahan, parang yelo. / Tusok ng yelo! / Manigas ka! / Absolute Zero! Tigil lahat! / Nagyelo ka na. / Natunaw ang yelo. / Bumalik ang taglamig!
+nightshade: Nightshade. Nasa anino ako. / Walang makakakita sa akin. / Tahimik na hiwa. / Lason sa talim! / Kurtina ng gabi! / Hindi mo man lang ako nakita. / Nahuli ako ng liwanag. / Bumalik ang anino.
+tigra: Tigra! Gutom na ang tigre! / Habulin ang biktima! / Kalmot! / Sugod, tigre! / Pakawalan ang halimaw! / Busog na ako, sa ngayon. / Napagod ang tigre. / Gising na ulit ang tigre!
+maverick: Maverick. Pinakamabilis na baril. / Tara na, partner. / Bang! / Reload! / High Noon! Bilang ka na! / Isang bala, isang talo. / Mas mabilis ka pala. / Bumalik ang gunslinger!
+pulsar: Pulsar, online. Handa ang plasma. / Kinakalkula ang ruta. / Plasma bolt! / Overcharge! / Singularity! Hila lahat! / Eksperimento, tagumpay. / Mali ang kalkulasyon. / Reboot! Bagong eksperimento!
+stella: Stella. Nagniningning ang mga bituin. / Sundan ang tala. / Bituin, tumama! / Konstelasyon! / Supernova! Sabog ang langit! / Nawala ka sa kalawakan. / Naglaho ang liwanag. / Muling sumikat ang bituin!
+ember: Ember. Mag-aalab ang laban. / Sunugin ang daan. / Liyab! / Singsing ng apoy! / Inferno! Abo kayong lahat! / Naging abo ka na. / Namatay ang apoy. / Bumangon mula sa abo!
+jade: Jade. Kasama ko ang mga espiritu. / Gabayan tayo ng hangin. / Espiritu, tumama! / Basbas ng Jade! / Great Harmony! Gumaling kayo! / Payapa na ang laban mo. / Mga ninuno, salamat. / Bumalik ako para gumamot!
+raven: Raven. Kasama ko ang mga uwak. / Lipad, mga anak ko. / Tuka ng uwak! / Bagyo ng balahibo! / Mga uwak, sugod! / Natupad ang sumpa ng uwak. / Lilipad na ako palayo. / Bumalik ang hari ng mga uwak!

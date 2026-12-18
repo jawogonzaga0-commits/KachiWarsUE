@@ -12,7 +12,8 @@ EAL = unreal.EditorAssetLibrary
 
 AUDIO_SRC = r"C:\Users\My PC\Documents\Unreal Projects\KachiWarsUE\SourceArt\Audio"
 
-HERO_IDS = ["kachi", "ryuji", "aegis", "seraphina", "vex", "nova", "kage", "freya", "ignis", "volt", "titan", "brutus"]
+HERO_IDS = ["kachi", "ryuji", "aegis", "seraphina", "vex", "nova", "kage", "freya", "ignis", "volt", "titan", "brutus",
+            "reaper", "vanguard", "havoc", "azure", "shogun", "sylvan", "glacia", "nightshade", "tigra", "maverick", "pulsar", "stella", "ember", "jade", "raven"]
 # KW_VOICE_HEROES=titan,brutus imports only those heroes and leaves the announcer alone.
 ONLY = [h for h in os.environ.get("KW_VOICE_HEROES", "").split(",") if h]
 HERO_IDS = ONLY or HERO_IDS
