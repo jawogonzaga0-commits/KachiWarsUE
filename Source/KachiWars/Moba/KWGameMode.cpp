@@ -62,6 +62,8 @@
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
 #endif
+#include "NavigationSystem.h"
+#include "NavigationData.h"
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Markers
@@ -3740,6 +3742,17 @@ void AKWGameMode::SetupMatch()
 	}
 
 	SpawnStructures();
+	// Full runtime navmesh build. The arena maps ship no baked navmesh (RuntimeGeneration=Dynamic) and the load-time build
+	// never ran, so only the tiles dirtied by actors spawned above (the 4 centre pillars) got navigation: bots everywhere
+	// else could not path, fell back to straight-line moves and wedged against walls or stood still beside the bunker.
+	if (UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()))
+	{
+		if (ANavigationData* NavData = NavSys->GetDefaultNavDataInstance(FNavigationSystem::DontCreate))
+		{
+			NavData->RebuildAll();
+			UE_LOG(LogKachiWars, Display, TEXT("KWMatch: full navmesh rebuild requested (%s)"), *NavData->GetName());
+		}
+	}
 	SpawnHeroes();
 
 	// Minion waves (skipped in Tropical Unite — pure Pokémon UNITE wild monsters + Energy + Goal Zone scoring!)

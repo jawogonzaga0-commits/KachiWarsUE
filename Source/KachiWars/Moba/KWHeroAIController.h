@@ -167,6 +167,19 @@ protected:
 	void MoveGoal(const FVector& Dest, EKWBotGoal InGoal);
 	/** Attack Target if visible through Fog of War, otherwise walk toward Target's location until revealed (prevents FoW camp/boss freeze). */
 	void IssueAttackOrApproach(AKWUnitBase* Target, EKWBotGoal InGoal);
+	/** Stuck recovery: a bot that wants to move but made no progress for 1.6 s snaps back onto the navmesh when it is wedged
+	 *  off it, otherwise marks its target / destination unreachable for a few seconds so the brain picks something else. */
+	void CheckStuck(AKWHeroCharacter* Hero, double Now);
+	bool IsUnreachable(const AActor* A) const;
+	/** Nearest enemy unit of Kind within Radius that is not marked unreachable (and not inside the enemy base). */
+	AKWUnitBase* FindNearestReachableEnemy(uint8 Team, const FVector& Center, float Radius, EKWUnitKind Kind) const;
+	/** Shared per-team plan (refreshed every 1.5 s by whichever bot thinks first): Hunt a beatable visible enemy together,
+	 *  Regroup (fall back as a group) when out-powered, otherwise Sweep the map as a squad (camps, runes, centre, flanks,
+	 *  last seen enemy). Returns false when there is nothing for the team to do (never in practice). */
+	bool ExecuteTeamPlan(AKWHeroCharacter* Hero, UKWEventsSubsystem* Events, AKWArenaDirector* Director, double Now, bool bHuntOnly);
+	void UpdateTeamPlan(AKWHeroCharacter* Hero, UKWEventsSubsystem* Events, AKWArenaDirector* Director, double Now);
+	/** Formation offset of this bot around a rally point (stable per bot, ~3.4 m ring). */
+	FVector FormationOffset(const AKWHeroCharacter* Hero) const;
 
 	EKWOrder Order = EKWOrder::None;
 	FVector OrderLocation = FVector::ZeroVector;
@@ -191,6 +204,12 @@ protected:
 	int32 ClaimedCamp = INDEX_NONE;
 	double NextShopTime = 0.0;
 	double NextRecallCheck = 0.0;
+	/** -KWBotTrace: next time this bot logs its goal / order / position. */
+	double NextTraceTime = 0.0;
+	FVector StuckCheckLoc = FVector(BIG_NUMBER);
+	double StuckCheckTime = 0.0;
+	TMap<TWeakObjectPtr<AActor>, double> UnreachableUntil;
+	TMap<int32, double> UnreachableCampUntil;
 	double LastKiteTime = -10.0;
 	FTimerHandle OrderTimer;
 	FTimerHandle ThinkTimer;

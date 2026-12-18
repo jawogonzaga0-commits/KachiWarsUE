@@ -17,6 +17,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "NavigationSystem.h"
+#include "NavigationData.h"
 
 namespace
 {
@@ -384,7 +385,14 @@ void AKWHeroAIController::MoveTowards(const FVector& Dest, float Acceptance, boo
 		const float MaxY = SkybridgeWalkHalfY((float)NavDest.X);
 		NavDest.Y = FMath::Clamp(NavDest.Y, -MaxY, MaxY);
 	}
-	if (UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()))
+	UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+	if (bBrainEnabled && NavSys && NavSys->IsNavigationBuildInProgress())
+	{
+		// Bots wait for the runtime navmesh (a few seconds at match start) instead of walking straight into walls.
+		LastMoveDest = FVector(BIG_NUMBER);
+		return;
+	}
+	if (NavSys)
 	{
 		FNavLocation Projected;
 		if (NavSys->ProjectPointToNavigation(NavDest, Projected, FVector(650.f, 650.f, 1600.f)))
@@ -820,7 +828,7 @@ AKWHeroCharacter* AKWHeroAIController::PickHeroTarget(float RadiusCm) const
 		{
 			continue;
 		}
-		if (bBrainEnabled && IsInEnemyBase(Hero->GetTeam(), H->GetActorLocation()))
+		if (bBrainEnabled && (IsInEnemyBase(Hero->GetTeam(), H->GetActorLocation()) || IsUnreachable(H)))
 		{
 			continue;
 		}
@@ -1640,6 +1648,22 @@ void AKWHeroAIController::Think()
 		return;
 	}
 	const double Now = GetWorld()->GetTimeSeconds();
+	// -KWBotTrace: one line per bot every 3 s (goal, order, position, speed, target) for diagnosing stuck / idle bots.
+	static const bool bTrace = FParse::Param(FCommandLine::Get(), TEXT("KWBotTrace"));
+	if (bTrace && Now >= NextTraceTime)
+	{
+		NextTraceTime = Now + 3.0;
+		const FVector L = Hero->GetActorLocation();
+		const AKWUnitBase* TT = OrderTarget.Get();
+		UE_LOG(LogKachiWars, Display, TEXT("KWBotTrace t=%.0f %s team=%d goal=%s order=%d hp=%.0f%% at=(%.0f,%.0f) vel=%.0f path=%d direct=%d dest=(%.0f,%.0f) tgt=%s thp=%.0f%% edge=%.0f range=%.0f atkReady=%d tat=(%.0f,%.0f) navDest=(%.0f,%.0f)"),
+			Now, *Hero->GetDisplayName().ToString(), (int32)Hero->GetTeam(), *UEnum::GetValueAsString(Goal), (int32)Order,
+			Hero->GetHealthPct() * 100.f, L.X / 100.f, L.Y / 100.f, Hero->GetVelocity().Size2D(),
+			(int32)GetMoveStatus(), Hero->HasDirectMoveTarget() ? 1 : 0, OrderLocation.X / 100.f, OrderLocation.Y / 100.f,
+			TT ? *TT->GetName() : TEXT("-"), TT ? TT->GetHealthPct() * 100.f : 0.f, TT ? Hero->EdgeDistanceTo(TT) : 0.f,
+			Hero->GetAttackRangeCm(), Hero->IsBasicAttackReady() ? 1 : 0,
+			TT ? TT->GetActorLocation().X / 100.f : 0.f, TT ? TT->GetActorLocation().Y / 100.f : 0.f, LastNavDest.X / 100.f, LastNavDest.Y / 100.f);
+	}
+	CheckStuck(Hero, Now);
 	AKWArenaDirector* Director = GetDirector();
 	if (AKWGameState* GS = GetWorld() ? GetWorld()->GetGameState<AKWGameState>() : nullptr; GS && GS->IsUniteMode())
 	{
@@ -2030,6 +2054,12 @@ void AKWHeroAIController::Think()
 		}
 	}
 
+	// 5.5. Kill Race: a squad hunt on a beatable visible enemy outranks farming camps and minions (bots join the team fight).
+	if (!bThreeLaneMode && !bSkybridgeMode && Hp >= 0.5f && ExecuteTeamPlan(Hero, Events, Director, Now, true))
+	{
+		return;
+	}
+
 	// 6. Neutral camps (tier 1) within 26 m, max 2 bots per camp (walks into Fog of War vision before attacking).
 	if (Director)
 	{
@@ -2041,7 +2071,8 @@ void AKWHeroAIController::Think()
 		if (Camp == INDEX_NONE && Hp >= 0.45f)
 		{
 			const int32 Candidate = Director->FindCamp(Loc, KW_M(26.f), 1);
-			if (Candidate != INDEX_NONE && CountAlliesOnCamp(Candidate) < 2)
+			const double* CampBlocked = UnreachableCampUntil.Find(Candidate);
+			if (Candidate != INDEX_NONE && CountAlliesOnCamp(Candidate) < 2 && !(CampBlocked && Now < *CampBlocked))
 			{
 				Camp = Candidate;
 			}
@@ -2049,7 +2080,14 @@ void AKWHeroAIController::Think()
 		ClaimedCamp = Camp;
 		if (Camp != INDEX_NONE)
 		{
-			if (AKWNeutralUnit* Creep = Director->GetCampTarget(Camp, Loc))
+			AKWNeutralUnit* Creep = Director->GetCampTarget(Camp, Loc);
+			if (Creep && IsUnreachable(Creep))
+			{
+				UnreachableCampUntil.Add(Camp, Now + 10.0);
+				ClaimedCamp = INDEX_NONE;
+				Creep = nullptr;
+			}
+			if (Creep)
 			{
 				if (Director->GetAliveCount(Director->GetCamps()[Camp]) >= 2 && Hero->DistanceTo2D(Creep) < KW_M(8.f))
 				{
@@ -2062,11 +2100,7 @@ void AKWHeroAIController::Think()
 	}
 
 	// 7. Farm minions.
-	AKWUnitBase* Minion = Events->FindNearestEnemy(Team, Loc, KW_M(18.f), EKWUnitKind::Minion);
-	if (Minion && IsInEnemyBase(Team, Minion->GetActorLocation()))
-	{
-		Minion = nullptr;
-	}
+	AKWUnitBase* Minion = FindNearestReachableEnemy(Team, Loc, KW_M(18.f), EKWUnitKind::Minion);
 	if (Minion)
 	{
 		Scratch.Reset();
@@ -2110,6 +2144,10 @@ void AKWHeroAIController::Think()
 	}
 
 	// 9. Advance & Squad Rally (escort active human teammates / group up instead of sitting behind alone!).
+	if ((bThreeLaneMode || bSkybridgeMode) && Hp >= 0.5f && ExecuteTeamPlan(Hero, Events, Director, Now, true))
+	{
+		return;
+	}
 	if (bThreeLaneMode && ThreeLanePath.Num() >= 2)
 	{
 		// In mid/late game (or when an active human ally pushes nearby), group up with them for kills & tower pushes.
@@ -2197,36 +2235,18 @@ void AKWHeroAIController::Think()
 		}
 		return;
 	}
-	// Classic Coliseum: rally directly to active human / forward squad ally instead of waiting passively behind at -12 m.
-	int32 AlliesAlive = 0, AlliesNear = 0;
-	for (AKWUnitBase* U : Events->GetUnits())
-	{
-		const AKWHeroCharacter* H = Cast<AKWHeroCharacter>(U);
-		if (H && H != Hero && H->GetTeam() == Team && !H->IsDead())
-		{
-			++AlliesAlive;
-			AlliesNear += FVector::DistSquared2D(H->GetActorLocation(), Loc) < FMath::Square(KW_M(14.f)) ? 1 : 0;
-		}
-	}
-	const bool bAlone = AlliesAlive > 0 && AlliesNear == 0;
-	FVector Front(Sign * (bAlone ? -KW_M(12.f) : KW_M(2.f)), LaneY, Loc.Z);
-	if (AKWHeroCharacter* RallyAlly = FindActiveRallyAlly(KW_M(90.f));
-		RallyAlly && (IsHumanControlledHero(RallyAlly) || bAlone))
+	// Classic Coliseum: escort an active human teammate; otherwise follow the shared team plan (hunt together, regroup
+	// together, or sweep camps / runes / centre / flanks as a squad) - bots never park at a fixed front point.
+	if (AKWHeroCharacter* RallyAlly = FindActiveRallyAlly(KW_M(90.f)); RallyAlly && IsHumanControlledHero(RallyAlly))
 	{
 		const FVector Cand = RallyAlly->GetActorLocation() + FVector(-Sign * 220.f, FMath::Clamp(LaneY * 0.30f, -550.f, 550.f), 0.f);
-		if (!IsInEnemyBase(Team, Cand))
+		if (!IsInEnemyBase(Team, Cand) && FVector::Dist2D(Loc, Cand) > KW_M(3.f))
 		{
-			Front = Cand;
+			MoveGoal(Cand, EKWBotGoal::Advance);
+			return;
 		}
 	}
-	if (FVector::Dist2D(Loc, Front) > KW_M(3.f))
-	{
-		MoveGoal(Front, EKWBotGoal::Advance);
-	}
-	else
-	{
-		Goal = EKWBotGoal::Idle;
-	}
+	ExecuteTeamPlan(Hero, Events, Director, Now, false);
 }
 
 // =====================================================================================================================
@@ -2629,4 +2649,366 @@ void AKWHeroAIController::ThinkUnite(AKWHeroCharacter* Hero, AKWGameState* GS, A
 	{
 		Goal = EKWBotGoal::Idle;
 	}
+}
+
+// =====================================================================================================================
+// Stuck recovery & shared team plan (bots keep moving and act as a squad instead of parking at a front point)
+// =====================================================================================================================
+
+namespace
+{
+	enum class EKWTeamPlanMode : uint8 { Sweep, Hunt, Regroup };
+
+	struct FKWTeamPlan
+	{
+		TWeakObjectPtr<UWorld> World;
+		double NextUpdate = 0.0;
+		double WaypointSince = 0.0;
+		EKWTeamPlanMode Mode = EKWTeamPlanMode::Sweep;
+		FVector Rally = FVector::ZeroVector;
+		FVector Centroid = FVector::ZeroVector;
+		int32 ActiveCount = 0;
+		TWeakObjectPtr<AKWHeroCharacter> Focus;
+		FVector LastSeenEnemy = FVector::ZeroVector;
+		double LastSeenTime = -100.0;
+		FVector Waypoint = FVector(BIG_NUMBER);
+		FVector PrevWaypoint = FVector(BIG_NUMBER);
+	};
+
+	FKWTeamPlan GTeamPlans[2];
+
+	FKWTeamPlan& TeamPlanFor(UWorld* World, uint8 Team)
+	{
+		FKWTeamPlan& P = GTeamPlans[Team & 1];
+		if (P.World.Get() != World)
+		{
+			P = FKWTeamPlan();
+			P.World = World;
+		}
+		return P;
+	}
+}
+
+bool AKWHeroAIController::IsUnreachable(const AActor* A) const
+{
+	if (!A)
+	{
+		return false;
+	}
+	const double* Until = UnreachableUntil.Find(TWeakObjectPtr<AActor>(const_cast<AActor*>(A)));
+	return Until && GetWorld() && GetWorld()->GetTimeSeconds() < *Until;
+}
+
+AKWUnitBase* AKWHeroAIController::FindNearestReachableEnemy(uint8 Team, const FVector& Center, float Radius, EKWUnitKind Kind) const
+{
+	const UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
+	if (!Events)
+	{
+		return nullptr;
+	}
+	AKWUnitBase* Best = nullptr;
+	float BestD = Radius;
+	for (AKWUnitBase* U : Events->GetUnits())
+	{
+		if (!U || U->GetTeam() == Team || U->GetKind() != Kind || !U->IsTargetable() || IsUnreachable(U) || IsInEnemyBase(Team, U->GetActorLocation()))
+		{
+			continue;
+		}
+		const float D = FVector::Dist2D(U->GetActorLocation(), Center);
+		if (D < BestD)
+		{
+			BestD = D;
+			Best = U;
+		}
+	}
+	return Best;
+}
+
+void AKWHeroAIController::CheckStuck(AKWHeroCharacter* Hero, double Now)
+{
+	const FVector Loc = Hero->GetActorLocation();
+	bool bWantsToMove = false;
+	AKWUnitBase* T = OrderTarget.Get();
+	if (Order == EKWOrder::Move)
+	{
+		bWantsToMove = FVector::Dist2D(Loc, OrderLocation) > 150.f;
+	}
+	else if (Order == EKWOrder::Attack && T)
+	{
+		bWantsToMove = Hero->EdgeDistanceTo(T) > Hero->GetAttackRangeCm() + 20.f;
+	}
+	else if (Order == EKWOrder::AttackMove)
+	{
+		bWantsToMove = FVector::Dist2D(Loc, OrderLocation) > 150.f;
+	}
+	if (!bWantsToMove || Hero->IsBusy() || Hero->IsRecalling() || Hero->IsInForcedMove() || FVector::Dist2D(Loc, StuckCheckLoc) > 60.f)
+	{
+		StuckCheckLoc = Loc;
+		StuckCheckTime = Now;
+		return;
+	}
+	if (Now - StuckCheckTime < 1.6)
+	{
+		return;
+	}
+	StuckCheckLoc = Loc;
+	StuckCheckTime = Now;
+	UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+	if (!NavSys || NavSys->IsNavigationBuildInProgress())
+	{
+		return;
+	}
+	FNavLocation Here;
+	if (!NavSys->ProjectPointToNavigation(Loc, Here, FVector(90.f, 90.f, 500.f)))
+	{
+		// Wedged off the navmesh (a straight-line move pushed it into geometry): step back onto the nearest walkable point.
+		FNavLocation Out;
+		if (NavSys->ProjectPointToNavigation(Loc, Out, FVector(1600.f, 1600.f, 800.f)))
+		{
+			const float HalfH = Hero->GetSimpleCollisionHalfHeight();
+			Hero->TeleportTo(Out.Location + FVector(0.f, 0.f, HalfH + 2.f), Hero->GetActorRotation(), false, true);
+			Hero->ClearDirectMove();
+			StopMovement();
+			LastMoveDest = FVector(BIG_NUMBER);
+			UE_LOG(LogKachiWars, Log, TEXT("KWBot: %s unstuck (off navmesh) -> (%.0f,%.0f)"), *Hero->GetDisplayName().ToString(), Out.Location.X, Out.Location.Y);
+		}
+		return;
+	}
+	// On the navmesh but no progress: the goal is unreachable from here (partial path) — drop it for a while.
+	if (T)
+	{
+		UnreachableUntil.Add(TWeakObjectPtr<AActor>(T), Now + 8.0);
+	}
+	if (ClaimedCamp != INDEX_NONE)
+	{
+		UnreachableCampUntil.Add(ClaimedCamp, Now + 10.0);
+		ClaimedCamp = INDEX_NONE;
+	}
+	UE_LOG(LogKachiWars, Log, TEXT("KWBot: %s no progress toward %s — dropping it"), *Hero->GetDisplayName().ToString(), T ? *T->GetName() : TEXT("move goal"));
+	IssueStop();
+	FKWTeamPlan& P = TeamPlanFor(GetWorld(), Hero->GetTeam());
+	if (Order == EKWOrder::None && FVector::Dist2D(P.Waypoint, LastNavDest) < KW_M(6.f))
+	{
+		P.NextUpdate = 0.0; // pick another sweep waypoint
+		P.PrevWaypoint = P.Waypoint;
+		P.Waypoint = FVector(BIG_NUMBER);
+	}
+}
+
+FVector AKWHeroAIController::FormationOffset(const AKWHeroCharacter* Hero) const
+{
+	const uint32 Seed = GetTypeHash(Hero->GetFName());
+	const float Angle = (float)(Seed % 5) * (2.f * PI / 5.f) + (Hero->GetTeam() == KWTeam::Red ? 0.f : PI / 5.f);
+	return FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.f) * KW_M(3.4f);
+}
+
+void AKWHeroAIController::UpdateTeamPlan(AKWHeroCharacter* Hero, UKWEventsSubsystem* Events, AKWArenaDirector* Director, double Now)
+{
+	const uint8 Team = Hero->GetTeam();
+	const uint8 Foe = (uint8)(1 - Team);
+	FKWTeamPlan& P = TeamPlanFor(GetWorld(), Team);
+	const AKWFogOfWarManager* Fow = AKWFogOfWarManager::Get(this);
+	const FVector Fountain = Hero->GetFountainLocation();
+	const float Sign = KWTeam::MarchSign(Team);
+
+	// Squad: live allies out of the fountain and not running home.
+	FVector Sum = FVector::ZeroVector;
+	int32 N = 0;
+	float OursTotal = 0.f;
+	for (AKWHeroCharacter* H : Events->GetHeroes())
+	{
+		if (!H || H->GetTeam() != Team || H->IsDead() || !H->IsTargetable())
+		{
+			continue;
+		}
+		const AKWHeroAIController* AC = H->GetHeroController();
+		if (FVector::Dist2D(H->GetActorLocation(), Fountain) < KW_M(14.f) || (AC && AC->IsBrainEnabled() && AC->bRetreating) || H->IsRecalling())
+		{
+			continue;
+		}
+		Sum += H->GetActorLocation();
+		OursTotal += HeroPower(H);
+		++N;
+	}
+	P.ActiveCount = N;
+	P.Centroid = N > 0 ? Sum / (float)N : Fountain + FVector(Sign * KW_M(20.f), 0.f, 0.f);
+
+	// Visible enemies: remember where we last saw one, pick a focus the squad can beat.
+	float TheirsVisible = 0.f;
+	AKWHeroCharacter* BestFocus = nullptr;
+	float BestScore = -BIG_NUMBER;
+	bool bOutpoweredNearSquad = false;
+	for (AKWHeroCharacter* E : Events->GetHeroes())
+	{
+		if (!E || E->GetTeam() != Foe || E->IsDead() || !E->IsTargetable() || (Fow && !Fow->IsUnitVisibleToTeam(E, Team)))
+		{
+			continue;
+		}
+		const FVector EL = E->GetActorLocation();
+		TheirsVisible += HeroPower(E);
+		if (IsInEnemyBase(Team, EL))
+		{
+			continue;
+		}
+		if (FVector::Dist2D(EL, P.Centroid) < FVector::Dist2D(P.LastSeenEnemy, P.Centroid) || Now - P.LastSeenTime > 3.0)
+		{
+			P.LastSeenEnemy = EL;
+			P.LastSeenTime = Now;
+		}
+		const float Ours = TeamPowerConverging(Team, EL, KW_M(16.f), KW_M(40.f), nullptr);
+		const float Theirs = TeamPowerNear(Foe, EL, KW_M(14.f), E);
+		const float DCentroid = FVector::Dist2D(EL, P.Centroid);
+		if (Theirs > Ours * 1.3f && DCentroid < KW_M(22.f))
+		{
+			bOutpoweredNearSquad = true;
+		}
+		if (Ours < Theirs * 0.85f && E->GetHealthPct() > 0.30f)
+		{
+			continue;
+		}
+		if (IsUnderUntankedEnemyTower(Team, EL) && E->GetHealthPct() > 0.25f)
+		{
+			continue;
+		}
+		const float Score = (Ours / FMath::Max(Theirs, 1.f)) * 10.f + (1.f - E->GetHealthPct()) * 18.f - DCentroid / 100.f * 0.45f
+			+ (P.Focus.Get() == E ? 6.f : 0.f); // sticky focus: the squad does not flip targets every refresh
+		if (Score > BestScore)
+		{
+			BestScore = Score;
+			BestFocus = E;
+		}
+	}
+
+	if (BestFocus && N > 0)
+	{
+		P.Mode = EKWTeamPlanMode::Hunt;
+		P.Focus = BestFocus;
+		P.Rally = BestFocus->GetActorLocation();
+	}
+	else if (bOutpoweredNearSquad)
+	{
+		P.Mode = EKWTeamPlanMode::Regroup;
+		P.Focus = nullptr;
+		P.Rally = P.Centroid + (Fountain - P.Centroid).GetSafeNormal2D() * KW_M(10.f);
+	}
+	else
+	{
+		P.Mode = EKWTeamPlanMode::Sweep;
+		P.Focus = nullptr;
+		const bool bReached = P.Waypoint.X < BIG_NUMBER * 0.5f && FVector::Dist2D(P.Centroid, P.Waypoint) < KW_M(7.f);
+		const bool bStale = Now - P.WaypointSince > 24.0;
+		if (P.Waypoint.X >= BIG_NUMBER * 0.5f || bReached || bStale)
+		{
+			// Candidate sweep points, scored by value minus travel from the squad.
+			struct FCand { FVector Loc; float Value; };
+			TArray<FCand> Cands;
+			if (Director)
+			{
+				const TArray<FKWCampState>& Camps = Director->GetCamps();
+				for (int32 i = 0; i < Camps.Num(); ++i)
+				{
+					const double* Until = UnreachableCampUntil.Find(i);
+					if (Director->GetAliveCount(Camps[i]) > 0 && Camps[i].Tier <= 2 && !IsInEnemyBase(Team, Camps[i].Center) && !(Until && Now < *Until))
+					{
+						Cands.Add({ Camps[i].Center, 30.f + Camps[i].Tier * 4.f + (Camps[i].Center.X * Sign > 0.f ? 6.f : 0.f) });
+					}
+				}
+				for (AKWPowerRune* R : Director->GetActiveRunes())
+				{
+					Cands.Add({ R->GetActorLocation(), 42.f });
+				}
+			}
+			if (Now - P.LastSeenTime < 20.0 && OursTotal >= TheirsVisible * 0.9f)
+			{
+				Cands.Add({ P.LastSeenEnemy, 46.f });
+			}
+			if (bThreeLaneMode && ThreeLanePath.Num() >= 2)
+			{
+				Cands.Add({ ThreeLanePath[FMath::Clamp(ThreeLaneWpIdx, 0, ThreeLanePath.Num() - 2)], 20.f });
+			}
+			else if (bSkybridgeMode)
+			{
+				Cands.Add({ FVector(Sign * KW_M(12.f), 0.f, P.Centroid.Z), 20.f });
+			}
+			else
+			{
+				Cands.Add({ FVector(0.f, 0.f, P.Centroid.Z), 18.f });
+				Cands.Add({ FVector(Sign * KW_M(8.f), -KW_M(30.f), P.Centroid.Z), 14.f });
+				Cands.Add({ FVector(Sign * KW_M(8.f), KW_M(30.f), P.Centroid.Z), 14.f });
+			}
+			float Best = -BIG_NUMBER;
+			FVector Pick = P.Centroid;
+			for (const FCand& C : Cands)
+			{
+				if (FVector::Dist2D(C.Loc, P.Waypoint) < KW_M(5.f) || FVector::Dist2D(C.Loc, P.PrevWaypoint) < KW_M(5.f))
+				{
+					continue; // keep moving: never re-pick the spot we just swept
+				}
+				const float Score = C.Value - FVector::Dist2D(C.Loc, P.Centroid) / 100.f * 0.6f + FMath::FRandRange(0.f, 8.f);
+				if (Score > Best)
+				{
+					Best = Score;
+					Pick = C.Loc;
+				}
+			}
+			P.PrevWaypoint = P.Waypoint;
+			P.Waypoint = Pick;
+			P.WaypointSince = Now;
+		}
+		P.Rally = P.Waypoint;
+	}
+	P.NextUpdate = Now + 1.5;
+}
+
+bool AKWHeroAIController::ExecuteTeamPlan(AKWHeroCharacter* Hero, UKWEventsSubsystem* Events, AKWArenaDirector* Director, double Now, bool bHuntOnly)
+{
+	FKWTeamPlan& P = TeamPlanFor(GetWorld(), Hero->GetTeam());
+	if (Now >= P.NextUpdate)
+	{
+		UpdateTeamPlan(Hero, Events, Director, Now);
+	}
+	const FVector Loc = Hero->GetActorLocation();
+	const AKWFogOfWarManager* Fow = AKWFogOfWarManager::Get(this);
+	if (P.Mode == EKWTeamPlanMode::Hunt)
+	{
+		AKWHeroCharacter* Focus = P.Focus.Get();
+		if (Focus && Focus->IsTargetable() && !Focus->IsDead() && Hero->GetHealthPct() >= 0.35f
+			&& !(Fow && !Fow->IsUnitVisibleToTeam(Focus, Hero->GetTeam())))
+		{
+			const float DFocus = Hero->DistanceTo2D(Focus);
+			const float DSquad = FVector::Dist2D(Loc, P.Centroid);
+			// Regroup before engaging: a straggler far behind the squad joins it first unless the focus is already close.
+			if (DFocus > KW_M(30.f) && DSquad > KW_M(16.f) && P.ActiveCount > 1)
+			{
+				MoveGoal(P.Centroid + FormationOffset(Hero), EKWBotGoal::Advance);
+				return true;
+			}
+			ExecuteHeroCombat(Hero, Focus, nullptr, true);
+			return true;
+		}
+	}
+	if (bHuntOnly)
+	{
+		return false;
+	}
+	FVector Dest = P.Rally;
+	if (P.Mode == EKWTeamPlanMode::Sweep && P.ActiveCount > 1 && FVector::Dist2D(Loc, P.Centroid) > KW_M(22.f)
+		&& FVector::Dist2D(Loc, P.Rally) > FVector::Dist2D(P.Centroid, P.Rally))
+	{
+		Dest = P.Centroid; // stragglers catch up with the squad on the way
+	}
+	Dest += FormationOffset(Hero);
+	if (FVector::Dist2D(Loc, Dest) < KW_M(2.5f))
+	{
+		// Arrived at our slot: drift around the point (keeps vision moving and never stands frozen).
+		const float A = (float)FMath::Fmod(Now * 0.6, 2.0 * PI);
+		Dest = P.Rally + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * KW_M(5.f);
+		P.NextUpdate = FMath::Min(P.NextUpdate, Now + 0.3); // squad reached the point: pick the next one soon
+	}
+	if (IsInEnemyBase(Hero->GetTeam(), Dest))
+	{
+		Dest = P.Centroid;
+	}
+	MoveGoal(Dest, P.Mode == EKWTeamPlanMode::Regroup ? EKWBotGoal::Retreat : EKWBotGoal::Advance);
+	return true;
 }
