@@ -404,6 +404,20 @@ void AKWHeroAIController::MoveTowards(const FVector& Dest, float Acceptance, boo
 	const EPathFollowingRequestResult::Type R = MoveToLocation(NavDest, Acceptance, bStopOnOverlap, true, true, false, nullptr, true);
 	if (R == EPathFollowingRequestResult::Failed)
 	{
+		// No path could be built (usually the hero stands just off the navmesh after a knockback / dash). Bots never steer in a
+		// straight line across the map — that is what ran them into walls: step back onto the nearest navmesh point first and
+		// request the real path again on the next order tick. Short hops and player clicks may still go straight.
+		if (bBrainEnabled && NavSys && FVector::Dist2D(Hero->GetActorLocation(), NavDest) > 450.f)
+		{
+			FNavLocation Back;
+			if (NavSys->ProjectPointToNavigation(Hero->GetActorLocation(), Back, FVector(900.f, 900.f, 600.f))
+				&& FVector::Dist2D(Back.Location, Hero->GetActorLocation()) > 25.f)
+			{
+				Hero->SetDirectMoveTarget(Back.Location, 20.f);
+			}
+			LastMoveDest = FVector(BIG_NUMBER);
+			return;
+		}
 		Hero->SetDirectMoveTarget(NavDest, Acceptance);
 	}
 	else
@@ -1000,6 +1014,214 @@ AKWHeroCharacter* AKWHeroAIController::FindAllyAssistTarget(float MaxAssistDistC
 	OutAssistedAlly = BestAlly;
 	bOutUrgentRescue = bBestUrgent;
 	return BestEnemy;
+}
+
+AKWUnitBase* AKWHeroAIController::FindDefendTarget(AKWHeroCharacter*& OutAlly) const
+{
+	OutAlly = nullptr;
+	const AKWHeroCharacter* Me = GetHero();
+	const UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
+	if (!Me || !Events)
+	{
+		return nullptr;
+	}
+	const AKWFogOfWarManager* Fow = AKWFogOfWarManager::Get(this);
+	const uint8 MyTeam = Me->GetTeam();
+	const FVector MyLoc = Me->GetActorLocation();
+	constexpr float PlayerRadius = 4200.f;   // 42 m: the player gets help from across the arena half
+	constexpr float BotAllyRadius = 2400.f;  // 24 m for allied bots
+	constexpr float Leash = 1600.f;          // the attacker must stay within 16 m of the defended ally
+	constexpr float AttackWindow = 4.0f;     // seconds an attack on an ally stays "live"
+
+	AKWUnitBase* Best = nullptr;
+	AKWHeroCharacter* BestAlly = nullptr;
+	float BestScore = -BIG_NUMBER;
+
+	auto Consider = [&](AKWUnitBase* Enemy, AKWHeroCharacter* Ally, bool bPlayer, bool bAllyIsTargeting)
+	{
+		if (!Enemy || Enemy->GetTeam() == MyTeam || !Enemy->IsTargetable() || IsUnreachable(Enemy))
+		{
+			return;
+		}
+		const EKWUnitKind Kind = Enemy->GetKind();
+		if (Kind == EKWUnitKind::Structure || Kind == EKWUnitKind::Pillar)
+		{
+			return; // never dive towers / cores; the player retreats from those
+		}
+		if (IsInEnemyBase(MyTeam, Enemy->GetActorLocation()) || FVector::Dist2D(Enemy->GetActorLocation(), Ally->GetActorLocation()) > Leash)
+		{
+			return;
+		}
+		if (Kind == EKWUnitKind::Hero && Fow && !Fow->IsUnitVisibleToTeam(Enemy, MyTeam))
+		{
+			return;
+		}
+		const AKWNeutralUnit* Neutral = Cast<AKWNeutralUnit>(Enemy);
+		const bool bBoss = Neutral && (Neutral->IsBoss() || Enemy->IsA<AKWWorldBoss>());
+		const float DMe = FVector::Dist2D(MyLoc, Enemy->GetActorLocation());
+		// Small fry (camp creeps, minions) only pulls the closest helpers, and only off the player.
+		if (!bBoss && Kind != EKWUnitKind::Hero)
+		{
+			if (!bPlayer || DMe > KW_M(22.f))
+			{
+				return;
+			}
+			int32 Helpers = 0;
+			for (AKWHeroCharacter* H : Events->GetHeroes())
+			{
+				const AKWHeroAIController* C = H && H != Me && H->GetTeam() == MyTeam ? H->GetHeroController() : nullptr;
+				if (C && C->GetGoal() == EKWBotGoal::Defend && C->GetOrderTarget() == Enemy)
+				{
+					++Helpers;
+				}
+			}
+			if (Helpers >= 2)
+			{
+				return;
+			}
+		}
+		float Score = (Kind == EKWUnitKind::Hero) ? 100.f : bBoss ? 90.f : (Kind == EKWUnitKind::Neutral ? 45.f : 30.f);
+		if (bPlayer) { Score += 40.f; }
+		if (bAllyIsTargeting) { Score += 10.f; }
+		if (Enemy == DefendTarget.Get()) { Score += 25.f; } // stick to the current fight instead of flip-flopping between attackers
+		Score += (1.f - Ally->GetHealthPct()) * 30.f + (1.f - Enemy->GetHealthPct()) * 15.f - DMe / 100.f * 0.8f;
+		if (Score > BestScore)
+		{
+			BestScore = Score;
+			Best = Enemy;
+			BestAlly = Ally;
+		}
+	};
+
+	TArray<AKWUnitBase*> Attackers;
+	for (AKWHeroCharacter* Ally : Events->GetHeroes())
+	{
+		if (!Ally || Ally == Me || Ally->GetTeam() != MyTeam || !Ally->IsTargetable() || Ally->IsInFountain())
+		{
+			continue;
+		}
+		const bool bPlayer = Ally->IsPlayerHero();
+		if (FVector::Dist2D(MyLoc, Ally->GetActorLocation()) > (bPlayer ? PlayerRadius : BotAllyRadius))
+		{
+			continue;
+		}
+		// 1. Whoever is hitting the ally right now (heroes, bosses, camps, minions).
+		Attackers.Reset();
+		Ally->GetRecentAttackers(AttackWindow, Attackers);
+		for (AKWUnitBase* A : Attackers)
+		{
+			Consider(A, Ally, bPlayer, false);
+		}
+		// 2. Help the player finish what they started: their attack target when it is an enemy hero or a boss.
+		if (bPlayer)
+		{
+			AKWUnitBase* PT = nullptr;
+			if (const AKWHeroAIController* AC = Ally->GetHeroController())
+			{
+				PT = AC->GetOrderTarget();
+			}
+			const AKWNeutralUnit* PN = Cast<AKWNeutralUnit>(PT);
+			if (PT && (PT->IsHero() || (PN && (PN->IsBoss() || PT->IsA<AKWWorldBoss>()))))
+			{
+				Consider(PT, Ally, true, true);
+			}
+		}
+	}
+	// 3. A boss the player damaged in the last few seconds (skill hits without an Attack order).
+	if (const AKWArenaDirector* Director = GetDirector())
+	{
+		for (AKWHeroCharacter* Ally : Events->GetHeroes())
+		{
+			if (!Ally || !Ally->IsPlayerHero() || Ally->GetTeam() != MyTeam || !Ally->IsTargetable()
+				|| FVector::Dist2D(MyLoc, Ally->GetActorLocation()) > PlayerRadius)
+			{
+				continue;
+			}
+			if (AKWWorldBoss* Boss = Director->GetNearestBoss(Ally->GetActorLocation()))
+			{
+				TArray<AKWHeroCharacter*> Hitters;
+				Boss->GetRecentHeroDamagers(AttackWindow, Hitters);
+				if (Hitters.Contains(Ally))
+				{
+					Consider(Boss, Ally, true, true);
+				}
+			}
+		}
+	}
+	OutAlly = BestAlly;
+	return Best;
+}
+
+bool AKWHeroAIController::TryDefendAlly(AKWHeroCharacter* Hero, double Now)
+{
+	const float Hp = Hero->GetHealthPct();
+	if (Hp < FMath::Max(0.30f, Profile.RetreatHpPct + 0.06f))
+	{
+		DefendTarget = nullptr;
+		return false;
+	}
+	AKWHeroCharacter* Ally = nullptr;
+	AKWUnitBase* Target = FindDefendTarget(Ally);
+	if (!Target || !Ally)
+	{
+		if (DefendTarget.IsValid() && Goal == EKWBotGoal::Defend)
+		{
+			UE_LOG(LogKachiWars, Log, TEXT("KWDefend: %s stops defending %s"), *Hero->GetDisplayName().ToString(),
+				DefendAllyHero.IsValid() ? *DefendAllyHero->GetDisplayName().ToString() : TEXT("-"));
+		}
+		DefendTarget = nullptr;
+		return false;
+	}
+	AKWHeroCharacter* EnemyHero = Cast<AKWHeroCharacter>(Target);
+	const uint8 Team = Hero->GetTeam();
+	if (EnemyHero)
+	{
+		// Only refuse a hopeless fight (the player is counted with converging allies).
+		const float Ours = TeamPowerConverging(Team, EnemyHero->GetActorLocation(), KW_M(16.f), KW_M(36.f), Hero);
+		const float Theirs = TeamPowerNear(EnemyHero->GetTeam(), EnemyHero->GetActorLocation(), KW_M(12.f), EnemyHero);
+		if (Theirs > Ours * 2.2f && EnemyHero->GetHealthPct() > 0.3f)
+		{
+			if (DefendTarget.Get() != Target || Now >= NextDefendRefuseLog)
+			{
+				NextDefendRefuseLog = Now + 3.0;
+				UE_LOG(LogKachiWars, Log, TEXT("KWDefend: %s holds off helping %s vs %s — outnumbered (ours %.1f, theirs %.1f)"),
+					*Hero->GetDisplayName().ToString(), *Ally->GetDisplayName().ToString(), *Target->GetName(), Ours, Theirs);
+			}
+			DefendTarget = nullptr;
+			return false;
+		}
+	}
+	if (DefendTarget.Get() != Target)
+	{
+		UE_LOG(LogKachiWars, Log, TEXT("KWDefend: %s defends %s vs %s (%.0f m away, ally hp %.0f%%)"),
+			*Hero->GetDisplayName().ToString(), *Ally->GetDisplayName().ToString(), *Target->GetName(),
+			Hero->DistanceTo2D(Target) / 100.f, Ally->GetHealthPct() * 100.f);
+		DefendTarget = Target;
+	}
+	DefendAllyHero = Ally;
+	ClaimedCamp = INDEX_NONE;
+	if (EnemyHero)
+	{
+		ExecuteHeroCombat(Hero, EnemyHero, Ally, true);
+		Goal = EKWBotGoal::Defend;
+		return true;
+	}
+	if (AKWWorldBoss* Boss = Cast<AKWWorldBoss>(Target))
+	{
+		const float BD = Hero->DistanceTo2D(Boss);
+		if (Boss->GetTelegraphProgress() > 0.f && BD < KW_M(Boss->SkillRadiusM + 0.8f))
+		{
+			const FVector Out = Boss->GetActorLocation() + (Hero->GetActorLocation() - Boss->GetActorLocation()).GetSafeNormal2D() * KW_M(Boss->SkillRadiusM + 1.8f);
+			MoveGoal(Out, EKWBotGoal::Defend);
+			return true;
+		}
+	}
+	if (Hero->DistanceTo2D(Target) < KW_M(12.f))
+	{
+		TryUseSkills(Target, false, true);
+	}
+	IssueAttackOrApproach(Target, EKWBotGoal::Defend);
+	return true;
 }
 
 AKWHeroCharacter* AKWHeroAIController::FindActiveRallyAlly(float MaxDistCm) const
@@ -1792,7 +2014,7 @@ void AKWHeroAIController::Think()
 
 	// Recall trip to shop when rich and safe.
 	const FName NextItem = NextBuildItem();
-	if (!NextItem.IsNone() && Items && !Threat && Now >= NextRecallCheck && FVector::Dist2D(Loc, Fountain) > KW_M(30.f) && Hero->IsSlotReady(EKWSkillSlot::Recall))
+	if (!NextItem.IsNone() && Items && !Threat && !DefendTarget.IsValid() && Now >= NextRecallCheck && FVector::Dist2D(Loc, Fountain) > KW_M(30.f) && Hero->IsSlotReady(EKWSkillSlot::Recall))
 	{
 		NextRecallCheck = Now + 4.0;
 		const int32 Cost = Items->GetPurchaseCost(NextItem);
@@ -1821,6 +2043,13 @@ void AKWHeroAIController::Think()
 			? Loc + (Fountain - Loc).GetSafeNormal2D() * KW_M(12.f)
 			: FVector(KWTeam::MarchSign(Team) * KW_M(34.f), FMath::Clamp(Loc.Y, -KW_M(10.f), KW_M(10.f)), Loc.Z);
 		MoveGoal(OutPt, EKWBotGoal::Advance);
+		return;
+	}
+
+	// 1.2. DEFEND ALLY: answer an attack on the player (42 m) or an allied bot (24 m) — hero, boss, camp or minion attacker
+	// within a 16 m leash of the ally — and join the player on the hero / boss they are attacking.
+	if (TryDefendAlly(Hero, Now))
+	{
 		return;
 	}
 
@@ -2745,14 +2974,26 @@ void AKWHeroAIController::CheckStuck(AKWHeroCharacter* Hero, double Now)
 	{
 		StuckCheckLoc = Loc;
 		StuckCheckTime = Now;
+		bRepathTried = false;
 		return;
 	}
 	if (Now - StuckCheckTime < 1.6)
 	{
+		// Blocked for ~0.8 s (a unit or a wall corner in the way): drop the current path and any straight-line steering and
+		// request a fresh navmesh path once before the heavier recovery below.
+		if (!bRepathTried && Now - StuckCheckTime >= 0.7)
+		{
+			bRepathTried = true;
+			StopMovement();
+			Hero->ClearDirectMove();
+			LastMoveDest = FVector(BIG_NUMBER);
+			UE_LOG(LogKachiWars, Log, TEXT("KWBot: %s blocked — re-pathing"), *Hero->GetDisplayName().ToString());
+		}
 		return;
 	}
 	StuckCheckLoc = Loc;
 	StuckCheckTime = Now;
+	bRepathTried = false;
 	UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
 	if (!NavSys || NavSys->IsNavigationBuildInProgress())
 	{

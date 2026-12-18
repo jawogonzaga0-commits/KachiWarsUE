@@ -141,6 +141,10 @@ public:
 	/** Records damage dealers (heroes) for assists. */
 	void RecordDamager(class AKWHeroCharacter* Hero);
 	void GetRecentHeroDamagers(float WindowSeconds, TArray<class AKWHeroCharacter*>& Out) const;
+	/** Records any enemy unit (hero, boss, neutral, minion, tower) that just hit this unit; bots read it to defend allies. */
+	void RecordAttacker(AKWUnitBase* Attacker);
+	/** Enemy units that hit this unit within WindowSeconds, most recent first. */
+	void GetRecentAttackers(float WindowSeconds, TArray<AKWUnitBase*>& Out) const;
 
 	/** Face a world location (yaw only). */
 	void FaceLocation(const FVector& Location);
@@ -261,4 +265,6 @@ protected:
 
 	struct FDamagerRecord { TWeakObjectPtr<class AKWHeroCharacter> Hero; double Time = 0.0; };
 	FDamagerRecord Damagers[6];
+	struct FAttackerRecord { TWeakObjectPtr<AKWUnitBase> Unit; double Time = -100.0; };
+	FAttackerRecord Attackers[4];
 };

@@ -208,6 +208,11 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 	AKWHeroCharacter* SourceHero = Cast<AKWHeroCharacter>(Source);
 	AKWHeroCharacter* TargetHero = Cast<AKWHeroCharacter>(Target);
 
+	// Who-hits-whom record for every enemy source (bosses, camps, minions, towers too): bots defend allies with it.
+	if (!bTick && Source && Source != Target && Source->GetTeam() != Target->GetTeam() && Spec.Type != EKWDamageType::Heal)
+	{
+		Target->RecordAttacker(Source);
+	}
 	// Alert allied defense towers immediately whenever an enemy hero attacks an allied hero (including shielded/parried hits).
 	if (!bTick && SourceHero && TargetHero && SourceHero != TargetHero && SourceHero->GetTeam() != TargetHero->GetTeam())
 	{

@@ -710,6 +710,48 @@ void AKWUnitBase::RecordDamager(AKWHeroCharacter* Hero)
 	Damagers[Oldest].Time = Now;
 }
 
+void AKWUnitBase::RecordAttacker(AKWUnitBase* Attacker)
+{
+	if (!Attacker || Attacker == this || !GetWorld())
+	{
+		return;
+	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	int32 Oldest = 0;
+	for (int32 i = 0; i < UE_ARRAY_COUNT(Attackers); ++i)
+	{
+		if (Attackers[i].Unit.Get() == Attacker)
+		{
+			Attackers[i].Time = Now;
+			return;
+		}
+		if (Attackers[i].Time < Attackers[Oldest].Time)
+		{
+			Oldest = i;
+		}
+	}
+	Attackers[Oldest].Unit = Attacker;
+	Attackers[Oldest].Time = Now;
+}
+
+void AKWUnitBase::GetRecentAttackers(float WindowSeconds, TArray<AKWUnitBase*>& Out) const
+{
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	TArray<const FAttackerRecord*, TInlineAllocator<4>> Recs;
+	for (const FAttackerRecord& R : Attackers)
+	{
+		if (R.Unit.IsValid() && Now - R.Time <= WindowSeconds)
+		{
+			Recs.Add(&R);
+		}
+	}
+	Recs.Sort([](const FAttackerRecord& A, const FAttackerRecord& B) { return A.Time > B.Time; });
+	for (const FAttackerRecord* R : Recs)
+	{
+		Out.AddUnique(R->Unit.Get());
+	}
+}
+
 void AKWUnitBase::GetRecentHeroDamagers(float WindowSeconds, TArray<AKWHeroCharacter*>& Out) const
 {
 	const double Now = GetWorld()->GetTimeSeconds();

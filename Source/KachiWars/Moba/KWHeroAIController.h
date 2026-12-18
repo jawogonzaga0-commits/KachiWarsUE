@@ -54,6 +54,8 @@ enum class EKWBotGoal : uint8
 	Recall,
 	Score,
 	EnergyOrb,
+	/** Answering an attack on an ally (the player first): fight its attacker, or join the ally on a boss / its target. */
+	Defend,
 };
 
 /** AI difficulty profile (spec §4, "normal" defaults). */
@@ -142,6 +144,12 @@ protected:
 	float ScoreHeroTarget(const AKWHeroCharacter* Me, const AKWHeroCharacter* Enemy, const UKWEventsSubsystem* Events, const AKWHeroCharacter* PriorityAlly = nullptr) const;
 	/** Find the highest-priority enemy hero fighting or being targeted by an allied hero (strongly prioritizes helping human players & team kills). */
 	AKWHeroCharacter* FindAllyAssistTarget(float MaxAssistDistCm, AKWHeroCharacter*& OutAssistedAlly, bool& bOutUrgentRescue) const;
+	/** Defend-ally priority: an enemy unit (hero, boss, camp, minion) that hit an allied hero in the last few seconds, or the
+	 *  hero / boss the player is attacking. Player hero: 42 m response radius; allied bots: 24 m. Leash: the attacker must stay
+	 *  within 16 m of the defended ally. Towers and units in the enemy base are ignored. */
+	AKWUnitBase* FindDefendTarget(AKWHeroCharacter*& OutAlly) const;
+	/** Runs the defend-ally priority; true when it issued an order. */
+	bool TryDefendAlly(AKWHeroCharacter* Hero, double Now);
 	/** Find an active non-fountain ally to rally / push with (prefers active human player outside base, else forward squad ally). */
 	AKWHeroCharacter* FindActiveRallyAlly(float MaxDistCm) const;
 	/** Shared combat execution (Guard, Limit Burst, offensive kill-secure Flash, Support heal/shield, combo skills, Attack). */
@@ -211,6 +219,12 @@ protected:
 	TMap<TWeakObjectPtr<AActor>, double> UnreachableUntil;
 	TMap<int32, double> UnreachableCampUntil;
 	double LastKiteTime = -10.0;
+	/** Defend-ally state (log once per new target, measure response time). */
+	TWeakObjectPtr<AKWUnitBase> DefendTarget;
+	TWeakObjectPtr<AKWHeroCharacter> DefendAllyHero;
+	double NextDefendRefuseLog = 0.0;
+	/** Blocked-move re-path: one fresh path request after 0.7 s without progress, before the 1.6 s stuck recovery. */
+	bool bRepathTried = false;
 	FTimerHandle OrderTimer;
 	FTimerHandle ThinkTimer;
 	TArray<AKWUnitBase*> Scratch;
