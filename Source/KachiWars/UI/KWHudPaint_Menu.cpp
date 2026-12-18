@@ -2514,7 +2514,7 @@ void AKWHUD::PaintControlsOverlay(FKWDraw& D)
 		{ TEXT("HOLD D/R/F"), TEXT("Aim Signature / Ult · Release Cast") },
 		{ TEXT("CTRL + KEY"), TEXT("Level Up Skill") },
 		{ TEXT("ALT + F"), TEXT("Limit Burst (at 100% Gauge)") },
-		{ TEXT("SPACE"), TEXT("Hold to Aim Flash Step · Release") },
+		{ TEXT("V"), TEXT("Hold to Aim Flash Step · Release") },
 		{ TEXT("ENTER / TAB"), TEXT("In-Game Chat  (Tab switches Team / All)") },
 	};
 	static const FRow RightCol[] = {
@@ -2524,7 +2524,7 @@ void AKWHUD::PaintControlsOverlay(FKWDraw& D)
 		{ TEXT("1 - 6"), TEXT("Use Active Inventory Items") },
 		{ TEXT("N / TAB"), TEXT("PC Worth Store / Hold for Scoreboard") },
 		{ TEXT("H"), TEXT("Hold for Ping Wheel · Flick · Release") },
-		{ TEXT("Y / F1-F3"), TEXT("Camera Lock / Center Self (+ Attack Range), Allies") },
+		{ TEXT("SPACE / F1"), TEXT("Center & Select Hero + Attack Range (Y Lock)") },
 		{ TEXT("ESC / F10"), TEXT("Game Menu / Options") },
 	};
 

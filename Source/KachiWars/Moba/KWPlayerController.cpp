@@ -1527,7 +1527,7 @@ void AKWPlayerController::SetupInputComponent()
 		EIC->BindAction(IA_Skill[I], ETriggerEvent::Completed, this, SkillBinds[I].OnRelease);
 	}
 
-	// Space (Flash Step): tap triggers Flicker/Blink immediately; holding centers & follows hero like F1.
+	// Flash Step (V by default): tap triggers Flicker/Blink; holding centers & follows hero like F1.
 	IA_FlashStep = MakeAction(TEXT("IA_FlashStep"), Bool);
 	EIC->BindAction(IA_FlashStep, ETriggerEvent::Started, this, &AKWPlayerController::OnFlashPressed);
 	EIC->BindAction(IA_FlashStep, ETriggerEvent::Completed, this, &AKWPlayerController::OnFlashReleased);
@@ -1633,6 +1633,21 @@ void AKWPlayerController::RebuildInputMappings()
 	SafeMap(IA_Stop, S.StopKey);
 	SafeMap(IA_CameraLock, S.CameraLockKey);
 	SafeMap(IA_CenterHero, S.CenterHeroKey);
+	// Space also centres the camera on your hero (hold to keep following), selects it and shows its attack range,
+	// unless the player has put another action on Space.
+	{
+		bool bSpaceTaken = S.FlashKey == EKeys::SpaceBar || S.GuardKey == EKeys::SpaceBar || S.RecallKey == EKeys::SpaceBar
+			|| S.CenterHeroKey == EKeys::SpaceBar || S.AttackMoveKey == EKeys::SpaceBar || S.StopKey == EKeys::SpaceBar
+			|| S.CameraLockKey == EKeys::SpaceBar;
+		for (int32 I = 0; I < 6; ++I)
+		{
+			bSpaceTaken |= S.SkillKeys[I] == EKeys::SpaceBar || S.ItemKeys[I] == EKeys::SpaceBar;
+		}
+		if (!bSpaceTaken)
+		{
+			SafeMap(IA_CenterHero, EKeys::SpaceBar);
+		}
+	}
 	SafeMap(IA_SelectAlly[0], S.SelectAlly1Key);
 	SafeMap(IA_SelectAlly[1], S.SelectAlly2Key);
 	SafeMap(IA_TargetHeroesOnly, S.TargetHeroesOnlyKey);
@@ -2422,7 +2437,11 @@ void AKWPlayerController::OnCenterHeroPressed()
 	}
 	if (bIsSpectator)
 	{
-		SpectateCenterArena();
+		// spectators: Space toggles follow / free cam in PlayerTick; only F1 centres the arena
+		if (!IsInputKeyDown(EKeys::SpaceBar))
+		{
+			SpectateCenterArena();
+		}
 		return;
 	}
 	bF1Down = true;

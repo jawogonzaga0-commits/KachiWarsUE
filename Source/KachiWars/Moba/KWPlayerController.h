@@ -3,7 +3,7 @@
 // live from UKWSettingsSubsystem whenever hotkeys or options change:
 //  RMB move / RMB on enemy attack (NS_MoveClick / NS_AttackClick), LMB select/inspect, LMB ground = attack nearest enemy
 //  at the point, Q W E D R F skills at cursor (Ctrl+key = level up skill; per-slot Quick/Normal cast), Alt+F Limit Burst,
-//  Space tap = Flicker/Blink (Flash Step) · hold Space = select & follow hero, F1 = select & center self,
+//  V tap = Flicker/Blink (Flash Step), Space / F1 = select & center self (+ attack range ring),
 //  F2 / F3 = select & center Ally 1 / Ally 2 in scoreboard/HUD order,
 //  G Guard/Parry, B Recall, 1-6 item slots, Y camera lock, Dota 2 viewport-border edge pan / arrows / MMB-drag pan,
 //  wheel zoom 12-36.

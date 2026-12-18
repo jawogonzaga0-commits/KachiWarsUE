@@ -17,6 +17,23 @@
 #include "AbilitySystemComponent.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
+#include "InputMappingContext.h"
+#include "InputAction.h"
+
+// `kw.DumpKeys`: every key mapped in the player's input context, one log line "KWKeys: <key> -> <action>".
+static FAutoConsoleCommandWithWorldAndArgs GKWDumpKeys(TEXT("kw.DumpKeys"), TEXT("Logs the live key -> action mappings"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World)
+	{
+		const AKWPlayerController* PC = World ? Cast<AKWPlayerController>(World->GetFirstPlayerController()) : nullptr;
+		if (!PC || !PC->MappingContext)
+		{
+			return;
+		}
+		for (const FEnhancedActionKeyMapping& M : PC->MappingContext->GetMappings())
+		{
+			UE_LOG(LogKachiWars, Display, TEXT("KWKeys: %s -> %s"), *M.Key.ToString(), M.Action ? *M.Action->GetName() : TEXT("-"));
+		}
+	}));
 
 static FAutoConsoleCommandWithWorldAndArgs GKWTestShred(TEXT("kw.TestShred"), TEXT("Mana costs + Breach Leech Exploit check"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World)

@@ -26,8 +26,8 @@ struct KACHIWARS_API FKWUserSettingsData
 	FKey SkillKeys[6];
 	bool bSkillQuickCast[6];
 
-	// Universal abilities (FlashStep/Space, Guard/G, Recall/B)
-	FKey FlashKey = EKeys::SpaceBar;
+	// Universal abilities (FlashStep/V, Guard/G, Recall/B)
+	FKey FlashKey = EKeys::V;
 	bool bFlashQuickCast = true;
 	FKey GuardKey = EKeys::G;
 	FKey RecallKey = EKeys::B;

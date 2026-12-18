@@ -35,7 +35,7 @@ void FKWUserSettingsData::ResetToDefaults()
 		bSkillQuickCast[I] = true;
 	}
 
-	FlashKey = EKeys::SpaceBar;
+	FlashKey = EKeys::V;   // Space centres the camera on your hero and selects it (see RebuildInputMappings)
 	bFlashQuickCast = true;
 	GuardKey = EKeys::G;
 	RecallKey = EKeys::B;
@@ -252,6 +252,13 @@ void UKWSettingsSubsystem::LoadFromDisk()
 	ReadKey(TEXT("ShopKey"), Data.ShopKey);
 	ReadKey(TEXT("ScoreboardKey"), Data.ScoreboardKey);
 	ReadKey(TEXT("TargetHeroesOnlyKey"), Data.TargetHeroesOnlyKey);
+	// Key layout 2 (v1.3.27): Space became "centre + select hero", so Flash saved on the old default Space moves to V.
+	int32 KeyLayout = 1;
+	Cfg.GetInt(SettingsSection, TEXT("KeyLayout"), KeyLayout);
+	if (KeyLayout < 2 && Data.FlashKey == EKeys::SpaceBar)
+	{
+		Data.FlashKey = EKeys::V;
+	}
 	ReadBool(TEXT("QuickCastWithIndicator"), Data.bQuickCastWithIndicator);
 
 	ReadInt(TEXT("MouseCameraSpeed"), Data.MouseCameraSpeed, 0, 100);
@@ -326,6 +333,7 @@ void UKWSettingsSubsystem::SaveToDisk() const
 	WriteKey(TEXT("ShopKey"), Data.ShopKey);
 	WriteKey(TEXT("ScoreboardKey"), Data.ScoreboardKey);
 	WriteKey(TEXT("TargetHeroesOnlyKey"), Data.TargetHeroesOnlyKey);
+	WriteInt(TEXT("KeyLayout"), 2);
 	WriteBool(TEXT("QuickCastWithIndicator"), Data.bQuickCastWithIndicator);
 
 	WriteInt(TEXT("MouseCameraSpeed"), Data.MouseCameraSpeed);
