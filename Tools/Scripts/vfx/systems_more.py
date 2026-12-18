@@ -276,16 +276,16 @@ def _(s, c, L):
 @system("NS_Shield", 6.6, user=("Color", "Scale", "Duration"), color=(0.2, 0.6, 1.0), duration=6.5, bounds=(500, 500, 500))
 def _(s, c, L):
     hold = "saturate(@AGE * 6.0) * saturate((@D - @AGE) * 3.0)"
-    E(s, "Dome", r="mesh", mesh="SM_KW_Dome", mat="MI_KW_HexShield", cycle=c, loop=L, count=1, life="@D", size=290,
-      pos="@O", grow="(0.8 + 0.2 * saturate(@AGE * 5.0))", color=colmix(1.6, 0.15, hold), sort=3)
-    E(s, "Rim", r="mesh", mesh="SM_KW_Dome", mat="MI_KW_Fresnel", cycle=c, loop=L, count=1, life="@D", size=300,
-      pos="@O", grow="(0.8 + 0.2 * saturate(@AGE * 5.0))", color=colmix(1.5, 0.3, hold), sort=4)
+    # full-body barrier: clear sphere round the whole unit, glowing only at its outline (aura/ref material + mesh)
+    E(s, "Bubble", r="mesh", mesh="aura/SM_AU_Bubble", mat="aura/MI_AU_Bubble", cycle=c, loop=L, count=1, life="@D", size=260,
+      pos="@O + float3(0, 0, 100.0 * @S)", grow="(0.85 + 0.15 * saturate(@AGE * 5.0) + 0.012 * sin(@AGE * 3.0))",
+      color=colmix(1.3, 0.1, hold), sort=4)
     E(s, "GroundRing", r="mesh", mesh=PLANE, mat="MI_KW_Ring", cycle=c, loop=L, count=1, life="@D", size=310,
       pos="@O + float3(0,0,4)", color=colmix(2.0, 0.2, hold), sort=2)
     ground_ring(s, "Activate", c, L, r0=50, r1=260, life=0.35, k=3.0, mat="MI_KW_Shock")
     flash(s, "Flash", c, L, size=300, life=0.15, k=3.0, z=100)
     E(s, "Sparkles", mat="MI_KW_Flare", cycle=c, loop=L, rate=10, t1="@D", life=(0.3, 0.5), size=(30, 55), rot=True,
-      pos=f"@O + normalize(float3(rand(2.0) - 1.0, rand(2.0) - 1.0, rand(1.0))) * 145.0 * @S",
+      pos=f"@O + float3(0, 0, 100.0 * @S) + normalize(float3(rand(2.0) - 1.0, rand(2.0) - 1.0, rand(2.0) - 1.0)) * 128.0 * @S",
       color=colmix(3.0, 0.5, SIN), sort=5)
 
 

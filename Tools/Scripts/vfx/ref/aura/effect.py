@@ -59,6 +59,22 @@ return PC.rgb * (m + pow(saturate(m), 3.0) * 0.6) * PA * Amount * DF;
 """
 SHEET_S = dict(TileU=1, Patch=1, RimOnly=0, TopBias=0, Amount=1, DepthFade=5)
 
+# Full-body barrier: a clear sphere that only glows at its silhouette (fresnel), with a thin bright edge line and a slow
+# wobble from noise, so the hero inside stays fully visible.
+BUBBLE = r"""
+float f = 1.0 - abs(dot(normalize(N), normalize(V)));
+float t = T * Flow;
+float n1 = Texture2DSample(Noise, NoiseSampler, float2(UV.x * 2.0 + t * 0.07, UV.y * 1.2 - t * 0.11) + PR).r;
+float n2 = Texture2DSample(Noise, NoiseSampler, float2(UV.x * 5.0 - t * 0.05, UV.y * 3.0 + t * 0.09) + PR * 2.0).g;
+float ff = saturate(f + (n1 - 0.5) * Wobble + (n2 - 0.5) * Wobble * 0.4);
+float rim = pow(ff, RimPow) * RimAmt;
+float edge = pow(ff, LinePow) * LineAmt;
+float sheen = pow(saturate(n1 * 0.6 + n2 * 0.4), 3.0) * Sheen * (0.3 + 0.7 * ff);
+float3 white = lerp(PC.rgb / max(max(PC.r, max(PC.g, PC.b)), 0.001), float3(1, 1, 1), 0.45);
+return (PC.rgb * (rim + sheen + Fill) + white * edge) * PA * DF;
+"""
+BUBBLE_S = dict(RimPow=3.0, RimAmt=1.8, LinePow=9.0, LineAmt=1.4, Wobble=0.12, Sheen=0.2, Fill=0.015, Flow=1, DepthFade=25)
+
 
 def master(name, code, defaults, extra):
     m = material_private(KEY, name)
@@ -87,6 +103,8 @@ def assets():
     import_private(KEY, tiling=("T_AU_Noise", "T_AU_Wisp"))
     master("M_AU_Hex", HEX, HEX_S, False)
     master("M_AU_Sheet", SHEET, SHEET_S, True)
+    master("M_AU_Bubble", BUBBLE, BUBBLE_S, True)
+    mi_private(KEY, "MI_AU_Bubble", f"{KEY}/M_AU_Bubble", {})
     h = lambda n, **k: mi_private(KEY, n, f"{KEY}/M_AU_Hex", k)
     h("MI_AU_Rise", Disp=0.24, Width=0.014, Glow=0.06, GlowAmt=0.8, InAmt=0.06, Knots=2.2, KnotSpeed=2.2, Gaps=0.35)
     h("MI_AU_Outline", Size=0.86, Width=0.014, Glow=0.06, GlowAmt=0.4, Disp=0.08, Strand=0.4, InGlow=0.3, InAmt=0.5, Gaps=0.7, Vary=1,
@@ -116,6 +134,10 @@ def _(s, c, L):
     E(s, "Outline2", mat=f"{KEY}/MI_AU_Outline2", size=1.14 * D, pos="float3(0,0,3)", color=col(0.9, SIN2), sort=1, **still)
     E(s, "Pool", mat=f"{KEY}/MI_AU_Pool", size=0.75 * D, pos="float3(0,0,5)", color=colmix(0.55, 0.15, SIN2), sort=2, **still)
     E(s, "Inner", mat=f"{KEY}/MI_AU_Inner", size=0.62 * D, pos="float3(0,0,6)", color=col(1.0, SIN2), sort=3, **still)
+
+    # full-body barrier: a clear sphere (2.6 m across) round the whole hero, glowing only at its outline
+    E(s, "Bubble", mesh=f"{KEY}/SM_AU_Bubble", mat=f"{KEY}/MI_AU_Bubble", size=260, pos="float3(0,0,100)",
+      grow="(1.0 + 0.012 * sin(@AGE * 3.0))", color=col(1.0, SIN2), sort=7, **dict(P, cycle=1.2, count=1, life=2.4))
 
     rise = "(1.0 - pow(1.0 - @A, 1.7))"
     E(s, "Rise", mat=f"{KEY}/MI_AU_Rise", cycle=0.8, count=1, life=1.7, size=D, pos="float3(0,0,5)", grow=f"(0.92 + 0.08 * saturate(@A * 6.0) + 0.05 * @A)",

@@ -58,8 +58,19 @@ def strip(name, prof, seg):
     m.write(name)
 
 
+def bubble():
+    """Full sphere, radius 50 round the origin; u round the body, v from bottom pole (0) to top pole (1)."""
+    prof = []
+    for k in range(33):
+        t = k / 32; a = -math.pi / 2 + t * math.pi
+        prof.append((50 * math.cos(a) + 0.001, 50 * math.sin(a), t))
+    GM.surface_of_revolution("SM_AU_Bubble", prof)
+
+
 if __name__ == "__main__":
-    noise(); wisps()
+    if "bubble" in sys.argv[1:]:
+        bubble(); print(os.listdir(GM.OUT)); sys.exit(0)
+    noise(); wisps(); bubble()
     strip("SM_AU_Prism", [(50, i * 25, i / 4) for i in range(5)], 6)          # corner radius 50, height 100
     strip("SM_AU_Skirt", [(50 + 20 * (i / 6) ** 1.4, 60 * i / 6, i / 6) for i in range(7)], 48)
     print(os.listdir(TX), os.listdir(GM.OUT))

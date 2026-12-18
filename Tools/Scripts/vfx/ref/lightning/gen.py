@@ -179,44 +179,44 @@ def glyph():
     def ring(rad, w, a0=0., a1=PI2, v=1.):
         k = max(12, int(120 * (a1 - a0) / PI2))
         c.stroke([P(rad, a0 + (a1 - a0) * i / k) for i in range(k + 1)], [w] * (k + 1), v)
-    ring(.93, 7); ring(.885, 2.5, v=.8); ring(.70, 3.5); ring(.675, 1.6, v=.7); ring(.36, 3.5); ring(.33, 1.6, v=.8)
+    ring(.93, 2.6); ring(.885, 1.3, v=.8); ring(.70, 1.8); ring(.675, 1.1, v=.7); ring(.36, 1.8); ring(.33, 1.1, v=.8)
     # rune band: angular strokes in 24 slots
     for k in range(24):
         a = k / 24 * PI2
         if k % 6 == 0:      # diamond node
             for q in (.085, .045):
-                c.stroke([P(.79 + q, a), P(.79, a + q * 1.15), P(.79 - q, a), P(.79, a - q * 1.15), P(.79 + q, a)], [3] * 5, 1)
+                c.stroke([P(.79 + q, a), P(.79, a + q * 1.15), P(.79 - q, a), P(.79, a - q * 1.15), P(.79 + q, a)], [1.5] * 5, 1)
             continue
         g = [(R.choice([.73, .79, .85]), R.uniform(-.055, .055)) for _ in range(4)]
         g[0] = (.735, g[0][1]); g[-1] = (.85, g[-1][1])
-        c.stroke([P(q[0], a + q[1]) for q in g], [3.4] * 4, .95)
+        c.stroke([P(q[0], a + q[1]) for q in g], [1.6] * 4, .95)
         if k % 2:
             m = R.uniform(.77, .82)
-            c.stroke([P(m, a - .05), P(m, a + .05)], [3, 3], .9)
-        c.stroke([P(.72, a + PI2 / 48), P(.75, a + PI2 / 48)], [2, 2], .6)
+            c.stroke([P(m, a - .05), P(m, a + .05)], [1.4, 1.4], .9)
+        c.stroke([P(.72, a + PI2 / 48), P(.75, a + PI2 / 48)], [1.1, 1.1], .6)
     # outer flame-teeth
     for k in range(48):
         a = k / 48 * PI2
-        c.stroke([P(.935, a - .022), P(.985 if k % 4 == 0 else .957, a), P(.935, a + .022)], [2, 1.5, 2], .8)
+        c.stroke([P(.935, a - .022), P(.985 if k % 4 == 0 else .957, a), P(.935, a + .022)], [1.1, 1, 1.1], .8)
     # star polygon {9/4} and bolt spokes
     for k in range(9):
-        c.stroke([P(.67, k * PI2 / 9), P(.67, (k + 4) * PI2 / 9)], [1.9, 1.9], .65)
+        c.stroke([P(.67, k * PI2 / 9), P(.67, (k + 4) * PI2 / 9)], [1.1, 1.1], .65)
     for k in range(6):
         a = k / 6 * PI2 + .2
         z = [(.36, 0), (.46, .10), (.50, -.06), (.60, .07), (.63, -.04), (.70, 0)]
-        c.stroke([P(q, a + o) for q, o in z], [5, 4.5, 5.5, 3.5, 3.5, 1.5], 1)
+        c.stroke([P(q, a + o) for q, o in z], [2.2, 2, 2.4, 1.6, 1.6, 1], 1)
     for k in range(3):
-        c.stroke([P(.33, k * PI2 / 3), P(.33, (k + 1) * PI2 / 3)], [2.6] * 2, 1)
-        c.stroke([P(.33, k * PI2 / 3 + PI2 / 6), P(.33, (k + 1) * PI2 / 3 + PI2 / 6)], [2.6] * 2, 1)
-    ring(.13, 3); ring(.10, 1.5)
+        c.stroke([P(.33, k * PI2 / 3), P(.33, (k + 1) * PI2 / 3)], [1.3] * 2, 1)
+        c.stroke([P(.33, k * PI2 / 3 + PI2 / 6), P(.33, (k + 1) * PI2 / 3 + PI2 / 6)], [1.3] * 2, 1)
+    ring(.13, 1.5); ring(.10, 1)
     core = c.arr()
     x, y, r, a = grid(n)
     nz, fine = noise(n, 80, 6), noise(n, 81, 20)
-    halo = blur(core, 4) * 1.5 + blur(core, 14) * 1.5
+    halo = blur(core, 3) * 1.1 + blur(core, 12) * 0.7
     # energy haze hugging the rim
-    haze = np.exp(-((r - .92) / .05) ** 2) * (.35 + .6 * nz) + smooth(.95, .4, r) * .22 * nz
+    haze = np.exp(-((r - .92) / .03) ** 2) * (.2 + .4 * nz) + smooth(.95, .4, r) * .08 * nz
     body = np.clip(core * .8 + halo * .75 + haze * .8, 0, 1) * smooth(1, .965, r)
-    hot = core * (.35 + .75 * smooth(.35, .7, nz)) + np.exp(-((r - .93) / .010) ** 2) * .5
+    hot = core * (.35 + .75 * smooth(.35, .7, nz)) + np.exp(-((r - .93) / .005) ** 2) * .5
     save(TEX, "T_ThuGlyph", body, hot * smooth(1, .97, r), np.clip(.55 * fine + .45 * nz, 0, 1))
 
 

@@ -214,9 +214,9 @@ def pulse():
     x, y, r, a = grid(n)
     ph = (a / (2 * math.pi) * 24) % 1.0
     dash = (np.abs(ph - 0.5) < 0.36).astype(np.float32)
-    ring = np.exp(-((r - 0.9) / 0.008) ** 2) + np.exp(-((r - 0.78) / 0.006) ** 2) * 0.8
-    tri = sum(np.exp(-((r - rr) / 0.007) ** 2) for rr in (0.815, 0.84, 0.865)) * (dash * (np.abs(ph - 0.5) > (0.08 * (np.sin(a * 24 * 3) > 0))))
-    fill = smooth(0.9, 0.5, r) * smooth(0.2, 0.75, r) * 0.25
+    ring = np.exp(-((r - 0.9) / 0.0035) ** 2) + np.exp(-((r - 0.78) / 0.0028) ** 2) * 0.8
+    tri = sum(np.exp(-((r - rr) / 0.003) ** 2) for rr in (0.815, 0.84, 0.865)) * (dash * (np.abs(ph - 0.5) > (0.08 * (np.sin(a * 24 * 3) > 0))))
+    fill = smooth(0.9, 0.5, r) * smooth(0.2, 0.75, r) * 0.06
     body = np.clip(ring + tri * 0.8 + fill, 0, 1) * smooth(1, 0.95, r)
     save("T_JdPulse", body, np.clip(ring + tri * 0.5, 0, 1), np.clip(0.5 + 0.5 * nz(n, 2, 2, 6), 0, 1))
 
@@ -226,10 +226,10 @@ def seal():
     n = 1024
     x, y, r, a = grid(n)
     fill = smooth(0.98, 0.85, r) * (0.8 + 0.2 * nz(n, 2, 2, 12))
-    lines = np.exp(-((r - 0.92) / 0.008) ** 2) + np.exp(-((r - 0.6) / 0.006) ** 2) * 0.8
+    lines = np.exp(-((r - 0.92) / 0.0035) ** 2) + np.exp(-((r - 0.6) / 0.0028) ** 2) * 0.8
     ph = (a / (2 * math.pi) * 8) % 1.0
-    spokes = np.exp(-((ph - 0.5) / 0.012) ** 2) * smooth(0.62, 0.66, r) * smooth(0.9, 0.86, r)
-    ticks = (np.abs(((a / (2 * math.pi) * 48) % 1.0) - 0.5) < 0.18) * smooth(0.64, 0.66, r) * smooth(0.7, 0.68, r)
+    spokes = np.exp(-((ph - 0.5) / 0.004) ** 2) * smooth(0.62, 0.66, r) * smooth(0.9, 0.86, r)
+    ticks = (np.abs(((a / (2 * math.pi) * 48) % 1.0) - 0.5) < 0.05) * smooth(0.64, 0.66, r) * smooth(0.7, 0.68, r)
     save("T_JdSeal", fill, np.clip(lines + spokes * 0.8 + ticks * 0.7, 0, 1), np.clip(0.6 * nz(n, 3, 3, 13) + 0.4 * r, 0, 1))
 
 

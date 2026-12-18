@@ -198,37 +198,57 @@ def swirl():
 
 
 def rune_circle():
+    """Magic circle drawn only in thin lines (no filled blocks, no centre blob): double rim with fine ticks,
+    a glyph band of outlined runes, a thin hexagram and small inner rings."""
     n = 1024
     x, y, r, a = grid(n)
     m = np.zeros_like(r)
+    _ = rng.random(48)                       # keep the shared rng sequence of the later textures unchanged
+    R = np.random.default_rng(31)
+    TAU = 2 * np.pi
+    W = 0.0026                               # line half-width (~1.3 px at 1024)
 
-    def band(rad, w, k=1.0):
-        return k * np.exp(-((r - rad) ** 2) / (w * w))
+    def line(d, w=W):
+        return np.exp(-(d / w) ** 2)
 
-    m += band(0.95, 0.008) + band(0.90, 0.004) * 0.8 + band(0.62, 0.006) + band(0.57, 0.003) * 0.7 + band(0.30, 0.006) * 0.9
-    # tick marks between 0.90 and 0.95
-    ticks = (np.cos(a * 72) > 0.93) & (r > 0.905) & (r < 0.945)
-    m += ticks * 0.9
-    # long ticks every 30deg
-    ticks2 = (np.cos(a * 12) > 0.995) & (r > 0.62) & (r < 0.90)
-    m += ticks2 * 0.6
-    # glyph blocks: segmented arc ring between 0.66 and 0.86 with random cut pattern
-    seg = np.floor((a / (2 * np.pi) + 0.5) * 48).astype(int)
-    pat = rng.random(48)
-    inband = (r > 0.70) & (r < 0.82)
-    local = ((a / (2 * np.pi) + 0.5) * 48) % 1.0
-    glyph = inband & (pat[seg % 48] > 0.35) & (local > 0.15) & (local < 0.85)
-    # inner shapes in glyph cells: notch
-    notch = inband & (np.abs(r - 0.76) < 0.012) & (pat[seg % 48] > 0.7)
-    m += glyph * 0.45 - notch * 0.45
-    # hexagram (two triangles) inside r<0.57
+    def ring(rad, w=W, k=1.0):
+        return k * line(r - rad, w)
+
+    def ang_d(cells, off=0.0):
+        """arc-length distance to the nearest of `cells` evenly spaced radial lines"""
+        ph = (a / TAU * cells + off) % 1.0
+        return np.minimum(ph, 1.0 - ph) / cells * TAU * r
+
+    # rims
+    m += ring(0.955, 0.0032) + ring(0.93, 0.0022, 0.8) + ring(0.86, 0.0026) + ring(0.70, 0.0026) + ring(0.62, 0.0026)
+    m += ring(0.595, 0.0018, 0.7) + ring(0.30, 0.0024, 0.9) + ring(0.27, 0.0016, 0.6) + ring(0.11, 0.0018, 0.7)
+    # fine ticks between the outer rims, longer every 6th
+    t72 = line(ang_d(72), 0.0016) * (r > 0.932) * (r < 0.953)
+    t12 = line(ang_d(12), 0.0018) * (r > 0.862) * (r < 0.953)
+    m += t72 * 0.8 + t12 * 0.7
+    # glyph band: 48 cells, each an outlined rune (rectangle outline, plus a cross-stroke or an inner arc)
+    cells = 48
+    u = (a / TAU + 0.5) * cells
+    seg = np.floor(u).astype(int) % cells
+    loc = u % 1.0
+    kind = R.integers(0, 4, cells)[seg]
+    r0, r1 = 0.725, 0.835
+    inb = (r > r0 - 0.004) & (r < r1 + 0.004) & (loc > 0.16) & (loc < 0.84)
+    arc = lambda q: np.abs(loc - q) / cells * TAU * r          # arc distance to a radial edge inside the cell
+    box = np.minimum.reduce([np.abs(r - r0), np.abs(r - r1), arc(0.2), arc(0.8)])
+    m += line(box, 0.0022) * inb * (kind != 3) * 0.85
+    m += line(np.abs(r - 0.78), 0.0018) * inb * (kind == 1) * 0.8                                   # bar
+    m += line(arc(0.5), 0.0018) * inb * ((kind == 2) | (kind == 3)) * 0.8                            # stem
+    m += line(np.abs(r - (0.745 + 0.07 * np.abs(loc - 0.5) * 2)), 0.0018) * inb * (kind == 3) * 0.8   # chevron
+    # 12 thin spokes linking the inner rims
+    m += line(ang_d(12, 0.5), 0.0018) * (r > 0.62) * (r < 0.70) * 0.7
+    # hexagram of thin lines inside the 0.595 rim
     def tri(rot):
         ang = a + rot
-        k = np.cos(np.pi / 3) / np.cos(((ang % (2 * np.pi / 3)) - np.pi / 3))
-        return np.exp(-((r - 0.55 * k) ** 2) / 0.00003)
-    m += (tri(0) + tri(np.pi / 3)) * (r < 0.57) * 0.85
-    m += band(0.0, 0.05) * 0.5
-    m *= smooth(1.0, 0.97, r)
+        k = np.cos(np.pi / 3) / np.cos(((ang % (TAU / 3)) - np.pi / 3))
+        return line(r - 0.585 * k, 0.0022)
+    m += (tri(0) + tri(np.pi / 3)) * (r < 0.597) * 0.85
+    m *= smooth(1.0, 0.975, r)
     save_gray("T_KW_RuneCircle", np.clip(m, 0, 1))
 
 
@@ -349,6 +369,9 @@ def fire_frame(t, fs):
 
 
 if __name__ == "__main__":
+    import sys
+    if "rune" in sys.argv[1:]:
+        rune_circle(); raise SystemExit(0)
     glow(); spark(); ring(); shock(); noise(); slash(); flare(); hexgrid(); swirl()
     rune_circle(); chevrons(); plus(); crack_decal()
     flipbook("T_KW_Smoke_4x4", smoke_frame)

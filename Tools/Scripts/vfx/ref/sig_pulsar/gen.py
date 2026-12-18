@@ -17,15 +17,15 @@ def ring():
     X, Y = grid(n)
     r, a = np.sqrt(X * X + Y * Y), (np.arctan2(Y, X) / 6.2832 + .5)
     nn = nz(X * 3, Y * 3, 1)
-    outer = np.exp(-((r - .86) / .010) ** 2)
+    outer = np.exp(-((r - .86) / .0035) ** 2)
     segm = smooth(.03, .06, (a * 8) % 1) * smooth(.97, .94, (a * 8) % 1)
-    band = np.exp(-((r - .76) / .022) ** 2) * segm
+    band = (np.exp(-((r - .74) / .0028) ** 2) + np.exp(-((r - .78) / .0028) ** 2)) * segm
     tk = smooth(.6, .8, np.abs(((a * 64) % 1) - .5) * 2) * smooth(.79, .80, r) * smooth(.845, .835, r)
     dsh = smooth(.4, .5, (a * 40) % 1) * smooth(.9, .8, (a * 40) % 1)
-    inner = np.exp(-((r - .62) / .006) ** 2) * dsh * .7
+    inner = np.exp(-((r - .62) / .0025) ** 2) * dsh * .7
     lines = np.clip(outer + band * .85 + tk * .8 + inner, 0, 1)
     heat = lines * (.8 + .3 * nn)
-    body = np.clip(blur(lines, 6) * 2.6, 0, 1) * smooth(.55, .62, r) * smooth(.95, .9, r)
+    body = np.clip(blur(lines, 4) * 1.6, 0, 1) * smooth(.55, .62, r) * smooth(.95, .9, r)
     save(TX, "T_Pu_Ring", np.clip(.5 + .5 * nz(X * 4, Y * 4, 2), 0, 1), heat, body, np.ones_like(r))
 
 

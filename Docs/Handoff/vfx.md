@@ -160,3 +160,8 @@ hero colour (dark body -> colour -> white core). Not created where nothing rende
 Every looping effect attached to a unit (awakening, shields, runes, recall, heal, guard, upgrade aura) has its colour scaled by
 `kw.CharacterAuraOpacity` (default 0.45) in `UKWEventsSubsystem::SpawnVfxAttached`, so the body stays visible. NS_Stun_Loop is
 exempt.
+
+## Full-body shields and thin magic circles (2026-12-18)
+- Shields are a clear sphere round the whole body (`SM_AU_Bubble`, radius 50 round its centre; `M_AU_Bubble`: fresnel rim + thin edge line + slow noise wobble, no fill). Used by `NS_AuraShield_Loop` (size 260, centre z 100) and `NS_Shield` (replaces the hex dome). Built by `ref/aura` (`gen.py bubble` writes the mesh).
+- Magic circles are drawn in thin lines only: `T_KW_RuneCircle` (`gen_textures.py rune`), `T_ThuGlyph`, `T_JdSeal`, `T_JdPulse`, `T_Pu_Ring`. Lines are ~1.3 px at 1024; they still read at game camera distance.
+- `Tools/Scripts/vfx/reimport_textures.py` swaps regenerated PNGs into existing textures and keeps their settings, so effects need no rebuild.
