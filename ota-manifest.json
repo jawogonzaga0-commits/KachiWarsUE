@@ -7,7 +7,7 @@
     "win64_url": "https://github.com/jawogonzaga0-commits/KachiWarsUE/releases/download/v1.3.29/KachiWars_Win64_UE59.zip",
     "win64_size": 787278294,
     "sha256_win64": "3cff9659bfbc72d4173ae853df76b07e3a58dd5d44ced5312b01311acff6e180",
-    "win64_installer_url": "",
+    "win64_installer_url": "https://github.com/jawogonzaga0-commits/KachiWarsUE/releases/download/v1.3.29/KachiWars_Setup_v1.3.29.exe",
     "mac_url": "https://github.com/jawogonzaga0-commits/KachiWarsUE/releases/download/v1.1.0/KachiWars_macOS.dmg",
     "mac_size": 0,
     "sha256_mac": ""
