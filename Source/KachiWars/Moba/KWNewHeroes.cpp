@@ -57,7 +57,7 @@ namespace
 		{ TEXT("tigra"),      TEXT("Kachi Tigra"),      TEXT("Feral Striker"),    TEXT("AGI"),  3.3f, 1270, 530, 82, 8,  6.7f,  0.61f, 0.32f, 26, 34, 19, 2.8f, 3.9f, 1.9f, 6.8f,  4.4f, 2.66f, TEXT("F97316"),
 			EKWHeroPassive::FeralWounds, EKWWeaponStyle::Worn, EKWBuildRole::Striker, TEXT("AM_Kachi_TigerBasic"), TEXT("AM_Kachi_ClawBasic"), TEXT("slash_hit"), TEXT("punch_2"),
 			TEXT("Tiger Claws"), TEXT("Tiger Hide Wraps") },
-		{ TEXT("maverick"),   TEXT("Kachi Maverick"),   TEXT("Gunslinger"),       TEXT("AGI"),  9.0f, 1100, 530, 74, 6,  6.6f,  0.62f, 0.20f, 20, 36, 20, 2.1f, 4.0f, 2.0f, 5.4f,  4.6f, 2.66f, TEXT("D4A017"),
+		{ TEXT("maverick"),   TEXT("Kachi Maverick"),   TEXT("Gunslinger"),       TEXT("AGI"),  9.0f, 1180, 530, 80, 7,  6.6f,  0.58f, 0.20f, 20, 36, 20, 2.1f, 4.0f, 2.0f, 5.4f,  4.6f, 2.66f, TEXT("D4A017"),
 			EKWHeroPassive::LuckyRound, EKWWeaponStyle::Gun, EKWBuildRole::Marksman, TEXT("AM_Kachi_PistolBasic"), TEXT("AM_Kachi_GunAttack"), TEXT("machine_gun"), TEXT("machine_gun"),
 			TEXT("Twin Revolvers"), TEXT("Gunslinger Duster") },
 		{ TEXT("pulsar"),     TEXT("Kachi Pulsar"),     TEXT("Plasma Scientist"), TEXT("INT"), 11.0f, 1060, 900, 62, 5,  6.2f,  0.74f, 0.08f, 16, 23, 43, 1.8f, 2.2f, 5.0f, 5.4f,  9.0f, 2.64f, TEXT("22D3EE"),

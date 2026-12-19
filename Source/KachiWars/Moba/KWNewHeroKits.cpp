@@ -175,7 +175,7 @@ void KWNewHeroes::AddKits(TMap<FName, TArray<FKWSkillDef>>& Kits)
 		{
 			FSkill(Q, T_("double_tap"), T_("Double Tap"), GroundCircle, Ph, T_("kinetic"), T_("projectile_barrage"), 50, 4.6f, 10.f, 3.f, 180, 70)
 				.Fx(T_("NS_BasicProjectile"), At::Travel, 1.1f).Fx(T_("NS_HitImpact"), At::Impact, 1.2f, 0.6f, T_("FFFBEB")),
-			FSkill(W, T_("tumble_shot"), T_("Tumble Shot"), DashCorridor, Ph, T_("kinetic"), T_("projectile_barrage"), 70, 8.f, 4.5f, 3.6f, 185, 72).Dash(4.5f)
+			FSkill(W, T_("tumble_shot"), T_("Tumble Shot"), DashCorridor, Ph, T_("kinetic"), T_("projectile_barrage"), 70, 6.5f, 4.5f, 3.6f, 185, 72).Dash(4.5f)
 				.Fx(T_("NS_FlashStep"), At::DashStart, 0.9f).Fx(T_("NS_BasicProjectile"), At::Travel, 1.2f, 1.f, T_("FFFBEB")).Fx(T_("NS_HitImpact"), At::Impact, 1.f, 0.7f),
 			FSkill(E, T_("flash_bang"), T_("Flash Bang"), GroundCircle, Ma, T_("lightning"), T_("lightning_emp"), 85, 11.f, 10.f, 4.6f, 140, 54).Stun(1.f)
 				.Fx(T_("NS_Parry"), At::Impact, 1.6f, 0.8f, T_("FFFBEB")).Fx(T_("NS_LevelUp"), At::Impact, 1.f, 0.5f),

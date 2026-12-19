@@ -30,7 +30,7 @@ Q Shadow Slash Ph, dash 5.5 m | W Poison Edge Ph, zone, poison (damage over time
 **tigra** AGI melee - Passive *Feral Wounds*: every 3rd basic attack Bleeds 3 s.
 Q Pounce Ph, leap 5.5 m | W Claw Frenzy Ph, self circle, Overdrive | E Savage Uppercut Ph, stun 0.9 s | D Tiger Roar Ma, self circle, slow 35 %, shield | R Predator Rush Ph, dash 9 m, bleed | F Beast Unleashed Pu, self circle, lifesteal-like heal
 
-**maverick** AGI ranged - Passive *Lucky Round*: every 6th basic attack always crits.
+**maverick** AGI ranged - Passive *Lucky Round*: every 4th basic attack always crits.
 Q Double Tap Ph, quick zone, low cooldown | W Tumble Shot Ph, dash 4.5 m | E Flash Bang Ma, zone stun 1.0 s | D Reload, Overdrive, next 2 attacks crit | R Bullet Storm Ph, self circle 8 m | F High Noon Pu, long range single zone, +30 % under 40 % HP
 
 **pulsar** INT ranged - Passive *Ion Charge*: each skill cast adds a charge; at 4 the next skill deals +25 %.

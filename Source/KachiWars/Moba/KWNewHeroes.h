@@ -85,7 +85,7 @@ namespace KWPassive
 	constexpr float AmbushBonus = 0.35f, AmbushSeconds = 5.f;
 	constexpr int32 FeralHits = 3;
 	constexpr float FeralBleedPct = 0.45f, FeralBleedSeconds = 3.f;
-	constexpr int32 LuckyHits = 6;
+	constexpr int32 LuckyHits = 4;
 	constexpr int32 IonCharges = 4;
 	constexpr float IonBonus = 0.25f;
 	constexpr int32 StarlightEnemies = 2;

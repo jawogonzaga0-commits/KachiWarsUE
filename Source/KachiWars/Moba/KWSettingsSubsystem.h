@@ -124,6 +124,13 @@ private:
 	FString GetIniPath() const;
 	void ApplyAudioSettings() const;
 	void ApplyVideoSettings() const;
+	/** First launch only: picks Quality + FPS cap from a short hardware benchmark (like League's auto-detected defaults). */
+	void AutoDetectVideoSettings();
+	/** Quality, FPS cap and VSync at startup (window size and mode stay as the engine restored them). */
+	void ApplyStartupVideoSettings() const;
+	static bool CanApplyVideo();
 
 	FKWUserSettingsData Data;
+	/** The settings file already holds the player's video choices. */
+	bool bHasSavedVideo = false;
 };

@@ -328,11 +328,11 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 	{
 		Amount *= 1.30f;
 	}
-	// Kachi Brutus Passive — Executioner's Bloodlust: +25% bonus execute damage (+35% on D/R) vs targets below 40% HP!
+	// Kachi Brutus Passive — Executioner's Bloodlust: +15% bonus execute damage (+25% on D/R) vs targets below 40% HP!
 	if (SourceHero && SourceHero->GetClassDef().Id == TEXT("brutus")
 		&& Target->GetKind() != EKWUnitKind::Structure && Target->GetHealthPct() <= 0.40f)
 	{
-		const float ExecMult = (Spec.Slot == EKWSkillSlot::D || Spec.Slot == EKWSkillSlot::R) ? 1.35f : 1.25f;
+		const float ExecMult = (Spec.Slot == EKWSkillSlot::D || Spec.Slot == EKWSkillSlot::R) ? 1.25f : 1.15f;
 		Amount *= ExecMult;
 	}
 
@@ -495,7 +495,7 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 		float RawRate = bSpellDamage ? SA->GetSpellLifesteal() : SA->GetLifesteal();
 		if (SourceHero->GetClassDef().Id == TEXT("brutus") && Target->IsHero())
 		{
-			RawRate += 0.12f; // Executioner's Bloodlust: 12% hero-damage siphon
+			RawRate += 0.08f; // Executioner's Bloodlust: 8% hero-damage siphon
 		}
 		RawRate += SourceHero->GetPassiveLifesteal(Target);
 		if (SourceHero->IsBlazeEmberLow())

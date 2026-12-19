@@ -7,6 +7,10 @@
 #include "GameFramework/GameUserSettings.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
+#include "Misc/App.h"
+#include "Misc/CommandLine.h"
+#include "Scalability.h"
+#include "Containers/Ticker.h"
 
 namespace
 {
@@ -186,6 +190,94 @@ void UKWSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Data.ResetToDefaults();
 	LoadFromDisk();
 	ApplyAudioSettings();
+	// Until now the saved Quality / FPS cap only took effect after Options > Apply, so every launch ran at the
+	// engine's own default (Epic, uncapped) on PC and at the device profile on the web.
+	if (CanApplyVideo())
+	{
+		// On the first engine tick: before the engine finishes initializing, UGameUserSettings ignores scalability changes.
+		TWeakObjectPtr<UKWSettingsSubsystem> WeakThis(this);
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis](float)
+		{
+			UKWSettingsSubsystem* Self = WeakThis.Get();
+			if (!Self || !GEngine)
+			{
+				return false;
+			}
+			if (!GEngine->IsInitialized())
+			{
+				return true;	// try again next tick
+			}
+			if (!Self->bHasSavedVideo)
+			{
+				Self->AutoDetectVideoSettings();
+			}
+			Self->ApplyStartupVideoSettings();
+			return false;
+		}));
+	}
+}
+
+bool UKWSettingsSubsystem::CanApplyVideo()
+{
+	const TCHAR* Cmd = FCommandLine::Get();
+	return GEngine && FApp::CanEverRender() && !IsRunningDedicatedServer() && !IsRunningCommandlet()
+		&& !FParse::Param(Cmd, TEXT("KWDedicatedServer")) && !FParse::Param(Cmd, TEXT("nullrhi"))
+		// screenshot / perf automation keeps the engine settings it was started with
+		&& !FString(Cmd).Contains(TEXT("KWAutoShot"), ESearchCase::IgnoreCase);
+}
+
+void UKWSettingsSubsystem::AutoDetectVideoSettings()
+{
+#if defined(PLATFORM_WASM) && PLATFORM_WASM
+	// The browser picks its tier from WasmDeviceProfiles.ini (desktop / Mac / mobile); keep the default.
+	return;
+#else
+	// League-style first launch: measure the CPU and GPU once, then start on a preset the machine can hold.
+	// Capped at High: Epic (Lumen + virtual shadows at full quality) stays a manual choice.
+	const double Start = FPlatformTime::Seconds();
+	const Scalability::FQualityLevels Bench = Scalability::BenchmarkQualityLevels(10, 1.f, 1.f);
+	const int32 Level = FMath::Clamp(Bench.GetMinQualityLevel(), 0, 2);
+	Data.QualityLevel = Level;
+	// Weaker machines run cooler and steadier at 60 than bouncing between 60 and 120 (laptops throttle under heat)
+	Data.FrameRateIndex = Level <= 1 ? 0 : 1;
+	bHasSavedVideo = true;
+	SaveToDisk();
+	UE_LOG(LogKachiWars, Display, TEXT("KWSettings: first launch auto-detect -> quality %d, fps cap %.0f (cpu %.0f gpu %.0f, %.1fs)"),
+		Level, GFrameLimits[Data.FrameRateIndex], Bench.CPUBenchmarkResults, Bench.GPUBenchmarkResults, FPlatformTime::Seconds() - Start);
+#endif
+}
+
+void UKWSettingsSubsystem::ApplyStartupVideoSettings() const
+{
+#if defined(PLATFORM_WASM) && PLATFORM_WASM
+	// ApplyVideoSettings only touches quality groups, render scale and the frame cap in the browser.
+	if (bHasSavedVideo)
+	{
+		ApplyVideoSettings();
+	}
+#else
+	if (UGameUserSettings* GUS = GEngine->GetGameUserSettings())
+	{
+		GUS->SetOverallScalabilityLevel(FMath::Clamp(Data.QualityLevel, 0, 3));
+		GUS->SetVSyncEnabled(Data.bVSync);
+		GUS->SetFrameRateLimit(GFrameLimits[FMath::Clamp(Data.FrameRateIndex, 0, 3)]);
+		GUS->ApplyNonResolutionSettings();
+		// scalability cvars take effect at the end of the frame: report what the renderer really uses a moment later
+		const int32 Quality = Data.QualityLevel;
+		const float Cap = GFrameLimits[FMath::Clamp(Data.FrameRateIndex, 0, 3)];
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Quality, Cap](float)
+		{
+			auto CVarInt = [](const TCHAR* Name)
+			{
+				const IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Name);
+				return V ? V->GetInt() : -1;
+			};
+			UE_LOG(LogKachiWars, Display, TEXT("KWSettings: startup video quality %d, fps cap %.0f (t.MaxFPS %d, virtual shadows %d, lumen gi %d, volumetric fog %d)"),
+				Quality, Cap, CVarInt(TEXT("t.MaxFPS")), CVarInt(TEXT("r.Shadow.Virtual.Enable")), CVarInt(TEXT("r.Lumen.DiffuseIndirect.Allow")), CVarInt(TEXT("r.VolumetricFog")));
+			return false;
+		}), 2.f);
+	}
+#endif
 }
 
 FString UKWSettingsSubsystem::GetIniPath() const
@@ -279,6 +371,10 @@ void UKWSettingsSubsystem::LoadFromDisk()
 
 	ReadInt(TEXT("WindowMode"), Data.WindowMode, 0, 2);
 	ReadInt(TEXT("ResolutionIndex"), Data.ResolutionIndex, 0, 3);
+	{
+		int32 SavedQuality = 0;
+		bHasSavedVideo = Cfg.GetInt(SettingsSection, TEXT("QualityLevel"), SavedQuality);
+	}
 	ReadInt(TEXT("QualityLevel"), Data.QualityLevel, 0, 3);
 	ReadBool(TEXT("VSync"), Data.bVSync);
 	ReadInt(TEXT("FrameRateIndex"), Data.FrameRateIndex, 0, 3);
@@ -432,6 +528,14 @@ void UKWSettingsSubsystem::ApplyVideoSettings() const
 		GUS->SetFoliageQuality(Q);
 		GUS->SetShadingQuality(Q);
 		GUS->SetTextureQuality(3);
+		// Render scale per tier: Low / Medium draw fewer pixels, the biggest single saving on integrated GPUs.
+		// High keeps the device profile's own scale (100 on desktop, 85 on phones). SetByCode: the device profile outranks game settings.
+		if (IConsoleVariable* Pct = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage")))
+		{
+			static const float DeviceScale = Pct->GetFloat() > 0.f ? Pct->GetFloat() : 100.f;
+			const float Scale = Q == 0 ? FMath::Min(DeviceScale, 70.f) : (Q == 1 ? FMath::Min(DeviceScale, 85.f) : DeviceScale);
+			Pct->Set(Scale, ECVF_SetByCode);
+		}
 		const float Limit = GFrameLimits[FMath::Clamp(Data.FrameRateIndex, 0, 3)];
 		// Unlimited (0) lets browser requestAnimationFrame pace frames cleanly to VSync with zero beat judder.
 		GUS->SetFrameRateLimit(Limit > 0.f ? FMath::Min(Limit, 60.f) : 0.f);

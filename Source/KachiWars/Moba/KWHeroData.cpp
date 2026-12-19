@@ -181,8 +181,8 @@ const TArray<FKWHeroClassDef>& UKWHeroData::GetClasses()
 		Classes.Add(MakeClass(TEXT("freya"), TEXT("Kachi Frost"), TEXT("Glacier Warden"), TEXT("INT"), 9.0f, 1180, 840, 70, 8, 6.25f, 0.68f, 0.10f, 20, 22, 40, 2.3f, 2.2f, 4.6f, 6.2f, 8.2f, 2.64f, TEXT("06B6D4")));
 		Classes.Add(MakeClass(TEXT("ignis"), TEXT("Kachi Ignis"), TEXT("Inferno Warlord"), TEXT("STR"), 4.2f, 1470, 620, 88, 11, 6.1f, 0.72f, 0.14f, 37, 20, 26, 4.1f, 2.0f, 2.8f, 9.2f, 5.4f, 2.82f, TEXT("F97316")));
 		Classes.Add(MakeClass(TEXT("volt"), TEXT("Kachi Volt"), TEXT("Cyber Orbital Tactician"), TEXT("INT"), 10.0f, 1150, 880, 56, 7, 6.35f, 0.74f, 0.08f, 19, 25, 36, 2.1f, 2.5f, 4.1f, 6.0f, 8.6f, 2.66f, TEXT("00E5FF")));
-		Classes.Add(MakeClass(TEXT("titan"), TEXT("Kachi Titan"), TEXT("Seismic Mech Brawler"), TEXT("STR"), 3.6f, 1770, 560, 80, 14, 5.85f, 0.76f, 0.10f, 42, 18, 20, 4.5f, 1.8f, 2.0f, 11.8f, 4.6f, 2.88f, TEXT("10B981")));
-		Classes.Add(MakeClass(TEXT("brutus"), TEXT("Kachi Brutus"), TEXT("Crimson War-Axe Berserker"), TEXT("STR"), 4.2f, 1590, 580, 90, 12, 6.05f, 0.72f, 0.14f, 39, 21, 20, 4.2f, 2.2f, 2.0f, 10.2f, 4.8f, 2.84f, TEXT("FF2E63")));
+		Classes.Add(MakeClass(TEXT("titan"), TEXT("Kachi Titan"), TEXT("Seismic Mech Brawler"), TEXT("STR"), 3.6f, 1680, 560, 80, 12, 5.85f, 0.76f, 0.10f, 42, 18, 20, 4.5f, 1.8f, 2.0f, 10.6f, 4.6f, 2.88f, TEXT("10B981")));
+		Classes.Add(MakeClass(TEXT("brutus"), TEXT("Kachi Brutus"), TEXT("Crimson War-Axe Berserker"), TEXT("STR"), 4.2f, 1520, 580, 84, 12, 6.05f, 0.72f, 0.14f, 39, 21, 20, 4.2f, 2.2f, 2.0f, 10.2f, 4.8f, 2.84f, TEXT("FF2E63")));
 		KWNewHeroes::AddClasses(Classes);
 	}
 	return Classes;
@@ -566,9 +566,9 @@ const TArray<FKWSkillDef>& UKWHeroData::GetClassSkills(FName ClassId)
 				TEXT("AM_Kachi_TitanKiWave"), TEXT("NS_TitanPistonRush"), TEXT("10B981"), 0.f, false,
 				TEXT("Rockets 5.5m forward behind a two-palm energy wave that tears through foes for Physical damage, blasting enemies back 2.8m (triggers Wall Slam) and stunning for 0.7s. Passive: every 3rd strike unleashes a 3.6m hydraulic cleave shockwave.")),
 			MakeCustomMelee(
-				Row(S::W, TEXT("seismic_rupture"), TEXT("Seismic Rupture"), TEXT("meteor_crash"), TEXT("Uppercut"), Ph, TEXT("kinetic"), 85, 9.5f, 0.f, 5.8f, 245, 96, TEXT("10B981"), 0, 0, 0, 1.1f),
+				Row(S::W, TEXT("seismic_rupture"), TEXT("Seismic Rupture"), TEXT("meteor_crash"), TEXT("Uppercut"), Ph, TEXT("kinetic"), 85, 9.5f, 0.f, 5.8f, 245, 96, TEXT("10B981"), 0, 0, 0, 0.9f),
 				TEXT("AM_Kachi_TitanQuake"), TEXT("NS_TitanSeismicSlam"), TEXT("10B981"), 0.f, false,
-				TEXT("Draws energy down and drives a kneeling palm into the arena floor, shattering a 5.8m zone for Physical seismic damage and stunning every caught enemy for 1.1s.")),
+				TEXT("Draws energy down and drives a kneeling palm into the arena floor, shattering a 5.8m zone for Physical seismic damage and stunning every caught enemy for 0.9s.")),
 			MakeCustomMelee(
 				Row(S::E, TEXT("hydraulic_guard"), TEXT("Hydraulic Guard"), TEXT("guardian_shield"), TEXT("Idle"), Ma, TEXT("kinetic"), 80, 12.0f, 0.f, 5.4f, 175, 68, TEXT("10B981"), 0, 0, 3.2f, 0, 0, 330),
 				TEXT("AM_Kachi_TitanKiField"), TEXT("NS_TitanSeismicSlam"), TEXT("F59E0B"), 0.f, false,
@@ -578,18 +578,18 @@ const TArray<FKWSkillDef>& UKWHeroData::GetClassSkills(FName ClassId)
 				TEXT("AM_Kachi_TitanUppercut"), TEXT("NS_TitanSeismicSlam"), TEXT("10B981"), 0.f, true,
 				TEXT("Vaults 4.5m forward and erupts with a sky-shattering rising palm, dealing heavy Physical damage, launching foes 3.4m, stunning for 0.9s, and triggering 5.5s Overdrive.")),
 			MakeCustomMelee(
-				Row(S::R, TEXT("colossus_cataclysm"), TEXT("Colossus Cataclysm"), TEXT("meteor_crash"), TEXT("PowerSmash"), Ph, TEXT("kinetic"), 200, 27.f, 12.5f, 8.4f, 595, 245, TEXT("10B981"), 10.5f, 4.0f, 0, 1.6f),
+				Row(S::R, TEXT("colossus_cataclysm"), TEXT("Colossus Cataclysm"), TEXT("meteor_crash"), TEXT("PowerSmash"), Ph, TEXT("kinetic"), 200, 27.f, 12.5f, 8.4f, 595, 245, TEXT("10B981"), 10.5f, 4.0f, 0, 1.3f),
 				TEXT("AM_Kachi_TitanCataclysm"), TEXT("NS_TitanSeismicSlam"), TEXT("10B981"), 0.f, false,
-				TEXT("Launches high overhead and drives both palms into the ground after 0.36s, unleashing a colossal 8.4m seismic shockwave dome for massive Physical damage, 4.0m knockback, and a 1.6s stun.")),
+				TEXT("Launches high overhead and drives both palms into the ground after 0.36s, unleashing a colossal 8.4m seismic shockwave dome for massive Physical damage, 4.0m knockback, and a 1.3s stun.")),
 			MakeCustomMelee(
-				Row(S::F, TEXT("overclocked_juggernaut"), TEXT("Overclocked Juggernaut"), TEXT("meteor_crash"), TEXT("PowerSmash"), Pu, TEXT("kinetic"), 280, 62.f, 0.f, 7.2f, 735, 315, TEXT("10B981"), 0, 4.2f, 0, 1.3f, 380, 560, 14.f),
+				Row(S::F, TEXT("overclocked_juggernaut"), TEXT("Overclocked Juggernaut"), TEXT("meteor_crash"), TEXT("PowerSmash"), Pu, TEXT("kinetic"), 280, 62.f, 0.f, 7.2f, 735, 315, TEXT("10B981"), 0, 4.2f, 0, 1.3f, 380, 460, 14.f),
 				TEXT("AM_Kachi_TitanKiBurst"), TEXT("NS_TitanSeismicSlam"), TEXT("F59E0B"), 0.f, true,
-				TEXT("Detonates both seismic back reactors in a Pure hydraulic nova, blasting enemies back 4.2m with a 1.3s stun, healing, raising a massive 560 shield, and Awakening (+25% all stats, +30% Limit Break) for 14s.")) });
+				TEXT("Detonates both seismic back reactors in a Pure hydraulic nova, blasting enemies back 4.2m with a 1.3s stun, healing, raising a massive 460 shield, and Awakening (+25% all stats, +30% Limit Break) for 14s.")) });
 		Kits.Add(FName(TEXT("brutus")), TArray<FKWSkillDef>{
 			MakeCustomMelee(
 				Row(S::Q, TEXT("rupture_rush"), TEXT("Rupture Rush"), TEXT("blade_slash"), TEXT("PunchCombo"), Ph, TEXT("kinetic"), 65, 5.8f, 9.0f, 4.6f, 255, 102, TEXT("FF2E63"), 5.6f, 0, 0, 0, 110),
 				TEXT("AM_Kachi_BrutusCleave"), TEXT("NS_BrutusCrimsonCleave"), TEXT("FF2E63"), 0.f, false,
-				TEXT("Charges 5.6m forward sweeping the plasma executioner greataxe across a wide corridor for Physical damage while siphoning vitality. Passive: heals for 12% of hero damage dealt and deals +25% Execute damage to foes below 40% HP.")),
+				TEXT("Charges 5.6m forward sweeping the plasma executioner greataxe across a wide corridor for Physical damage while siphoning vitality. Passive: heals for 8% of hero damage dealt and deals +15% Execute damage to foes below 40% HP.")),
 			MakeCustomMelee(
 				Row(S::W, TEXT("executioner_whirlwind"), TEXT("Executioner Whirlwind"), TEXT("cyclone_vortex"), TEXT("SpinKick"), Ph, TEXT("kinetic"), 80, 8.8f, 0.f, 5.6f, 270, 108, TEXT("FF2E63"), 0, 0, 3.0f, 0, 125),
 				TEXT("AM_Kachi_BrutusWhirlwind"), TEXT("NS_BrutusBloodWhirlwind"), TEXT("FF2E63"), 0.f, false,
@@ -601,11 +601,11 @@ const TArray<FKWSkillDef>& UKWHeroData::GetClassSkills(FName ClassId)
 			MakeCustomMelee(
 				Row(S::D, TEXT("sunder_cleave"), TEXT("Sunder Cleave"), TEXT("blade_slash"), TEXT("Uppercut"), Ph, TEXT("kinetic"), 85, 9.0f, 6.5f, 5.2f, 305, 118, TEXT("FF2E63"), 0, 0, 0, 0.6f),
 				TEXT("AM_Kachi_BrutusCleave"), TEXT("NS_BrutusCrimsonCleave"), TEXT("FF2E63"), 0.16f, false,
-				TEXT("Brings the plasma greataxe down in a crushing overhead split that shatters enemy Armor (-16% Defense Break for 6s), stuns for 0.6s, and deals +35% Execute damage to targets below 40% HP.")),
+				TEXT("Brings the plasma greataxe down in a crushing overhead split that shatters enemy Armor (-16% Defense Break for 6s), stuns for 0.6s, and deals +25% Execute damage to targets below 40% HP.")),
 			MakeCustomMelee(
 				Row(S::R, TEXT("guillotine_descent"), TEXT("Guillotine Descent"), TEXT("meteor_crash"), TEXT("PowerSmash"), Pu, TEXT("kinetic"), 195, 25.f, 12.0f, 7.4f, 650, 270, TEXT("FF2E63"), 9.5f, 3.2f, 0, 1.3f),
 				TEXT("AM_Kachi_BrutusGuillotine"), TEXT("NS_BrutusCrimsonCleave"), TEXT("FF2E63"), 0.f, false,
-				TEXT("Vaults skyward and slams the executioner greataxe down after 0.36s for devastating Pure damage (+35% Execute bonus vs enemies below 40% HP), 3.2m knockback, and a 1.3s stun.")),
+				TEXT("Vaults skyward and slams the executioner greataxe down after 0.36s for devastating Pure damage (+25% Execute bonus vs enemies below 40% HP), 3.2m knockback, and a 1.3s stun.")),
 			MakeCustomMelee(
 				Row(S::F, TEXT("bloodforged_rampage"), TEXT("Bloodforged Rampage"), TEXT("cyclone_vortex"), TEXT("PowerSmash"), Pu, TEXT("kinetic"), 275, 60.f, 0.f, 6.8f, 790, 340, TEXT("FF2E63"), 0, 0, 3.8f, 0, 400, 400, 14.f),
 				TEXT("AM_Kachi_BrutusWhirlwind"), TEXT("NS_BrutusBloodWhirlwind"), TEXT("FF2E63"), 0.f, true,
@@ -658,8 +658,8 @@ namespace
 		{ TEXT("volt"),       0.74f, 0.66f, 1.00f },
 		{ TEXT("seraphina"),  0.92f, 0.83f, 1.00f },
 		{ TEXT("ignis"),      0.63f, 0.56f, 1.00f },
-		{ TEXT("brutus"),     0.67f, 0.60f, 1.00f },
-		{ TEXT("titan"),      0.73f, 0.66f, 1.00f },
+		{ TEXT("brutus"),     0.61f, 0.55f, 1.00f },
+		{ TEXT("titan"),      0.66f, 0.60f, 1.00f },
 		{ TEXT("aegis"),      0.68f, 0.61f, 1.00f },
 		// KWNewHeroes.cpp
 		{ TEXT("reaper"),     0.84f, 0.75f, 1.00f },
@@ -671,7 +671,7 @@ namespace
 		{ TEXT("glacia"),     0.80f, 0.72f, 1.00f },
 		{ TEXT("nightshade"), 0.84f, 0.75f, 0.80f },
 		{ TEXT("tigra"),      0.78f, 0.70f, 0.90f },
-		{ TEXT("maverick"),   0.89f, 0.80f, 1.00f },
+		{ TEXT("maverick"),   0.97f, 0.88f, 1.00f },
 		{ TEXT("pulsar"),     0.72f, 0.64f, 1.00f },
 		{ TEXT("stella"),     0.76f, 0.67f, 1.00f },
 		{ TEXT("ember"),      0.53f, 0.47f, 1.00f },
