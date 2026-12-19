@@ -1,4 +1,4 @@
-; Kachi Wars (Unreal Engine 5.8) — Full Windows Installer with Interactive Install Path Browser
+﻿; Kachi Wars (Unreal Engine 5.9) — Full Windows Installer with Interactive Install Path Browser
 ; Built with Inno Setup 6 (ISCC.exe) via Tools\Build_Windows_Installer.ps1
 
 #ifndef AppVersion
@@ -41,6 +41,9 @@ Compression=lzma2/fast
 SolidCompression=no
 DiskSpanning=no
 WizardStyle=modern
+; upgrading over a running game: close it first (the installer asks)
+CloseApplications=yes
+RestartApplications=no
 ChangesEnvironment=no
 UninstallDisplayName=Kachi Wars — PC Worth MOBA Arena (v{#AppVersion})
 UninstallDisplayIcon={app}\KachiWars.exe
@@ -59,9 +62,11 @@ Name: "desktopicon"; Description: "Create a &Desktop shortcut for Kachi Wars"; G
 Name: "startmenuicon"; Description: "Create a &Start Menu folder for Kachi Wars"; GroupDescription: "Additional shortcuts:"
 
 [Files]
-; .pak files are already Oodle-compressed inside UE 5.8 — store them directly for ultra-fast build & install speed!
+; .pak / .ucas / .utoc are already Oodle-compressed by UE — store them as they are (fast build and install)
 Source: "{#SourceDir}\*.pak"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs nocompression
-Source: "{#SourceDir}\*"; Excludes: "*.pak,KachiWarsUE\Saved\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SourceDir}\*.ucas"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs nocompression
+Source: "{#SourceDir}\*.utoc"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs nocompression
+Source: "{#SourceDir}\*"; Excludes: "*.pak,*.ucas,*.utoc,KachiWarsUE\Saved\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autodesktop}\Kachi Wars"; Filename: "{app}\KachiWars.exe"; WorkingDir: "{app}"; Comment: "Launch Kachi Wars — PC Worth MOBA Arena (with GitHub OTA Auto-Update)"; Tasks: desktopicon
