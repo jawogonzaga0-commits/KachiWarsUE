@@ -1507,7 +1507,7 @@ bool AKWHeroAIController::TryUseSkills(AKWUnitBase* Target, bool bHeroTarget, bo
 		const bool bSelf = Def.Range <= 0.f;
 		// Pure attack buffs (Overdrive, sure crits, attack speed): as soon as a hero is in reach of the weapon.
 		if (bSelf && Def.BaseDamage <= 0.f && Def.HealAmount <= 0.f && Def.ShieldAmount <= 0.f
-			&& (Def.bGrantsOverdrive || Def.ForcedCrits > 0 || Def.AttackSpeedPct > 0.f))
+			&& (Def.bGrantsOverdrive || Def.ForcedCrits > 0 || Def.AttackSpeedPct > 0.f || Def.BurnAmpPct > 0.f))
 		{
 			if (bHeroTarget && Dist <= Hero->GetAttackRangeCm() + KW_M(1.5f) && Hero->CastSlot(Slot, Target->GetActorLocation(), Target))
 			{

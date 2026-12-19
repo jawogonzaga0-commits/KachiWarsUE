@@ -1705,9 +1705,10 @@ void AKWPlayerController::UpdateMouseLockMode(bool bForce)
 		return;
 	}
 #if PLATFORM_WASM
-	// In browsers, keep mouse confinement allowed across menus/lobby/match whenever the Lock Mouse setting is enabled
-	// (pressing Escape releases browser pointer lock back to browser controls; clicking back inside the game re-confines it).
-	KWBrowserViewportPrivate::SyncBrowserMouseLockAllowed(!bAutoPlayView && GetSettings().bLockMouseToViewport);
+	// In browsers the real OS cursor is used: pixel-exact and at the player's own pointer speed. The page's pointer-lock
+	// cursor (a drawn arrow moved by raw movementX/Y) drifted from the hand: raw deltas skip Windows pointer settings and
+	// display scaling. Edge pan still works at the canvas border (IsBrowserPointerInside).
+	KWBrowserViewportPrivate::SyncBrowserMouseLockAllowed(false);
 	if (const AKWHUD* MatchHud = Cast<AKWHUD>(GetHUD()))
 	{
 		KWBrowserViewportPrivate::SyncAccountPillHidden(!MatchHud->IsInMainMenu());

@@ -295,6 +295,7 @@ namespace
 				FMath::RoundToInt(FMath::Min(30.f, S.TeamDefenseBonus * 0.5f)), *Num(S.TeamDefenseDuration)));
 		}
 		if (S.bGrantsOverdrive) Lines.Add(TEXT("Overdrive for 5.5s (+35% attack speed, +1.2 m/s)"));
+		if (S.BurnAmpPct > 0.f) Lines.Add(FString::Printf(TEXT("Your burns deal +%s damage for %ss"), *Pct(S.BurnAmpPct), *Num(S.BurnAmpSeconds)));
 		if (S.AttackSpeedPct > 0.f) Lines.Add(FString::Printf(TEXT("+%s attack speed for %ss"), *Pct(S.AttackSpeedPct), *Num(S.AttackSpeedSeconds)));
 		if (S.MoveSpeedPct > 0.f)
 		{

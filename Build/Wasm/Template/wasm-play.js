@@ -1703,7 +1703,8 @@ document.addEventListener('fullscreenchange', () => {
     const isHarnessMode = typeof harness !== 'undefined' && !!harness;
     if (canvas && typeof canvas.requestPointerLock === 'function' && !isTouchOnly && !isHarnessMode && !window.__kwConfinedCursorInstalled) {
       window.__kwConfinedCursorInstalled = true;
-      let lockAllowed = window.__kwMouseLockEnabled !== false;
+      // off until the game asks for it (it no longer does: the real OS cursor is pixel-exact; see UpdateMouseLockMode)
+      let lockAllowed = window.__kwMouseLockEnabled === true;
       let locked = false;
       let lockedAt = 0;
       let vx = Math.round(cssW * 0.5);

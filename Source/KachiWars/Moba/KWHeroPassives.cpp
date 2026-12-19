@@ -30,6 +30,7 @@ void AKWHeroCharacter::ResetPassive()
 	TeamArmorBonus = TeamArmorRemaining = 0.f;
 	MoveSpeedBuffPct = MoveSpeedBuffRemaining = 0.f;
 	AttackSpeedBuffPct = AttackSpeedBuffRemaining = 0.f;
+	BurnAmpPct = BurnAmpRemaining = 0.f;
 	// A hero that just spawned or swapped has to wait for its first ambush.
 	LastDamageDealtTime = PrevDamageDealtTime = GetStatusTime();
 }
@@ -287,6 +288,15 @@ void AKWHeroCharacter::GrantAttackSpeed(float Pct, float Seconds)
 	}
 }
 
+void AKWHeroCharacter::GrantBurnAmp(float Pct, float Seconds)
+{
+	if (!bDead && Pct > 0.f && Seconds > 0.f)
+	{
+		BurnAmpPct = FMath::Max(BurnAmpPct, Pct);
+		BurnAmpRemaining = FMath::Max(BurnAmpRemaining, Seconds);
+	}
+}
+
 void AKWHeroCharacter::GrantTeamArmor(float Bonus, float Seconds)
 {
 	if (bDead || Bonus <= 0.f || Seconds <= 0.f)
@@ -326,6 +336,7 @@ bool AKWHeroCharacter::UpdatePassive(float DeltaSeconds)
 	Run(TeamArmorRemaining, TeamArmorBonus);
 	Run(MoveSpeedBuffRemaining, MoveSpeedBuffPct);
 	Run(AttackSpeedBuffRemaining, AttackSpeedBuffPct);
+	Run(BurnAmpRemaining, BurnAmpPct);
 	if (PassiveStacks > 0 && PassiveEnd > 0.f && GetStatusTime() >= PassiveEnd)
 	{
 		SetPassiveStacks(0);
@@ -375,6 +386,7 @@ void AKWHeroCharacter::GetBuffBadges(TArray<FStatusBadge>& Out) const
 	}
 	if (TeamArmorRemaining > 0.f) Out.Add({ FString::Printf(TEXT("DEF +%d %.1fs"), FMath::RoundToInt(TeamArmorBonus), TeamArmorRemaining), KWColors::Hex(TEXT("60A5FA")) });
 	if (MoveSpeedBuffRemaining > 0.f) Out.Add({ FString::Printf(TEXT("SPEED +%d%% %.1fs"), FMath::RoundToInt(MoveSpeedBuffPct * 100.f), MoveSpeedBuffRemaining), KWColors::Hex(TEXT("86EFAC")) });
+	if (BurnAmpRemaining > 0.f) Out.Add({ FString::Printf(TEXT("BURN +%d%% %.1fs"), FMath::RoundToInt(BurnAmpPct * 100.f), BurnAmpRemaining), KWColors::Hex(TEXT("FB923C")) });
 	if (AttackSpeedBuffRemaining > 0.f) Out.Add({ FString::Printf(TEXT("ATK SPEED %.1fs"), AttackSpeedBuffRemaining), KWColors::Hex(TEXT("FCA5A5")) });
 	if (ForcedCrits > 0) Out.Add({ FString::Printf(TEXT("CRIT x%d"), ForcedCrits), KWColors::Hex(TEXT("FACC15")) });
 }

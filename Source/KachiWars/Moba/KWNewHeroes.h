@@ -37,6 +37,7 @@ namespace KWNewHeroes
 		FSkill& Overdrive() { S.bGrantsOverdrive = true; return *this; }
 		FSkill& MoveSpeed(float P, float Sec, bool bAllies = false, float AllyM = 0.f) { S.MoveSpeedPct = P; S.MoveSpeedSeconds = Sec; S.bMoveSpeedAllies = bAllies; return Reach(AllyM); }
 		FSkill& AttackSpeed(float P, float Sec) { S.AttackSpeedPct = P; S.AttackSpeedSeconds = Sec; return *this; }
+		FSkill& BurnAmp(float P, float Sec) { S.BurnAmpPct = P; S.BurnAmpSeconds = Sec; return *this; }
 		FSkill& StunImmune(float Sec) { S.StunImmuneSeconds = Sec; return *this; }
 		FSkill& Crits(int32 N) { S.ForcedCrits = N; return *this; }
 		FSkill& KillRefund(float P) { S.KillRefundPct = P; return *this; }
@@ -89,7 +90,7 @@ namespace KWPassive
 	constexpr float IonBonus = 0.25f;
 	constexpr int32 StarlightEnemies = 2;
 	constexpr float StarlightManaPct = 0.20f, StarlightCooldown = 0.8f;
-	constexpr float KindleBonus = 0.10f, KindleBurnPct = 0.15f, KindleSeconds = 2.5f;
+	constexpr float KindleBonus = 0.10f, KindleBurnPct = 0.30f, KindleSeconds = 3.f;
 	constexpr float SpiritBondShieldPct = 0.25f, SpiritBondSeconds = 4.f;
 	constexpr float RavenIntPct = 0.35f, RavenShredPerHit = 0.03f, RavenShredMax = 0.15f, RavenSeconds = 4.f;
 }

@@ -11,6 +11,7 @@
 #include "KWCombat.h"
 #include "KWEventsSubsystem.h"
 #include "KWHeroCharacter.h"
+#include "KWHeroAIController.h"
 #include "KWHeroData.h"
 #include "KWItemComponent.h"
 #include "KWPlayerController.h"
@@ -79,6 +80,82 @@ static FAutoConsoleCommandWithWorldAndArgs GKWTestShred(TEXT("kw.TestShred"), TE
 			Cam->SetFollowTarget(Hero);
 			Cam->SetLocked(true);
 			PC->SelectUnit(Hero);
+		}
+	}));
+
+
+// `kw.TestBurn a|b|c` (run with -KWHero=ember, about 10 s apart): a = burn the nearest enemy hero (bots off), b = log that
+// burn's damage, cast Searing Heat (E) and burn again, c = log the amped damage and the ratio. Lines start "KWBurnTest:".
+namespace KWBurnTestPrivate
+{
+	static TWeakObjectPtr<AKWHeroCharacter> GTarget;
+	static float GHpBefore = 0.f, GFirstLoss = 0.f;
+}
+static FAutoConsoleCommandWithWorldAndArgs GKWTestBurn(TEXT("kw.TestBurn"), TEXT("Checks Kachi Ember's Searing Heat burn buff"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		using namespace KWBurnTestPrivate;
+		AKWPlayerController* PC = World ? Cast<AKWPlayerController>(World->GetFirstPlayerController()) : nullptr;
+		AKWHeroCharacter* H = PC ? PC->GetHero() : nullptr;
+		UKWEventsSubsystem* Events = PC ? UKWEventsSubsystem::Get(PC) : nullptr;
+		if (!H || !Events) return;
+		const FString Step = Args.Num() > 0 ? Args[0] : TEXT("a");
+		const float Burn = 900.f;
+		auto Start = [&](AKWHeroCharacter* T)
+		{
+			T->SetHealth(T->GetMaxHealth());
+			GHpBefore = T->GetHealth();
+			T->ApplyDamageOverTime(EKWDotKind::Burn, Burn, 2.f, H, EKWSkillSlot::Q);
+		};
+		if (Step == TEXT("a"))
+		{
+			AKWHeroCharacter* Best = nullptr;
+			for (AKWHeroCharacter* X : Events->GetHeroes())
+			{
+				if (!X || X == H) continue;
+				if (AKWHeroAIController* C = X->GetHeroController()) C->SetBrainEnabled(false);
+				if (X->GetTeam() != H->GetTeam() && !Best) Best = X;
+			}
+			if (!Best) return;
+			GTarget = Best;
+			// away from both fountains: the middle of the two heroes
+			const FVector Mid = (H->GetActorLocation() + Best->GetActorLocation()) * 0.5f;
+			H->SetActorLocation(Mid + FVector(-300.f, 0.f, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+			Best->SetActorLocation(Mid + FVector(300.f, 0.f, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+			const FKWSkillDef Def = H->GetSkillDef(EKWSkillSlot::E);
+			const FKWSkillDef* E = &Def;
+			UE_LOG(LogKachiWars, Display, TEXT("KWBurnTest: hero=%s E=%s dash=%.1f dmg=%.0f burnAmp=%.2f/%.1fs"), *H->GetClassDef().Id.ToString(),
+				E ? *E->Id.ToString() : TEXT("-"), E ? E->DashDist : -1.f, E ? E->BaseDamage : -1.f, E ? E->BurnAmpPct : -1.f, E ? E->BurnAmpSeconds : -1.f);
+			Start(Best);
+		}
+		else if (AKWHeroCharacter* T = GTarget.Get())
+		{
+			const float Loss = GHpBefore - T->GetHealth();
+			if (Step == TEXT("b"))
+			{
+				GFirstLoss = Loss;
+				H->SetMana(99999.f);
+				H->StartCooldown(EKWSkillSlot::E, 0.f);
+				const FVector Before = H->GetActorLocation();
+				const bool bCast = H->CastSlot(EKWSkillSlot::E, T->GetActorLocation(), T);
+				UE_LOG(LogKachiWars, Display, TEXT("KWBurnTest: plain burn loss=%.0f cast=%d"), Loss, bCast ? 1 : 0);
+				TWeakObjectPtr<AKWHeroCharacter> WH = H;
+				FTimerHandle Tmp;
+				World->GetTimerManager().SetTimer(Tmp, [WH, Before, Burn]()
+				{
+					AKWHeroCharacter* Me = WH.Get();
+					AKWHeroCharacter* Tg = GTarget.Get();
+					if (!Me || !Tg) return;
+					UE_LOG(LogKachiWars, Display, TEXT("KWBurnTest: after cast mult=%.2f moved=%.0fcm"), Me->GetBurnDamageMult(), FVector::Dist2D(Before, Me->GetActorLocation()));
+					Tg->SetHealth(Tg->GetMaxHealth());
+					GHpBefore = Tg->GetHealth();
+					Tg->ApplyDamageOverTime(EKWDotKind::Burn, Burn, 2.f, Me, EKWSkillSlot::Q);
+				}, 1.0f, false);
+			}
+			else
+			{
+				UE_LOG(LogKachiWars, Display, TEXT("KWBurnTest: amped burn loss=%.0f ratio=%.2f mult=%.2f"), Loss, GFirstLoss > 0.f ? Loss / GFirstLoss : 0.f, H->GetBurnDamageMult());
+			}
 		}
 	}));
 

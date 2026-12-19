@@ -5,9 +5,11 @@
 #include "KWAttributeSet.h"
 #include "KWCombat.h"
 #include "KWEventsSubsystem.h"
+#include "KWHeroCharacter.h"
 #include "KWGameplayTags.h"
 #include "AbilitySystemComponent.h"
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameStateBase.h"
 
@@ -184,6 +186,20 @@ void AKWUnitBase::TickStatusEffects()
 		}
 		FKWDamageSpec Spec;
 		Spec.RawAmount = Dot.PerTick;
+		if (Dot.Kind == EKWDotKind::Burn)
+		{
+			if (const AKWHeroCharacter* Burner = Cast<AKWHeroCharacter>(Dot.Source.Get()))
+			{
+				Spec.RawAmount *= Burner->GetBurnDamageMult(); // Searing Heat
+			}
+		}
+#if !UE_BUILD_SHIPPING
+		static IConsoleVariable* LogDots = IConsoleManager::Get().RegisterConsoleVariable(TEXT("kw.LogDots"), 0, TEXT("1: log every damage-over-time tick (KWDot:)"));
+		if (LogDots && LogDots->GetInt() > 0)
+		{
+			UE_LOG(LogKachiWars, Display, TEXT("KWDot: kind=%d target=%s raw=%.1f"), (int32)Dot.Kind, *GetName(), Spec.RawAmount);
+		}
+#endif
 		Spec.Type = Dot.Kind == EKWDotKind::Burn ? EKWDamageType::Magical : EKWDamageType::Physical;
 		Spec.Slot = Dot.Slot;
 		Spec.bDamageOverTime = true;

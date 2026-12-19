@@ -256,6 +256,8 @@ void AKWHeroCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 	DOREPLIFETIME(AKWHeroCharacter, MoveSpeedBuffPct);
 	DOREPLIFETIME(AKWHeroCharacter, MoveSpeedBuffRemaining);
 	DOREPLIFETIME(AKWHeroCharacter, AttackSpeedBuffRemaining);
+	DOREPLIFETIME(AKWHeroCharacter, BurnAmpPct);
+	DOREPLIFETIME(AKWHeroCharacter, BurnAmpRemaining);
 	DOREPLIFETIME(AKWHeroCharacter, RepBuffAttackSpeed);
 	DOREPLIFETIME(AKWHeroCharacter, ForcedCrits);
 	DOREPLIFETIME(AKWHeroCharacter, PassiveStacks);

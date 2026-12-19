@@ -821,6 +821,7 @@ void UKWAbility_Skill::ApplyScopedEffects(AKWHeroCharacter* Hero)
 		}
 	}
 	Hero->GrantAttackSpeed(Def.AttackSpeedPct, Def.AttackSpeedSeconds);
+	Hero->GrantBurnAmp(Def.BurnAmpPct, Def.BurnAmpSeconds);
 	if (Def.ForcedCrits > 0)
 	{
 		Hero->AddForcedCrits(Def.ForcedCrits);

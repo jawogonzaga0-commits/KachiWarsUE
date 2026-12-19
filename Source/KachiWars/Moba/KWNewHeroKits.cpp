@@ -228,13 +228,13 @@ void KWNewHeroes::AddKits(TMap<FName, TArray<FKWSkillDef>>& Kits)
 				.Fx(T_("NS_EmberMissile"), At::DashStart, 1.f, 1.f, nullptr, 0.55f).Fx(T_("NS_CritImpact"), At::Impact, 1.1f, 0.8f),
 			FSkill(W, T_("fire_ring"), T_("Fire Ring"), SelfCircle, Ma, T_("fire"), T_("flame_wave"), 90, 10.5f, 0.f, 5.4f, 195, 76).Knock(3.f)
 				.Fx(T_("NS_CoreExplosion"), At::Caster, 0.6f).Fx(T_("NS_GroundSmash"), At::Caster, 1.f, 1.f, T_("EF4444")),
-			FSkill(E, T_("cinder_dash"), T_("Cinder Dash"), DashCorridor, Ma, T_("fire"), T_("flame_wave"), 85, 11.f, 5.5f, 3.6f, 160, 62).Dash(5.5f)
-				.Fx(T_("NS_FlashStep"), At::DashStart, 1.2f).Fx(T_("NS_TitanPistonRush"), At::DashStart, 0.7f, 1.f, T_("EF4444")),
-			FSkill(D, T_("wildfire"), T_("Wildfire"), GroundCircle, Ma, T_("fire"), T_("flame_wave"), 95, 9.5f, 11.5f, 5.4f, 180, 70).Dot(Dot::Burn, 0.60f, 4.f)
+			FSkill(E, T_("searing_heat"), T_("Searing Heat"), SelfCircle, No, T_("fire"), T_("flame_wave"), 85, 12.f, 0.f, 3.f).BurnAmp(0.60f, 6.f)
+				.Fx(T_("NS_PowerEnhancement"), At::Caster, 1.f, 1.f, T_("EF4444")).Fx(T_("NS_BossTelegraph_Circle"), At::Caster, 1.f, 1.f, T_("FB923C"), 1.f),
+			FSkill(D, T_("wildfire"), T_("Wildfire"), GroundCircle, Ma, T_("fire"), T_("flame_wave"), 95, 9.5f, 11.5f, 5.4f, 180, 70).Dot(Dot::Burn, 0.90f, 4.f)
 				.Fx(T_("NS_EmberMissile"), At::DashStart, 1.f, 1.f, T_("EF4444"), 0.55f).Fx(T_("NS_BossTelegraph_Circle"), At::Impact, 1.f, 1.f, nullptr, 2.f),
 			FSkill(R, T_("phoenix_dive"), T_("Phoenix Dive"), SkyStrike, Ma, T_("fire"), T_("meteor_crash"), 215, 27.f, 12.f, 7.f, 560, 230).Dash(8.f).Stun(1.1f)
 				.Fx(T_("NS_MeteorCataclysm"), At::Telegraph).Fx(T_("NS_LevelUp"), At::Impact, 1.6f, 0.8f, T_("FACC15")).Fx(T_("NS_GroundSmash"), At::Impact, 1.2f, 1.f, T_("EF4444")),
-			FSkill(F, T_("inferno_crown"), T_("Inferno Crown"), GroundCircle, Pu, T_("fire"), T_("flame_wave"), 295, 62.f, 12.5f, 6.6f, 700, 295).Dot(Dot::Burn, 0.35f, 4.f)
+			FSkill(F, T_("inferno_crown"), T_("Inferno Crown"), GroundCircle, Pu, T_("fire"), T_("flame_wave"), 295, 62.f, 12.5f, 6.6f, 700, 295).Dot(Dot::Burn, 0.60f, 4.f)
 				.Fx(T_("NS_CoreExplosion"), At::Impact).Fx(T_("NS_HammerQuake"), At::Impact, 1.2f, 1.f, T_("FACC15")).Fx(T_("NS_Respawn"), At::Impact, 1.4f, 0.7f, T_("EF4444")),
 		});
 

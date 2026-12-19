@@ -423,6 +423,9 @@ struct KACHIWARS_API FKWSkillDef : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bMoveSpeedAllies = false;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float AttackSpeedPct = 0.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float AttackSpeedSeconds = 0.f;
+	/** Self buff: the caster's burns deal +BurnAmpPct damage for BurnAmpSeconds (every tick, also of burns already on enemies). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float BurnAmpPct = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float BurnAmpSeconds = 0.f;
 	/** The next N basic attacks always crit. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 ForcedCrits = 0;
 	/** Used while Montage does not exist. */

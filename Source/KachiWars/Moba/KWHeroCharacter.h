@@ -215,6 +215,10 @@ public:
 	bool ConsumeForcedCrit();
 	void GrantMoveSpeed(float Pct, float Seconds);
 	void GrantAttackSpeed(float Pct, float Seconds);
+	/** Searing Heat: this hero's burns deal +Pct damage for Seconds. */
+	void GrantBurnAmp(float Pct, float Seconds);
+	/** Damage multiplier for one tick of this hero's burns. */
+	float GetBurnDamageMult() const { return BurnAmpRemaining > 0.f ? 1.f + BurnAmpPct : 1.f; }
 	/** Bonus armor for Seconds, plus half a percent of magic resist per point (up to 30 %). */
 	void GrantTeamArmor(float Bonus, float Seconds);
 	void ReduceCooldownSeconds(EKWSkillSlot Slot, float Seconds);
@@ -402,6 +406,8 @@ protected:
 	UPROPERTY(Replicated) float MoveSpeedBuffRemaining = 0.f;
 	float AttackSpeedBuffPct = 0.f;
 	UPROPERTY(Replicated) float AttackSpeedBuffRemaining = 0.f;
+	UPROPERTY(Replicated) float BurnAmpPct = 0.f;
+	UPROPERTY(Replicated) float BurnAmpRemaining = 0.f;
 	/** Total attack speed of passive stacks and timed buffs, for the client's attack interval. */
 	UPROPERTY(ReplicatedUsing = OnRep_SynergyState) float RepBuffAttackSpeed = 0.f;
 	UPROPERTY(Replicated) int32 ForcedCrits = 0;
