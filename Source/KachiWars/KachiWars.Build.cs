@@ -39,6 +39,13 @@ public class KachiWars : ModuleRules
 			"ProceduralMeshComponent"	// sword trail ribbon (KWWeaponTrailComponent)
 		});
 
+		// desktop clients join online rooms through the server's WebSocket-to-UDP relay (KWWsUdpBridge);
+		// the browser build has its own relay inside SocketSubsystemWasm
+		if (!Target.Platform.ToString().Contains("Wasm"))
+		{
+			PrivateDependencyModuleNames.Add("WebSockets");
+		}
+
 		PublicIncludePaths.AddRange(new string[] {
 			"KachiWars",
 			"KachiWars/Moba",

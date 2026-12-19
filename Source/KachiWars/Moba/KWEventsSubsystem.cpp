@@ -18,6 +18,9 @@
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
+#include "TimerManager.h"
+#include "GameFramework/PlayerController.h"
+#include "Camera/PlayerCameraManager.h"
 
 // Looping auras attached to characters (awakening, shield, runes, recall, heal, guard...) are additive glows: at full
 // strength they wash the body out to white. Their colour is scaled by this so the character stays visible inside.
@@ -81,7 +84,8 @@ void UKWEventsSubsystem::PreloadMatchAssets()
 		}
 	}
 	PreloadStart = FPlatformTime::Seconds();
-	PreloadPending = Packages.Num();
+	// +1: the shader warm-up after the loads (the loading bar reaches 100 % only after it)
+	PreloadPending = Packages.Num() + 1;
 	PreloadTotal = PreloadPending;
 	UE_LOG(LogKachiWars, Display, TEXT("KW: preloading %d effects / montages in the background"), PreloadPending);
 	TWeakObjectPtr<UKWEventsSubsystem> WeakThis(this);
@@ -107,12 +111,118 @@ void UKWEventsSubsystem::PreloadMatchAssets()
 						return true;
 					}, false);
 				}
-				if (--Self->PreloadPending == 0)
+				if (--Self->PreloadPending == 1)
 				{
 					UE_LOG(LogKachiWars, Display, TEXT("KW: preload done, %d assets in %.1fs"), Self->Preloaded.Num(), FPlatformTime::Seconds() - Self->PreloadStart);
+					Self->StartShaderWarmup();
 				}
 			}));
 	}
+	if (Packages.Num() == 0)
+	{
+		StartShaderWarmup();
+	}
+}
+
+bool UKWEventsSubsystem::bShadersWarmed = false;
+
+void UKWEventsSubsystem::StartShaderWarmup()
+{
+	UWorld* World = GetWorld();
+	static IConsoleVariable* WarmVar = IConsoleManager::Get().RegisterConsoleVariable(TEXT("kw.ShaderWarmup"), 1,
+		TEXT("1: play every effect once behind the loading screen so its shaders compile before the match"));
+	if (bShadersWarmed || !World || !WarmVar || WarmVar->GetInt() <= 0 || !World->GetFirstPlayerController())
+	{
+		FinishShaderWarmup();
+		return;
+	}
+	// only behind the opaque pre-match loading screen: in the menus (same world) wait for it, mid-match skip it
+	const AKWGameState* GS = World->GetGameState<AKWGameState>();
+	const EKWMatchPhase Phase = GS ? GS->GetPhase() : EKWMatchPhase::Lobby;
+	if (Phase == EKWMatchPhase::Lobby || Phase == EKWMatchPhase::RoomLobby || Phase == EKWMatchPhase::HeroSelect)
+	{
+		TWeakObjectPtr<UKWEventsSubsystem> WeakThis(this);
+		World->GetTimerManager().SetTimer(WarmupTimer, FTimerDelegate::CreateLambda([WeakThis]()
+		{
+			if (UKWEventsSubsystem* Self = WeakThis.Get()) Self->StartShaderWarmup();
+		}), 0.25f, false);
+		return;
+	}
+	if (Phase != EKWMatchPhase::PreMatch || (GS->PreMatchStage != EKWPreMatchStage::Loading && GS->PreMatchStage != EKWPreMatchStage::Waiting))
+	{
+		FinishShaderWarmup();
+		return;
+	}
+	WarmupQueue.Reset();
+	for (const TObjectPtr<UObject>& Obj : Preloaded)
+	{
+		if (UNiagaraSystem* Sys = Cast<UNiagaraSystem>(Obj.Get()))
+		{
+			WarmupQueue.Add(Sys);
+		}
+	}
+	for (const TPair<FName, TObjectPtr<UNiagaraSystem>>& It : VfxCache)
+	{
+		if (It.Value) WarmupQueue.AddUnique(It.Value.Get());
+	}
+	WarmupStart = FPlatformTime::Seconds();
+	UE_LOG(LogKachiWars, Display, TEXT("KW: shader warm-up of %d effects"), WarmupQueue.Num());
+	WarmupNextBatch();
+}
+
+void UKWEventsSubsystem::WarmupNextBatch()
+{
+	UWorld* World = GetWorld();
+	APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+	if (!World || !PC || !PC->PlayerCameraManager)
+	{
+		FinishShaderWarmup();
+		return;
+	}
+	// in front of the camera (so nothing is culled), small, in a loose grid
+	const FVector CamLoc = PC->PlayerCameraManager->GetCameraLocation();
+	const FRotator CamRot = PC->PlayerCameraManager->GetCameraRotation();
+	const FVector Fwd = CamRot.Vector(), Right = FRotationMatrix(CamRot).GetUnitAxis(EAxis::Y), Up = FRotationMatrix(CamRot).GetUnitAxis(EAxis::Z);
+	constexpr int32 BatchSize = 16;
+	for (int32 n = 0; n < BatchSize && WarmupQueue.Num() > 0; ++n)
+	{
+		UNiagaraSystem* Sys = WarmupQueue.Pop().Get();
+		if (!Sys) continue;
+		const int32 i = WarmupComps.Num();
+		const FVector Loc = CamLoc + Fwd * 900.f + Right * (float((i % 8) - 4) * 60.f) + Up * (float((i / 8) % 4 - 2) * 60.f);
+		if (UNiagaraComponent* C = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Sys, Loc, FRotator::ZeroRotator, FVector(0.25f),
+			false, true, ENCPoolMethod::None, false))
+		{
+			WarmupComps.Add(C);
+		}
+	}
+	TWeakObjectPtr<UKWEventsSubsystem> WeakThis(this);
+	// next batch on a later frame; after the last one, let them draw ~1 s, then clean up
+	World->GetTimerManager().SetTimer(WarmupTimer, FTimerDelegate::CreateLambda([WeakThis]()
+	{
+		if (UKWEventsSubsystem* Self = WeakThis.Get())
+		{
+			if (Self->WarmupQueue.Num() > 0) Self->WarmupNextBatch();
+			else Self->FinishShaderWarmup();
+		}
+	}), WarmupQueue.Num() > 0 ? 0.12f : 1.0f, false);
+}
+
+void UKWEventsSubsystem::FinishShaderWarmup()
+{
+	const int32 Played = WarmupComps.Num();
+	for (UNiagaraComponent* C : WarmupComps)
+	{
+		if (IsValid(C)) C->DestroyComponent();
+	}
+	WarmupComps.Reset();
+	WarmupQueue.Reset();
+	if (Played > 0)
+	{
+		bShadersWarmed = true;
+		UE_LOG(LogKachiWars, Display, TEXT("KW: shader warm-up done, %d effects in %.1fs"), Played, FPlatformTime::Seconds() - WarmupStart);
+	}
+	PreloadPending = FMath::Max(0, PreloadPending - 1);
 }
 
 void UKWEventsSubsystem::RegisterUnit(AKWUnitBase* Unit)

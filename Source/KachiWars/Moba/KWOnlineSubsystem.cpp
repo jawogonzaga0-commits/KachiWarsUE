@@ -26,6 +26,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "HttpModule.h"
+#include "KWWsUdpBridge.h"
 #include "GenericPlatform/GenericPlatformHttp.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
@@ -38,6 +39,7 @@
 #include "Misc/Paths.h"
 #include "Misc/Guid.h"
 #include "Misc/CommandLine.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/Parse.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
@@ -1178,6 +1180,11 @@ void UKWOnlineSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void UKWOnlineSubsystem::Deinitialize()
 {
+	if (RelayBridge.IsValid())
+	{
+		RelayBridge->Stop();
+		RelayBridge.Reset();
+	}
 	if (GEngine)
 	{
 		if (NetworkFailureHandle.IsValid())
@@ -3102,6 +3109,33 @@ bool UKWOnlineSubsystem::JoinOnlineMatch(APlayerController* PC, const FString& E
 		}
 		ApplyWasmRelayUrlOnMainThread(EffectiveRelay);
 	}
+#else
+	// Desktop: dedicated online rooms are joined through the server's WebSocket relay (HTTPS port 443) instead of raw
+	// UDP to the room's port 7777, which many networks block: there the lobby worked but every join timed out.
+	// kw.DesktopRelay 0 (or -KWDirectUdp) goes back to direct UDP.
+	{
+		static IConsoleVariable* RelayVar = IConsoleManager::Get().RegisterConsoleVariable(TEXT("kw.DesktopRelay"),
+			FParse::Param(FCommandLine::Get(), TEXT("KWDirectUdp")) ? 0 : 1,
+			TEXT("1: Windows / desktop clients join online rooms through the server's WebSocket relay; 0: direct UDP"));
+		const bool bDedicatedRoom = !MatchedRoom || MatchedRoom->bIsDedicated;
+		if (RelayVar && RelayVar->GetInt() > 0 && bDedicatedRoom && ResolvedRelay.StartsWith(TEXT("ws"), ESearchCase::IgnoreCase))
+		{
+			if (!RelayBridge.IsValid())
+			{
+				RelayBridge = MakeShared<FKWWsUdpBridge>();
+			}
+			const int32 LocalPort = RelayBridge->Start(ResolvedRelay);
+			if (LocalPort > 0)
+			{
+				UE_LOG(LogKachiWars, Display, TEXT("KWONLINE: joining %s through the relay (local port %d)"), *Target, LocalPort);
+				Target = FString::Printf(TEXT("127.0.0.1:%d"), LocalPort);
+			}
+		}
+		else if (RelayBridge.IsValid())
+		{
+			RelayBridge->Stop();
+		}
+	}
 #endif
 
 	StopRoomHeartbeat();
@@ -4368,3 +4402,22 @@ void UKWOnlineSubsystem::HandleTravelFailure(UWorld* World, ETravelFailure::Type
 	SetStatus(FString::Printf(TEXT("Online travel failed (%s): %s — click RECONNECT to retry."),
 		ETravelFailure::ToString(FailureType), *ErrorString.Left(96)), true);
 }
+
+#if !UE_BUILD_SHIPPING
+// Test hook: kw.JoinRoom <endpoint> [wsRelayUrl] — joins through JoinOnlineMatch as a spectator, the same path as the
+// Online tab (e.g. -ExecCmds="kw.JoinRoom game.pcworth.com:7777 wss://www.pcworth.com/kachiwar/udp?to=127.0.0.1%3A7777").
+static FAutoConsoleCommandWithWorldAndArgs GKWJoinRoomCmd(TEXT("kw.JoinRoom"),
+	TEXT("kw.JoinRoom <endpoint> [wsRelayUrl]: join an online room as a spectator (test)"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+		UKWOnlineSubsystem* Online = PC && PC->GetGameInstance() ? PC->GetGameInstance()->GetSubsystem<UKWOnlineSubsystem>() : nullptr;
+		if (!Online || Args.Num() < 1)
+		{
+			UE_LOG(LogKachiWars, Warning, TEXT("kw.JoinRoom: no player / online subsystem / endpoint"));
+			return;
+		}
+		const bool bOk = Online->JoinOnlineMatch(PC, Args[0], FName(TEXT("kachi")), 2, TEXT("Relay test"), Args.Num() > 1 ? Args[1] : FString());
+		UE_LOG(LogKachiWars, Display, TEXT("kw.JoinRoom %s -> %d"), *Args[0], bOk ? 1 : 0);
+	}));
+#endif

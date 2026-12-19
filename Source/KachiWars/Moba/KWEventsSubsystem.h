@@ -114,4 +114,16 @@ private:
 	int32 PreloadPending = 0;
 	int32 PreloadTotal = 0;
 	double PreloadStart = 0.0;
+	/** Shader warm-up: plays every preloaded effect once, small, in front of the camera (behind the loading screen), so the
+	 *  GPU compiles its pipeline states (PSOs) before the match. Without it the first cast of each skill compiled them on the
+	 *  spot: 25-68 "PSOPrecacheState: Missed" per match and 200-900 ms freezes at the first fights. Once per process (the
+	 *  RHI keeps compiled PSOs). Counts as the last step of the preload progress. */
+	void StartShaderWarmup();
+	void WarmupNextBatch();
+	void FinishShaderWarmup();
+	TArray<TWeakObjectPtr<UNiagaraSystem>> WarmupQueue;
+	UPROPERTY() TArray<TObjectPtr<UNiagaraComponent>> WarmupComps;
+	FTimerHandle WarmupTimer;
+	double WarmupStart = 0.0;
+	static bool bShadersWarmed;
 };

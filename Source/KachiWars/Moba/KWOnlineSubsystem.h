@@ -239,6 +239,8 @@ public:
 	int32 PendingPreferredTeam = -1;
 
 private:
+	/** Windows / desktop: online game traffic through the server's WebSocket relay (see KWWsUdpBridge.h). */
+	TSharedPtr<class FKWWsUdpBridge> RelayBridge;
 	using FKWHttpCallback = TFunction<void(bool /*bSucceeded*/, int32 /*StatusCode*/, const FString& /*ResponseBody*/)>;
 
 	struct FKWHttpRequestHandle

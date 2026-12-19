@@ -3759,8 +3759,9 @@ void AKWGameMode::SetupMatch()
 	FActorSpawnParameters SP;
 	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	const float GroundZ = GetFountainLocation(KWTeam::Red).Z;
-	const bool bUsePreMatch = !bAutoPlay && !bForceMatch
-		&& !FString(FCommandLine::Get()).Contains(TEXT("KWAutoShot"), ESearchCase::IgnoreCase);
+	// -KWPreMatch: bot test matches (-KWAutoPlay) still show the loading screen, e.g. to measure the shader warm-up
+	const bool bUsePreMatch = FParse::Param(FCommandLine::Get(), TEXT("KWPreMatch")) || (!bAutoPlay && !bForceMatch
+		&& !FString(FCommandLine::Get()).Contains(TEXT("KWAutoShot"), ESearchCase::IgnoreCase));
 	PreMatchGroundZ = GroundZ;
 
 	if (bTropicalUniteMode)
