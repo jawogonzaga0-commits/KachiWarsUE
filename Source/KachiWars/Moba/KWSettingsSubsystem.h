@@ -118,6 +118,11 @@ public:
 	void LoadFromDisk();
 	void SaveToDisk() const;
 
+	/** Desktop only: measures this PC (about 1-5 s, the game pauses meanwhile) and writes the best Quality, FPS cap and
+	 *  VSync for it into InOut. Returns a one-line summary for the Options screen. Nothing is applied or saved. */
+	FString RecommendVideoSettings(FKWUserSettingsData& InOut) const;
+	static bool CanRecommendVideo();
+
 	FKWOnSettingsChanged OnSettingsChanged;
 
 private:

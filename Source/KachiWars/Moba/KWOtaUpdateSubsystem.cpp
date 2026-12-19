@@ -984,6 +984,18 @@ bool UKWOtaUpdateSubsystem::LaunchWindowsUpdaterScript(const FString& ZipPath, c
 	Script += FString::Printf(TEXT("$StageDir = '%s'\r\n"), *EscapeForPowerShellSingleQuoted(StageDir));
 	Script += FString::Printf(TEXT("$ExePath = '%s'\r\n"), *EscapeForPowerShellSingleQuoted(ExePath));
 	Script += FString::Printf(TEXT("$ExpectedSha256 = '%s'\r\n"), *EscapeForPowerShellSingleQuoted(ExpectedSha256.TrimStartAndEnd().ToLower()));
+	Script += FString::Printf(TEXT("$LogPath = '%s'\r\n"), *EscapeForPowerShellSingleQuoted(FPaths::Combine(GetOtaCacheDir(), TEXT("apply_ota_update.log"))));
+	Script += TEXT("try { Start-Transcript -LiteralPath $LogPath -Force | Out-Null } catch {}\r\n");
+	// Any failure: say what went wrong, keep the window open for a moment, and reopen the game instead of leaving
+	// the player with nothing on screen.
+	Script += TEXT("trap {\r\n");
+	Script += TEXT("  Write-Host \"Update failed: $_\" -ForegroundColor Red\r\n");
+	Script += TEXT("  Write-Host \"Details: $LogPath\"\r\n");
+	Script += TEXT("  try { Stop-Transcript | Out-Null } catch {}\r\n");
+	Script += TEXT("  Start-Sleep -Seconds 15\r\n");
+	Script += TEXT("  if (Test-Path -LiteralPath $ExePath) { Start-Process -FilePath $ExePath -WorkingDirectory $InstallDir }\r\n");
+	Script += TEXT("  exit 1\r\n");
+	Script += TEXT("}\r\n");
 	Script += TEXT("Write-Host '=== Kachi Wars OTA Updater ===' -ForegroundColor Cyan\r\n");
 	Script += TEXT("try {\r\n");
 	Script += TEXT("  $Probe = Join-Path $InstallDir '.kw_ota_write_test'\r\n");
@@ -999,7 +1011,7 @@ bool UKWOtaUpdateSubsystem::LaunchWindowsUpdaterScript(const FString& ZipPath, c
 	Script += TEXT("  $Actual = (Get-FileHash -LiteralPath $ZipPath -Algorithm SHA256).Hash.ToLower()\r\n");
 	Script += TEXT("  if ($Actual -ne $ExpectedSha256) {\r\n");
 	Script += TEXT("    Write-Host \"SHA-256 mismatch! Expected=$ExpectedSha256 Actual=$Actual\" -ForegroundColor Red\r\n");
-	Script += TEXT("    Start-Sleep -Seconds 5; exit 1\r\n");
+	Script += TEXT("    throw 'The downloaded update is damaged (checksum mismatch). Download it again from the menu.'\r\n");
 	Script += TEXT("  }\r\n");
 	Script += TEXT("}\r\n");
 	Script += TEXT("Write-Host 'Waiting for Kachi Wars to close...'\r\n");
@@ -1030,6 +1042,7 @@ bool UKWOtaUpdateSubsystem::LaunchWindowsUpdaterScript(const FString& ZipPath, c
 	Script += TEXT("Remove-Item -LiteralPath $StageDir -Recurse -Force -ErrorAction SilentlyContinue\r\n");
 	Script += TEXT("Remove-Item -LiteralPath $ZipPath -Force -ErrorAction SilentlyContinue\r\n");
 	Script += TEXT("Write-Host 'Update installed! Relaunching Kachi Wars...' -ForegroundColor Green\r\n");
+	Script += TEXT("try { Stop-Transcript | Out-Null } catch {}\r\n");
 	Script += TEXT("if (Test-Path -LiteralPath $ExePath) { Start-Process -FilePath $ExePath -WorkingDirectory $InstallDir }\r\n");
 
 	if (!FFileHelper::SaveStringToFile(Script, *ScriptPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
@@ -1039,9 +1052,12 @@ bool UKWOtaUpdateSubsystem::LaunchWindowsUpdaterScript(const FString& ZipPath, c
 	}
 
 	const FString Params = FString::Printf(TEXT("-NoProfile -ExecutionPolicy Bypass -File \"%s\""), *ScriptPath);
+	// Not detached: DETACHED_PROCESS starts powershell.exe with no console and it exits before running a single
+	// line, so the game closed and nothing was installed (every Windows release up to v1.3.30). The game has no
+	// console of its own, so Windows gives the updater a new console window that shows its progress.
 	FProcHandle Proc = FPlatformProcess::CreateProc(
 		TEXT("powershell.exe"), *Params,
-		/*bLaunchDetached=*/true,
+		/*bLaunchDetached=*/false,
 		/*bLaunchHidden=*/false,
 		/*bLaunchReallyHidden=*/false,
 		nullptr, 0, *GetOtaCacheDir(), nullptr);

@@ -11,6 +11,11 @@
 #include "Misc/CommandLine.h"
 #include "Scalability.h"
 #include "Containers/Ticker.h"
+#if PLATFORM_WINDOWS
+#include "Windows/AllowWindowsPlatformTypes.h"
+#include "Windows/WindowsHWrapper.h"
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif
 
 namespace
 {
@@ -226,24 +231,77 @@ bool UKWSettingsSubsystem::CanApplyVideo()
 		&& !FString(Cmd).Contains(TEXT("KWAutoShot"), ESearchCase::IgnoreCase);
 }
 
+namespace
+{
+	/** Refresh rate of the main display in Hz (60 when it cannot be read). */
+	int32 GetDisplayRefreshHz()
+	{
+#if PLATFORM_WINDOWS
+		DEVMODEW Mode = {};
+		Mode.dmSize = sizeof(Mode);
+		if (::EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &Mode) && Mode.dmDisplayFrequency > 1)
+		{
+			return (int32)Mode.dmDisplayFrequency;
+		}
+#endif
+		return 60;
+	}
+}
+
+bool UKWSettingsSubsystem::CanRecommendVideo()
+{
+#if defined(PLATFORM_WASM) && PLATFORM_WASM
+	// The browser picks its tier from WasmDeviceProfiles.ini and paces frames to the screen itself.
+	return false;
+#else
+	// Only fills in the Options draft, so screenshot automation may show it too (unlike CanApplyVideo)
+	return GEngine && FApp::CanEverRender() && !IsRunningDedicatedServer() && !IsRunningCommandlet();
+#endif
+}
+
+FString UKWSettingsSubsystem::RecommendVideoSettings(FKWUserSettingsData& InOut) const
+{
+#if defined(PLATFORM_WASM) && PLATFORM_WASM
+	return FString();
+#else
+	// League-style: measure the CPU and GPU once, then pick a preset the machine can hold.
+	// Capped at High: Epic (Lumen + virtual shadows at full quality) stays a manual choice.
+	const double Start = FPlatformTime::Seconds();
+	const Scalability::FQualityLevels Bench = Scalability::BenchmarkQualityLevels(10, 1.f, 1.f);
+	const int32 Level = FMath::Clamp(Bench.GetMinQualityLevel(), 0, 2);
+	const int32 RefreshHz = GetDisplayRefreshHz();
+
+	// Weaker machines run cooler and steadier at 60 than bouncing between 60 and 120 (laptops throttle under heat).
+	// Never cap above the screen: frames it cannot show only add heat.
+	const int32 FpsIndex = (Level <= 1 || RefreshHz < 100) ? 0 : 1;
+	const int32 CapFps = (int32)GFrameLimits[FpsIndex];
+
+	// VSync only when the cap matches the screen. Below the refresh rate (120 on a 144/165 Hz screen) VSync shows
+	// frames for uneven times and adds input delay, which plays like lag; the cap alone keeps frames even there.
+	const bool bVSync = FMath::Abs(RefreshHz - CapFps) <= 2;
+
+	InOut.QualityLevel = Level;
+	InOut.FrameRateIndex = FpsIndex;
+	InOut.bVSync = bVSync;
+
+	static const TCHAR* LevelNames[4] = { TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Epic") };
+	UE_LOG(LogKachiWars, Display, TEXT("KWSettings: recommended quality %d, fps cap %d, vsync %d (screen %d Hz, cpu %.0f gpu %.0f, %.1fs)"),
+		Level, CapFps, bVSync ? 1 : 0, RefreshHz, Bench.CPUBenchmarkResults, Bench.GPUBenchmarkResults, FPlatformTime::Seconds() - Start);
+	return FString::Printf(TEXT("Picked for your PC: %s quality, %d FPS cap, VSync %s (screen %d Hz). Press OK to keep."),
+		LevelNames[Level], CapFps, bVSync ? TEXT("on") : TEXT("off"), RefreshHz);
+#endif
+}
+
 void UKWSettingsSubsystem::AutoDetectVideoSettings()
 {
 #if defined(PLATFORM_WASM) && PLATFORM_WASM
 	// The browser picks its tier from WasmDeviceProfiles.ini (desktop / Mac / mobile); keep the default.
 	return;
 #else
-	// League-style first launch: measure the CPU and GPU once, then start on a preset the machine can hold.
-	// Capped at High: Epic (Lumen + virtual shadows at full quality) stays a manual choice.
-	const double Start = FPlatformTime::Seconds();
-	const Scalability::FQualityLevels Bench = Scalability::BenchmarkQualityLevels(10, 1.f, 1.f);
-	const int32 Level = FMath::Clamp(Bench.GetMinQualityLevel(), 0, 2);
-	Data.QualityLevel = Level;
-	// Weaker machines run cooler and steadier at 60 than bouncing between 60 and 120 (laptops throttle under heat)
-	Data.FrameRateIndex = Level <= 1 ? 0 : 1;
+	RecommendVideoSettings(Data);
 	bHasSavedVideo = true;
 	SaveToDisk();
-	UE_LOG(LogKachiWars, Display, TEXT("KWSettings: first launch auto-detect -> quality %d, fps cap %.0f (cpu %.0f gpu %.0f, %.1fs)"),
-		Level, GFrameLimits[Data.FrameRateIndex], Bench.CPUBenchmarkResults, Bench.GPUBenchmarkResults, FPlatformTime::Seconds() - Start);
+	UE_LOG(LogKachiWars, Display, TEXT("KWSettings: first launch auto-detect applied"));
 #endif
 }
 

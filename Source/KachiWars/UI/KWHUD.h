@@ -70,6 +70,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|HUD") void ToggleScoreboard();
 	UFUNCTION(BlueprintCallable, Category = "KW|HUD") void TogglePause();
 	UFUNCTION(BlueprintCallable, Category = "KW|HUD") void OpenOptions(int32 InitialTab = 0);
+	/** Opens Options > Display & Graphics and presses "Best for my device" (kw.TestBestVideo). */
+	void TestBestVideoButton() { OpenOptions(1); OptBestNote.Reset(); OptBestPendingFrames = 2; }
 	UFUNCTION(BlueprintCallable, Category = "KW|HUD") void CloseOptions(bool bApplyChanges);
 	UFUNCTION(BlueprintCallable, Category = "KW|HUD") bool IsInMainMenu() const;
 	UFUNCTION(BlueprintCallable, Category = "KW|HUD") bool IsInRoomLobby() const;
@@ -453,6 +455,11 @@ protected:
 	FBox2f OptPanelRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f OptCloseRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f OptRestoreRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	/** Display & Graphics: "Best for my device" button, its result line, and frames left before the PC test runs
+	 *  (the test pauses the game for a moment, so "Testing your PC..." is drawn first). */
+	FBox2f OptBestRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
+	FString OptBestNote;
+	int32 OptBestPendingFrames = 0;
 	FBox2f OptOkayRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f OptCancelRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	FBox2f OptExitRect = FBox2f(FVector2f::ZeroVector, FVector2f::ZeroVector);

@@ -4,6 +4,22 @@
 #include "UI/KWHUD.h"
 #include "UI/KWHudDraw.h"
 #include "KWPublicApi.h"
+#include "HAL/IConsoleManager.h"
+#include "GameFramework/PlayerController.h"
+
+namespace
+{
+	FAutoConsoleCommandWithWorld GKWTestBestVideoCmd(TEXT("kw.TestBestVideo"),
+		TEXT("Opens Options > Display & Graphics and presses Best for my device (result goes to the log and the screen)."),
+		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+		{
+			APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+			if (AKWHUD* Hud = PC ? Cast<AKWHUD>(PC->GetHUD()) : nullptr)
+			{
+				Hud->TestBestVideoButton();
+			}
+		}));
+}
 
 using namespace KWUI;
 
@@ -155,6 +171,8 @@ namespace
 void AKWHUD::OpenOptions(int32 InitialTab)
 {
 	OptionsDraft = GetSettingsData();
+	OptBestNote.Reset();
+	OptBestPendingFrames = 0;
 	OptionsTab = FMath::Clamp(InitialTab, 0, 4);
 	OptionsRebindIndex = INDEX_NONE;
 	OptionsDragSlider = INDEX_NONE;
@@ -504,6 +522,37 @@ void AKWHUD::PaintOptions(FKWDraw& D)
 		DrawPillRow(CY + 288.f, TEXT("Frame Rate Cap"), Fpss, 4, OptionsDraft.FrameRateIndex, OptVidFpsRects);
 
 		DrawCheckbox(D, BaseL, OptCheckRects[9], CX + 8.f, CY + 378.f, 300.f, TEXT("Wait for Vertical Sync (VSync)"), OptionsDraft.bVSync, MouseRef);
+
+		// One click: test this PC and fill in Quality, FPS cap and VSync (the player still confirms with OK)
+		OptBestRect = FBox2f(ForceInit);
+		if (UKWSettingsSubsystem::CanRecommendVideo())
+		{
+			const float BW = 250.f, BH = 36.f, BX = CX + CW - BW - 8.f, BY = CY + 370.f;
+			OptBestRect = FBox2f(FVector2f(BX, BY), FVector2f(BX + BW, BY + BH));
+			const bool bBusy = OptBestPendingFrames > 0;
+			const bool bHov = !bBusy && OptBestRect.IsInside(MouseRef);
+			D.L = BaseL + 1;
+			D.ChamferGradV(BX, BY, BW, BH, 5.f, 2.f, 5.f, 2.f,
+				bHov ? Hex(TEXT("1D8FE1"), 0.55f) : Hex(TEXT("1D8FE1"), 0.30f), Hex(TEXT("061420")));
+			D.ChamferStroke(BX, BY, BW, BH, 5.f, 2.f, 5.f, 2.f, bHov ? Gold : Cyan, 1.4f);
+			D.L = BaseL + 2;
+			D.TextV(bBusy ? TEXT("TESTING YOUR PC...") : TEXT("BEST FOR MY DEVICE"), BX + BW * 0.5f, BY + BH * 0.5f,
+				Font(TEXT("Black"), 9.2f), bHov ? White : Silver, EAlign::Center);
+
+			if (!OptBestNote.IsEmpty())
+			{
+				D.Text(*OptBestNote, CX + 8.f, CY + 424.f, Font(TEXT("Bold"), 8.6f), Hex(TEXT("4FD1C5")));
+			}
+
+			// Run the test only after "Testing your PC..." has been on screen for a frame
+			if (bBusy && --OptBestPendingFrames == 0)
+			{
+				if (UKWSettingsSubsystem* Sub = UKWSettingsSubsystem::Get(this))
+				{
+					OptBestNote = Sub->RecommendVideoSettings(OptionsDraft);
+				}
+			}
+		}
 	}
 	// =========================================================================
 	// TAB 2: SOUND
@@ -779,6 +828,13 @@ bool AKWHUD::HandleOptionsMouseDown(FVector2f P, const FKey& Button, bool& bOutC
 	// Video pill selectors
 	if (OptionsTab == 1)
 	{
+		if (OptBestPendingFrames == 0 && OptBestRect.GetSize().X > 1.f && OptBestRect.IsInside(P))
+		{
+			if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this)) { Audio->PlayUiSfx(TEXT("ui_click")); }
+			OptBestNote.Reset();
+			OptBestPendingFrames = 2;
+			return true;
+		}
 		for (int32 I = 0; I < 3; ++I) if (OptVidModeRects[I].IsInside(P)) { OptionsDraft.WindowMode = I; return true; }
 		for (int32 I = 0; I < 4; ++I) if (OptVidResRects[I].IsInside(P)) { OptionsDraft.ResolutionIndex = I; return true; }
 		for (int32 I = 0; I < 4; ++I) if (OptVidQualRects[I].IsInside(P)) { OptionsDraft.QualityLevel = I; return true; }
