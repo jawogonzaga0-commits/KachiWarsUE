@@ -1180,11 +1180,13 @@ void UKWOnlineSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void UKWOnlineSubsystem::Deinitialize()
 {
+#if !PLATFORM_WASM
 	if (RelayBridge.IsValid())
 	{
 		RelayBridge->Stop();
 		RelayBridge.Reset();
 	}
+#endif
 	if (GEngine)
 	{
 		if (NetworkFailureHandle.IsValid())
