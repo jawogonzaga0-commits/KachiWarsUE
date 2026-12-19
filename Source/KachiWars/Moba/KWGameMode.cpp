@@ -64,6 +64,7 @@
 #endif
 #include "NavigationSystem.h"
 #include "NavigationData.h"
+#include "NavMesh/RecastNavMesh.h"
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Markers
@@ -3742,15 +3743,25 @@ void AKWGameMode::SetupMatch()
 	}
 
 	SpawnStructures();
-	// Full runtime navmesh build. The arena maps ship no baked navmesh (RuntimeGeneration=Dynamic) and the load-time build
-	// never ran, so only the tiles dirtied by actors spawned above (the 4 centre pillars) got navigation: bots everywhere
-	// else could not path, fell back to straight-line moves and wedged against walls or stood still beside the bunker.
+	// The arena maps ship a baked navmesh (Tools/Scripts/nav/bake_navmesh.py); actors spawned above dirty only their own
+	// tiles, which the Dynamic runtime generator patches. A full rebuild (2-11 s of tile work at match start) runs only
+	// when the map has no navmesh tiles, or with -KWNavRebuild. Without any navmesh, bots fall back to straight-line moves
+	// and wedge against walls.
 	if (UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()))
 	{
 		if (ANavigationData* NavData = NavSys->GetDefaultNavDataInstance(FNavigationSystem::DontCreate))
 		{
-			NavData->RebuildAll();
-			UE_LOG(LogKachiWars, Display, TEXT("KWMatch: full navmesh rebuild requested (%s)"), *NavData->GetName());
+			const ARecastNavMesh* Recast = Cast<ARecastNavMesh>(NavData);
+			const int32 BakedTiles = Recast ? Recast->GetNumActiveTiles() : 0;
+			if (BakedTiles == 0 || FParse::Param(FCommandLine::Get(), TEXT("KWNavRebuild")))
+			{
+				NavData->RebuildAll();
+				UE_LOG(LogKachiWars, Display, TEXT("KWMatch: full navmesh rebuild requested (%s, %d baked tiles)"), *NavData->GetName(), BakedTiles);
+			}
+			else
+			{
+				UE_LOG(LogKachiWars, Display, TEXT("KWMatch: using baked navmesh (%s, %d tiles)"), *NavData->GetName(), BakedTiles);
+			}
 		}
 	}
 	SpawnHeroes();
