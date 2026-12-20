@@ -171,18 +171,18 @@ const TArray<FKWHeroClassDef>& UKWHeroData::GetClasses()
 	if (Classes.Num() == 0)
 	{
 		//                    id            name                                         role           prim   range  HP    MP   ATK  Arm  MS    AtkCD Crit  STR AGI INT  +S   +A   +I   HPr  MPr  H     colour
-		Classes.Add(MakeClass(TEXT("kachi"), TEXT("Kachi Blaze"), TEXT("Martial Striker"), TEXT("AGI"), 3.4f, 1280, 540, 82, 8, 6.6f, 0.62f, 0.34f, 26, 34, 20, 2.8f, 3.9f, 2.0f, 6.8f, 4.4f, 2.66f, TEXT("CF151A")));
-		Classes.Add(MakeClass(TEXT("ryuji"), TEXT("Kachi Kurogane"), TEXT("Cyber Blade Duelist"), TEXT("AGI"), 3.9f, 1180, 520, 92, 7, 6.75f, 0.58f, 0.42f, 23, 38, 19, 2.4f, 4.3f, 1.8f, 5.8f, 4.2f, 2.66f, TEXT("E11D48")));
-		Classes.Add(MakeClass(TEXT("aegis"), TEXT("Kachi Aegis"), TEXT("Iron Vanguard"), TEXT("STR"), 3.6f, 1720, 560, 74, 14, 5.75f, 0.78f, 0.08f, 40, 17, 21, 4.4f, 1.7f, 2.1f, 11.5f, 4.5f, 2.82f, TEXT("0C304A")));
+		Classes.Add(MakeClass(TEXT("kachi"), TEXT("Kachi Blaze"), TEXT("Martial Striker"), TEXT("AGI"), 0.6f, 1280, 540, 82, 8, 6.6f, 0.62f, 0.34f, 26, 34, 20, 2.8f, 3.9f, 2.0f, 6.8f, 4.4f, 2.66f, TEXT("CF151A")));
+		Classes.Add(MakeClass(TEXT("ryuji"), TEXT("Kachi Kurogane"), TEXT("Cyber Blade Duelist"), TEXT("AGI"), 1.1f, 1180, 520, 92, 7, 6.75f, 0.58f, 0.42f, 23, 38, 19, 2.4f, 4.3f, 1.8f, 5.8f, 4.2f, 2.66f, TEXT("E11D48")));
+		Classes.Add(MakeClass(TEXT("aegis"), TEXT("Kachi Aegis"), TEXT("Iron Vanguard"), TEXT("STR"), 1.0f, 1720, 560, 74, 14, 5.75f, 0.78f, 0.08f, 40, 17, 21, 4.4f, 1.7f, 2.1f, 11.5f, 4.5f, 2.82f, TEXT("0C304A")));
 		Classes.Add(MakeClass(TEXT("seraphina"), TEXT("Kachi Seraphina"), TEXT("Prism Radiant Cleric"), TEXT("INT"), 9.5f, 1120, 860, 44, 6, 6.25f, 0.72f, 0.08f, 18, 21, 41, 2.0f, 2.0f, 4.8f, 6.4f, 8.8f, 2.58f, TEXT("FBBF24")));
 		Classes.Add(MakeClass(TEXT("vex"), TEXT("Kachi Chronos"), TEXT("Astral Archmage"), TEXT("INT"), 10.5f, 1050, 920, 68, 5, 6.2f, 0.70f, 0.10f, 16, 22, 44, 1.8f, 2.1f, 5.2f, 5.2f, 9.2f, 2.64f, TEXT("8B5CF6")));
 		Classes.Add(MakeClass(TEXT("nova"), TEXT("Kachi Nova"), TEXT("Orbital Rail Sniper"), TEXT("AGI"), 11.5f, 1020, 540, 74, 5, 6.55f, 0.64f, 0.16f, 18, 36, 20, 1.9f, 4.0f, 2.0f, 5.0f, 4.6f, 2.62f, TEXT("1D8FE1")));
-		Classes.Add(MakeClass(TEXT("kage"), TEXT("Kachi Viper"), TEXT("Abyssal Phantom"), TEXT("AGI"), 3.5f, 1080, 510, 98, 6, 7.05f, 0.54f, 0.48f, 20, 44, 20, 2.1f, 5.0f, 1.9f, 5.5f, 4.5f, 2.58f, TEXT("9333EA")));
+		Classes.Add(MakeClass(TEXT("kage"), TEXT("Kachi Viper"), TEXT("Abyssal Phantom"), TEXT("AGI"), 0.6f, 1080, 510, 98, 6, 7.05f, 0.54f, 0.48f, 20, 44, 20, 2.1f, 5.0f, 1.9f, 5.5f, 4.5f, 2.58f, TEXT("9333EA")));
 		Classes.Add(MakeClass(TEXT("freya"), TEXT("Kachi Frost"), TEXT("Glacier Warden"), TEXT("INT"), 9.0f, 1180, 840, 70, 8, 6.25f, 0.68f, 0.10f, 20, 22, 40, 2.3f, 2.2f, 4.6f, 6.2f, 8.2f, 2.64f, TEXT("06B6D4")));
-		Classes.Add(MakeClass(TEXT("ignis"), TEXT("Kachi Ignis"), TEXT("Inferno Warlord"), TEXT("STR"), 4.2f, 1470, 620, 88, 11, 6.1f, 0.72f, 0.14f, 37, 20, 26, 4.1f, 2.0f, 2.8f, 9.2f, 5.4f, 2.82f, TEXT("F97316")));
+		Classes.Add(MakeClass(TEXT("ignis"), TEXT("Kachi Ignis"), TEXT("Inferno Warlord"), TEXT("STR"), 1.3f, 1470, 620, 88, 11, 6.1f, 0.72f, 0.14f, 37, 20, 26, 4.1f, 2.0f, 2.8f, 9.2f, 5.4f, 2.82f, TEXT("F97316")));
 		Classes.Add(MakeClass(TEXT("volt"), TEXT("Kachi Volt"), TEXT("Cyber Orbital Tactician"), TEXT("INT"), 10.0f, 1150, 880, 56, 7, 6.35f, 0.74f, 0.08f, 19, 25, 36, 2.1f, 2.5f, 4.1f, 6.0f, 8.6f, 2.66f, TEXT("00E5FF")));
-		Classes.Add(MakeClass(TEXT("titan"), TEXT("Kachi Titan"), TEXT("Seismic Mech Brawler"), TEXT("STR"), 3.6f, 1680, 560, 80, 12, 5.85f, 0.76f, 0.10f, 42, 18, 20, 4.5f, 1.8f, 2.0f, 10.6f, 4.6f, 2.88f, TEXT("10B981")));
-		Classes.Add(MakeClass(TEXT("brutus"), TEXT("Kachi Brutus"), TEXT("Crimson War-Axe Berserker"), TEXT("STR"), 4.2f, 1520, 580, 84, 12, 6.05f, 0.72f, 0.14f, 39, 21, 20, 4.2f, 2.2f, 2.0f, 10.2f, 4.8f, 2.84f, TEXT("FF2E63")));
+		Classes.Add(MakeClass(TEXT("titan"), TEXT("Kachi Titan"), TEXT("Seismic Mech Brawler"), TEXT("STR"), 1.1f, 1680, 560, 80, 12, 5.85f, 0.76f, 0.10f, 42, 18, 20, 4.5f, 1.8f, 2.0f, 10.6f, 4.6f, 2.88f, TEXT("10B981")));
+		Classes.Add(MakeClass(TEXT("brutus"), TEXT("Kachi Brutus"), TEXT("Crimson War-Axe Berserker"), TEXT("STR"), 1.2f, 1520, 580, 84, 12, 6.05f, 0.72f, 0.14f, 39, 21, 20, 4.2f, 2.2f, 2.0f, 10.2f, 4.8f, 2.84f, TEXT("FF2E63")));
 		KWNewHeroes::AddClasses(Classes);
 	}
 	return Classes;

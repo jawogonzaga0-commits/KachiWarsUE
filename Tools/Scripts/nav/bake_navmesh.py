@@ -1,4 +1,4 @@
-"""Bake the runtime navmesh into the arena maps (not Tropical, see MAPS) and save each one only if fountain/camp path checks pass.
+"""Bake the runtime navmesh into the arena maps (not 3-Lane or Tropical, see MAPS) and save each one only if fountain/camp path checks pass.
 Re-run after any change to arena geometry, otherwise bots use a stale navmesh (KWGameMode falls back to a runtime
 rebuild only when a map has no navmesh tiles at all). Run: kw_run.ps1 py <this file>
 """
@@ -8,7 +8,9 @@ les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 # L_Arena_Tropical is left unbaked on purpose: with a baked navmesh, bots stalled repeatedly about 12-20 m south of the
 # centre (kw.TestDefend, 2026-12-20) while the full runtime rebuild had none, so it keeps the 0-tile rebuild fallback.
-MAPS = ['L_Arena', 'L_Arena_3Lane', 'L_Arena_Skybridge']
+# L_Arena_3Lane was restored to its pre-bake version on 2026-12-20 at the owner's request; leave it out so a re-bake does
+# not overwrite it.
+MAPS = ['L_Arena', 'L_Arena_Skybridge']
 for m in MAPS:
     path = '/Game/KachiWars/Maps/' + m
     ok = les.load_level(path)

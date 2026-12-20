@@ -323,7 +323,9 @@ bool UKWAbility_BasicAttack::BeginAction(AKWHeroCharacter* Hero)
 void UKWAbility_BasicAttack::OnHit(AKWHeroCharacter* Hero)
 {
 	AKWUnitBase* T = Target.Get();
-	if (!T || !T->IsTargetable() || Hero->EdgeDistanceTo(T) > Hero->GetAttackRangeCm() + 160.f)
+	// Melee swings only connect while the target is still within weapon reach (+0.5 m); projectiles keep the wider slack.
+	const float HitSlack = Hero->GetAttackRangeCm() >= 600.f ? 160.f : 50.f;
+	if (!T || !T->IsTargetable() || Hero->EdgeDistanceTo(T) > Hero->GetAttackRangeCm() + HitSlack)
 	{
 		return;
 	}

@@ -9,6 +9,7 @@
 #include "KWDefenseTower.h"
 #include "KWEnergyOrb.h"
 #include "KWEventsSubsystem.h"
+#include "KWFloorPatch.h"
 #include "KWFogOfWar.h"
 #include "KWGameState.h"
 #include "KWGoalZone.h"
@@ -3743,6 +3744,20 @@ void AKWGameMode::SetupMatch()
 	}
 
 	SpawnStructures();
+	// Fill thin seams in the floor mesh (Tropical had 50-75 cm gaps around the centre plaza that heroes fell through) before
+	// the navmesh is built, so paths and collision agree. One per world; clients rebuild the same patches locally.
+	if (World && Markers.Num() > 0 && !TActorIterator<AKWFloorPatch>(World))
+	{
+		FBox Bounds(ForceInit);
+		for (const TPair<FString, FVector>& P : Markers.Points) Bounds += P.Value;
+		const FTransform Xf = FTransform::Identity;
+		if (AKWFloorPatch* Patch = World->SpawnActorDeferred<AKWFloorPatch>(AKWFloorPatch::StaticClass(), Xf, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+		{
+			Patch->ScanMin = Bounds.Min - FVector(1500.f, 1500.f, 3000.f);
+			Patch->ScanMax = Bounds.Max + FVector(1500.f, 1500.f, 3000.f);
+			Patch->FinishSpawning(Xf);
+		}
+	}
 	// The arena maps ship a baked navmesh (Tools/Scripts/nav/bake_navmesh.py); actors spawned above dirty only their own
 	// tiles, which the Dynamic runtime generator patches. A full rebuild (2-11 s of tile work at match start) runs only
 	// when the map has no navmesh tiles, or with -KWNavRebuild. Without any navmesh, bots fall back to straight-line moves
