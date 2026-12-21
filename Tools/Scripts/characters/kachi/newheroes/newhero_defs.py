@@ -21,7 +21,7 @@ WEAPONS = {
     "CrimsonScythe": dict(hero="reaper", title="Crimson Scythe", kind="shaft", grip=(-.677, -.05, 1.455), length=166, roll=180, two_hand=28),
     "MechFist": dict(hero="vanguard", title="Titan Mech Fists", kind="worn", tris=4000, roll_x=180),
     "HeavyCannon": dict(hero="havoc", title="Heavy Cannon", kind="rifle", grip=(-.650, .085, 1.482), length=112),
-    "DragonOdachi": dict(hero="shogun", title="Dragon Odachi", kind="shaft", grip=(-.678, -.02, 1.457), length=150, roll=90, slim=(-.07, .235, 3.8), two_hand=16),
+    "DragonOdachi": dict(hero="shogun", title="Dragon Odachi", kind="shaft", grip=(-.678, -.02, 1.457), length=150, roll=270, slim=(-.07, .235, 3.8), two_hand=16),
     "EmeraldBow": dict(hero="sylvan", title="Emerald Longbow", kind="bow", grip=(.500, -.06, 1.455), length=172, slim=(-.17, .10, 4.4), depth=.75),
     "FrostBow": dict(hero="glacia", title="Frost Bow", kind="bow", grip=(.428, -.022, 1.442), length=168, slim=(-.10, .06, 4.2), depth=.75, glow=1.5),
     "NightBlade": dict(hero="nightshade", title="Twin Night Blades", kind="shaft", grip=(-.677, .025, 1.455), length=72, tris=3200),
