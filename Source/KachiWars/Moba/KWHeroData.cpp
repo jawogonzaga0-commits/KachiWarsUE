@@ -417,6 +417,16 @@ const TArray<FKWSkillDef>& UKWHeroData::GetClassSkills(FName ClassId)
 				TEXT("Rends space across a 9.5m cyber-blade corridor, inflicting massive Pure arcane damage and stunning every enemy caught in the rift for 1.4s.")),
 			WithDesc(Row(S::F, TEXT("sword_boundary"), TEXT("Sword Boundary"), TEXT("blade_slash"), TEXT("Uppercut"), Pu, TEXT("arcane"), 280, 62.f, 0.f, 6.4f, 780, 340, TEXT("E11D48"), 0, 0, 0, 1.8f, 0, 480, 14.f),
 				TEXT("Manifests an omnidirectional cyber-blade domain around Kurogane, dealing Pure damage, stunning foes for 1.8s, raising a shield, and Awakening (+25% all stats, +30% Limit Break) for 14s.")) });
+		// own katana clips from the owner's kata mocap; Hit times equal the shared Q..F montages
+		if (TArray<FKWSkillDef>* Ryuji = Kits.Find(FName(TEXT("ryuji"))))
+		{
+			(*Ryuji)[KWSkillIndex(S::Q)].Montage = TEXT("AM_Kachi_KatanaGround");
+			(*Ryuji)[KWSkillIndex(S::W)].Montage = TEXT("AM_Kachi_KatanaDance");
+			(*Ryuji)[KWSkillIndex(S::E)].Montage = TEXT("AM_Kachi_KatanaCleave");
+			(*Ryuji)[KWSkillIndex(S::D)].Montage = TEXT("AM_Kachi_KatanaPhase");
+			(*Ryuji)[KWSkillIndex(S::R)].Montage = TEXT("AM_Kachi_KatanaCutter");
+			(*Ryuji)[KWSkillIndex(S::F)].Montage = TEXT("AM_Kachi_KatanaBoundary");
+		}
 		Kits.Add(FName(TEXT("aegis")), TArray<FKWSkillDef>{
 			WithDesc(Row(S::Q, TEXT("ground_scatter"), TEXT("Ground Scatter"), TEXT("meteor_crash"), TEXT("PunchCombo"), Ph, TEXT("kinetic"), 75, 7.6f, 8.5f, 5.2f, 215, 82, TEXT("22618A"), 0, 2.4f, 0, 0.9f),
 				TEXT("Shatters the ground at the target location with a gravity hammer slam, dealing Physical damage, knocking enemies back 2.4m, and stunning them for 0.9s.")),

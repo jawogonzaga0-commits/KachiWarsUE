@@ -418,7 +418,7 @@ namespace KWNewHeroTest
 			const bool bAll = Args.Num() == Options;
 			for (const FKWHeroClassDef& D : UKWHeroData::GetClasses())
 			{
-				if (D.Passive != EKWHeroPassive::None && (bAll || Args.Contains(D.Id.ToString()))) R->Ids.Add(D.Id);
+				if ((bAll && D.Passive != EKWHeroPassive::None) || Args.Contains(D.Id.ToString())) R->Ids.Add(D.Id);
 			}
 			for (AKWHeroCharacter* X : { H, R->Enemy.Get(), R->Enemy2.Get(), R->Ally.Get() })
 			{
