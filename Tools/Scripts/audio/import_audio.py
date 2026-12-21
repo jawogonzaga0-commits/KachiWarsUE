@@ -49,7 +49,7 @@ for sub, dest, is_bgm in JOBS:
                 counts["failed"] += 1
                 print("AUDIO_LOAD_FAIL", p)
                 continue
-            if is_bgm:
+            if is_bgm and "TitanUlt" not in p:  # the ultimate theme plays once
                 try:
                     sw.set_editor_property("looping", True)
                 except Exception as exc:

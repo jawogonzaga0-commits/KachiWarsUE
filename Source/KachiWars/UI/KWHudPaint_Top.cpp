@@ -1454,7 +1454,7 @@ void AKWHUD::PaintTopBar(FKWDraw& D)
 	}
 	const FSlateFontInfo ChipF = Font(TEXT("Bold"), 7.f);
 	const bool bRockOn = GetSettingsData().bBattleRockMusic;
-	const FString RockChipTxt = bRockOn ? TEXT("ROCK BGM: ON") : TEXT("ROCK BGM: OFF");
+	const FString RockChipTxt = bRockOn ? TEXT("MUSIC: PC WORTH") : TEXT("MUSIC: CLASSIC");
 	const float RockChipW = D.Measure(RockChipTxt, ChipF).X + 24.f;
 	const bool bScoreOpen = IsScoreboardOpen();
 	const FString TabChipTxt = bScoreOpen ? TEXT("TAB: CLOSE") : TEXT("TAB: BUILDS");

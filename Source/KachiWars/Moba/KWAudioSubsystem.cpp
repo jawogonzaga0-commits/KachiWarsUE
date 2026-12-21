@@ -61,7 +61,7 @@ namespace
 	};
 
 	const TCHAR* GBgmNames[] = {
-		TEXT("Menu"), TEXT("Day"), TEXT("Night"), TEXT("Intense"), TEXT("PCWorthRock")
+		TEXT("Menu"), TEXT("Day"), TEXT("Night"), TEXT("Intense"), TEXT("PCWorthMaster"), TEXT("TitanUlt")
 	};
 
 	float GetDefaultCooldownForCue(FName CueId)
@@ -148,6 +148,7 @@ void UKWAudioSubsystem::Deinitialize()
 	};
 	StopComp(ActiveBgmComp);
 	StopComp(FadingBgmComp);
+	StopComp(UltThemeComp);
 	StopComp(ActiveAnnouncerComp);
 	StopComp(ActiveVoiceComp);
 
@@ -468,7 +469,7 @@ void UKWAudioSubsystem::SetMusicTheme(EKWMusicTheme NewTheme)
 	case EKWMusicTheme::Day:        Key = TEXT("Day"); break;
 	case EKWMusicTheme::Night:      Key = TEXT("Night"); break;
 	case EKWMusicTheme::Intense:    Key = TEXT("Intense"); break;
-	case EKWMusicTheme::BattleRock: Key = TEXT("PCWorthRock"); break;
+	case EKWMusicTheme::BattleRock: Key = TEXT("PCWorthMaster"); break;
 	default: break;
 	}
 
@@ -489,6 +490,53 @@ void UKWAudioSubsystem::SetMusicTheme(EKWMusicTheme NewTheme)
 		ActiveBgmComp->bIsUISound = true;
 	}
 	UE_LOG(LogKachiWars, Display, TEXT("KWAudio: BGM -> %s (comp=%s)"), *Key.ToString(), ActiveBgmComp ? TEXT("playing") : TEXT("null/nosound"));
+}
+
+void UKWAudioSubsystem::StartUltTheme(float Seconds)
+{
+	UWorld* W = GetWorld();
+	USoundWave* Wave = BgmMap.FindRef(TEXT("TitanUlt"));
+	if (!W || !Wave || W->GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	const double Now = W->GetRealTimeSeconds();
+	if (UltThemeComp && Now < UltThemeUntil - Seconds + 1.0)
+	{
+		return;		// the same cast, reported twice on a listen server
+	}
+	if (UltThemeComp)
+	{
+		UltThemeComp->Stop();
+	}
+	UltThemeUntil = Now + Seconds;
+	UltThemeComp = UGameplayStatics::SpawnSound2D(W, Wave, FMath::Max(0.0001f, GetMusicGain()), 1.f, 0.f, nullptr, false, false);
+	if (UltThemeComp)
+	{
+		UltThemeComp->bAutoDestroy = false;
+		UltThemeComp->bIsUISound = true;
+	}
+	UE_LOG(LogKachiWars, Display, TEXT("KWAudio: ultimate theme for %.0f s (comp=%s)"), Seconds, UltThemeComp ? TEXT("playing") : TEXT("null/nosound"));
+}
+
+void UKWAudioSubsystem::UpdateUltTheme(float Dt, double Now)
+{
+	if (!UltThemeComp)
+	{
+		UltThemeFade = 0.f;
+		return;
+	}
+	const bool bOn = Now < UltThemeUntil && CurrentTheme != EKWMusicTheme::None && CurrentTheme != EKWMusicTheme::Menu;
+	UltThemeFade = bOn ? FMath::Min(1.f, UltThemeFade + Dt / 0.25f) : FMath::Max(0.f, UltThemeFade - Dt / 1.2f);
+	if (!bOn && UltThemeFade <= 0.005f)
+	{
+		UE_LOG(LogKachiWars, Display, TEXT("KWAudio: ultimate theme over (was playing %d, match music playing %d)"), UltThemeComp->IsPlaying() ? 1 : 0, ActiveBgmComp && ActiveBgmComp->IsPlaying() ? 1 : 0);
+		UltThemeComp->Stop();
+		UltThemeComp = nullptr;
+		UltThemeFade = 0.f;
+		return;
+	}
+	UltThemeComp->SetVolumeMultiplier(FMath::Max(0.0001f, GetMusicGain() * (bOn ? 1.f : UltThemeFade)));
 }
 
 void UKWAudioSubsystem::TickAudio()
@@ -524,8 +572,8 @@ void UKWAudioSubsystem::UpdateMusicState(float Dt)
 			break;
 		case EKWMatchPhase::Active:
 		{
-			// PC Worth Rock Battle Music ("Medyo Number 1 na PC Store") — toggleable ON/OFF live during battle!
-			if (CachedSettings.bBattleRockMusic && BgmMap.Contains(TEXT("PCWorthRock")))
+			// Match music: the owner's "PC Worth Master" song — toggleable ON/OFF live during battle!
+			if (CachedSettings.bBattleRockMusic && BgmMap.Contains(TEXT("PCWorthMaster")))
 			{
 				Desired = EKWMusicTheme::BattleRock;
 				break;
@@ -581,7 +629,8 @@ void UKWAudioSubsystem::UpdateMusicState(float Dt)
 
 	// Crossfade (1.2s)
 	const float FadeSpeed = 1.f / 1.2f;
-	const float MusicBus = GetMusicGain();
+	UpdateUltTheme(Dt, Now);
+	const float MusicBus = GetMusicGain() * FMath::Lerp(1.f, 0.02f, UltThemeFade);
 	if (ActiveBgmComp)
 	{
 		ActiveBgmFade = FMath::Min(1.f, ActiveBgmFade + Dt * FadeSpeed);
@@ -777,6 +826,10 @@ void UKWAudioSubsystem::PlaySkillAudio(FName ClassId, EKWSkillSlot Slot, const F
 	if (bUlt)
 	{
 		DuckMusic(0.58f, 0.65f, 0.95f);
+	}
+	if (Def.MagnetSeconds > 0.f)
+	{
+		StartUltTheme(Def.AwakeningDuration);
 	}
 
 	// Exact port of Three.js soundEngine.js resolveSkillSampleLayers()

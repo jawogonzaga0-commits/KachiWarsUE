@@ -1719,8 +1719,9 @@ document.addEventListener('fullscreenchange', () => {
             calMove += move; calReal += real;
             if (calMove > 4000) { calMove *= 0.5; calReal *= 0.5; }
             if (calReal > 60) {
+              // the usual ratios exactly, so rounding in the measurement does not make the cursor faster or slower than the hand
               const s = Math.max(0.2, Math.min(5, calReal / calMove));
-              moveScale = Math.abs(s - 1) < 0.04 ? 1 : s;
+              moveScale = [1, 1 / dpr, dpr].find((k) => Math.abs(s / k - 1) < 0.06) || s;
             }
           }
         }
@@ -1736,10 +1737,13 @@ document.addEventListener('fullscreenchange', () => {
       vcursor.setAttribute('aria-hidden', 'true');
       vcursor.style.cssText =
         'position:fixed;left:0;top:0;width:26px;height:26px;pointer-events:none;z-index:2147483647;' +
-        'display:none;will-change:transform;filter:drop-shadow(0 1px 2px rgba(0,0,0,0.85)) drop-shadow(0 0 4px rgba(0,229,255,0.45));';
+        'display:none;will-change:transform;contain:strict;';
       vcursor.style.display = 'none';
       vcursor.innerHTML =
         '<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 26 26">' +
+        // the shadow is drawn, not a CSS filter: a filter is worked out again on every move
+        '<path d="M1.5 1.5 L1.5 21.5 L6.8 16.4 L10.7 24.2 L14.1 22.5 L10.2 14.8 L17.8 14.8 Z" transform="translate(0.7 1)" ' +
+        'fill="none" stroke="#000" stroke-opacity="0.35" stroke-width="4" stroke-linejoin="round"/>' +
         '<path d="M1.5 1.5 L1.5 21.5 L6.8 16.4 L10.7 24.2 L14.1 22.5 L10.2 14.8 L17.8 14.8 Z" ' +
         'fill="#F8FDFF" stroke="#071A29" stroke-width="2.1" stroke-linejoin="round"/>' +
         '<path d="M3.1 4.2 L3.1 17.6 L6.8 14.1 L13.8 14.1 Z" fill="#FFFFFF"/>' +
@@ -1775,14 +1779,25 @@ document.addEventListener('fullscreenchange', () => {
         return true;
       };
 
+      // Where the canvas is, kept until something can move it: asking the browser on every mouse event forces a page layout.
+      let canvasRect = null;
+      const getCanvasRect = () => canvasRect || (canvasRect = canvas.getBoundingClientRect());
+      const forgetCanvasRect = () => { canvasRect = null; };
+      if (typeof ResizeObserver === 'function') new ResizeObserver(forgetCanvasRect).observe(canvas);
+      for (const ev of ['resize', 'scroll', 'fullscreenchange', 'webkitfullscreenchange', 'pointerlockchange', 'mousedown']) {
+        window.addEventListener(ev, forgetCanvasRect, { capture: true, passive: true });
+      }
+
       const clampAndRenderCursor = (nx, ny) => {
-        const rect = canvas.getBoundingClientRect();
+        const rect = getCanvasRect();
         const maxX = Math.max(0, rect.width - 1);
         const maxY = Math.max(0, rect.height - 1);
         vx = Math.max(0, Math.min(maxX, nx));
         vy = Math.max(0, Math.min(maxY, ny));
+        // whole screen pixels, not CSS pixels: smaller, smoother steps on scaled and high-density screens
+        const dpr = window.devicePixelRatio || 1;
         vcursor.style.transform =
-          'translate3d(' + Math.round(rect.left + vx - 1) + 'px,' + Math.round(rect.top + vy - 1) + 'px,0)';
+          'translate3d(' + Math.round((rect.left + vx - 1) * dpr) / dpr + 'px,' + Math.round((rect.top + vy - 1) * dpr) / dpr + 'px,0)';
         return rect;
       };
 
@@ -1866,7 +1881,7 @@ document.addEventListener('fullscreenchange', () => {
           patchLockedMouseEvent(e, rect);
         } else {
           calibrate(e);
-          const rect = canvas.getBoundingClientRect();
+          const rect = getCanvasRect();
           if (rect.width > 0 && rect.height > 0) {
             vx = Math.max(0, Math.min(rect.width - 1, e.clientX - rect.left));
             vy = Math.max(0, Math.min(rect.height - 1, e.clientY - rect.top));

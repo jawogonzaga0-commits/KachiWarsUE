@@ -188,5 +188,23 @@ The owner's mocap (`UnrealRig\Kachi\Mocap\Kurogane_RGBMocap_Katana.fbx`, UE Mann
 
 His six skills use the owner's second mocap, a 953-frame kata (`Mocap\Kurogane_RGBMocap_Kata.fbx`), cut by `blender/k65_kurogane_kata_clips.py` and imported by `k63_build_new_hero_anims.py -ScriptArgs "KatanaGround KatanaDance KatanaCleave KatanaPhase KatanaCutter KatanaBoundary"`: Q low running cut, W two leaping turns, E cleave, D two cuts in one pass, R leaping cut, F ground cut into a backflip. Hit times equal the shared Q..F montages used before; montages are set in `KWHeroData.cpp`.
 
+## Ignis and Raven: mocap sets (2026-12-21)
+The owner's mocaps (`UnrealRig\Kachi\Mocap\Ignis_RGBMocap_HugeSword.fbx`, 100 frames; `Raven_RGBMocap_Spear.fbx`, 1958 frames; UE Manny) are cut by `blender/k66_ignis_raven_mocap_clips.py`. Lengths, sections and Hit times equal the hand-made clips they replace (kept in `UnrealRig\Kachi\anims\handmade\`).
+- Ignis: `GreatswordBasic` (overhead chop, turning cut, full spin into a lunge), `GreatswordSlam` (W D R F), `GreatswordSpin` (Q E). Same assets, new keys: `k62_build_str_melee_anims.py -ScriptArgs "keys Kachi_GreatswordBasic Kachi_GreatswordSlam Kachi_GreatswordSpin"`.
+- Raven: `SpearBasic` (keys, same way) and one clip per skill: Q `SpearTalon`, W `SpearStorm`, E `SpearWing` (somersault), D `SpearHex`, R `SpearMurder` (leap), F `SpearKing`, plus `SpearVictory` (EndMatch): `k63_build_new_hero_anims.py -ScriptArgs "SpearTalon SpearStorm SpearWing SpearHex SpearMurder SpearKing SpearVictory"`. Montages are set in `KWNewHeroKits.cpp`; the old `SpearSweep` / `SpearUlt` are the fallbacks.
+- The spear mocap has no usable shaft direction (hands not on one line), so the spear follows the right hand and the left hand is a free fist.
+
+## Titan: magnet ultimate with music (2026-12-22)
+F Overclocked Juggernaut is a magnet: `FKWSkillDef::MagnetSeconds` (1.5) drags every enemy hero, minion and neutral within `Radius` (14 m) to the caster at 11 m/s, then the damage and 1.3 s stun land within `MagnetBurstRadius` (7.2 m). Bosses, structures and unstoppable units are not moved. Titan is stun immune during the pull. Code: `UKWAbility_Skill::BeginMagnet / TickMagnet`; any self-circle skill can use the two fields. The heal, shield and Awakening are unchanged; the old 4.2 m knockback is gone.
+The owner's "PC Worth Master" song plays for the 14 s Awakening on every player's machine (`UKWAudioSubsystem::StartUltTheme`), with the match music kept nearly silent underneath; it follows the music volume. The whole song (`SW_BGM_PCWorthMaster`) also replaced the old rock track as looping match music. Import both with `Tools/Scripts/audio/import_pcworth_master.py`.
+Test: `kw.TestNewHeroes shots far=12 titan` (`far` = start distance of the enemies in metres; other skills miss at 12 m).
+
 ## Items: "sometimes not working" (2026-12-21)
 Online the server's reason for refusing an item never reached the player. `TryUseItemSlotAt` now returns the message and the server sends it with `ClientToast`. Potions and energy drinks are refused on a full bar instead of being used up, a Recall Service Ticket is spent only on arrival and replaces a running B recall, and a blink next to a wall or off the navmesh edge slides along it. Tests: `kw.TestItemUse` (every item on every hero) and `kw.TestItemUseOnline` (client side, `-ExecCmds`).
+
+## Cursor (v1.3.35)
+- `AKWPlayerController::InputKey` keeps the mouse position of each press; `GetAimScreen` returns it to `GetCursorGround`, `PickUnitAtCursor` and attack-move until the end of that `PlayerTick`. Hover and hold-to-move use the live mouse.
+- `PickAttackTargetAtScreen` builds the view matrix once per call instead of four or more times per unit.
+- A click on something 3 m or more above the hero's floor (a roof) uses the floor under the cursor, even when the roof has navigation.
+- Web arrow (`wasm-play.js`): canvas rectangle cached until resize/scroll/lock/press, no CSS filter, whole device pixels, speed ratio snapped to 1, 1/dpr or dpr.
+- Check: `-KWNoMenu -KWHero=titan -KWExecAt=9:kw.TestCursor`, then look for `KWCursorTest` in the log.

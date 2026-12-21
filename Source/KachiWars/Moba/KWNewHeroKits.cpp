@@ -256,7 +256,7 @@ void KWNewHeroes::AddKits(TMap<FName, TArray<FKWSkillDef>>& Kits)
 		});
 
 	AddKit(Kits, T_("raven"), T_("A78BFA"),
-		{ { T_("SpearSweep"), T_("BrutusCleave") }, { T_("SpearSweep"), T_("BrutusWhirlwind") }, { T_("SpearSweep"), T_("Q") }, { T_("SpearSweep"), T_("GrimoireBasic"), T_("A2") }, { T_("SpearUlt"), T_("BrutusWhirlwind") }, { T_("SpearUlt"), T_("F") } },
+		{ { T_("SpearTalon"), T_("SpearSweep") }, { T_("SpearStorm"), T_("SpearSweep") }, { T_("SpearWing"), T_("SpearSweep") }, { T_("SpearHex"), T_("SpearSweep") }, { T_("SpearMurder"), T_("SpearUlt") }, { T_("SpearKing"), T_("SpearUlt") } },
 		{
 			FSkill(Q, T_("talon_thrust"), T_("Talon Thrust"), DashCorridor, Ma, T_("shadow"), T_("blade_slash"), 70, 6.2f, 5.f, 4.f, 225, 88).Dash(5.f)
 				.Fx(T_("NS_SpearLance"), At::DashStart).Swing(0.f, 0.f, 0.f, 0.f, 47.f).Fx(T_("NS_HitImpact"), At::Impact, 1.4f, 0.7f, T_("4C1D95")),

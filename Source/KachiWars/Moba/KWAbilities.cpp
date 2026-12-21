@@ -1207,6 +1207,85 @@ void UKWAbility_Skill::ExecuteSkyImpact()
 	FinishAfter(0.15f);
 }
 
+namespace
+{
+	constexpr float MagnetTick = 0.1f;
+	constexpr float MagnetSpeedMps = 11.f;		// 14 m in under 1.3 s
+	constexpr float MagnetHoldM = 1.7f;			// enemies stop at arm's length
+	const FName MagnetSlamMontage(TEXT("AM_Kachi_TitanQuake"));
+	constexpr float MagnetSlamLead = 0.32f;		// the slam montage's Hit (0.38 s at rate 1.2) lands with the damage
+}
+
+void UKWAbility_Skill::BeginMagnet(AKWHeroCharacter* Hero)
+{
+	MagnetTicks = 0;
+	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(Hero))
+	{
+		const FVector Ground = Hero->GetFeetLocation();
+		Events->SpawnVfx(TEXT("NS_BossTelegraph_Circle"), Ground, FRotator::ZeroRotator, KWColors::Hex(TEXT("10B981")), 1.f, KW_M(Def.Radius), nullptr, Def.MagnetSeconds);
+		Events->SpawnVfx(TEXT("NS_CycloneVortex"), Ground, FRotator::ZeroRotator, KWColors::Hex(TEXT("10B981")), 1.2f, KW_M(Def.MagnetBurstRadius));
+	}
+	GetWorld()->GetTimerManager().SetTimer(ExtraTimer, FTimerDelegate::CreateUObject(this, &UKWAbility_Skill::TickMagnet), MagnetTick, true, 0.01f);
+	FinishAfter(Def.MagnetSeconds + 0.35f);
+}
+
+void UKWAbility_Skill::TickMagnet()
+{
+	AKWHeroCharacter* Hero = GetHero();
+	UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(Hero);
+	if (!Hero || Hero->IsDead() || !Events)
+	{
+		FinishNow();
+		return;
+	}
+	const FVector Center = Hero->GetActorLocation();
+	const int32 Tick = MagnetTicks++;
+	const int32 LastTick = FMath::RoundToInt(Def.MagnetSeconds / MagnetTick);
+	if (Tick >= LastTick)
+	{
+		GetWorld()->GetTimerManager().ClearTimer(ExtraTimer);
+		// the slam is an ordinary self circle with the small radius; the enemies are already here, so nothing is pulled again
+		const FKWSkillDef Full = Def;
+		Def.Radius = Full.MagnetBurstRadius;
+		Def.PullStrength = 0.f;
+		ExecuteCircle(Hero, Center, true);
+		Def = Full;
+		return;
+	}
+	if (Tick == FMath::RoundToInt((Def.MagnetSeconds - MagnetSlamLead) / MagnetTick))
+	{
+		if (UAnimMontage* M = Events->GetMontage(KachiMontages, MagnetSlamMontage))
+		{
+			Hero->PlayUnitMontage(M, 1.2f);
+		}
+	}
+	TArray<AKWUnitBase*> Enemies;
+	Events->QueryEnemies(Hero->GetTeam(), Center, KW_M(Def.Radius), Enemies, true);
+	for (AKWUnitBase* U : Enemies)
+	{
+		const EKWUnitKind Kind = U->GetKind();
+		const UAbilitySystemComponent* TargetAsc = U->GetAbilitySystemComponent();
+		if ((Kind != EKWUnitKind::Hero && Kind != EKWUnitKind::Minion && Kind != EKWUnitKind::Neutral)
+			|| (TargetAsc && TargetAsc->HasMatchingGameplayTag(KWTags::Buff_Unstoppable)))
+		{
+			continue;
+		}
+		const FVector To = (Center - U->GetActorLocation()) * FVector(1, 1, 0);
+		// one steady speed for everybody; each move outlasts the tick, so nothing is lost on long frames
+		const float Left = To.Size() - KW_M(MagnetHoldM);
+		if (Left > 5.f)
+		{
+			const float Time = FMath::Min(MagnetTick * 3.f, Left / KW_M(MagnetSpeedMps));
+			U->StartForcedMove(To.GetSafeNormal() * KW_M(MagnetSpeedMps) * Time, Time);
+		}
+		if (Tick % 4 == 0 && Kind == EKWUnitKind::Hero)
+		{
+			const FVector From = U->GetActorLocation();
+			Events->SpawnVfx(TEXT("NS_BasicProjectile"), From, To.Rotation(), KWColors::Hex(TEXT("F59E0B")), 1.1f, 60.f, &Center, 0.3f);
+		}
+	}
+}
+
 void UKWAbility_Skill::OnHit(AKWHeroCharacter* Hero)
 {
 	switch (Def.Shape)
@@ -1230,6 +1309,11 @@ void UKWAbility_Skill::OnHit(AKWHeroCharacter* Hero)
 		ExecuteCircle(Hero, CastTarget, false);
 		break;
 	case EKWSkillShape::SelfCircle:
+		if (Def.MagnetSeconds > 0.f)
+		{
+			BeginMagnet(Hero);
+			break;
+		}
 		ExecuteCircle(Hero, Hero->GetActorLocation(), true);
 		break;
 	case EKWSkillShape::SkyStrike:

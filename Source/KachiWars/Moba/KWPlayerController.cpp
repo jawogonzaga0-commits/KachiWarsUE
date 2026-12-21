@@ -28,6 +28,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerState.h"
 #include "Net/UnrealNetwork.h"
+#include "SceneView.h"
 #include "UnrealClient.h"
 #include "Widgets/SViewport.h"
 
@@ -1736,10 +1737,35 @@ void AKWPlayerController::UpdateMouseLockMode(bool bForce)
 	}
 }
 
+bool AKWPlayerController::InputKey(const FInputKeyEventArgs& Params)
+{
+	// A release only aims when it confirms a hold-to-aim skill; otherwise a quick click would aim where the button came up.
+	const bool bPress = Params.Event == IE_Pressed || Params.Event == IE_DoubleClick;
+	float X, Y;
+	if ((bPress || (Params.Event == IE_Released && bTargetingActive && bTargetingHoldRelease)) && !Params.Key.IsGamepadKey() && GetMousePosition(X, Y))
+	{
+		PressPoint = FVector2D(X, Y);
+		bHasPressPoint = true;
+	}
+	return Super::InputKey(Params);
+}
+
+bool AKWPlayerController::GetAimScreen(float& X, float& Y) const
+{
+	if (bHasPressPoint)
+	{
+		X = (float)PressPoint.X;
+		Y = (float)PressPoint.Y;
+		return true;
+	}
+	return GetMousePosition(X, Y);
+}
+
 bool AKWPlayerController::GetCursorGround(FVector& Out) const
 {
 	FVector Origin, Dir;
-	if (!DeprojectMousePositionToWorld(Origin, Dir))
+	float AimX, AimY;
+	if (!GetAimScreen(AimX, AimY) || !DeprojectScreenPositionToWorld(AimX, AimY, Origin, Dir))
 	{
 		return false;
 	}
@@ -1756,7 +1782,7 @@ bool AKWPlayerController::GetCursorGround(FVector& Out) const
 			const float FloorZ = H->GetFeetLocation().Z;
 			const bool bWall = Hit.ImpactNormal.Z < 0.6f;
 			bool bRaised = !bWall && Out.Z > FloorZ + 120.f;
-			if (bRaised)
+			if (bRaised && Out.Z < FloorZ + 300.f)	// higher is a roof: it can have navigation, but no way up
 			{
 				FNavLocation OnNav;
 				const UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
@@ -1782,7 +1808,7 @@ bool AKWPlayerController::GetCursorGround(FVector& Out) const
 AKWUnitBase* AKWPlayerController::PickUnitAtCursor(float PadPx, bool bEnemiesOnly) const
 {
 	float MX, MY;
-	if (!GetMousePosition(MX, MY))
+	if (!GetAimScreen(MX, MY))
 	{
 		return nullptr;
 	}
@@ -1806,6 +1832,25 @@ AKWUnitBase* AKWPlayerController::PickAttackTargetAtScreen(const FVector2D& Scre
 	const uint8 MyTeam = GetHero() ? GetHero()->GetTeam() : KWTeam::Red;
 	const bool bHeroesOnly = bEnemiesOnly && IsTargetHeroesOnlyActive();
 	const AKWFogOfWarManager* Fow = bEnemiesOnly ? AKWFogOfWarManager::Get(this) : nullptr;
+	// One camera matrix for all units: ProjectWorldLocationToScreen builds the whole view again for every point (this runs every frame).
+	const ULocalPlayer* LP = GetLocalPlayer();
+	FSceneViewProjectionData View;
+	if (!LP || !LP->ViewportClient || !LP->GetProjectionData(LP->ViewportClient->Viewport, View))
+	{
+		return nullptr;
+	}
+	const FMatrix ViewProj = View.ComputeViewProjectionMatrix();
+	const FIntRect ViewRect = View.GetConstrainedViewRect();
+	auto ToScreen = [&ViewProj, &ViewRect](const FVector& World, FVector2D& Out)
+	{
+		if (!FSceneView::ProjectWorldToScreen(World, ViewRect, ViewProj, Out))
+		{
+			return false;
+		}
+		Out -= FVector2D(ViewRect.Min);
+		return true;
+	};
+	const FVector Right = PlayerCameraManager ? PlayerCameraManager->GetCameraRotation().RotateVector(FVector::RightVector) : FVector::RightVector;
 	AKWUnitBase* Best = nullptr;
 	float BestScore = 1.f;
 	for (AKWUnitBase* U : Events->GetUnits())
@@ -1818,13 +1863,11 @@ AKWUnitBase* AKWPlayerController::PickAttackTargetAtScreen(const FVector2D& Scre
 		const FVector Mid = U->GetActorLocation();
 		const FVector Half(0.f, 0.f, U->GetSimpleCollisionHalfHeight());
 		FVector2D Feet, Top, Center, Side;
-		if (!ProjectWorldLocationToScreen(Mid - Half, Feet, true) || !ProjectWorldLocationToScreen(Mid + Half, Top, true)
-			|| !ProjectWorldLocationToScreen(Mid, Center, true))
+		if (!ToScreen(Mid - Half, Feet) || !ToScreen(Mid + Half, Top) || !ToScreen(Mid, Center))
 		{
 			continue;
 		}
-		const FVector Right = PlayerCameraManager ? PlayerCameraManager->GetCameraRotation().RotateVector(FVector::RightVector) : FVector::RightVector;
-		const float RadiusPx = ProjectWorldLocationToScreen(Mid + Right * U->GetUnitRadius(), Side, true) ? (float)FVector2D::Distance(Side, Center) : 0.f;
+		const float RadiusPx = ToScreen(Mid + Right * U->GetUnitRadius(), Side) ? (float)FVector2D::Distance(Side, Center) : 0.f;
 		const FVector2D Near = FMath::ClosestPointOnSegment2D(Screen, Feet, Top);
 		// 0 = on the unit's axis, 1 = at the padded silhouette edge: a small minion in front of a big tower still wins when pointed at.
 		const float Score = (float)FVector2D::Distance(Screen, Near) / (RadiusPx + PadPx);
@@ -2188,7 +2231,7 @@ void AKWPlayerController::ExecuteAttackMoveAtCursor()
 	FVector Ground = FVector::ZeroVector;
 	const bool bGround = GetCursorGround(Ground);
 	float MX = 0.f, MY = 0.f;
-	AKWUnitBase* Target = GetMousePosition(MX, MY) ? PickAttackTargetAtScreen(FVector2D(MX, MY)) : nullptr;
+	AKWUnitBase* Target = GetAimScreen(MX, MY) ? PickAttackTargetAtScreen(FVector2D(MX, MY)) : nullptr;
 	if (!Target && bGround)
 	{
 		const FVector SearchOrigin = GetSettings().bAttackMoveOnCursor ? Ground : H->GetActorLocation();
@@ -2614,6 +2657,7 @@ void AKWPlayerController::OnTargetHeroesOnlyReleased()
 void AKWPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
+	bHasPressPoint = false;	// the presses of this frame are handled
 	UpdateMouseLockMode(false);
 	AKWCameraPawn* Cam = GetCameraPawn();
 	if (bIsSpectator && !bSpectatorCamInitialized && Cam)
@@ -2857,6 +2901,94 @@ void AKWPlayerController::PlayerTick(float DeltaTime)
 		}
 	}
 }
+
+#if !UE_BUILD_SHIPPING
+void AKWPlayerController::TestCursor()
+{
+	const UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
+	const ULocalPlayer* LP = GetLocalPlayer();
+	FSceneViewProjectionData View;
+	int32 VX = 0, VY = 0;
+	GetViewportSize(VX, VY);
+	if (!Events || !LP || !LP->ViewportClient || !LP->GetProjectionData(LP->ViewportClient->Viewport, View) || !FSlateApplication::IsInitialized())
+	{
+		return;
+	}
+	const FMatrix ViewProj = View.ComputeViewProjectionMatrix();
+	const FIntRect Rect = View.GetConstrainedViewRect();
+	double MaxError = 0.0, OldMs = 0.0;
+	int32 Units = 0, Differ = 0, Hits = 0;
+	for (const AKWUnitBase* U : Events->GetUnits())
+	{
+		FVector2D A, B;
+		if (!U) continue;
+		++Units;
+		const bool bA = ProjectWorldLocationToScreen(U->GetActorLocation(), A, true);
+		const bool bB = FSceneView::ProjectWorldToScreen(U->GetActorLocation(), Rect, ViewProj, B);
+		Differ += bA != bB;
+		if (bA && bB) MaxError = FMath::Max(MaxError, FVector2D::Distance(A, B - FVector2D(Rect.Min)));
+	}
+	double T0 = FPlatformTime::Seconds();
+	for (int32 N = 0; N < 100; ++N)
+	{
+		for (const AKWUnitBase* U : Events->GetUnits())
+		{
+			FVector2D A;
+			if (U && U->IsTargetable()) for (int32 P = 0; P < 4; ++P) ProjectWorldLocationToScreen(U->GetActorLocation(), A, true);
+		}
+	}
+	OldMs = (FPlatformTime::Seconds() - T0) * 10.0;
+	T0 = FPlatformTime::Seconds();
+	for (int32 N = 0; N < 100; ++N) Hits += PickAttackTargetAtScreen(FVector2D(VX * (N % 10) / 10.0, VY * (N / 10) / 10.0), ClickPadPx, false) != nullptr;
+	UE_LOG(LogKachiWars, Display, TEXT("KWCursorTest: %d units, projection error %.4f px, %d differ; hover pick %.3f ms (projections alone took %.3f ms before), %d hits"),
+		Units, MaxError, Differ, (FPlatformTime::Seconds() - T0) * 10.0, OldMs, Hits);
+
+	// press the right button at A, flick to B before the next frame, release there: the hero must be sent to A
+	TSharedPtr<SViewport> Widget = LP->ViewportClient->GetGameViewportWidget();
+	AKWHeroCharacter* H = GetHero();
+	if (!Widget || !H) return;
+	const FGeometry Geo = Widget->GetCachedGeometry();
+	const FVector2D A = Geo.LocalToAbsolute(Geo.GetLocalSize() * FVector2D(0.62, 0.42)), B = Geo.LocalToAbsolute(Geo.GetLocalSize() * FVector2D(0.38, 0.6));
+	auto Ground = [this, VX, VY](double X, double Y)
+	{
+		TGuardValue<bool> Has(bHasPressPoint, true);
+		TGuardValue<FVector2D> At(PressPoint, FVector2D(VX * X, VY * Y));
+		FVector Out = FVector::ZeroVector;
+		GetCursorGround(Out);
+		return Out;
+	};
+	const FVector WantA = Ground(0.62, 0.42), WantB = Ground(0.38, 0.6);
+	FSlateApplication& Slate = FSlateApplication::Get();
+	auto Event = [&Slate](const FVector2D& At, const FVector2D& Last, const FKey& Key, const TSet<FKey>& Down)
+	{
+		return FPointerEvent(Slate.GetUserIndexForMouse(), FSlateApplication::CursorPointerIndex, At, Last, Down, Key, 0.f, FModifierKeysState());
+	};
+	const TSet<FKey> Down = { EKeys::RightMouseButton }, Up;
+	LastSentHeldMoveDest = FVector(BIG_NUMBER);
+	Widget->OnMouseMove(Geo, Event(A, A, EKeys::Invalid, Up));
+	Widget->OnMouseButtonDown(Geo, Event(A, A, EKeys::RightMouseButton, Down));
+	Widget->OnMouseMove(Geo, Event(B, A, EKeys::Invalid, Down));
+	Widget->OnMouseButtonUp(Geo, Event(B, B, EKeys::RightMouseButton, Up));
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, WantA, WantB]()
+	{
+		GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, WantA, WantB]()
+		{
+			const double Off = FVector::Dist2D(LastSentHeldMoveDest, WantA);
+			UE_LOG(LogKachiWars, Display, TEXT("KWCursorTest: click then flick: sent %.0f cm from the click, %.0f cm from where the mouse went: %s"),
+				Off, FVector::Dist2D(LastSentHeldMoveDest, WantB), Off < 15.0 ? TEXT("ok") : TEXT("WRONG"));
+		}));
+	}));
+}
+
+static FAutoConsoleCommandWithWorld GKWTestCursor(TEXT("kw.TestCursor"), TEXT("Checks cursor picking, its cost and click aiming; see the log."),
+	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+	{
+		if (AKWPlayerController* PC = World ? Cast<AKWPlayerController>(World->GetFirstPlayerController()) : nullptr)
+		{
+			PC->TestCursor();
+		}
+	}));
+#endif
 
 void AKWPlayerController::UpdateTestCameraFollow(float RealDt)
 {

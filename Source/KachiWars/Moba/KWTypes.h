@@ -353,6 +353,9 @@ struct KACHIWARS_API FKWSkillDef : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Knockback = 0.f;
 	/** metres pulled toward the AoE centre */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float PullStrength = 0.f;
+	/** Self circle only: for this long every enemy inside Radius is dragged to the caster, then the damage lands within MagnetBurstRadius (metres). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MagnetSeconds = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MagnetBurstRadius = 0.f;
 	/** seconds */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Stun = 0.f;
 	/** Caster ignores stuns and stasis freezes for this long, from the moment the cast starts. */

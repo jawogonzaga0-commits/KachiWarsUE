@@ -2207,7 +2207,7 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 		}
 	}
 
-	// Live Battle Rock Music ("Medyo #1 na PC Store") ON/OFF toggle pill on Top HUD
+	// Live match music ("PC Worth Master") ON/OFF toggle pill on Top HUD
 	if (Button == EKeys::LeftMouseButton && BattleRockToggleRect.GetSize().X > 1.f && BattleRockToggleRect.IsInside(P))
 	{
 		if (UKWSettingsSubsystem* Settings = UKWSettingsSubsystem::Get(this))
@@ -2222,8 +2222,8 @@ bool AKWHUD::HandleMouseDown(FVector2f P, const FKey& Button, bool& bOutCapture)
 			if (UKWEventsSubsystem* Ev = UKWEventsSubsystem::Get(this))
 			{
 				Ev->Toast(Data.bBattleRockMusic
-					? NSLOCTEXT("KW", "RockOnToast", "PC Worth Rock Music: ON  (Medyo #1 na PC Store!)")
-					: NSLOCTEXT("KW", "RockOffToast", "PC Worth Rock Music: OFF  (Classic Arena Music)"));
+					? NSLOCTEXT("KW", "RockOnToast", "PC Worth Music: ON")
+					: NSLOCTEXT("KW", "RockOffToast", "PC Worth Music: OFF  (Classic Arena Music)"));
 			}
 		}
 		return true;

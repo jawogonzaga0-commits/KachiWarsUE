@@ -112,6 +112,12 @@ protected:
 	UPROPERTY() TObjectPtr<UAudioComponent> ActiveVoiceComp;
 
 	EKWMusicTheme CurrentTheme = EKWMusicTheme::None;
+	/** Titan's ultimate anthem: plays over the match music, which stays running almost silent underneath. */
+	void StartUltTheme(float Seconds);
+	void UpdateUltTheme(float Dt, double Now);
+	UPROPERTY() TObjectPtr<UAudioComponent> UltThemeComp;
+	double UltThemeUntil = 0.0;
+	float UltThemeFade = 0.f;
 	float ActiveBgmFade = 0.f;
 	float FadingBgmFade = 0.f;
 	float CurrentDuckGain = 1.f;

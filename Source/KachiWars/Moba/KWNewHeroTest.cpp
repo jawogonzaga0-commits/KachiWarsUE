@@ -99,6 +99,7 @@ namespace KWNewHeroTest
 		FWatch W, WE, WE2, WA;
 		float CdAtCast = 0.f;
 		bool bShots = false;
+		float FarCm = 0.f;	// `far=12`: both enemies start this many metres away (magnet skills)
 		TArray<float> ShotTimes = { 0.42f };	// seconds after the cast; `shotat=0.2,0.35` takes one picture at each
 		int32 ShotsTaken = 0;
 	};
@@ -407,6 +408,7 @@ namespace KWNewHeroTest
 			int32 Options = R->bShots ? 1 : 0;
 			for (const FString& A : Args)
 			{
+				if (A.StartsWith(TEXT("far="))) { ++Options; R->FarCm = 100.f * FCString::Atof(*A.RightChop(4)); }
 				if (!A.StartsWith(TEXT("shotat="))) continue;
 				++Options;
 				TArray<FString> Times;
@@ -475,8 +477,9 @@ namespace KWNewHeroTest
 				if (R->Step == 0) { Me->SwapPreviewClass(R->Ids[R->Hero]); Me->RecomputeStats(); }
 				if (AKWHeroAIController* C = Me->GetHeroController(); C && C->IsBrainEnabled()) C->SetBrainEnabled(false);
 				Place(Me, R->Spot, R->Spot + EnemyOffset);
-				Place(E, R->Spot + EnemyOffset, R->Spot);
-				Place(E2, R->Spot + Enemy2Offset, R->Spot);
+				auto Far = [&R](const FVector& O) { return R->FarCm > 0.f ? O.GetSafeNormal2D() * R->FarCm : O; };
+				Place(E, R->Spot + Far(EnemyOffset), R->Spot);
+				Place(E2, R->Spot + Far(Enemy2Offset), R->Spot);
 				Place(A, R->Spot + AllyOffset, R->Spot);
 				for (AKWHeroCharacter* X : { Me, E, E2, A })
 				{

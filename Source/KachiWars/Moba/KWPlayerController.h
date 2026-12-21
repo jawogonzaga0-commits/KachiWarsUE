@@ -36,6 +36,7 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void SetupInputComponent() override;
 	virtual void PlayerTick(float DeltaTime) override;
+	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void OnRep_Pawn() override;
 
@@ -202,6 +203,17 @@ protected:
 	/** Pixels (at 1080p) a click may miss a unit's body and still hit it. */
 	static constexpr float ClickPadPx = 10.f;
 	AKWUnitBase* PickUnitAtCursor(float PadPx, bool bEnemiesOnly) const;
+	/** Where the player aims: the point of the click or key press being handled, else the mouse now. The mouse may have moved on
+	 *  before the frame that handles the press, by a lot on a slow machine or in a fast flick. */
+	bool GetAimScreen(float& X, float& Y) const;
+	bool bHasPressPoint = false;
+	FVector2D PressPoint = FVector2D::ZeroVector;
+#if !UE_BUILD_SHIPPING
+public:
+	/** kw.TestCursor: hover picking against the engine projection, its cost, and a click followed by a flick in the same frame. */
+	void TestCursor();
+protected:
+#endif
 	AKWUnitBase* FindEnemyNear(const FVector& Point, float RadiusCm) const;
 	void CastAtCursor(EKWSkillSlot Slot);
 	void ExecuteAttackMoveAtCursor();

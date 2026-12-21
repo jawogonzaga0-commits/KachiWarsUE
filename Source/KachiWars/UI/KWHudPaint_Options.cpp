@@ -567,7 +567,7 @@ void AKWHUD::PaintOptions(FKWDraw& D)
 		DrawSlider(D, BaseL, OptSliderRects[3], CX + 8.f, CY + 170.f, CW - 20.f, TEXT("Sound Effects Volume"), OptionsDraft.SfxVolume, MouseRef, OptionsDragSlider == 3);
 		DrawSlider(D, BaseL, OptSliderRects[4], CX + 8.f, CY + 244.f, CW - 20.f, TEXT("Music Volume"), OptionsDraft.MusicVolume, MouseRef, OptionsDragSlider == 4);
 		DrawSlider(D, BaseL, OptSliderRects[5], CX + 8.f, CY + 318.f, CW - 20.f, TEXT("Announcer & UI Volume"), OptionsDraft.UiVolume, MouseRef, OptionsDragSlider == 5);
-		DrawCheckbox(D, BaseL, OptCheckRects[16], CX + 8.f, CY + 394.f, 520.f, TEXT("PC Worth Rock Battle Music (\"Medyo #1 na PC Store\")"), OptionsDraft.bBattleRockMusic, MouseRef);
+		DrawCheckbox(D, BaseL, OptCheckRects[16], CX + 8.f, CY + 394.f, 520.f, TEXT("PC Worth Match Music"), OptionsDraft.bBattleRockMusic, MouseRef);
 	}
 	// =========================================================================
 	// TAB 3: INTERFACE

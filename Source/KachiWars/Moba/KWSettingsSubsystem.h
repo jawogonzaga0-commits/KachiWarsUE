@@ -79,7 +79,7 @@ struct KACHIWARS_API FKWUserSettingsData
 	int32 MusicVolume = 70;     // 0..100
 	int32 UiVolume = 80;        // 0..100
 	bool bMuteAll = false;
-	bool bBattleRockMusic = true; // PC Worth Rock Battle Music ("Medyo #1 na PC Store") ON/OFF during battle
+	bool bBattleRockMusic = true; // match music "PC Worth Master" ON/OFF; off = the day / night / intense tracks
 
 	// ---------------- Interface ----------------
 	bool bShowDamagePopups = true;

@@ -570,6 +570,13 @@ const TArray<FKWSkillDef>& UKWHeroData::GetClassSkills(FName ClassId)
 			Sk.Description = FText::FromString(Desc);
 			return Sk;
 		};
+		auto Magnet = [](FKWSkillDef Sk, float Seconds, float BurstRadius)
+		{
+			Sk.MagnetSeconds = Seconds;
+			Sk.MagnetBurstRadius = BurstRadius;
+			Sk.StunImmuneSeconds = Seconds + 0.5f;	// also covers the wind-up
+			return Sk;
+		};
 		Kits.Add(FName(TEXT("titan")), TArray<FKWSkillDef>{
 			MakeCustomMelee(
 				Row(S::Q, TEXT("piston_haymaker"), TEXT("Piston Haymaker"), TEXT("fist_flurry"), TEXT("PunchCombo"), Ph, TEXT("kinetic"), 70, 7.0f, 8.5f, 4.6f, 235, 92, TEXT("10B981"), 5.5f, 2.8f, 0, 0.7f),
@@ -591,10 +598,10 @@ const TArray<FKWSkillDef>& UKWHeroData::GetClassSkills(FName ClassId)
 				Row(S::R, TEXT("colossus_cataclysm"), TEXT("Colossus Cataclysm"), TEXT("meteor_crash"), TEXT("PowerSmash"), Ph, TEXT("kinetic"), 200, 27.f, 12.5f, 8.4f, 595, 245, TEXT("10B981"), 10.5f, 4.0f, 0, 1.3f),
 				TEXT("AM_Kachi_TitanCataclysm"), TEXT("NS_TitanSeismicSlam"), TEXT("10B981"), 0.f, false,
 				TEXT("Launches high overhead and drives both palms into the ground after 0.36s, unleashing a colossal 8.4m seismic shockwave dome for massive Physical damage, 4.0m knockback, and a 1.3s stun.")),
-			MakeCustomMelee(
-				Row(S::F, TEXT("overclocked_juggernaut"), TEXT("Overclocked Juggernaut"), TEXT("meteor_crash"), TEXT("PowerSmash"), Pu, TEXT("kinetic"), 280, 62.f, 0.f, 7.2f, 735, 315, TEXT("10B981"), 0, 4.2f, 0, 1.3f, 380, 460, 14.f),
+			Magnet(MakeCustomMelee(
+				Row(S::F, TEXT("overclocked_juggernaut"), TEXT("Overclocked Juggernaut"), TEXT("meteor_crash"), TEXT("PowerSmash"), Pu, TEXT("kinetic"), 280, 62.f, 0.f, 14.f, 735, 315, TEXT("10B981"), 0, 0, 14.f, 1.3f, 380, 460, 14.f),
 				TEXT("AM_Kachi_TitanKiBurst"), TEXT("NS_TitanSeismicSlam"), TEXT("F59E0B"), 0.f, true,
-				TEXT("Detonates both seismic back reactors in a Pure hydraulic nova, blasting enemies back 4.2m with a 1.3s stun, healing, raising a massive 460 shield, and Awakening (+25% all stats, +30% Limit Break) for 14s.")) });
+				TEXT("Turns both back reactors into a giant magnet: for 1.5s every enemy within 14m is dragged to Titan, then a Pure hydraulic slam hits everyone within 7.2m and stuns for 1.3s. Titan cannot be stunned during the pull, heals, raises a 460 shield and Awakens (+25% all stats, +30% Limit Break) for 14s to the PC Worth anthem.")), 1.5f, 7.2f) });
 		Kits.Add(FName(TEXT("brutus")), TArray<FKWSkillDef>{
 			MakeCustomMelee(
 				Row(S::Q, TEXT("rupture_rush"), TEXT("Rupture Rush"), TEXT("blade_slash"), TEXT("PunchCombo"), Ph, TEXT("kinetic"), 65, 5.8f, 9.0f, 4.6f, 255, 102, TEXT("FF2E63"), 5.6f, 0, 0, 0, 110),

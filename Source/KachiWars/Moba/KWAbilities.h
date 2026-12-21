@@ -95,6 +95,9 @@ protected:
 	void ExecuteCorridor(AKWHeroCharacter* Hero);
 	void ExecuteLine(AKWHeroCharacter* Hero);
 	void ExecuteSkyImpact();
+	/** Magnet skills (Def.MagnetSeconds): drags every enemy in Def.Radius to the caster, then the slam. */
+	void BeginMagnet(AKWHeroCharacter* Hero);
+	void TickMagnet();
 	/** After all targets of a cast were hit: heals that depend on the hits, hit-count passives. */
 	void ResolveHits(AKWHeroCharacter* Hero);
 	/** Heals, shields and buffs with an ally scope, timed buffs. */
@@ -120,6 +123,7 @@ protected:
 	int32 HeroesHit = 0;
 	float DamageDealt = 0.f;
 	bool bCooldownRefunded = false;
+	int32 MagnetTicks = 0;
 };
 
 UCLASS() class KACHIWARS_API UKWAbility_FastestFist : public UKWAbility_Skill { GENERATED_BODY() public: UKWAbility_FastestFist(); };

@@ -10,8 +10,8 @@ SRC = os.path.join(kachi_vrm.WORK, "anims"); eal = unreal.EditorAssetLibrary; at
 IDS = "reaper vanguard havoc azure shogun sylvan glacia nightshade tigra maverick pulsar stella ember jade raven".split()
 LONG_GUN = ("havoc", "pulsar")                       # both hands stay on the weapon while walking and running
 COMBO = ["%sBasic" % n for n in "Scythe Mech Cannon Knight Odachi Bow Twin Tiger Pistol Rifle Wand Spirit Spear".split()]
-SKILL = "ScytheSpin MechRush CannonSkill KnightThrust OdachiDraw BowSkill TwinDash TigerPounce TigerSpin TigerKick TigerRoar TigerRush PistolFan RifleSkill WandSkill SpiritSkill SpearSweep KatanaGround KatanaDance KatanaCleave KatanaPhase".split()
-ULT = "ScytheReap MechSlam MechMelt CannonUlt KnightJudgement OdachiDragon OdachiCuts BowUlt TwinUlt TigerUlt TigerVictory KatanaVictory KatanaCutter KatanaBoundary PistolUlt RifleUlt WandUlt SpiritUlt SpearUlt".split()
+SKILL = "ScytheSpin MechRush CannonSkill KnightThrust OdachiDraw BowSkill TwinDash TigerPounce TigerSpin TigerKick TigerRoar TigerRush PistolFan RifleSkill WandSkill SpiritSkill SpearSweep KatanaGround KatanaDance KatanaCleave KatanaPhase SpearTalon SpearStorm SpearWing SpearHex".split()
+ULT = "ScytheReap MechSlam MechMelt CannonUlt KnightJudgement OdachiDragon OdachiCuts BowUlt TwinUlt TigerUlt TigerVictory KatanaVictory KatanaCutter KatanaBoundary SpearMurder SpearKing SpearVictory PistolUlt RifleUlt WandUlt SpiritUlt SpearUlt".split()
 GUNS = ("Cannon", "Pistol", "Rifle")
 args = [a for a in sys.argv[1:] if a and a != "-"]; check = "check" in args; only = [a for a in args if a != "check"]
 skel = unreal.load_asset(ROOT + "/SK_Kachi"); mesh = unreal.load_asset(ROOT + "/SKM_Kachi"); morphs = set(str(n) for n in mesh.get_all_morph_target_names())
