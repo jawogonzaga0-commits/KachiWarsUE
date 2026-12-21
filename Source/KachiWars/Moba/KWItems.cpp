@@ -506,7 +506,7 @@ const TArray<FKWItemDef>& UKWItemData::GetItems()
 		Items.Add(D);
 	}
 	{
-		FKWItemDef D = MakeItem(TEXT("town_portal_scroll"), TEXT("Recall Service Ticket"), TEXT("RCL"), TEXT("consumables"), 0, 400, TEXT("60A5FA"), TEXT("1 charge. Express RMA Recall: channel 2.5s to warp back to base PC Worth counter."));
+		FKWItemDef D = MakeItem(TEXT("town_portal_scroll"), TEXT("Recall Service Ticket"), TEXT("RCL"), TEXT("consumables"), 0, 400, TEXT("60A5FA"), TEXT("1 charge. Express RMA Recall: channel 2.5s to warp back to base PC Worth counter. Kept if the recall is interrupted."));
 		D.Charges = 1; D.ActiveId = TEXT("town_portal"); D.ActiveCooldown = 30.f;
 		Items.Add(D);
 	}

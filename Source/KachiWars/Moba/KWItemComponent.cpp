@@ -760,37 +760,82 @@ bool UKWItemComponent::UseItemSlot(int32 SlotIndex)
 	{
 		return false;
 	}
+	return UseItemSlotAt(SlotIndex, GetFacingAim(SlotIndex));
+}
+
+FVector UKWItemComponent::GetFacingAim(int32 SlotIndex) const
+{
+	const AKWHeroCharacter* Hero = GetHero();
+	if (!Hero)
+	{
+		return FVector::ZeroVector;
+	}
 	const FKWItemDef* D = UKWItemData::Find(GetItemInSlot(SlotIndex));
 	const float ForwardDist = (D && D->ActiveId == TEXT("place_ward")) ? KW_M(2.5f) : KW_M(14.f);
-	const FVector Aim = Hero->GetActorLocation() + Hero->GetActorForwardVector().GetSafeNormal2D() * ForwardDist;
-	return UseItemSlotAt(SlotIndex, Aim);
+	return Hero->GetActorLocation() + Hero->GetActorForwardVector().GetSafeNormal2D() * ForwardDist;
 }
 
 bool UKWItemComponent::UseItemSlotAt(int32 SlotIndex, FVector TargetLocation)
 {
+	FText Message;
+	const bool bUsed = TryUseItemSlotAt(SlotIndex, TargetLocation, Message);
+	if (!Message.IsEmpty())
+	{
+		Toast(Message);
+	}
+	return bUsed;
+}
+
+bool UKWItemComponent::TryUseItemSlotAt(int32 SlotIndex, FVector TargetLocation, FText& OutMessage)
+{
+	OutMessage = FText::GetEmpty();
 	AKWHeroCharacter* Hero = GetHero();
 	const FKWItemDef* D = UKWItemData::Find(GetItemInSlot(SlotIndex));
-	if (!Hero || !D || D->ActiveId.IsNone() || Hero->IsDead() || (Hero->IsStunned() && D->ActiveId != TEXT("cleanse_haste")))
+	if (!Hero || !D)
 	{
 		return false;
 	}
-	if (GetSlotCooldownRemaining(SlotIndex) > 0.f)
+	if (D->ActiveId.IsNone())
 	{
-		Toast(NSLOCTEXT("KW", "ItemCd", "Item on cooldown"));
+		OutMessage = FText::Format(NSLOCTEXT("KW", "ItemPassive", "{0} is always active: no key needed"), D->DisplayName);
+		return false;
+	}
+	if (Hero->IsDead())
+	{
+		OutMessage = NSLOCTEXT("KW", "ItemDead", "Items cannot be used while dead");
+		return false;
+	}
+	if (Hero->IsStunned() && D->ActiveId != TEXT("cleanse_haste"))
+	{
+		OutMessage = NSLOCTEXT("KW", "ItemStunned", "Stunned: items cannot be used");
+		return false;
+	}
+	if (const float Cd = GetSlotCooldownRemaining(SlotIndex); Cd > 0.f)
+	{
+		OutMessage = FText::Format(NSLOCTEXT("KW", "ItemCdLeft", "{0} ready in {1} s"), D->DisplayName, FText::AsNumber(FMath::CeilToInt(Cd)));
 		return false;
 	}
 	bool bUsed = false;
 	if (D->ActiveId == TEXT("blink"))
 	{
-		if (Hero->GetSecondsSinceHeroDamage() < 3.f)
+		if (const float Since = Hero->GetSecondsSinceHeroDamage(); Since < 3.f)
 		{
-			Toast(NSLOCTEXT("KW", "BlinkDisabled", "Blink disabled by recent hero damage"));
+			OutMessage = FText::Format(NSLOCTEXT("KW", "BlinkDisabledLeft", "Hit by a hero: blink works again in {0} s"), FText::AsNumber(FMath::Max(1, FMath::CeilToInt(3.f - Since))));
 			return false;
 		}
 		bUsed = Hero->BlinkTo(TargetLocation, KW_M(14.f));
+		if (!bUsed)
+		{
+			OutMessage = NSLOCTEXT("KW", "BlinkBlocked", "No room to blink that way");
+		}
 	}
 	else if (D->ActiveId == TEXT("heal_potion"))
 	{
+		if (Hero->GetHealth() >= Hero->GetMaxHealth() - 1.f)
+		{
+			OutMessage = NSLOCTEXT("KW", "HealthFull", "Health is already full");
+			return false;
+		}
 		Hero->Heal(300.f, Hero);
 		Hero->AddHealOverTime(450.f, 9.f);
 		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
@@ -801,6 +846,11 @@ bool UKWItemComponent::UseItemSlotAt(int32 SlotIndex, FVector TargetLocation)
 	}
 	else if (D->ActiveId == TEXT("mana_drink"))
 	{
+		if (Hero->GetMana() >= Hero->GetMaxMana() - 1.f)
+		{
+			OutMessage = NSLOCTEXT("KW", "ManaFull", "Mana is already full");
+			return false;
+		}
 		Hero->SetMana(FMath::Min(Hero->GetMaxMana(), Hero->GetMana() + 600.f));
 		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 		{
@@ -819,11 +869,21 @@ bool UKWItemComponent::UseItemSlotAt(int32 SlotIndex, FVector TargetLocation)
 	}
 	else if (D->ActiveId == TEXT("town_portal"))
 	{
+		// A slower recall (B key) that is already running is replaced by the ticket's.
+		if (Hero->GetRecallRemaining() > 0.f && (Hero->IsTicketRecall() || Hero->GetRecallRemaining() <= 2.5f))
+		{
+			OutMessage = NSLOCTEXT("KW", "AlreadyRecalling", "Already recalling");
+			return false;
+		}
+		Hero->BeginRecall(2.5f, true);
 		if (!Hero->IsRecalling())
 		{
-			Hero->BeginRecall(2.5f);
-			bUsed = Hero->IsRecalling();
+			OutMessage = NSLOCTEXT("KW", "RecallBlocked", "Cannot recall right now");
+			return false;
 		}
+		// The ticket is spent when the hero arrives (OnTicketRecallFinished): a hit or a step during the channel does not cost it.
+		PlayUseCue(*D);
+		return true;
 	}
 	else if (D->ActiveId == TEXT("team_barrier"))
 	{
@@ -847,7 +907,7 @@ bool UKWItemComponent::UseItemSlotAt(int32 SlotIndex, FVector TargetLocation)
 				}
 			}
 		}
-		Toast(NSLOCTEXT("KW", "SanctuaryWave", "SANCTUARY WAVE: Team Heal & Shield deployed!"));
+		OutMessage = NSLOCTEXT("KW", "SanctuaryWave", "SANCTUARY WAVE: Team Heal & Shield deployed!");
 		bUsed = true;
 	}
 	else if (D->ActiveId == TEXT("cleanse_haste"))
@@ -876,7 +936,7 @@ bool UKWItemComponent::UseItemSlotAt(int32 SlotIndex, FVector TargetLocation)
 				}
 			}
 		}
-		Toast(NSLOCTEXT("KW", "RescueCleanse", "RESCUE CLEANSE: Stuns purged + Team Haste & Shield!"));
+		OutMessage = NSLOCTEXT("KW", "RescueCleanse", "RESCUE CLEANSE: Stuns purged + Team Haste & Shield!");
 		bUsed = true;
 	}
 	else if (D->ActiveId == TEXT("fortress_stance"))
@@ -890,7 +950,7 @@ bool UKWItemComponent::UseItemSlotAt(int32 SlotIndex, FVector TargetLocation)
 			Events->SpawnVfx(TEXT("NS_Parry"), Hero->GetFeetLocation(), FRotator::ZeroRotator, KWColors::Hex(TEXT("F59E0B")), 1.55f, KW_M(4.5f));
 			Events->SpawnVfx(TEXT("NS_PowerEnhancement"), Hero->GetFeetLocation(), FRotator::ZeroRotator, KWColors::Hex(TEXT("EF4444")), 1.25f, KW_M(3.8f));
 		}
-		Toast(NSLOCTEXT("KW", "FortressStance", "FORTRESS MODE: Unstoppable + 35% Damage Reduction (3.5s)!"));
+		OutMessage = NSLOCTEXT("KW", "FortressStance", "FORTRESS MODE: Unstoppable + 35% Damage Reduction (3.5s)!");
 		bUsed = true;
 	}
 	else if (D->ActiveId == TEXT("place_ward"))
@@ -942,7 +1002,7 @@ bool UKWItemComponent::UseItemSlotAt(int32 SlotIndex, FVector TargetLocation)
 				{
 					Events->SpawnVfx(TEXT("NS_PowerEnhancement"), PlaceLoc, FRotator::ZeroRotator, KWColors::Hex(TEXT("2DD4BF")), 0.7f, 180.f);
 				}
-				Toast(NSLOCTEXT("KW", "WardPlaced", "Observer Ward Cam deployed (180s vision)"));
+				OutMessage = NSLOCTEXT("KW", "WardPlaced", "Observer Ward Cam deployed (180s vision)");
 				bUsed = true;
 			}
 		}
@@ -951,13 +1011,29 @@ bool UKWItemComponent::UseItemSlotAt(int32 SlotIndex, FVector TargetLocation)
 	{
 		return false;
 	}
+	PlayUseCue(*D);
+	SpendUse(SlotIndex, *D);
+	return true;
+}
+
+void UKWItemComponent::OnTicketRecallFinished()
+{
+	const int32 SlotIndex = FindActiveSlot(TEXT("town_portal"));
+	if (const FKWItemDef* D = UKWItemData::Find(GetItemInSlot(SlotIndex)))
+	{
+		SpendUse(SlotIndex, *D);
+	}
+}
+
+void UKWItemComponent::PlayUseCue(const FKWItemDef& Def) const
+{
+	const AKWHeroCharacter* Hero = GetHero();
 	const UWorld* World = GetWorld();
-	const AKWGameState* GS = World ? World->GetGameState<AKWGameState>() : nullptr;
-	const double Now = GS ? GS->GetServerWorldTimeSeconds() : (World ? World->GetTimeSeconds() : 0.0);
-	const float EffectiveCooldown = D->GetActiveCooldownAtLevel(GetSlotLevel(SlotIndex));
-	CooldownEnd[SlotIndex] = Now + EffectiveCooldown;
-	CooldownTotal[SlotIndex] = EffectiveCooldown;
-	const FName UsedId = D->Id;
+	const FKWItemDef* D = &Def;
+	if (!Hero)
+	{
+		return;
+	}
 	const FName UseCue = (D->ActiveId == TEXT("blink")) ? FName(TEXT("flash_step"))
 		: (D->ActiveId == TEXT("heal_potion") || D->ActiveId == TEXT("mana_drink") || D->ActiveId == TEXT("place_ward") || D->ActiveId == TEXT("team_barrier")) ? FName(TEXT("rune_pickup"))
 		: (D->ActiveId == TEXT("overclock") || D->ActiveId == TEXT("cleanse_haste") || D->ActiveId == TEXT("fortress_stance")) ? FName(TEXT("energy_beam"))
@@ -974,8 +1050,20 @@ bool UKWItemComponent::UseItemSlotAt(int32 SlotIndex, FVector TargetLocation)
 			MutGS->MulticastWorldSfx(UseCue, Hero->GetActorLocation(), 1.f);
 		}
 	}
-	UE_LOG(LogKachiWars, Display, TEXT("KWShop: %s used %s (slot %d)"), *Hero->GetDisplayName().ToString(), *D->DisplayName.ToString(), SlotIndex + 1);
-	if (D->Charges > 0)
+}
+
+void UKWItemComponent::SpendUse(int32 SlotIndex, const FKWItemDef& Def)
+{
+	const AKWHeroCharacter* Hero = GetHero();
+	const UWorld* World = GetWorld();
+	const AKWGameState* GS = World ? World->GetGameState<AKWGameState>() : nullptr;
+	const double Now = GS ? GS->GetServerWorldTimeSeconds() : (World ? World->GetTimeSeconds() : 0.0);
+	const float EffectiveCooldown = Def.GetActiveCooldownAtLevel(GetSlotLevel(SlotIndex));
+	CooldownEnd[SlotIndex] = Now + EffectiveCooldown;
+	CooldownTotal[SlotIndex] = EffectiveCooldown;
+	const FName UsedId = Def.Id;
+	UE_LOG(LogKachiWars, Display, TEXT("KWShop: %s used %s (slot %d)"), Hero ? *Hero->GetDisplayName().ToString() : TEXT("?"), *Def.DisplayName.ToString(), SlotIndex + 1);
+	if (Def.Charges > 0)
 	{
 		Charges[SlotIndex]--;
 		if (Charges[SlotIndex] <= 0)
@@ -993,7 +1081,6 @@ bool UKWItemComponent::UseItemSlotAt(int32 SlotIndex, FVector TargetLocation)
 	{
 		Owner->ForceNetUpdate();
 	}
-	return true;
 }
 
 TArray<FKWBuildGuideStage> UKWItemComponent::GetSuggestedBuild(int32 MaxStages, TArray<int32>& OutStageIdx) const

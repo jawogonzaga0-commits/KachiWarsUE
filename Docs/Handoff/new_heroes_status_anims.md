@@ -174,3 +174,14 @@ k63 check over everything: ALL_DONE bad 0. Film strips in Unreal with the real g
 
 ## Tigra: mocap attacks (2026-12-21)
 `Kachi_TigerBasic`, `Kachi_TigerPounce` and `Kachi_TigerUlt` now use the owner's mocap (`Documents\RGB Mocap\Kachi_tigra_Animations.blend`), cut by `blender/k57_tigra_mocap_clips.py` and imported by `k63_build_new_hero_anims.py`. Lengths, sections and notifies are unchanged. The hand-made clips are kept in `UnrealRig\Kachi\anims\handmade\`; running k55 for the Tiger clips writes the hand-made versions back. The idle and the shared jog are unchanged (the mocap has no loops).
+
+## Shogun: Meshy jump attack (2026-12-21)
+Section A3 (combo finisher) of `Kachi_OdachiBasic` is now the owner's Meshy "Jump Attack" (`UnrealRig\Kachi\Mocap\Shogun_Meshy_JumpAttack.fbx`), cut by `blender/k59_shogun_meshy_clips.py` and imported by `k63_build_new_hero_anims.py -ScriptArgs "OdachiBasic"`. A1 and A2 stay hand-made. Length, sections and Hit times are unchanged. The leap is lowered to 42 % (`LIFT`) and the forward travel is taken out, because the game moves the hero. The fully hand-made clip is kept in `UnrealRig\Kachi\anims\handmade\`; running k55 for OdachiBasic writes it back.
+
+The Dragon Odachi was turned half a turn about its handle (`roll` 90 > 270 in `newhero_defs.py`): its spine led every swing. The cutting edge is now on the finger side, as `kb_weapons.py` expects. The source GLB is no longer at `SRC`, so the finished mesh in `new_DragonOdachi.blend` was turned and re-exported instead of running n30.
+
+## Tigra: Meshy animation set (2026-12-21, replaces the RGB mocap above)
+All ten clips of the owner's Meshy file (`UnrealRig\Kachi\Mocap\Tigra_Meshy_AllAnims.fbx`) are used: basic attack, Q W E D R F, victory flip, walk and run. Cut by `blender/k58_tigra_meshy_clips.py` (retargeter `kb_meshy.py`), imported by `k63_build_new_hero_anims.py`; `BS_Kachi_Tigra` has her own walk and run forward and the shared clips sideways and backward. The RGB mocap JSONs are kept in `UnrealRig\Kachi\anims\mocap_rgb\`. Foot slide at 660 cm/s is about 40 % of the speed, the same as the shared jog (`L_KachiLocomotion` in `Characters/Test`, `-KWStripClass=tigra`).
+
+## Items: "sometimes not working" (2026-12-21)
+Online the server's reason for refusing an item never reached the player. `TryUseItemSlotAt` now returns the message and the server sends it with `ClientToast`. Potions and energy drinks are refused on a full bar instead of being used up, a Recall Service Ticket is spent only on arrival and replaces a running B recall, and a blink next to a wall or off the navmesh edge slides along it. Tests: `kw.TestItemUse` (every item on every hero) and `kw.TestItemUseOnline` (client side, `-ExecCmds`).

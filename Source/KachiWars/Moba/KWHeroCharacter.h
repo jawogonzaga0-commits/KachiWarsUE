@@ -254,7 +254,10 @@ public:
 	void BeginGuard();
 	void OnPerfectParry(AKWUnitBase* Attacker);
 	void SetIFrames(float Seconds);
-	void BeginRecall(float Seconds);
+	/** bTicket: started by a Recall Service Ticket, which is used up only when the hero arrives. */
+	void BeginRecall(float Seconds, bool bTicket = false);
+	bool IsTicketRecall() const { return bRecallFromTicket; }
+	float GetRecallRemaining() const { return RecallRemaining; }
 	void CancelRecall();
 	void SetInvulnerable(float Seconds);
 	void Respawn(const FVector& Location, const FRotator& Rotation);
@@ -425,6 +428,7 @@ protected:
 	/** Frostbite: hits on each hero and when it can freeze again. */
 	struct FFrostbiteRecord { int32 Hits = 0; float ReadyTime = 0.f; };
 	TMap<TWeakObjectPtr<const AKWUnitBase>, FFrostbiteRecord> FrostbiteHits;
+	bool bRecallFromTicket = false;
 	float HotRemaining = 0.f;
 	float HotRate = 0.f;
 

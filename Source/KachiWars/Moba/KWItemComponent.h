@@ -103,6 +103,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|Items") virtual bool UseItemSlot(int32 SlotIndex);
 	/** Use the item in a slot aimed at a world point (cursor). */
 	UFUNCTION(BlueprintCallable, Category = "KW|Items") bool UseItemSlotAt(int32 SlotIndex, FVector TargetLocation);
+	/** Same as UseItemSlotAt, but hands back what to tell the player (why nothing happened, or what a team item did) instead of showing
+	 *  it. On a server the caller sends it to the owning client: a toast raised here would never reach that screen. */
+	bool TryUseItemSlotAt(int32 SlotIndex, FVector TargetLocation, FText& OutMessage);
+	/** Aim point along the hero's facing, for actives used without a cursor position. */
+	FVector GetFacingAim(int32 SlotIndex) const;
+	/** The channel of a Recall Service Ticket finished: only now is the ticket used up. */
+	void OnTicketRecallFinished();
 	/** First slot holding an item with this active id (blink, heal_potion, town_portal) or -1. */
 	UFUNCTION(BlueprintCallable, Category = "KW|Items") int32 FindActiveSlot(FName ActiveId) const;
 
@@ -121,6 +128,9 @@ protected:
 	void RecomputeCachedStatsFromSlots();
 	void InventoryChanged();
 	void Toast(const FText& Message) const;
+	void PlayUseCue(const FKWItemDef& Def) const;
+	/** Starts the cooldown and takes one charge. */
+	void SpendUse(int32 SlotIndex, const FKWItemDef& Def);
 
 	UPROPERTY(ReplicatedUsing = OnRep_Gold, VisibleAnywhere, BlueprintReadOnly, Category = "KW|Items") float Gold = 4500.f;
 	UPROPERTY(ReplicatedUsing = OnRep_Slots, VisibleAnywhere, BlueprintReadOnly, Category = "KW|Items") TArray<FName> Slots;

@@ -1605,7 +1605,7 @@ void AKWHeroCharacter::SetInvulnerable(float Seconds)
 	AbilitySystem->SetLooseGameplayTagCount(KWTags::State_Invulnerable, 1);
 }
 
-void AKWHeroCharacter::BeginRecall(float Seconds)
+void AKWHeroCharacter::BeginRecall(float Seconds, bool bTicket)
 {
 	if (bDead || bIsJumpingFromPad)
 	{
@@ -1614,6 +1614,7 @@ void AKWHeroCharacter::BeginRecall(float Seconds)
 	CancelScoreChannel(false);
 	if (RecallVfx) { RecallVfx->DeactivateImmediate(); RecallVfx->ReleaseToPool(); RecallVfx = nullptr; }
 	RecallRemaining = RecallTotal = Seconds;
+	bRecallFromTicket = bTicket;
 	bRepRecalling = true;
 	AbilitySystem->SetLooseGameplayTagCount(KWTags::State_Channeling, 1);
 	// Channel: drop the current order so the order loop does not walk us out of it (moving cancels via IssueMove).
@@ -1692,6 +1693,7 @@ void AKWHeroCharacter::CancelRecall()
 	}
 	bRepRecalling = false;
 	RecallRemaining = 0.f;
+	bRecallFromTicket = false;
 	if (!bIsScoring)
 	{
 		AbilitySystem->SetLooseGameplayTagCount(KWTags::State_Channeling, 0);
@@ -1837,7 +1839,8 @@ bool AKWHeroCharacter::ResolveGroundedBlinkDest(const FVector& WantedCenter, FVe
 	// Query at feet height with a small vertical extent: hidden blocker tops (>= 320 cm above the floor) carry their own
 	// nav islands, and a tall extent from the capsule centre used to land heroes on top of walls.
 	FNavLocation StartNav;
-	if (!Nav->ProjectPointToNavigation(FromFeet, StartNav, FVector(60.f, 60.f, 150.f)))
+	if (!Nav->ProjectPointToNavigation(FromFeet, StartNav, FVector(60.f, 60.f, 150.f))
+		&& !Nav->ProjectPointToNavigation(FromFeet, StartNav, FVector(250.f, 250.f, 150.f))) // pushed off the edge by a knockback or a crowd
 	{
 		return false;
 	}
@@ -1848,12 +1851,35 @@ bool AKWHeroCharacter::ResolveGroundedBlinkDest(const FVector& WantedCenter, FVe
 		WantFeet.X = FMath::Clamp(WantFeet.X, UKWCombat::ArenaBounds.Min.X + 80.0, UKWCombat::ArenaBounds.Max.X - 80.0);
 		WantFeet.Y = FMath::Clamp(WantFeet.Y, UKWCombat::ArenaBounds.Min.Y + 80.0, UKWCombat::ArenaBounds.Max.Y - 80.0);
 	}
-	FVector EndFeet = WantFeet;
-	if (UNavigationSystemV1::NavigationRaycast(World, StartNav.Location, WantFeet, EndFeet, nullptr, GetController()))
+	auto WalkToward = [&](const FVector& Want)
 	{
-		// Nav edges sit AgentRadius from the blocker but the capsule is wider; back off so the hero does not overlap it.
-		const FVector Back = (StartNav.Location - EndFeet).GetSafeNormal2D();
-		EndFeet += Back * FMath::Min(Radius, static_cast<float>(FVector::Dist2D(StartNav.Location, EndFeet)));
+		FVector End = Want;
+		if (UNavigationSystemV1::NavigationRaycast(World, StartNav.Location, Want, End, nullptr, GetController()))
+		{
+			// Nav edges sit AgentRadius from the blocker but the capsule is wider; back off so the hero does not overlap it.
+			const FVector Back = (StartNav.Location - End).GetSafeNormal2D();
+			End += Back * FMath::Min(Radius, static_cast<float>(FVector::Dist2D(StartNav.Location, End)));
+		}
+		return End;
+	};
+	FVector EndFeet = WalkToward(WantFeet);
+	// Right against a wall or a map edge the straight line ends at once: slide along it, up to 60 degrees off the aim.
+	const FVector WantDelta = WantFeet - StartNav.Location;
+	const float WantDist = WantDelta.Size2D();
+	float Best = FVector::Dist2D(StartNav.Location, EndFeet);
+	const float Enough = FMath::Min(200.f, WantDist * 0.5f);
+	for (const float Turn : { 20.f, -20.f, 40.f, -40.f, 60.f, -60.f })
+	{
+		if (Best >= Enough)
+		{
+			break;
+		}
+		const FVector Slide = WalkToward(StartNav.Location + WantDelta.RotateAngleAxis(Turn, FVector::UpVector));
+		if (const float Len = FVector::Dist2D(StartNav.Location, Slide); Len > Best)
+		{
+			Best = Len;
+			EndFeet = Slide;
+		}
 	}
 	FNavLocation EndNav;
 	if (!Nav->ProjectPointToNavigation(EndFeet, EndNav, FVector(60.f, 60.f, 250.f)))
@@ -2252,6 +2278,10 @@ void AKWHeroCharacter::UpdateBuffs(float Dt)
 		RecallRemaining -= Dt;
 		if (RecallRemaining <= 0.f)
 		{
+			if (bRecallFromTicket && Items && HasAuthority())
+			{
+				Items->OnTicketRecallFinished();
+			}
 			CancelRecall();
 			ClearForcedMove();
 			const FVector Dest = GetFountainLocation() + FVector(FMath::FRandRange(-150.f, 150.f), FMath::FRandRange(-150.f, 150.f), GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 10.f);

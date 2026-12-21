@@ -822,6 +822,12 @@ void AKWPlayerController::RequestUpgradeItemSlot(int32 SlotIndex)
 void AKWPlayerController::RequestUseItemSlotAt(int32 SlotIndex, bool bHasTarget, const FVector& TargetLocation)
 {
 	if (bIsSpectator) return;
+	const AKWHeroCharacter* H = GetHero();
+	const FKWItemDef* Def = H && H->GetItems() ? UKWItemData::Find(H->GetItems()->GetItemInSlot(SlotIndex)) : nullptr;
+	if (Def && Def->ActiveId == TEXT("town_portal"))
+	{
+		bLastOrderWasMove = false; // a move button that is still held would break the channel at once
+	}
 	if (HasAuthority()) { ServerUseItemSlotAt_Implementation(SlotIndex, bHasTarget, TargetLocation); }
 	else { ServerUseItemSlotAt(SlotIndex, bHasTarget, TargetLocation); }
 }
@@ -1089,13 +1095,11 @@ void AKWPlayerController::ServerUseItemSlotAt_Implementation(int32 SlotIndex, bo
 	{
 		if (UKWItemComponent* Items = H->GetItems())
 		{
-			if (bHasTarget)
+			FText Message;
+			Items->TryUseItemSlotAt(SlotIndex, bHasTarget ? TargetLocation : Items->GetFacingAim(SlotIndex), Message);
+			if (!Message.IsEmpty())
 			{
-				Items->UseItemSlotAt(SlotIndex, TargetLocation);
-			}
-			else
-			{
-				Items->UseItemSlot(SlotIndex);
+				ClientToast(Message); // online the player only sees what is sent to their own screen
 			}
 		}
 	}
@@ -1103,6 +1107,7 @@ void AKWPlayerController::ServerUseItemSlotAt_Implementation(int32 SlotIndex, bo
 
 void AKWPlayerController::ClientToast_Implementation(const FText& Message)
 {
+	UE_LOG(LogKachiWars, Verbose, TEXT("KWToast: %s"), *Message.ToString());
 	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 	{
 		Events->Toast(Message);
