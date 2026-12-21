@@ -171,3 +171,6 @@ k63 check over everything: ALL_DONE bad 0. Film strips in Unreal with the real g
 - Poses: `Tools/Scripts/characters/kachi/blender/kb_clips_new.py`, weapon layer `kb_weapons.py`, arm solver `kb_relax.py`, driver `k55_author_new_hero_clips.py`, audit `k56_audit_clips.py`
 - Unreal import: `Tools/Scripts/characters/kachi/k63_build_new_hero_anims.py` (`-ScriptArgs "check"` only verifies; clip names or hero ids limit the run)
 - Frame strips (yellow = hit frame): `C:/Users/My PC/Documents/Kachi Wars/UnrealRig/Kachi/renders/clips_new/`
+
+## Tigra: mocap attacks (2026-12-21)
+`Kachi_TigerBasic`, `Kachi_TigerPounce` and `Kachi_TigerUlt` now use the owner's mocap (`Documents\RGB Mocap\Kachi_tigra_Animations.blend`), cut by `blender/k57_tigra_mocap_clips.py` and imported by `k63_build_new_hero_anims.py`. Lengths, sections and notifies are unchanged. The hand-made clips are kept in `UnrealRig\Kachi\anims\handmade\`; running k55 for the Tiger clips writes the hand-made versions back. The idle and the shared jog are unchanged (the mocap has no loops).
