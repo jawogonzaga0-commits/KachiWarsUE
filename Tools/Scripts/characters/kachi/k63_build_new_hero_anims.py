@@ -10,8 +10,8 @@ SRC = os.path.join(kachi_vrm.WORK, "anims"); eal = unreal.EditorAssetLibrary; at
 IDS = "reaper vanguard havoc azure shogun sylvan glacia nightshade tigra maverick pulsar stella ember jade raven".split()
 LONG_GUN = ("havoc", "pulsar")                       # both hands stay on the weapon while walking and running
 COMBO = ["%sBasic" % n for n in "Scythe Mech Cannon Knight Odachi Bow Twin Tiger Pistol Rifle Wand Spirit Spear".split()]
-SKILL = "ScytheSpin MechRush CannonSkill KnightThrust OdachiDraw BowSkill TwinDash TigerPounce PistolFan RifleSkill WandSkill SpiritSkill SpearSweep".split()
-ULT = "ScytheReap MechSlam MechMelt CannonUlt KnightJudgement OdachiDragon OdachiCuts BowUlt TwinUlt TigerUlt PistolUlt RifleUlt WandUlt SpiritUlt SpearUlt".split()
+SKILL = "ScytheSpin MechRush CannonSkill KnightThrust OdachiDraw BowSkill TwinDash TigerPounce TigerSpin TigerKick TigerRoar TigerRush PistolFan RifleSkill WandSkill SpiritSkill SpearSweep".split()
+ULT = "ScytheReap MechSlam MechMelt CannonUlt KnightJudgement OdachiDragon OdachiCuts BowUlt TwinUlt TigerUlt TigerVictory PistolUlt RifleUlt WandUlt SpiritUlt SpearUlt".split()
 GUNS = ("Cannon", "Pistol", "Rifle")
 args = [a for a in sys.argv[1:] if a and a != "-"]; check = "check" in args; only = [a for a in args if a != "check"]
 skel = unreal.load_asset(ROOT + "/SK_Kachi"); mesh = unreal.load_asset(ROOT + "/SKM_Kachi"); morphs = set(str(n) for n in mesh.get_all_morph_target_names())
@@ -67,15 +67,15 @@ def players(abp, cls):
 def errors(abp): return sum(len(list(unreal.BlueprintGraphEditor.get_graph_editor(g).list_nodes_with_errors())) for g in BEL.list_graphs(abp))
 
 
-def build_abp(cid, idle, bs=None):
-    """copy of ABP_Kachi with its own idle; the two long guns copy ABP_Kachi_Gun (same event graph and states) with their idle and carry blend space"""
+def build_abp(cid, idle, bs=None, run=None):
+    """copy of ABP_Kachi with its own idle (run: and its own walk / run blend space); the two long guns copy ABP_Kachi_Gun (same event graph and states) with their idle and carry blend space"""
     path = CLS + "/ABP_Kachi_" + cid; fresh(path); abp = eal.duplicate_asset(ROOT + ("/ABP_Kachi_Gun" if bs else "/ABP_Kachi"), path); n = 0
     for node, st in players(abp, "AnimGraphNode_SequencePlayer"):
         old = st.get_editor_property("sequence")
         if old and old.get_name() == ("Kachi_Gun_Idle" if bs else "MM_Idle"): st.set_editor_property("sequence", idle); node.set_editor_property("node", st); n += 1
-    if bs:
+    if bs or run:
         k = 0
-        for node, st in players(abp, "AnimGraphNode_BlendSpacePlayer"): st.set_editor_property("blend_space", bs); node.set_editor_property("node", st); k += 1
+        for node, st in players(abp, "AnimGraphNode_BlendSpacePlayer"): st.set_editor_property("blend_space", bs or run); node.set_editor_property("node", st); k += 1
         assert k, path
     BEL.compile_blueprint(abp); e = errors(abp); eal.save_asset(path); log("abp", path, "idle nodes", n, "errors", e); assert n and not e, path
 
@@ -89,14 +89,31 @@ def build_blendspace(idle, cid):
     bs.set_editor_property("sample_data", out); log(name, "resampled", unreal.KWKachiAnimLibrary.resample_blend_space(bs)); eal.save_asset(AUTH + "/" + name); return bs
 
 
+def build_tigra_locomotion(idle):
+    """BS_Idle_Walk_Run with Tigra's own walk and run in the forward directions (the anim class keeps the direction within 22 deg while she faces her path); sideways and backwards stay shared.
+    Walk is made for 148 cm/s, run for 455 (K58 SPEED); full run from 410, her normal speed on the unscaled mesh."""
+    path = AUTH + "/BS_Kachi_Tigra"; fresh(path); bs = eal.duplicate_asset(ROOT + "/Anims/Retargeted/BS_Idle_Walk_Run", path); walk, run = (unreal.load_asset(AUTH + "/Kachi_Tigra_" + n) for n in ("Walk", "Run")); out = []; seen = set()
+    def add(seq, x, y, rate): s = unreal.BlendSample(); s.set_editor_property("animation", seq); s.set_editor_property("sample_value", unreal.Vector(x, y, 0)); s.set_editor_property("rate_scale", rate); out.append(s)
+    for s in bs.get_editor_property("sample_data"):
+        v = s.get_editor_property("sample_value"); fwd = abs(v.x) < 50
+        if v.y < 1: add(idle, v.x, 0, 1.0)
+        elif not fwd: add(s.get_editor_property("animation"), v.x, v.y, s.get_editor_property("rate_scale"))
+        elif v.x not in seen:
+            seen.add(v.x)
+            for seq, y, made in ((walk, 148.0, 148.0), (run, 410.0, 455.0), (run, 900.0, 455.0)): add(seq, v.x, y, y / made)
+    assert len(seen) == 3 and walk and run, seen; bs.set_editor_property("sample_data", out); log("BS_Kachi_Tigra", len(out), "samples, resampled", unreal.KWKachiAnimLibrary.resample_blend_space(bs)); eal.save_asset(path); return bs
+
+
 guns = lambda clip: clip.startswith(GUNS)
 for group, combo, bi, bo in ((COMBO, True, .05, .18), (SKILL, False, .06, .22), (ULT, False, .06, .24)):
     for clip in group:
         if todo(clip): s, js = build_sequence(clip); build_montage(clip, s, js, combo, .04 if guns(clip) else bi, .16 if guns(clip) and combo else bo)
 for clip in ("LongGun_Walk", "LongGun_Run"):
     if todo(clip, *LONG_GUN): build_sequence(clip)
+for clip in ("Tigra_Walk", "Tigra_Run"):
+    if todo(clip, "tigra"): build_sequence(clip)
 for cid in IDS:
-    if todo(cid, "Idle_" + cid): s, _ = build_sequence("Idle_" + cid); build_abp(cid, s, build_blendspace(s, cid) if cid in LONG_GUN else None)
+    if todo(cid, "Idle_" + cid): s, _ = build_sequence("Idle_" + cid); build_abp(cid, s, build_blendspace(s, cid) if cid in LONG_GUN else None, build_tigra_locomotion(s) if cid == "tigra" else None)
 
 def sections(m):
     """names and start times from a text export: the section array is not readable from Python"""

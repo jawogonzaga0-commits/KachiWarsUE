@@ -5198,7 +5198,13 @@ void AKWGameMode::EndMatch(uint8 WinningTeam, const FString& Reason)
 		}
 		if (H->GetTeam() == WinningTeam && !H->IsDead() && Events)
 		{
-			if (UAnimMontage* M = Events->GetMontage(TEXT("/Game/KachiWars/Characters/Kachi/Montages"), TEXT("AM_Kachi_Victory")))
+			const TCHAR* VictoryFolder = TEXT("/Game/KachiWars/Characters/Kachi/Montages");
+			UAnimMontage* M = H->GetClassDef().Id == TEXT("tigra") ? Events->GetMontage(VictoryFolder, TEXT("AM_Kachi_TigerVictory")) : nullptr;	// handstand flip
+			if (!M)
+			{
+				M = Events->GetMontage(VictoryFolder, TEXT("AM_Kachi_Victory"));
+			}
+			if (M)
 			{
 				H->PlayUnitMontage(M);
 			}

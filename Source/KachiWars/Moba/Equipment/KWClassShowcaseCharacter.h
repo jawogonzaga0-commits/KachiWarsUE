@@ -50,6 +50,7 @@ private:
 	double SlideTime = 0.0;
 	double StrideTime = 0.0;
 	float MinFootHeight = 1.0e9f;
+	float FloorFootHeight = 1000.f; // lowest foot of the previous 2 s, the reference for "planted"
 };
 
 

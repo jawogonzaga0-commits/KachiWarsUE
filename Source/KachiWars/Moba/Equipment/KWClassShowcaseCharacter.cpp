@@ -22,6 +22,7 @@ AKWClassShowcaseCharacter::AKWClassShowcaseCharacter(const FObjectInitializer& O
 	Move->GroundFriction = 8.f;
 	Move->bRunPhysicsWithNoController = true;
 	GetMesh()->SetCollisionProfileName(TEXT("NoCollision"));
+	GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones; // the foot-slide log must not depend on the camera
 	Equipment = CreateDefaultSubobject<UKWClassEquipmentComponent>(TEXT("Equipment"));
 }
 
@@ -33,6 +34,7 @@ void AKWClassShowcaseCharacter::BeginPlay()
 	if (PoseAnim.IsNull() && FParse::Value(FCommandLine::Get(), TEXT("KWStripClass="), StripClass))
 	{
 		ClassId = FName(*StripClass);
+		bEquipGear = true; // the patrol row has no gear of its own and would walk with the shared animations
 		if (FParse::Value(FCommandLine::Get(), TEXT("KWStripAnim="), StripAnim))
 		{
 			float From = 0.f, To = 1.f;
@@ -106,7 +108,7 @@ void AKWClassShowcaseCharacter::Tick(float DeltaSeconds)
 	const float Ground = GetActorLocation().Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 	const int32 Low = Feet[0].Z < Feet[1].Z ? 0 : 1;
 	MinFootHeight = FMath::Min(MinFootHeight, static_cast<float>(Feet[Low].Z - Ground));
-	if (bPrevValid && DeltaSeconds > 0.f && Feet[Low].Z < Ground + MinFootHeight + 4.f * SkMesh->GetComponentScale().Z)
+	if (bPrevValid && DeltaSeconds > 0.f && Feet[Low].Z < Ground + FloorFootHeight + 4.f * SkMesh->GetComponentScale().Z)
 	{
 		SlideSum += FVector::Dist2D(Feet[Low], PrevFoot[Low]);
 		SlideTime += DeltaSeconds;
@@ -124,6 +126,8 @@ void AKWClassShowcaseCharacter::Tick(float DeltaSeconds)
 			*GetName(), GetVelocity().Size2D(), GetCharacterMovement()->GetCurrentAcceleration().Size(), SkMesh->GetComponentScale().Z,
 			Slide, PatrolSpeed > 0.f ? 100.0 * Slide / PatrolSpeed : 0.0, StrideTime > 0.0 ? 100.0 * SlideTime / StrideTime : 0.0, MinFootHeight);
 		SlideSum = SlideTime = StrideTime = 0.0;
+		FloorFootHeight = MinFootHeight;
+		MinFootHeight = 1000.f;
 	}
 }
 

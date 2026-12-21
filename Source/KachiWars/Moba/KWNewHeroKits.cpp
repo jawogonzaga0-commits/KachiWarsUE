@@ -154,18 +154,18 @@ void KWNewHeroes::AddKits(TMap<FName, TArray<FKWSkillDef>>& Kits)
 		});
 
 	AddKit(Kits, T_("tigra"), T_("F97316"),
-		{ { T_("TigerPounce"), T_("Q") }, { T_("TigerUlt"), T_("ClawBasic"), T_("A3") }, { T_("TigerPounce"), T_("E") }, { T_("TigerUlt"), T_("D") }, { T_("TigerPounce"), T_("R") }, { T_("TigerUlt"), T_("F") } },
+		{ { T_("TigerPounce"), T_("Q") }, { T_("TigerSpin"), T_("ClawBasic"), T_("A3") }, { T_("TigerKick"), T_("E") }, { T_("TigerRoar"), T_("D") }, { T_("TigerRush"), T_("R") }, { T_("TigerUlt"), T_("F") } },
 		{
 			FSkill(Q, T_("pounce"), T_("Pounce"), GroundCircle, Ph, T_("kinetic"), T_("fist_flurry"), 65, 6.f, 7.f, 3.8f, 220, 86).Dash(5.5f)
 				.Fx(T_("NS_FistFlurry"), At::DashStart, 0.9f).Fx(T_("NS_GroundSmash"), At::Impact, 0.8f),
 			FSkill(W, T_("claw_frenzy"), T_("Claw Frenzy"), SelfCircle, Ph, T_("kinetic"), T_("blade_slash"), 80, 9.5f, 0.f, 4.4f, 195, 76).Overdrive()
-				.Fx(T_("NS_CrimsonSlashCombo"), At::Caster, 0.8f).Swing(0.12f, 0.f, 55.f, 0.f, 95.f).Fx(T_("NS_HitImpact"), At::Caster, 1.4f, 0.8f, T_("FACC15")),
+				.Fx(T_("NS_CrimsonSlashCombo"), At::Caster, 0.8f).Swing(0.f, 0.f, 55.f, 0.f, 95.f).Fx(T_("NS_HitImpact"), At::Caster, 1.4f, 0.8f, T_("FACC15")),
 			FSkill(E, T_("savage_uppercut"), T_("Savage Uppercut"), GroundCircle, Ph, T_("kinetic"), T_("fist_flurry"), 80, 9.5f, 4.f, 3.8f, 180, 70).Stun(0.9f)
 				.Fx(T_("NS_LevelUp"), At::Impact, 1.f, 0.6f).Fx(T_("NS_CritImpact"), At::Impact, 1.3f, 0.7f, T_("FACC15")),
 			FSkill(D, T_("tiger_roar"), T_("Tiger Roar"), SelfCircle, Ma, T_("kinetic"), T_("time_warp"), 80, 11.f, 0.f, 5.6f, 150, 58).Slow(0.35f, 2.5f).Shield(220)
 				.Fx(T_("NS_BossTelegraph_Circle"), At::Caster, 1.f, 1.f, T_("FACC15"), 0.8f).Fx(T_("NS_Parry"), At::Caster, 1.3f, 0.8f),
 			FSkill(R, T_("predator_rush"), T_("Predator Rush"), DashCorridor, Ph, T_("kinetic"), T_("fist_flurry"), 190, 25.f, 9.f, 4.4f, 550, 225).Dash(9.f).Dot(Dot::Bleed, 0.30f, 3.f)
-				.Fx(T_("NS_FistFlurry"), At::DashStart, 1.4f).Fx(T_("NS_BrutusCrimsonCleave"), At::Impact, 1.2f, 1.2f, T_("EF4444")).Swing(0.11f, 0.f, 0.f, 0.f, 15.f).Fx(T_("NS_GroundSmash"), At::Impact),
+				.Fx(T_("NS_FistFlurry"), At::DashStart, 1.4f).Fx(T_("NS_BrutusCrimsonCleave"), At::Impact, 1.2f, 1.2f, T_("EF4444")).Swing(0.30f, 0.f, 0.f, 0.f, 110.f).Fx(T_("NS_GroundSmash"), At::Impact),
 			FSkill(F, T_("beast_unleashed"), T_("Beast Unleashed"), SelfCircle, Pu, T_("kinetic"), T_("fist_flurry"), 275, 60.f, 0.f, 6.4f, 720, 305).HealByDamage(0.35f)
 				.Fx(T_("NS_KnockbackStrike"), At::Caster, 1.3f, 1.f, T_("FACC15")).Fx(T_("NS_GroundSmash"), At::Caster, 1.3f).Fx(T_("NS_PowerEnhancement"), At::Caster, 1.4f, 0.6f),
 		});
