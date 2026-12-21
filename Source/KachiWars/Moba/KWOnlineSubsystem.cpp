@@ -55,7 +55,7 @@
  *  - Invoked on the browser main thread via emscripten_proxy_sync so window, fetch(), location.origin,
  *    and localStorage work reliably under -sPROXY_TO_PTHREAD.
  */
-EM_JS(int, WasmHttp_Start, (double UrlPtr, double MethodPtr, double BodyPtr), {
+EM_JS(int, KWWasmHttp_Start, (double UrlPtr, double MethodPtr, double BodyPtr), {
 	try {
 		var Root = (typeof window !== "undefined") ? window : globalThis;
 		if (!Root.__kwHttpReqs) { Root.__kwHttpReqs = Object.create(null); }
@@ -99,7 +99,7 @@ EM_JS(int, WasmHttp_Start, (double UrlPtr, double MethodPtr, double BodyPtr), {
 	}
 });
 
-EM_JS(int, WasmHttp_Poll, (int Id, double OutStatusPtr, double OutLenPtr), {
+EM_JS(int, KWWasmHttp_Poll, (int Id, double OutStatusPtr, double OutLenPtr), {
 	var Root = (typeof window !== "undefined") ? window : globalThis;
 	var ReqMap = Root.__kwHttpReqs;
 	if (!ReqMap || !ReqMap[Id]) { return -1; }
@@ -115,7 +115,7 @@ EM_JS(int, WasmHttp_Poll, (int Id, double OutStatusPtr, double OutLenPtr), {
 	return 1;
 });
 
-EM_JS(int, WasmHttp_ReadBody, (int Id, double BufPtr, int BufLen), {
+EM_JS(int, KWWasmHttp_ReadBody, (int Id, double BufPtr, int BufLen), {
 	var Root = (typeof window !== "undefined") ? window : globalThis;
 	var ReqMap = Root.__kwHttpReqs;
 	if (!ReqMap || !ReqMap[Id]) { return 0; }
@@ -139,7 +139,7 @@ EM_JS(int, WasmHttp_ReadBody, (int Id, double BufPtr, int BufLen), {
 	return 0;
 });
 
-EM_JS(void, WasmHttp_Cancel, (int Id), {
+EM_JS(void, KWWasmHttp_Cancel, (int Id), {
 	var Root = (typeof window !== "undefined") ? window : globalThis;
 	var ReqMap = Root.__kwHttpReqs;
 	if (!ReqMap || !ReqMap[Id]) { return; }
@@ -150,7 +150,7 @@ EM_JS(void, WasmHttp_Cancel, (int Id), {
 	}
 });
 
-EM_JS(int, WasmHttp_GetBaseApiUrl, (double BufPtr, int BufLen), {
+EM_JS(int, KWWasmHttp_GetBaseApiUrl, (double BufPtr, int BufLen), {
 	try {
 		if (!BufPtr || BufLen <= 0) { return 0; }
 		var Root = (typeof window !== "undefined") ? window : globalThis;
@@ -685,7 +685,7 @@ namespace
 		int32 Len = 0;
 		RunOnBrowserMainThread([&]()
 		{
-			Len = WasmHttp_GetBaseApiUrl(double(UPTRINT(Buf)), static_cast<int>(sizeof(Buf)));
+			Len = KWWasmHttp_GetBaseApiUrl(double(UPTRINT(Buf)), static_cast<int>(sizeof(Buf)));
 		});
 		if (Len <= 0)
 		{
@@ -1242,7 +1242,7 @@ void UKWOnlineSubsystem::Deinitialize()
 		{
 			for (int32 ReqId : RemainingIds)
 			{
-				WasmHttp_Cancel(ReqId);
+				KWWasmHttp_Cancel(ReqId);
 			}
 		});
 	}
@@ -1274,7 +1274,7 @@ UKWOnlineSubsystem::FKWHttpRequestHandle UKWOnlineSubsystem::SendJsonHttpRequest
 	int32 ReqId = -1;
 	RunOnBrowserMainThread([&]()
 	{
-		ReqId = WasmHttp_Start(
+		ReqId = KWWasmHttp_Start(
 			double(UPTRINT(Utf8Url.Get())),
 			double(UPTRINT(Utf8Verb.Get())),
 			Utf8Body.Length() > 0 ? double(UPTRINT(Utf8Body.Get())) : 0.0);
@@ -1370,7 +1370,7 @@ void UKWOnlineSubsystem::CancelHttpRequest(FKWHttpRequestHandle& Handle)
 		{
 			RunOnBrowserMainThread([CancelId]()
 			{
-				WasmHttp_Cancel(CancelId);
+				KWWasmHttp_Cancel(CancelId);
 			});
 		}
 #endif
@@ -1406,7 +1406,7 @@ bool UKWOnlineSubsystem::TickWasmHttpRequests(float DeltaTime)
 			FKWPendingWasmHttpRequest& Pending = PendingWasmRequests[Idx];
 			int32 StatusCode = 0;
 			int32 BodyByteLen = 0;
-			const int32 PollState = WasmHttp_Poll(
+			const int32 PollState = KWWasmHttp_Poll(
 				Pending.Id,
 				double(UPTRINT(&StatusCode)),
 				double(UPTRINT(&BodyByteLen)));
@@ -1419,7 +1419,7 @@ bool UKWOnlineSubsystem::TickWasmHttpRequests(float DeltaTime)
 					const int32 ClampedLen = FMath::Min(BodyByteLen, WasmHttpMaxBodyBytes);
 					TArray<char> Utf8Buf;
 					Utf8Buf.SetNumUninitialized(ClampedLen + 1);
-					const int32 Copied = WasmHttp_ReadBody(
+					const int32 Copied = KWWasmHttp_ReadBody(
 						Pending.Id,
 						double(UPTRINT(Utf8Buf.GetData())),
 						ClampedLen + 1);
@@ -1434,7 +1434,7 @@ bool UKWOnlineSubsystem::TickWasmHttpRequests(float DeltaTime)
 				else
 				{
 					// Still read/delete entry from window.__kwHttpReqs so nothing leaks
-					WasmHttp_ReadBody(Pending.Id, 0.0, 0);
+					KWWasmHttp_ReadBody(Pending.Id, 0.0, 0);
 				}
 
 				FCompletedWasmHttp Done;
@@ -1447,7 +1447,7 @@ bool UKWOnlineSubsystem::TickWasmHttpRequests(float DeltaTime)
 			}
 			else if (PollState < 0 || NowSec >= Pending.DeadlineSeconds)
 			{
-				WasmHttp_Cancel(Pending.Id);
+				KWWasmHttp_Cancel(Pending.Id);
 
 				FCompletedWasmHttp TimedOut;
 				TimedOut.bSucceeded = false;

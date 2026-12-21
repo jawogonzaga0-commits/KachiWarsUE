@@ -1705,10 +1705,10 @@ void AKWPlayerController::UpdateMouseLockMode(bool bForce)
 		return;
 	}
 #if PLATFORM_WASM
-	// In browsers the real OS cursor is used: pixel-exact and at the player's own pointer speed. The page's pointer-lock
-	// cursor (a drawn arrow moved by raw movementX/Y) drifted from the hand: raw deltas skip Windows pointer settings and
-	// display scaling. Edge pan still works at the canvas border (IsBrowserPointerInside).
-	KWBrowserViewportPrivate::SyncBrowserMouseLockAllowed(false);
+	// In browsers the cursor is kept inside the canvas with pointer lock (menus and match) while the Lock Mouse setting is on.
+	// Escape gives the mouse back to the browser, a click in the game confines it again. The page scales movementX/Y to the
+	// speed of the real cursor (wasm-play.js, moveScale), so the drawn arrow does not drift from the hand.
+	KWBrowserViewportPrivate::SyncBrowserMouseLockAllowed(!bAutoPlayView && GetSettings().bLockMouseToViewport);
 	if (const AKWHUD* MatchHud = Cast<AKWHUD>(GetHUD()))
 	{
 		KWBrowserViewportPrivate::SyncAccountPillHidden(!MatchHud->IsInMainMenu());

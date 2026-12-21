@@ -1703,8 +1703,29 @@ document.addEventListener('fullscreenchange', () => {
     const isHarnessMode = typeof harness !== 'undefined' && !!harness;
     if (canvas && typeof canvas.requestPointerLock === 'function' && !isTouchOnly && !isHarnessMode && !window.__kwConfinedCursorInstalled) {
       window.__kwConfinedCursorInstalled = true;
-      // off until the game asks for it (it no longer does: the real OS cursor is pixel-exact; see UpdateMouseLockMode)
-      let lockAllowed = window.__kwMouseLockEnabled === true;
+      // on until the game says otherwise (Options > Lock Mouse; see UpdateMouseLockMode)
+      let lockAllowed = window.__kwMouseLockEnabled !== false;
+      // movementX/Y come in physical pixels in some browsers and in CSS pixels in others (display scaling, page zoom).
+      // While the real cursor is free, compare them with its actual travel; the locked cursor then moves at the same speed.
+      let calMove = 0, calReal = 0, calDpr = 0, calLast = null, moveScale = 1;
+      const calibrate = (e) => {
+        const dpr = window.devicePixelRatio || 1;
+        if (dpr !== calDpr) { calDpr = dpr; calMove = calReal = 0; calLast = null; }
+        const now = performance.now();
+        if (calLast && now - calLast.t < 100) {
+          const real = Math.abs(e.clientX - calLast.x) + Math.abs(e.clientY - calLast.y);
+          const move = Math.abs(Number(e.movementX) || 0) + Math.abs(Number(e.movementY) || 0);
+          if (real > 0 && move > 0 && real < 400) {
+            calMove += move; calReal += real;
+            if (calMove > 4000) { calMove *= 0.5; calReal *= 0.5; }
+            if (calReal > 60) {
+              const s = Math.max(0.2, Math.min(5, calReal / calMove));
+              moveScale = Math.abs(s - 1) < 0.04 ? 1 : s;
+            }
+          }
+        }
+        calLast = { x: e.clientX, y: e.clientY, t: now };
+      };
       let locked = false;
       let lockedAt = 0;
       let vx = Math.round(cssW * 0.5);
@@ -1813,6 +1834,7 @@ document.addEventListener('fullscreenchange', () => {
         window.__kwPointerLocked = nowLocked;
         if (nowLocked) {
           lockedAt = performance.now();
+          calLast = null;
           window.__kwPointerInsideCanvas = true;
           clampAndRenderCursor(vx, vy);
           vcursor.style.display = 'block';
@@ -1840,9 +1862,10 @@ document.addEventListener('fullscreenchange', () => {
             dx = 0;
             dy = 0;
           }
-          const rect = clampAndRenderCursor(vx + dx, vy + dy);
+          const rect = clampAndRenderCursor(vx + dx * moveScale, vy + dy * moveScale);
           patchLockedMouseEvent(e, rect);
         } else {
+          calibrate(e);
           const rect = canvas.getBoundingClientRect();
           if (rect.width > 0 && rect.height > 0) {
             vx = Math.max(0, Math.min(rect.width - 1, e.clientX - rect.left));

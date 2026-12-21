@@ -22,7 +22,7 @@ const TCHAR* FKWArenaLauncher::DefaultArenaUrl = TEXT("https://www.pcworth.com/k
 
 #if PLATFORM_WASM
 // Navigates this tab to Kachi Arena. Target: window.__kwArenaUrl when it is a string, else the page's own directory
-// (trailing file name stripped, then a trailing /engine or /play mount removed, same as WasmHttp_GetBaseApiUrl) + "arena/".
+// (trailing file name stripped, then a trailing /engine or /play mount removed, same as KWWasmHttp_GetBaseApiUrl) + "arena/".
 EM_JS(void, WasmKWArena_Navigate, (double QueryPtr), {
 	try {
 		var Root = (typeof window !== "undefined") ? window : globalThis;
