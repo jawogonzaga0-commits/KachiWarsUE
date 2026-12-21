@@ -1887,9 +1887,9 @@ document.addEventListener('fullscreenchange', () => {
           vy = Math.max(0, Math.min(rect.height - 1, e.clientY - rect.top));
         }
         const cov = $('cover');
-        const clickingReadyCover = !!(cov && !cov.hidden && cov.classList.contains('click') && cov.contains(e.target));
+        // not on the "click to play" cover: once locked, the browser sends the mouse-up to the canvas and the cover never gets its click
         const clickingCanvas = (e.target === canvas) && (!cov || cov.hidden || cov.classList.contains('lifting'));
-        if ((clickingCanvas || clickingReadyCover) && (e.button === 0 || e.button === 1 || e.button === 2)) {
+        if (clickingCanvas && (e.button === 0 || e.button === 1 || e.button === 2)) {
           requestGameLock();
         }
       }, true);
@@ -1897,8 +1897,9 @@ document.addEventListener('fullscreenchange', () => {
       window.addEventListener('click', (e) => {
         if (locked || document.pointerLockElement === canvas) return;
         const cov = $('cover');
+        const clickingReadyCover = !!(cov && !cov.hidden && cov.classList.contains('click') && cov.contains(e.target));
         const clickingCanvas = (e.target === canvas) && (!cov || cov.hidden || cov.classList.contains('lifting'));
-        if (clickingCanvas && e.button === 0) {
+        if ((clickingCanvas || clickingReadyCover) && e.button === 0) {
           requestGameLock();
         }
       }, true);
