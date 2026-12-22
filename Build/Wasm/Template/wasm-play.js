@@ -1734,6 +1734,9 @@ document.addEventListener('fullscreenchange', () => {
       };
       let locked = false;
       let lockedAt = 0;
+      // rawLock: the lock gives raw mouse counts (about one per screen pixel at Windows' default pointer speed).
+      // moveAvg: recent move size, to tell a real fast flick (builds up over several events) from a single false jump.
+      let rawLock = false, moveAvg = 0;
       let vx = Math.round(cssW * 0.5);
       let vy = Math.round(cssH * 0.5);
 
@@ -1828,10 +1831,21 @@ document.addEventListener('fullscreenchange', () => {
 
       const requestGameLock = () => {
         if (locked || document.pointerLockElement === canvas || !isGameActiveForLock()) return;
+        // Raw mouse input first (unadjustedMovement): no OS acceleration, and none of Chrome's false jumps on Windows
+        // that made the arrow glide off on its own. Browsers without it reject the promise: lock the plain way then.
+        const plain = () => {
+          rawLock = false;
+          try {
+            const q = canvas.requestPointerLock();
+            if (q && typeof q.catch === 'function') q.catch(() => {});
+          } catch (err) {}
+        };
         try {
-          const p = canvas.requestPointerLock();
-          if (p && typeof p.catch === 'function') p.catch(() => {});
-        } catch (err) {}
+          rawLock = true;
+          const p = canvas.requestPointerLock({ unadjustedMovement: true });
+          if (p && typeof p.then === 'function') p.then(null, (err) => { if (document.pointerLockElement !== canvas) plain(); });
+          else rawLock = false;
+        } catch (err) { plain(); }
       };
 
       const ensureVisibleOsCursor = () => {
@@ -1854,6 +1868,7 @@ document.addEventListener('fullscreenchange', () => {
         window.__kwPointerLocked = nowLocked;
         if (nowLocked) {
           lockedAt = performance.now();
+          moveAvg = 0;
           calLast = null;
           window.__kwPointerInsideCanvas = true;
           clampAndRenderCursor(vx, vy);
@@ -1882,8 +1897,15 @@ document.addEventListener('fullscreenchange', () => {
             dx = 0;
             dy = 0;
           }
+          // A lone jump far bigger than the moves just before it is the browser's, not the hand's: drop it
+          const mag = Math.abs(dx) + Math.abs(dy);
+          if (mag > 120 && mag > 6 * moveAvg + 40) {
+            dx = 0;
+            dy = 0;
+          }
+          moveAvg = moveAvg * 0.8 + Math.min(mag, 400) * 0.2;
           // Options > Interface > Locked Cursor Speed fine-tunes the arrow on top of the measured ratio
-          const k = moveScale * (Number(window.__kwCursorSpeed) || 1);
+          const k = (rawLock ? 1 / (window.devicePixelRatio || 1) : moveScale) * (Number(window.__kwCursorSpeed) || 1);
           const rect = clampAndRenderCursor(vx + dx * k, vy + dy * k);
           patchLockedMouseEvent(e, rect);
         } else {
