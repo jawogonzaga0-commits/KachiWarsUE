@@ -1735,8 +1735,8 @@ document.addEventListener('fullscreenchange', () => {
       let locked = false;
       let lockedAt = 0;
       // rawLock: the lock gives raw mouse counts (about one per screen pixel at Windows' default pointer speed).
-      // moveAvg: recent move size, to tell a real fast flick (builds up over several events) from a single false jump.
-      let rawLock = false, moveAvg = 0;
+      // moveAvg: recent hand speed (px per ms) under a plain lock, to tell a real fast flick from a single false jump.
+      let rawLock = false, moveAvg = 0, lastMoveAt = 0;
       let vx = Math.round(cssW * 0.5);
       let vy = Math.round(cssH * 0.5);
 
@@ -1796,16 +1796,24 @@ document.addEventListener('fullscreenchange', () => {
         window.addEventListener(ev, forgetCanvasRect, { capture: true, passive: true });
       }
 
+      // The arrow is drawn once per frame with the newest position: mice polling at 1000 Hz and more send many moves per
+      // frame in some browsers, and the game still gets every move's position at once (patchLockedMouseEvent).
+      let cursorRaf = 0;
+      const drawCursor = () => {
+        cursorRaf = 0;
+        const rect = getCanvasRect();
+        // whole screen pixels, not CSS pixels: smaller, smoother steps on scaled and high-density screens
+        const dpr = window.devicePixelRatio || 1;
+        vcursor.style.transform =
+          'translate3d(' + Math.round((rect.left + vx - 1) * dpr) / dpr + 'px,' + Math.round((rect.top + vy - 1) * dpr) / dpr + 'px,0)';
+      };
       const clampAndRenderCursor = (nx, ny) => {
         const rect = getCanvasRect();
         const maxX = Math.max(0, rect.width - 1);
         const maxY = Math.max(0, rect.height - 1);
         vx = Math.max(0, Math.min(maxX, nx));
         vy = Math.max(0, Math.min(maxY, ny));
-        // whole screen pixels, not CSS pixels: smaller, smoother steps on scaled and high-density screens
-        const dpr = window.devicePixelRatio || 1;
-        vcursor.style.transform =
-          'translate3d(' + Math.round((rect.left + vx - 1) * dpr) / dpr + 'px,' + Math.round((rect.top + vy - 1) * dpr) / dpr + 'px,0)';
+        if (!cursorRaf) cursorRaf = requestAnimationFrame(drawCursor);
         return rect;
       };
 
@@ -1869,6 +1877,7 @@ document.addEventListener('fullscreenchange', () => {
         if (nowLocked) {
           lockedAt = performance.now();
           moveAvg = 0;
+          lastMoveAt = 0;
           calLast = null;
           window.__kwPointerInsideCanvas = true;
           clampAndRenderCursor(vx, vy);
@@ -1897,13 +1906,20 @@ document.addEventListener('fullscreenchange', () => {
             dx = 0;
             dy = 0;
           }
-          // A lone jump far bigger than the moves just before it is the browser's, not the hand's: drop it
-          const mag = Math.abs(dx) + Math.abs(dy);
-          if (mag > 120 && mag > 6 * moveAvg + 40) {
-            dx = 0;
-            dy = 0;
+          // Raw input has none of the browser's false jumps, so every move counts there. Under a plain lock a lone jump far
+          // faster than the hand just before it is the browser's: drop it. Judged by speed, not size: Chrome sends one move
+          // per frame, so in a slow frame a normal fast move is big (dropping those made the arrow stick, then jump).
+          const now = performance.now();
+          if (!rawLock) {
+            const mag = Math.abs(dx) + Math.abs(dy);
+            const speed = mag / Math.min(100, Math.max(8, now - lastMoveAt));
+            if (mag > 120 && speed > 6 * moveAvg + 3) {
+              dx = 0;
+              dy = 0;
+            }
+            moveAvg = moveAvg * 0.8 + Math.min(speed, 30) * 0.2;
           }
-          moveAvg = moveAvg * 0.8 + Math.min(mag, 400) * 0.2;
+          lastMoveAt = now;
           // Options > Interface > Locked Cursor Speed fine-tunes the arrow on top of the measured ratio
           const k = (rawLock ? 1 / (window.devicePixelRatio || 1) : moveScale) * (Number(window.__kwCursorSpeed) || 1);
           const rect = clampAndRenderCursor(vx + dx * k, vy + dy * k);
