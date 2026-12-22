@@ -1,5 +1,6 @@
 #include "KWProjectile.h"
 #include "KWCombat.h"
+#include "KachiWars.h"
 #include "KWDefenseTower.h"
 #include "KWEventsSubsystem.h"
 #include "KWHeroCharacter.h"
@@ -115,6 +116,24 @@ bool UKWProjectilePool::ShouldCreateSubsystem(UObject* Outer) const
 	return World && World->IsGameWorld();
 }
 
+void UKWProjectilePool::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+	const double Start = FPlatformTime::Seconds();
+	Free.Reserve(PrewarmCount);
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	for (int32 N = 0; N < PrewarmCount; ++N)
+	{
+		if (AKWProjectile* P = InWorld.SpawnActor<AKWProjectile>(AKWProjectile::StaticClass(), FVector(0, 0, -20000.f), FRotator::ZeroRotator, SP))
+		{
+			P->SetActorHiddenInGame(true);
+			Free.Add(P);
+		}
+	}
+	UE_LOG(LogKachiWars, Display, TEXT("KWPool: %d projectiles ready in %.1f ms"), Free.Num(), (FPlatformTime::Seconds() - Start) * 1000.0);
+}
+
 AKWProjectile* UKWProjectilePool::Fire(AKWUnitBase* Source, AKWUnitBase* Target, const FKWDamageSpec& Spec, const FLinearColor& Color, float Speed)
 {
 	if (!Source || !Target)
@@ -139,6 +158,8 @@ AKWProjectile* UKWProjectilePool::Fire(AKWUnitBase* Source, AKWUnitBase* Target,
 		: (TowerSrc ? TowerSrc->GetMuzzleWorldLocation() : (Source->GetActorLocation() + Source->GetActorForwardVector() * 60.f + FVector(0, 0, 40.f)));
 	if (!P)
 	{
+		// Safety net only: seen in a log = PrewarmCount is too small.
+		UE_LOG(LogKachiWars, Warning, TEXT("KWPool: projectile pool empty, spawning one mid-match"));
 		FActorSpawnParameters SP;
 		SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		P = World->SpawnActor<AKWProjectile>(AKWProjectile::StaticClass(), Start, FRotator::ZeroRotator, SP);

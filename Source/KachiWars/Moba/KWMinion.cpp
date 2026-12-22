@@ -535,7 +535,13 @@ void AKWMinion::ReturnToPool()
 	{
 		Events->UnregisterUnit(this);
 	}
-	if (AKWWaveManager* Mgr = Cast<AKWWaveManager>(GetOwner()))
+	// Possession makes the AI controller the actor's owner, so the pool link is kept in PoolManager.
+	AKWWaveManager* Mgr = PoolManager.Get();
+	if (!Mgr)
+	{
+		Mgr = Cast<AKWWaveManager>(GetOwner());
+	}
+	if (Mgr)
 	{
 		Mgr->NotifyMinionPooled(this);
 	}
@@ -1036,6 +1042,7 @@ void AKWWaveManager::Configure(float InRedSpawnX, float InBlueSpawnX, float InRe
 	RedGoalX = InRedGoalX;
 	BlueGoalX = InBlueGoalX;
 	GroundZ = InGroundZ;
+	BeginPoolPrewarm();
 }
 
 void AKWWaveManager::ConfigureSkybridge(float InRedSpawnX, float InBlueSpawnX, float InRedGoalX, float InBlueGoalX, float InGroundZ)
@@ -1061,6 +1068,7 @@ void AKWWaveManager::ConfigureSkybridge(float InRedSpawnX, float InBlueSpawnX, f
 	RedGoalX = InRedGoalX;
 	BlueGoalX = InBlueGoalX;
 	GroundZ = InGroundZ;
+	BeginPoolPrewarm();
 }
 
 void AKWWaveManager::ConfigureThreeLanes(const TArray<FVector>& TopPts, const TArray<FVector>& MidPts, const TArray<FVector>& BotPts, float InGroundZ)
@@ -1079,6 +1087,7 @@ void AKWWaveManager::ConfigureThreeLanes(const TArray<FVector>& TopPts, const TA
 	ThreeLanes[1] = MidPts;
 	ThreeLanes[2] = BotPts;
 	GroundZ = InGroundZ;
+	BeginPoolPrewarm();
 }
 
 FKWWaveComposition AKWWaveManager::ComputeWaveComposition(uint8 Team, int32 LaneIndex, double ElapsedSec, int32 ZeroBasedWaveIndex) const
@@ -1339,6 +1348,69 @@ void AKWWaveManager::EnsureWaveCapacity(uint8 Team, int32 NeededRobots, int32 Ne
 	}
 }
 
+void AKWWaveManager::BeginPoolPrewarm()
+{
+	if (!HasAuthority() || !GetWorld())
+	{
+		return;
+	}
+	bPrewarmDone = false;
+	PrewarmStartSec = FPlatformTime::Seconds();
+	GetWorldTimerManager().SetTimer(PrewarmTimer, this, &AKWWaveManager::PrewarmStep, 0.01f, true, 0.f);
+}
+
+AKWMinion* AKWWaveManager::SpawnPoolMinion(bool bGpu)
+{
+	FActorSpawnParameters P;
+	P.Owner = this;
+	P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AKWMinion* M = GetWorld()->SpawnActor<AKWMinion>(AKWMinion::StaticClass(), FVector(0, 0, -20000.f), FRotator::ZeroRotator, P);
+	if (M)
+	{
+		M->SetPoolManager(this);
+		if (bGpu)
+		{
+			M->InitAsGpuMonster();
+			++OwnedGpuMinions;
+		}
+		else
+		{
+			++OwnedMinions;
+		}
+	}
+	return M;
+}
+
+void AKWWaveManager::PrewarmStep()
+{
+	// Pool sizes are the per-team caps the wave code never exceeds (EnsureWaveCapacity recycles above them).
+	const int32 MaxActive = bSkybridgeMode ? SkybridgeMaxActivePerTeam : (bThreeLaneMode ? ThreeLaneMaxActivePerTeam : ClassicMaxActivePerTeam);
+	const int32 MaxGpu = bSkybridgeMode ? SkybridgeMaxGpuPerTeam : (bThreeLaneMode ? ThreeLaneMaxSiegePerTeam : ClassicMaxSiegePerTeam);
+	// The timer can fire several times in one long frame (loading): keep it to one batch per rendered frame.
+	if (LastPrewarmFrame == GFrameCounter)
+	{
+		return;
+	}
+	LastPrewarmFrame = GFrameCounter;
+	for (int32 N = 0; N < PrewarmPerFrame; ++N)
+	{
+		const bool bGpu = OwnedMinions >= MaxActive * 2;
+		if (bGpu && OwnedGpuMinions >= MaxGpu * 2)
+		{
+			GetWorldTimerManager().ClearTimer(PrewarmTimer);
+			bPrewarmDone = true;
+			UE_LOG(LogKachiWars, Display, TEXT("KWPool: minion pool ready, %d minions + %d siege in %.1fs"),
+				OwnedMinions, OwnedGpuMinions, FPlatformTime::Seconds() - PrewarmStartSec);
+			return;
+		}
+		if (AKWMinion* M = SpawnPoolMinion(bGpu))
+		{
+			// Same path as a minion that finished its life: hidden, no collision, no tick, dormant, back in its pool.
+			M->ReturnToPool();
+		}
+	}
+}
+
 AKWMinion* AKWWaveManager::Acquire(bool bGpu)
 {
 	TArray<TObjectPtr<AKWMinion>>& SrcPool = bGpu ? GpuPool : Pool;
@@ -1349,14 +1421,13 @@ AKWMinion* AKWWaveManager::Acquire(bool bGpu)
 	}
 	if (!M)
 	{
-		FActorSpawnParameters P;
-		P.Owner = this;
-		P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		M = GetWorld()->SpawnActor<AKWMinion>(AKWMinion::StaticClass(), FVector(0, 0, -20000.f), FRotator::ZeroRotator, P);
-		if (M && bGpu)
+		// Safety net only: the pre-fill should have made every minion already. Seen in a log = pool sizes too small.
+		if (bPrewarmDone)
 		{
-			M->InitAsGpuMonster();
+			UE_LOG(LogKachiWars, Warning, TEXT("KWPool: minion pool empty, spawning a %s minion mid-match (owned %d + %d siege)"),
+				bGpu ? TEXT("siege") : TEXT("lane"), OwnedMinions, OwnedGpuMinions);
 		}
+		M = SpawnPoolMinion(bGpu);
 	}
 	if (M)
 	{

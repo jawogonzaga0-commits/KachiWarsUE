@@ -46,6 +46,9 @@ class KACHIWARS_API UKWProjectilePool : public UWorldSubsystem
 
 public:
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+	/** Makes PrewarmCount hidden projectiles while the map loads, so Fire never spawns one in a fight. */
+	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
+	static constexpr int32 PrewarmCount = 96;
 	static AKWProjectile* Fire(AKWUnitBase* Source, AKWUnitBase* Target, const FKWDamageSpec& Spec, const FLinearColor& Color, float Speed = 2600.f);
 	void Release(AKWProjectile* P);
 

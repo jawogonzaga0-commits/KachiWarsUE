@@ -19,6 +19,7 @@
 
 struct FBranchingPointNotifyPayload;
 class UAnimInstance;
+class AKWWaveManager;
 
 UENUM(BlueprintType)
 enum class EKWMinionRole : uint8
@@ -97,6 +98,8 @@ public:
 	/** Optional 3-lane waypoint path (Top / Mid / Bot lanes on L_Arena_3Lane). */
 	void SetLaneWaypoints(const TArray<FVector>& InWaypoints);
 	void ReturnToPool();
+	/** The wave manager whose pool this minion goes back to. Kept apart from the actor owner, which the AI controller takes over on possession. */
+	void SetPoolManager(AKWWaveManager* InManager) { PoolManager = InManager; }
 	bool IsPooled() const { return bPooled; }
 
 	/** Called by AKWWaveManager every 0.2 s. */
@@ -155,6 +158,7 @@ protected:
 	FTimerHandle HitTimer;
 	FTimerHandle LaserTimer;
 	FTimerHandle PoolTimer;
+	TWeakObjectPtr<AKWWaveManager> PoolManager;
 	TWeakObjectPtr<AKWUnitBase> PendingHitTarget;
 	TWeakObjectPtr<AKWUnitBase> PendingLaserTarget;
 };
@@ -230,6 +234,12 @@ protected:
 	void EnsureWaveCapacity(uint8 Team, int32 NeededRobots, int32 NeededSiege, int32 MaxActiveCap, int32 MaxSiegeCap);
 	static int32 LaneNameToIndex(FName LaneName);
 	AKWMinion* Acquire(bool bGpu = false);
+	/** Fills the minion pools a few minions per frame before the waves need them, so no minion is spawned in a fight. */
+	void BeginPoolPrewarm();
+	void PrewarmStep();
+	AKWMinion* SpawnPoolMinion(bool bGpu);
+	/** Minions spawned per frame while pre-filling: keeps each frame's extra work small (browser and match host). */
+	static constexpr int32 PrewarmPerFrame = 4;
 
 	UPROPERTY() TArray<TObjectPtr<AKWMinion>> Pool;
 	UPROPERTY() TArray<TObjectPtr<AKWMinion>> GpuPool;
@@ -237,6 +247,12 @@ protected:
 	FTimerHandle WaveTimer;
 	FTimerHandle ThinkTimer;
 	FTimerHandle MinionsSoonTimer;
+	FTimerHandle PrewarmTimer;
+	int32 OwnedMinions = 0;
+	int32 OwnedGpuMinions = 0;
+	bool bPrewarmDone = false;
+	uint64 LastPrewarmFrame = 0;
+	double PrewarmStartSec = 0.0;
 	int32 WaveCount = 0;
 	/** Delay before the first wave (0 = spawn the first wave immediately at 0:00). */
 	float FirstWaveDelay = 0.f;
