@@ -104,6 +104,7 @@ void FKWUserSettingsData::ResetToDefaults()
 	bShowTooltips = true;
 	bShowMinimap = true;
 	HudScale = 100;
+	WebCursorSpeed = 100;
 }
 
 void FKWUserSettingsData::SetQuickCastAll(bool bQuickCast)
@@ -449,6 +450,7 @@ void UKWSettingsSubsystem::LoadFromDisk()
 	ReadBool(TEXT("ShowTooltips"), Data.bShowTooltips);
 	ReadBool(TEXT("ShowMinimap"), Data.bShowMinimap);
 	ReadInt(TEXT("HudScale"), Data.HudScale, 60, 110);
+	ReadInt(TEXT("WebCursorSpeed"), Data.WebCursorSpeed, 50, 150);
 }
 
 void UKWSettingsSubsystem::SaveToDisk() const
@@ -522,6 +524,7 @@ void UKWSettingsSubsystem::SaveToDisk() const
 	WriteBool(TEXT("ShowTooltips"), Data.bShowTooltips);
 	WriteBool(TEXT("ShowMinimap"), Data.bShowMinimap);
 	WriteInt(TEXT("HudScale"), Data.HudScale);
+	WriteInt(TEXT("WebCursorSpeed"), Data.WebCursorSpeed);
 
 	Cfg.Dirty = true;
 	Cfg.Write(GetIniPath());

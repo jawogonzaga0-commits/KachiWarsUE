@@ -1715,13 +1715,18 @@ document.addEventListener('fullscreenchange', () => {
         if (calLast && now - calLast.t < 100) {
           const real = Math.abs(e.clientX - calLast.x) + Math.abs(e.clientY - calLast.y);
           const move = Math.abs(Number(e.movementX) || 0) + Math.abs(Number(e.movementY) || 0);
-          if (real > 0 && move > 0 && real < 400) {
+          // the real cursor stopped at the screen edge still reports movement: that sample would make the arrow slow
+          const atEdge = e.screenX <= 0 || e.screenY <= 0 || e.screenX >= (screen.width || 1e9) - 1 || e.screenY >= (screen.height || 1e9) - 1;
+          if (!atEdge && real > 0 && move > 0 && real < 400) {
             calMove += move; calReal += real;
             if (calMove > 4000) { calMove *= 0.5; calReal *= 0.5; }
-            if (calReal > 60) {
-              // the usual ratios exactly, so rounding in the measurement does not make the cursor faster or slower than the hand
-              const s = Math.max(0.2, Math.min(5, calReal / calMove));
-              moveScale = [1, 1 / dpr, dpr].find((k) => Math.abs(s / k - 1) < 0.06) || s;
+            if (calReal > 200) {
+              // Always one of the real ratios (CSS or screen pixels), the nearest one: a measured in-between value made the
+              // arrow run ahead of or behind the hand on scaled screens (125 %, 150 %).
+              const s = calReal / calMove;
+              let best = 1;
+              for (const k of [1, 1 / dpr, dpr]) if (Math.abs(Math.log(s / k)) < Math.abs(Math.log(s / best))) best = k;
+              moveScale = best;
             }
           }
         }
@@ -1877,7 +1882,9 @@ document.addEventListener('fullscreenchange', () => {
             dx = 0;
             dy = 0;
           }
-          const rect = clampAndRenderCursor(vx + dx * moveScale, vy + dy * moveScale);
+          // Options > Interface > Locked Cursor Speed fine-tunes the arrow on top of the measured ratio
+          const k = moveScale * (Number(window.__kwCursorSpeed) || 1);
+          const rect = clampAndRenderCursor(vx + dx * k, vy + dy * k);
           patchLockedMouseEvent(e, rect);
         } else {
           calibrate(e);

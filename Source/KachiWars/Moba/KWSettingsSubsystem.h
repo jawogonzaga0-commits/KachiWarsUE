@@ -87,6 +87,7 @@ struct KACHIWARS_API FKWUserSettingsData
 	bool bShowTooltips = true;
 	bool bShowMinimap = true;
 	int32 HudScale = 100;       // 60..110 % size of the match HUD
+	int32 WebCursorSpeed = 100; // 50..150 % speed of the drawn arrow while the browser game holds the mouse (Lock Mouse)
 
 	FKWUserSettingsData()
 	{

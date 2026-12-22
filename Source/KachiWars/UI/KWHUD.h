@@ -477,7 +477,7 @@ protected:
 	static constexpr int32 NumQcToggleSlots = 13;
 	FBox2f OptQcRects[NumQcToggleSlots];
 	// Sliders (Game tab: 0=MouseCamSpeed, 1=KeyCamSpeed; Sound tab: 2=Master, 3=Sfx, 4=Music, 5=UI)
-	static constexpr int32 NumOptSliders = 7;
+	static constexpr int32 NumOptSliders = 8;
 	FBox2f OptSliderRects[NumOptSliders];
 	// Checkboxes (Game: 0..8, Video: 9, Sound: 10 & 16, Interface: 11..15)
 	static constexpr int32 NumOptChecks = 17;

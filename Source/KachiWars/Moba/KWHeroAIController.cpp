@@ -359,6 +359,15 @@ void AKWHeroAIController::StopAfterSkillCast()
 	}
 }
 
+void AKWHeroAIController::ApproachToAttack(AKWHeroCharacter* Hero, const AKWUnitBase* Target, float Range)
+{
+	// Walk until the edges are inside weapon reach. The stop point is measured centre to centre without the capsule-overlap
+	// allowance: with melee reach cut to 0.6-1.3 m, that allowance (plus a 0.85 factor) stopped heroes just out of reach of
+	// small units such as minions, so an A / right-click order on them stood still and never swung.
+	const float Margin = FMath::Min(40.f, Range * 0.5f);
+	MoveTowards(Target->GetActorLocation(), FMath::Max(20.f, Range - Margin + Hero->GetUnitRadius() + Target->GetUnitRadius()), false);
+}
+
 void AKWHeroAIController::MoveTowards(const FVector& Dest, float Acceptance, bool bStopOnOverlap)
 {
 	AKWHeroCharacter* Hero = GetHero();
@@ -534,7 +543,7 @@ void AKWHeroAIController::UpdateOrder()
 		}
 		else
 		{
-			MoveTowards(T->GetActorLocation(), FMath::Max(40.f, (Range + Hero->GetUnitRadius() + T->GetUnitRadius()) * 0.85f));
+			ApproachToAttack(Hero, T, Range);
 		}
 		break;
 	}
@@ -601,7 +610,7 @@ void AKWHeroAIController::UpdateOrder()
 			}
 			else
 			{
-				MoveTowards(Best->GetActorLocation(), FMath::Max(40.f, (Range + Hero->GetUnitRadius() + Best->GetUnitRadius()) * 0.85f));
+				ApproachToAttack(Hero, Best, Range);
 			}
 			break;
 		}

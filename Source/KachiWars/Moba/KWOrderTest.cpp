@@ -50,8 +50,10 @@ namespace KWOrderTest
 	{
 		const AKWHeroAIController* C = H->GetHeroController();
 		const AKWUnitBase* Target = C && C->GetOrderTarget() ? C->GetOrderTarget() : H->PendingTargetUnit.Get();
-		UE_LOG(LogKachiWars, Display, TEXT("KWOrderTest: %s order=%s target=%s speed=%.0f busy=%d hp=%.0f"), What,
-			C ? *UEnum::GetValueAsString(C->GetOrder()) : TEXT("-"), *Describe(Target), H->GetVelocity().Size2D(), H->IsBusy() ? 1 : 0, H->GetHealth());
+		UE_LOG(LogKachiWars, Display, TEXT("KWOrderTest: %s order=%s target=%s speed=%.0f busy=%d hp=%.0f edge=%.0f range=%.0f ready=%d move=%d at=(%.0f,%.0f) tat=(%.0f,%.0f)"), What,
+			C ? *UEnum::GetValueAsString(C->GetOrder()) : TEXT("-"), *Describe(Target), H->GetVelocity().Size2D(), H->IsBusy() ? 1 : 0, H->GetHealth(),
+			Target ? H->EdgeDistanceTo(Target) : 0.f, H->GetAttackRangeCm(), H->IsBasicAttackReady() ? 1 : 0, C ? (int32)C->GetMoveStatus() : -1,
+			H->GetActorLocation().X, H->GetActorLocation().Y, Target ? Target->GetActorLocation().X : 0.f, Target ? Target->GetActorLocation().Y : 0.f);
 	}
 
 	void LogMinions(UKWEventsSubsystem* Events)

@@ -111,6 +111,33 @@ namespace KWBrowserViewportPrivate
 		} catch (e) {}
 	});
 
+	EM_JS(void, WasmKW_SyncCursorSpeed, (int Percent), {
+		try {
+			var Root = (typeof window !== "undefined") ? window : globalThis;
+			Root.__kwCursorSpeed = Math.max(0.5, Math.min(1.5, Percent / 100));
+		} catch (e) {}
+	});
+
+	static std::atomic<int32> GLastCursorSpeed{ -1 };
+
+	static void SyncCursorSpeed(int32 Percent)
+	{
+		if (GLastCursorSpeed.exchange(Percent, std::memory_order_acq_rel) == Percent)
+		{
+			return;
+		}
+		if (emscripten_is_main_runtime_thread())
+		{
+			WasmKW_SyncCursorSpeed(static_cast<int>(Percent));
+		}
+		else
+		{
+			emscripten_proxy_async(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
+				[](void* Arg) { WasmKW_SyncCursorSpeed(static_cast<int>(reinterpret_cast<intptr_t>(Arg))); },
+				reinterpret_cast<void*>(static_cast<intptr_t>(Percent)));
+		}
+	}
+
 	// The website's account pill (#kw-acct, "Playing as ..." / "Sign in") and the PC download link (#kw-pc) cover the HUD: hide them during a match.
 	EM_JS(void, WasmKW_SetAccountPillHidden, (int bHidden), {
 		try {
@@ -1715,6 +1742,7 @@ void AKWPlayerController::UpdateMouseLockMode(bool bForce)
 	// Escape gives the mouse back to the browser, a click in the game confines it again. The page scales movementX/Y to the
 	// speed of the real cursor (wasm-play.js, moveScale), so the drawn arrow does not drift from the hand.
 	KWBrowserViewportPrivate::SyncBrowserMouseLockAllowed(!bAutoPlayView && GetSettings().bLockMouseToViewport);
+	KWBrowserViewportPrivate::SyncCursorSpeed(GetSettings().WebCursorSpeed);
 	if (const AKWHUD* MatchHud = Cast<AKWHUD>(GetHUD()))
 	{
 		KWBrowserViewportPrivate::SyncAccountPillHidden(!MatchHud->IsInMainMenu());

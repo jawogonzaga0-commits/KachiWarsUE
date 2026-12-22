@@ -135,6 +135,7 @@ protected:
 	bool TryUseSkills(AKWUnitBase* Target, bool bHeroTarget, bool bTeamFocus = false);
 	bool TrySupportSkills(AKWHeroCharacter* PriorityAlly = nullptr);
 	void MoveTowards(const FVector& Dest, float Acceptance, bool bStopOnOverlap = true);
+	void ApproachToAttack(class AKWHeroCharacter* Hero, const class AKWUnitBase* Target, float Range);
 	AKWHeroCharacter* PickHeroTarget(float RadiusCm) const;
 	/** True when Hero is actively controlled by a human player (not bot brain / autoplay). */
 	static bool IsHumanControlledHero(const AKWHeroCharacter* H);

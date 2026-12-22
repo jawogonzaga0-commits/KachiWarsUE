@@ -123,6 +123,7 @@ namespace
 		case 4: return &S.MusicVolume;
 		case 5: return &S.UiVolume;
 		case 6: return &S.HudScale;
+		case 7: return &S.WebCursorSpeed;
 		default: return nullptr;
 		}
 	}
@@ -585,6 +586,9 @@ void AKWHUD::PaintOptions(FKWDraw& D)
 		DrawSlider(D, BaseL, OptSliderRects[6], CX + 8.f, CY + 296.f, CW - 20.f, TEXT("Match HUD Size"), OptionsDraft.HudScale, MouseRef, OptionsDragSlider == 6, 60, 110, TEXT("%"));
 		D.L = BaseL + 2;
 		D.Text(TEXT("60% = smallest, 100% = normal, 110% = largest. Applies after Okay."), CX + 8.f, CY + 348.f, Font(TEXT("Regular"), 8.5f), Silver);
+		DrawSlider(D, BaseL, OptSliderRects[7], CX + 8.f, CY + 380.f, CW - 20.f, TEXT("Locked Cursor Speed (Browser)"), OptionsDraft.WebCursorSpeed, MouseRef, OptionsDragSlider == 7, 50, 150, TEXT("%"));
+		D.L = BaseL + 2;
+		D.Text(TEXT("How fast the arrow follows your mouse while Lock Mouse holds it in the browser game."), CX + 8.f, CY + 432.f, Font(TEXT("Regular"), 8.5f), Silver);
 	}
 	// =========================================================================
 	// TAB 4: GAME (Camera Speed Sliders, Lock Mode, Gameplay checkboxes — Screenshot 2)
@@ -896,7 +900,9 @@ void AKWHUD::HandleOptionsMouseMove(FVector2f P)
 		const float Frac = FMath::Clamp((P.X - Track.Min.X) / W, 0.f, 1.f);
 		if (int32* ValPtr = GetSliderIntPtr(OptionsDraft, OptionsDragSlider))
 		{
-			*ValPtr = OptionsDragSlider == 6 ? 60 + 5 * FMath::RoundToInt(Frac * 12.f) : FMath::RoundToInt(Frac * 100.f); // HUD size: 60..120 % in steps of 5
+			*ValPtr = OptionsDragSlider == 6 ? 60 + 5 * FMath::RoundToInt(Frac * 12.f) // HUD size: 60..120 % in steps of 5
+				: OptionsDragSlider == 7 ? 50 + 5 * FMath::RoundToInt(Frac * 20.f) // cursor speed: 50..150 % in steps of 5
+				: FMath::RoundToInt(Frac * 100.f);
 			// Live-preview sound volume sliders (Master/SFX/Music/UI = indices 2..5)
 			if (OptionsDragSlider >= 2 && OptionsDragSlider <= 5)
 			{
