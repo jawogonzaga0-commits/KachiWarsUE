@@ -176,10 +176,13 @@ body:has(#cover:not([hidden]):not(.lifting):not(.click)) canvas{visibility:hidde
 #shell{position:absolute;inset:0}
 #shell:empty{display:none}
 #steps[hidden],#loader[hidden],#art[hidden]{display:none}
-#art{position:absolute;inset:0;background:linear-gradient(180deg,var(--cover-top),var(--cover-bottom))}
-#art .title{position:absolute;left:0;right:0;top:30cqh;text-align:center}
-#art h1{margin:0 16px;font:800 min(11cqh,9cqw)/1 system-ui,sans-serif;letter-spacing:.02em;color:var(--title);text-shadow:0 .03em .08em #0008;
-  overflow-wrap:anywhere}
+/* Loading art (kw-cover.webp, 1310x736) fills the screen like background-size:cover; the bar sits on the art's lower middle,
+   under the "Battle of Bossings" banner (centre at 48% of the art's width, top at 85.5% of its height). --aw/--ah: the art's
+   drawn size. The game name is in the art, so the title is kept for screen readers only. */
+#art{position:absolute;inset:0;background:#0b0c10 url(kw-cover.webp) 50% 50%/cover no-repeat;
+  --aw:max(100cqw,177.99cqh);--ah:max(100cqh,56.18cqw)}
+#art .title{position:absolute;inset:0;text-align:center}
+#art h1{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* The steps (top left) and the bar (under the title) */
 #steps{position:absolute;left:16px;top:16px;margin:0;padding:10px 14px;list-style:none;background:var(--pill);color:#eef1f6;border-radius:10px;
   font:13px/1.5 system-ui,sans-serif;max-width:min(460px,calc(100cqw - 32px));box-sizing:border-box}
@@ -191,16 +194,18 @@ body:has(#cover:not([hidden]):not(.lifting):not(.click)) canvas{visibility:hidde
 #steps li.pending{color:#9aa3b5}
 #steps .detail{color:#b9c2d3;font-variant-numeric:tabular-nums}
 @keyframes spin{to{transform:translateY(1px) rotate(360deg)}}
-#loader{width:min(66cqh,74cqw,calc(100cqw - 32px));margin:min(3cqh,3.2cqw) auto 0}
+#loader{position:absolute;margin:0;--lw:min(calc(.398 * var(--aw)),calc(100cqw - 32px));width:var(--lw);
+  left:clamp(calc(16px + var(--lw) / 2),calc(50cqw - .02 * var(--aw)),calc(100cqw - 16px - var(--lw) / 2));transform:translateX(-50%);
+  top:min(calc(50cqh + .355 * var(--ah)),calc(100cqh - 64px))}
 .bar{height:clamp(8px,1.8cqh,20px);background:#000a;border:2px solid #000;border-radius:99px;overflow:hidden}
 .bar>div{height:100%;width:0;background:var(--paint);transition:width .3s}
-#progress-text{margin-top:6px;text-align:center;color:#e9e4da;font:600 14px system-ui,sans-serif;font-variant-numeric:tabular-nums}
-#notice{width:min(640px,calc(100cqw - 32px));box-sizing:border-box;margin:min(2.4cqh,2.6cqw) auto 0;padding:8px 12px;border-radius:8px;background:var(--pill);color:#ffe3a3;font-size:13px;text-align:center}
+#progress-text{margin-top:6px;text-align:center;color:#fff3dc;font:600 14px system-ui,sans-serif;font-variant-numeric:tabular-nums;text-shadow:0 1px 3px #000,0 0 8px #000}
+#notice{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(100cqh - min(calc(50cqh + .355 * var(--ah)),calc(100cqh - 64px)) + 12px);width:min(640px,calc(100cqw - 32px));box-sizing:border-box;margin:0;padding:8px 12px;border-radius:8px;background:var(--pill);color:#ffe3a3;font-size:13px;text-align:center}
 #notice[hidden]{display:none}
 /* The browser advice line (wasm-loader.js): larger, on the key hint's dark plate with the accent border */
 #notice.advice{padding:10px 16px;border-radius:10px;background:#0b0c0de6;border:1px solid var(--paint);font:600 15px/1.4 system-ui,sans-serif;
   box-shadow:0 2px 10px #0008}
-#art.shell{background:none;pointer-events:none}#art.shell h1{visibility:hidden}
+#art.shell{background:none;pointer-events:none}/* the engine's own start shell draws instead */#art.shell h1{visibility:hidden}
 .openurl{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);max-width:calc(100vw - 32px);box-sizing:border-box;padding:10px 14px;border-radius:8px;background:var(--pill);font-size:14px;z-index:30;overflow-wrap:anywhere}
 .openurl a{color:#ffe3a3}.openurl[hidden]{display:none}
 /* The error card over the cover */

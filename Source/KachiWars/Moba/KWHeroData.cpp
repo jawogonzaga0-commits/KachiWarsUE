@@ -680,7 +680,7 @@ namespace
 		{ TEXT("aegis"),      0.68f, 0.61f, 1.00f },
 		// KWNewHeroes.cpp
 		{ TEXT("reaper"),     0.84f, 0.75f, 1.00f },
-		{ TEXT("vanguard"),   0.85f, 0.77f, 1.00f },
+		{ TEXT("vanguard"),   0.8245f, 0.7469f, 0.97f },	// -3% all damage (2026-12-22)
 		{ TEXT("havoc"),      0.82f, 0.73f, 1.00f },
 		{ TEXT("azure"),      0.85f, 0.77f, 1.00f },
 		{ TEXT("shogun"),     0.83f, 0.75f, 1.00f },
