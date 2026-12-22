@@ -28,9 +28,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "KW|Data") static bool IsRangedClass(FName ClassId);
 	/** Support / healer class forms (heal allies with self-centred heal skills). */
 	UFUNCTION(BlueprintPure, Category = "KW|Data") static bool IsSupportClass(FName ClassId);
-	/** Short-range agility heroes (Blaze, Kurogane, Viper): deal MeleeAgilityDamageMult times the damage. */
-	static bool IsMeleeAgilityClass(FName ClassId);
-	static constexpr float MeleeAgilityDamageMult = 1.15f;
+	/** Short-range AGI and INT heroes (Blaze, Kurogane, Viper, Nightshade, Tigra, Raven): deal MeleeCarryDamageMult times the
+	 *  damage, attacks and skills alike. They have to walk into the fight that ranged heroes of the same attribute start from afar. */
+	static bool IsMeleeCarryClass(FName ClassId);
+	static constexpr float MeleeCarryDamageMult = 1.25f;
 	/** Attack damage gained per point of the primary attribute. Supports gain far less, so INT items buy healing, not burst. */
 	static constexpr float PrimaryAttackPerPoint = 1.0f;
 	static constexpr float SupportAttackPerPoint = 0.6f;

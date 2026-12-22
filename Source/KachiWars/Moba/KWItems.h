@@ -56,6 +56,36 @@ struct KACHIWARS_API FKWItemStats
 	/** Minus armor: each hit takes this many armor points from the enemy for 4 s (strongest source counts, not summed). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float ArmorShred = 0.f;
 
+	// ---------------- effect parts (Wave 1). Every field: the strongest item counts, never summed ----------------
+	/** Physical hits on enemy heroes THROTTLE them (healing, regen, lifesteal, new shields cut by this fraction) for 3 s. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float ThrottleOnPhysical = 0.f;
+	/** Magical skill hits on enemy heroes THROTTLE them by this fraction for 3 s. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float ThrottleOnMagic = 0.f;
+	/** Magical skill hits burn this fraction of the target's max HP over 3 s (Overheat; capped on minions, camps and bosses). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float OverheatPctMaxHp = 0.f;
+	/** Aura: enemy heroes within 6 m attack this fraction slower. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float AuraAttackSlow = 0.f;
+	/** Aura: enemy heroes within 6 m are THROTTLED by this fraction. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float AuraThrottle = 0.f;
+	/** Ignores this fraction of the target's armor. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float ArmorPen = 0.f;
+	/** Ignores this fraction of the target's magic resist. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MagicPen = 0.f;
+	/** Each magical hit taken: this fraction less magical damage for 4 s, up to 4 stacks. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MagicStackReduction = 0.f;
+	/** Dropping below 35 % HP from an enemy hit: a shield this big for 5 s and 20 % less damage for 3 s (75 s cooldown). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float LowHpShield = 0.f;
+	/** After a skill, the next basic attack within 5 s deals this much extra pure damage (+10 % move speed 2 s). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float ChargedHitDamage = 0.f;
+	/** Your hits shut down enemy heroes left below this fraction of max HP. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float ExecuteHpPct = 0.f;
+	/** An ally hero within 12 m drops below 30 % HP in a fight: a shield this big for 5 s (45 s cooldown). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float AllyRescueShield = 0.f;
+	/** Kill or assist: R and F lose this fraction of their remaining cooldown. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float TakedownUltCut = 0.f;
+	/** Thornmail: basic attackers are slowed by this fraction for 1 s. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float AttackerSlow = 0.f;
+
 	void Accumulate(const FKWItemStats& O);
 };
 
@@ -83,7 +113,7 @@ struct KACHIWARS_API FKWItemDef : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FKWItemStats Stats;
 	/** Charges for consumables (0 = not consumable). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 Charges = 0;
-	/** Active ability id: blink | heal_potion | mana_drink | overclock | town_portal | place_ward | team_barrier | cleanse_haste | fortress_stance (NAME_None = passive only). */
+	/** Active ability id: blink | heal_potion | mana_drink | overclock | town_portal | place_ward | team_barrier | cleanse_haste | fortress_stance | sleep_mode (NAME_None = passive only). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName ActiveId;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float ActiveCooldown = 0.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FLinearColor Color = FLinearColor::White;

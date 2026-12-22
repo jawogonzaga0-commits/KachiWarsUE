@@ -207,6 +207,37 @@ public:
 	void OnPassiveAllyHealed(AKWHeroCharacter* Ally, float Amount);
 	/** Kill or assist. */
 	void OnTakedown();
+
+	// ---------------- effect parts (Wave 1 items, KWItemEffects.cpp). Server only unless noted ----------------
+	/** A direct (not secondary, not reflected, not over-time) hit of this hero on an enemy was resolved: Throttle, Overheat, charged hit. */
+	void OnItemHitDealt(AKWUnitBase* Target, const FKWDamageSpec& Spec, const FKWDamageEvent& Event);
+	/** This hero cast a skill: charges the next basic attack (Combo Macro Pad). */
+	void OnItemSkillCast();
+	/** Kill or assist: Quick-Boot Chip cuts R and F. */
+	void OnItemTakedown();
+	/** This hero took an enemy hit and lived: Thermal Failsafe and Adaptive Voltage Regulator stacks. */
+	void OnItemDamageTaken(const FKWDamageSpec& Spec, const FKWDamageEvent& Event);
+	/** Every 0.25 s: Sub-Ambient Chiller aura and Hot-Swap Battery rescue shields. */
+	void TickItemEffects(float DeltaSeconds);
+	/** Fractions of armor / magic resist this hero's hits ignore (strongest item). */
+	float GetItemArmorPen() const;
+	float GetItemMagicPen() const;
+	/** Enemy heroes left below this fraction of max HP by this hero's hits are shut down (Blue Screen Exploit). */
+	float GetItemExecutePct() const;
+	/** Magical damage taken multiplier from Adaptive Voltage Regulator stacks (1 = none). */
+	float GetMagicStackMultiplier() const;
+	/** Damage taken multiplier while the Thermal Failsafe is on (0.8) or 1. */
+	float GetFailsafeDamageMult() const { return GetStatusTime() < FailsafeDrEnd ? 0.8f : 1.f; }
+	/** The next basic attack is charged (Combo Macro Pad). Works on clients (replicated). */
+	bool HasChargedHit() const { return GetStatusTime() < ChargedHitEnd; }
+	int32 GetRegulatorStacks() const { return GetStatusTime() < RegulatorEnd ? RegulatorStacks : 0; }
+	void GetItemBadges(TArray<FStatusBadge>& Out) const;
+	UPROPERTY(Replicated) float ChargedHitEnd = 0.f;
+	UPROPERTY(Replicated) int32 RegulatorStacks = 0;
+	UPROPERTY(Replicated) float RegulatorEnd = 0.f;
+	UPROPERTY(Replicated) float FailsafeDrEnd = 0.f;
+	float ChargedHitReadyTime = 0.f;
+	float ItemEffectAccum = 0.f;
 	/** The next Count basic attacks always crit. */
 	/** Armor aura of a nearby Kachi Azure is on. Server only. */
 	bool HasRoyalOath() const { return RoyalOathArmor > 0.f; }
@@ -304,6 +335,7 @@ protected:
 	virtual void OnRep_TeamId() override;
 	virtual void OnStunChanged(bool bStunned) override;
 	virtual void OnSlowChanged() override;
+	virtual void OnAttackSlowChanged() override;
 	/** Runs down passive stacks and timed buffs; true when the stats have to be recomputed. */
 	bool UpdatePassive(float DeltaSeconds);
 	void SetPassiveStacks(int32 Stacks, float Seconds = 0.f);

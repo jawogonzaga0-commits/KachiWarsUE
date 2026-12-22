@@ -953,6 +953,22 @@ bool UKWItemComponent::TryUseItemSlotAt(int32 SlotIndex, FVector TargetLocation,
 		OutMessage = NSLOCTEXT("KW", "FortressStance", "FORTRESS MODE: Unstoppable + 35% Damage Reduction (3.5s)!");
 		bUsed = true;
 	}
+	else if (D->ActiveId == TEXT("sleep_mode"))
+	{
+		// Sleep Mode Switch: 2 s untouchable, but the hero cannot act (the Aegis stasis pattern: invulnerable + stun).
+		const float Seconds = 2.f;
+		Hero->CancelRecall();
+		Hero->ClearForcedMove();
+		Hero->SetInvulnerable(Seconds);
+		Hero->ApplyStun(Seconds, true, true); // a self-stasis: stun immunity does not let the hero act through it
+		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
+		{
+			Events->SpawnVfx(TEXT("NS_Parry"), Hero->GetFeetLocation(), FRotator::ZeroRotator, KWColors::Hex(TEXT("93C5FD")), 1.3f, Hero->GetUnitRadius() * 2.6f);
+			Events->SpawnVfx(TEXT("NS_PowerEnhancement"), Hero->GetFeetLocation(), FRotator::ZeroRotator, KWColors::Hex(TEXT("BFDBFE")), 1.1f, Hero->GetUnitRadius() * 2.2f);
+		}
+		OutMessage = NSLOCTEXT("KW", "SleepMode", "SLEEP MODE: untouchable for 2 s");
+		bUsed = true;
+	}
 	else if (D->ActiveId == TEXT("place_ward"))
 	{
 		if (UWorld* PlaceWorld = GetWorld())
@@ -1016,6 +1032,36 @@ bool UKWItemComponent::TryUseItemSlotAt(int32 SlotIndex, FVector TargetLocation,
 	return true;
 }
 
+int32 UKWItemComponent::FindReadyEffectSlot(TFunctionRef<float(const FKWItemStats&)> Field) const
+{
+	for (int32 i = 0; i < Slots.Num(); ++i)
+	{
+		const FKWItemDef* D = UKWItemData::Find(Slots[i]);
+		if (D && Field(D->Stats) > 0.f && GetSlotCooldownRemaining(i) <= 0.f)
+		{
+			return i;
+		}
+	}
+	return INDEX_NONE;
+}
+
+void UKWItemComponent::StartEffectCooldown(int32 SlotIndex, float Seconds)
+{
+	if (!CooldownEnd.IsValidIndex(SlotIndex) || Seconds <= 0.f)
+	{
+		return;
+	}
+	const UWorld* World = GetWorld();
+	const AKWGameState* GS = World ? World->GetGameState<AKWGameState>() : nullptr;
+	const double Now = GS ? GS->GetServerWorldTimeSeconds() : (World ? World->GetTimeSeconds() : 0.0);
+	CooldownEnd[SlotIndex] = Now + Seconds;
+	CooldownTotal[SlotIndex] = Seconds;
+	if (AActor* Owner = GetOwner(); Owner && Owner->HasAuthority())
+	{
+		Owner->ForceNetUpdate();
+	}
+}
+
 void UKWItemComponent::OnTicketRecallFinished()
 {
 	const int32 SlotIndex = FindActiveSlot(TEXT("town_portal"));
@@ -1036,7 +1082,7 @@ void UKWItemComponent::PlayUseCue(const FKWItemDef& Def) const
 	}
 	const FName UseCue = (D->ActiveId == TEXT("blink")) ? FName(TEXT("flash_step"))
 		: (D->ActiveId == TEXT("heal_potion") || D->ActiveId == TEXT("mana_drink") || D->ActiveId == TEXT("place_ward") || D->ActiveId == TEXT("team_barrier")) ? FName(TEXT("rune_pickup"))
-		: (D->ActiveId == TEXT("overclock") || D->ActiveId == TEXT("cleanse_haste") || D->ActiveId == TEXT("fortress_stance")) ? FName(TEXT("energy_beam"))
+		: (D->ActiveId == TEXT("overclock") || D->ActiveId == TEXT("cleanse_haste") || D->ActiveId == TEXT("fortress_stance") || D->ActiveId == TEXT("sleep_mode")) ? FName(TEXT("energy_beam"))
 		: (D->ActiveId == TEXT("town_portal")) ? FName(TEXT("recall_cast"))
 		: FName(TEXT("item_use"));
 	if (UKWAudioSubsystem* Audio = UKWAudioSubsystem::Get(this))
@@ -1092,31 +1138,92 @@ TArray<FKWBuildGuideStage> UKWItemComponent::GetSuggestedBuild(int32 MaxStages, 
 	{
 		return Out;
 	}
-	const TArray<FKWBuildGuideStage>& Stages = UKWItemData::GetRecommendedBuildStages(Hero->GetClassDef().Id);
-	for (int32 SIdx = 0; SIdx < FMath::Min(Stages.Num(), SuggestedBuildMaxTier) && Out.Num() < MaxStages; ++SIdx)
+	const bool bFull = GetFreeSlotCount() <= 0;
+	auto ShouldShow = [&](const FKWItemDef& Def) -> bool
+	{
+		const int32 CoreSlot = Def.bIsCoreUpgradeable ? FindSlot(Def.Id) : INDEX_NONE;
+		if (CoreSlot != INDEX_NONE)
+		{
+			return GetSlotLevel(CoreSlot) < Def.MaxUpgradeLevel && Gold + 0.01f >= (float)GetUpgradeSlotCost(CoreSlot);
+		}
+		if (HasItemOrUpgrade(Def.Id))
+		{
+			return false;
+		}
+		if (bFull)
+		{
+			// No room: only a recipe that uses up an owned part still fits.
+			TArray<int32> PartSlots;
+			int32 Discount = 0;
+			CollectOwnedRecipeSlots(Def.Id, PartSlots, Discount);
+			return PartSlots.Num() > 0;
+		}
+		return true;
+	};
+	const FName ClassId = Hero->GetClassDef().Id;
+	const TArray<FKWBuildGuideStage>& Stages = UKWItemData::GetRecommendedBuildStages(ClassId);
+	TSet<FName> Listed;
+	for (int32 SIdx = 0; SIdx < FMath::Min(Stages.Num(), SuggestedBuildMaxTier); ++SIdx)
 	{
 		FKWBuildGuideStage Rows;
 		Rows.StageTitle = Stages[SIdx].StageTitle;
 		for (const FName& Id : Stages[SIdx].ItemIds)
 		{
+			Listed.Add(Id);
 			const FKWItemDef* Def = UKWItemData::Find(Id);
-			if (!Def)
-			{
-				continue;
-			}
-			const int32 CoreSlot = Def->bIsCoreUpgradeable ? FindSlot(Id) : INDEX_NONE;
-			const bool bShow = CoreSlot != INDEX_NONE
-				? (GetSlotLevel(CoreSlot) < Def->MaxUpgradeLevel && Gold + 0.01f >= (float)GetUpgradeSlotCost(CoreSlot))
-				: !HasItemOrUpgrade(Id);
-			if (bShow)
+			if (Def && ShouldShow(*Def))
 			{
 				Rows.ItemIds.Add(Id);
 			}
 		}
-		if (Rows.ItemIds.Num() > 0)
+		if (Rows.ItemIds.Num() > 0 && Out.Num() < MaxStages)
 		{
 			Out.Add(MoveTemp(Rows));
 			OutStageIdx.Add(SIdx);
+		}
+	}
+	// The guide is done but a slot is still free: keep suggesting the next items of the hero's role build.
+	if (Out.Num() < MaxStages && !bFull)
+	{
+		FKWBuildGuideStage Fill;
+		Fill.StageTitle = TEXT("NEXT  \u00B7  FILL YOUR FREE SLOTS");
+		for (const FName& Id : UKWItemData::GetBotBuild(ClassId))
+		{
+			const FKWItemDef* Def = UKWItemData::Find(Id);
+			if (Def && !Listed.Contains(Id) && Def->Shop != TEXT("consumables") && Def->Shop != TEXT("secret") && ShouldShow(*Def))
+			{
+				Listed.Add(Id);
+				Fill.ItemIds.Add(Id);
+				if (Fill.ItemIds.Num() >= 3)
+				{
+					break;
+				}
+			}
+		}
+		// Still room: Core items that suit the hero (its attribute or universal; tank / support Cores only for heroes whose guide has them).
+		bool bRoleTank = false, bRoleSupport = false;
+		for (const FName& Id : Listed)
+		{
+			if (const FKWItemDef* Def = UKWItemData::Find(Id)) { bRoleTank |= Def->bIsTankItem; bRoleSupport |= Def->bIsSupportItem; }
+		}
+		const EKWHeroAttr HeroAttr = Hero->GetClassDef().Classification;
+		for (const FKWItemDef& Def : UKWItemData::GetItems())
+		{
+			if (Fill.ItemIds.Num() >= 3)
+			{
+				break;
+			}
+			if (Def.bIsCoreUpgradeable && !Listed.Contains(Def.Id) && !UKWItemData::IsOffSpecItem(Def, HeroAttr)
+				&& (!Def.bIsTankItem || bRoleTank) && (!Def.bIsSupportItem || bRoleSupport) && ShouldShow(Def))
+			{
+				Listed.Add(Def.Id);
+				Fill.ItemIds.Add(Def.Id);
+			}
+		}
+		if (Fill.ItemIds.Num() > 0)
+		{
+			Out.Add(MoveTemp(Fill));
+			OutStageIdx.Add(Stages.Num() > 0 ? Stages.Num() - 1 : 0);
 		}
 	}
 	return Out;

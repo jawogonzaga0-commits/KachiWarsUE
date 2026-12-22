@@ -25,7 +25,7 @@ namespace
 
 	FLinearColor DotColor(EKWDotKind Kind)
 	{
-		return KWColors::Hex(Kind == EKWDotKind::Burn ? TEXT("FB923C") : Kind == EKWDotKind::Bleed ? TEXT("EF4444") : TEXT("A3E635"));
+		return KWColors::Hex(Kind == EKWDotKind::Burn ? TEXT("FB923C") : Kind == EKWDotKind::Bleed ? TEXT("EF4444") : Kind == EKWDotKind::Overheat ? TEXT("F97316") : TEXT("A3E635"));
 	}
 }
 
@@ -88,7 +88,8 @@ void AKWUnitBase::ApplyDamageOverTime(EKWDotKind DotKind, float TotalDamage, flo
 	Dot->Slot = Slot;
 	Dot->PerTick = FMath::Max(Dot->PerTick, PerTick);
 	Dot->TicksLeft = FMath::Max(Dot->TicksLeft, Ticks);
-	float& End = DotKind == EKWDotKind::Burn ? Status.BurnEnd : DotKind == EKWDotKind::Bleed ? Status.BleedEnd : Status.PoisonEnd;
+	float& End = DotKind == EKWDotKind::Burn ? Status.BurnEnd : DotKind == EKWDotKind::Bleed ? Status.BleedEnd
+		: DotKind == EKWDotKind::Overheat ? Status.OverheatEnd : Status.PoisonEnd;
 	End = FMath::Max(End, Now + Seconds);
 	ForceNetUpdate();
 }
@@ -144,6 +145,48 @@ void AKWUnitBase::ApplyArmorShred(float Amount, float Seconds)
 	}
 }
 
+void AKWUnitBase::ApplyThrottle(float Pct, float Seconds)
+{
+	if (!HasAuthority() || !IsTargetable() || !CanCarryStatus(*this) || Pct <= 0.f || Seconds <= 0.f)
+	{
+		return;
+	}
+	const float Now = GetStatusTime();
+	const float Active = GetThrottlePct();
+	if (Active > Pct + 0.001f)
+	{
+		return; // a stronger throttle is running
+	}
+	const bool bNew = Active <= 0.f;
+	Status.ThrottlePct = Pct;
+	Status.ThrottleEnd = Active >= Pct - 0.001f ? FMath::Max(Status.ThrottleEnd, Now + Seconds) : Now + Seconds;
+	if (bNew)
+	{
+		ForceNetUpdate();
+	}
+}
+
+void AKWUnitBase::ApplyAttackSlow(float Pct, float Seconds)
+{
+	if (!HasAuthority() || !IsTargetable() || !CanCarryStatus(*this) || Pct <= 0.f || Seconds <= 0.f)
+	{
+		return;
+	}
+	const float Now = GetStatusTime();
+	const float Active = GetAttackSlowPct();
+	if (Active > Pct + 0.001f)
+	{
+		return;
+	}
+	Status.AttackSlowEnd = Active >= Pct - 0.001f ? FMath::Max(Status.AttackSlowEnd, Now + Seconds) : Now + Seconds;
+	if (!FMath::IsNearlyEqual(Status.AttackSlowPct, Pct) || Active <= 0.f)
+	{
+		Status.AttackSlowPct = Pct;
+		OnAttackSlowChanged();
+		ForceNetUpdate();
+	}
+}
+
 void AKWUnitBase::ClearStatusEffects()
 {
 	if (!HasAuthority())
@@ -151,21 +194,31 @@ void AKWUnitBase::ClearStatusEffects()
 		return;
 	}
 	const bool bWasSlowed = Status.SlowPct > 0.f;
+	const bool bWasAttackSlowed = Status.AttackSlowPct > 0.f;
 	Status = FKWUnitStatus();
 	Dots.Reset();
 	if (bWasSlowed)
 	{
 		OnSlowChanged();
 	}
+	if (bWasAttackSlowed)
+	{
+		OnAttackSlowChanged();
+	}
 }
 
 void AKWUnitBase::TickStatusEffects()
 {
-	if (Status.SlowPct <= 0.f && Dots.Num() == 0)
+	if (Status.SlowPct <= 0.f && Status.AttackSlowPct <= 0.f && Dots.Num() == 0)
 	{
 		return;
 	}
 	const float Now = GetStatusTime();
+	if (Status.AttackSlowPct > 0.f && Now >= Status.AttackSlowEnd)
+	{
+		Status.AttackSlowPct = 0.f;
+		OnAttackSlowChanged();
+	}
 	if (Status.SlowPct > 0.f && Now >= Status.SlowEnd)
 	{
 		Status.SlowPct = 0.f;
@@ -200,7 +253,7 @@ void AKWUnitBase::TickStatusEffects()
 			UE_LOG(LogKachiWars, Display, TEXT("KWDot: kind=%d target=%s raw=%.1f"), (int32)Dot.Kind, *GetName(), Spec.RawAmount);
 		}
 #endif
-		Spec.Type = Dot.Kind == EKWDotKind::Burn ? EKWDamageType::Magical : EKWDamageType::Physical;
+		Spec.Type = (Dot.Kind == EKWDotKind::Burn || Dot.Kind == EKWDotKind::Overheat) ? EKWDamageType::Magical : EKWDamageType::Physical;
 		Spec.Slot = Dot.Slot;
 		Spec.bDamageOverTime = true;
 		UKWCombat::ApplyDamage(Dot.Source.Get(), this, Spec);
@@ -231,6 +284,18 @@ void AKWUnitBase::GetStatusBadges(TArray<FStatusBadge>& Out) const
 	if (Left(Status.BleedEnd) > 0.f)
 	{
 		Out.Add({ FString::Printf(TEXT("BLEED %.1fs"), Left(Status.BleedEnd)), DotColor(EKWDotKind::Bleed) });
+	}
+	if (Left(Status.OverheatEnd) > 0.f)
+	{
+		Out.Add({ FString::Printf(TEXT("OVERHEAT %.1fs"), Left(Status.OverheatEnd)), DotColor(EKWDotKind::Overheat) });
+	}
+	if (GetThrottlePct() > 0.f)
+	{
+		Out.Add({ FString::Printf(TEXT("THROTTLED -%d%% HEAL %.1fs"), FMath::RoundToInt(Status.ThrottlePct * 100.f), Left(Status.ThrottleEnd)), KWColors::Hex(TEXT("F43F5E")) });
+	}
+	if (GetAttackSlowPct() > 0.f)
+	{
+		Out.Add({ FString::Printf(TEXT("ATK SLOW %d%% %.1fs"), FMath::RoundToInt(Status.AttackSlowPct * 100.f), Left(Status.AttackSlowEnd)), KWColors::Hex(TEXT("93C5FD")) });
 	}
 	if (Left(Status.PoisonEnd) > 0.f)
 	{

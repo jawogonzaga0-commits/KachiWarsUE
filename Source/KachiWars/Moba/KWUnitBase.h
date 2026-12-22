@@ -83,7 +83,15 @@ public:
 	float GetResistShred() const { return GetStatusTime() < Status.ResistShredEnd ? Status.ResistShred : 0.f; }
 	float GetArmorShred() const { return GetStatusTime() < Status.ArmorShredEnd ? Status.ArmorShred : 0.f; }
 	bool IsBurning() const { return GetStatusTime() < Status.BurnEnd; }
-	bool HasDamageOverTime() const { const float T = GetStatusTime(); return T < Status.BurnEnd || T < Status.BleedEnd || T < Status.PoisonEnd; }
+	bool HasDamageOverTime() const { const float T = GetStatusTime(); return T < Status.BurnEnd || T < Status.BleedEnd || T < Status.PoisonEnd || T < Status.OverheatEnd; }
+	/** THROTTLED (item anti-heal): healing, regeneration, lifesteal and new shields are cut by Pct for Seconds. The strongest counts. */
+	void ApplyThrottle(float Pct, float Seconds);
+	float GetThrottlePct() const { return GetStatusTime() < Status.ThrottleEnd ? Status.ThrottlePct : 0.f; }
+	/** 1 - throttle: multiply every heal, regen tick and new shield by this. */
+	float GetHealMultiplier() const { return 1.f - GetThrottlePct(); }
+	/** Attacks Pct slower for Seconds (Sub-Ambient Chiller). The strongest counts. */
+	void ApplyAttackSlow(float Pct, float Seconds);
+	float GetAttackSlowPct() const { return GetStatusTime() < Status.AttackSlowEnd ? Status.AttackSlowPct : 0.f; }
 	int32 GetMarkHits() const { return GetStatusTime() < Status.MarkEnd ? Status.MarkHits : 0; }
 	/** Slowed or stunned. */
 	bool IsControlled() const { return IsStunned() || GetSlowPct() > 0.f; }
@@ -123,7 +131,7 @@ public:
 
 	// ---------------- crowd control ----------------
 	/** Hard stun after tenacity (min min(dur,0.2)). Cancels channels. */
-	void ApplyStun(float Seconds, bool bIgnoreTenacity = false);
+	void ApplyStun(float Seconds, bool bIgnoreTenacity = false, bool bIgnoreImmunity = false);
 	void ClearStun();
 	/** Displace by Delta over Duration with sweep (knockback, pull, dashes). */
 	void StartForcedMove(const FVector& Delta, float Duration, bool bIsDash = false, bool bKeepFacing = false);
@@ -190,6 +198,8 @@ protected:
 	virtual void OnStunChanged(bool bStunned) {}
 	/** A slow started, changed or ended (server). */
 	virtual void OnSlowChanged();
+	/** An attack slow started or ended (server). Heroes recompute their attack interval. */
+	virtual void OnAttackSlowChanged() {}
 	/** Server: damage ticks and the end of a slow. */
 	void TickStatusEffects();
 	void EnableRagdoll();

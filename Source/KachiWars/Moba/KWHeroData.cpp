@@ -653,10 +653,10 @@ bool UKWHeroData::IsRangedClass(FName ClassId)
 	return GetClassDef(ClassId).AttackRange >= 6.f;
 }
 
-bool UKWHeroData::IsMeleeAgilityClass(FName ClassId)
+bool UKWHeroData::IsMeleeCarryClass(FName ClassId)
 {
 	const FKWHeroClassDef D = GetClassDef(ClassId);
-	return D.Classification == EKWHeroAttr::Agility && D.AttackRange < 6.f;
+	return (D.Classification == EKWHeroAttr::Agility || D.Classification == EKWHeroAttr::Intelligence) && D.AttackRange < 6.f;
 }
 
 namespace

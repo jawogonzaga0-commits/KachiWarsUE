@@ -78,10 +78,12 @@ public:
 	/** Empty text = can buy; otherwise the reason (not in shop range / not enough gold / inventory full / max level / unknown item). */
 	UFUNCTION(BlueprintCallable, Category = "KW|Shop") FText GetBuyBlocker(FName ItemId) const;
 	UFUNCTION(BlueprintCallable, Category = "KW|Shop") bool CanBuyItem(FName ItemId) const { return GetBuyBlocker(ItemId).IsEmpty(); }
-	/** Recommended build rows worth showing now, up to T5: bought items are left out (the next upgrade takes over) and an owned
-	 *  Core item only comes back when the gold for its next level is there. Stages without rows are skipped; OutStageIdx = tier - 1. */
+	/** Recommended build rows worth showing now, T1-T6: bought items are left out (the next upgrade takes over) and an owned
+	 *  Core item only comes back when the gold for its next level is there. While a slot is free the list never runs dry: after the
+	 *  guide, the hero's role build fills in. With a full inventory only rows that fit are shown (Core upgrades, and recipes that
+	 *  use an owned part). Stages without rows are skipped; OutStageIdx = tier - 1. */
 	TArray<FKWBuildGuideStage> GetSuggestedBuild(int32 MaxStages, TArray<int32>& OutStageIdx) const;
-	static constexpr int32 SuggestedBuildMaxTier = 5;
+	static constexpr int32 SuggestedBuildMaxTier = 6;
 	/** Buy (with auto-forge for fusions, or upgrades in-place if buying an already-owned Core item below max level). Returns false with a toast when blocked. */
 	UFUNCTION(BlueprintCallable, Category = "KW|Shop") bool BuyItem(FName ItemId);
 	/** Gold cost to upgrade the Core item in SlotIndex to the next level (0 if not upgradeable or already Lv.5). */
@@ -110,6 +112,11 @@ public:
 	FVector GetFacingAim(int32 SlotIndex) const;
 	/** The channel of a Recall Service Ticket finished: only now is the ticket used up. */
 	void OnTicketRecallFinished();
+	/** Passive effect parts with a cooldown (Thermal Failsafe, Hot-Swap Battery): first slot whose item has Field > 0 and is off
+	 *  cooldown, or -1. The slot's cooldown sweep shows the passive's cooldown. */
+	int32 FindReadyEffectSlot(TFunctionRef<float(const FKWItemStats&)> Field) const;
+	/** Starts the cooldown sweep of a passive effect part in SlotIndex (no charge is used). */
+	void StartEffectCooldown(int32 SlotIndex, float Seconds);
 	/** First slot holding an item with this active id (blink, heal_potion, town_portal) or -1. */
 	UFUNCTION(BlueprintCallable, Category = "KW|Items") int32 FindActiveSlot(FName ActiveId) const;
 

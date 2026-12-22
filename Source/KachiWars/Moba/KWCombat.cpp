@@ -1,6 +1,7 @@
 #include "KWCombat.h"
 #include "KWUnitBase.h"
 #include "KWHeroCharacter.h"
+#include "KWItemComponent.h"
 #include "KWHeroData.h"
 #include "KWAttributeSet.h"
 #include "KWGameplayTags.h"
@@ -287,6 +288,11 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 	{
 		PostMitigationMult *= 0.65f;
 	}
+	// Thermal Failsafe: 20 % less damage for 3 s after it triggers.
+	if (TargetHero)
+	{
+		PostMitigationMult *= TargetHero->GetFailsafeDamageMult();
+	}
 	// Tower No-Minion Backdoor Fortification: 70% reduced damage taken from all sources when no live enemy minions are nearby.
 	if (const AKWDefenseTower* TargetTower = Cast<AKWDefenseTower>(Target))
 	{
@@ -383,7 +389,14 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 
 	// 11. Mitigation (with optional fractional defense penetration + stacking Defense Break on positive Armor / Magic Resist)
 	const float DefBreak = Target->GetDefenseBreakPct();
-	const float Pen = FMath::Clamp(1.f - (1.f - FMath::Clamp(Spec.ArmorPenPct, 0.f, 1.f)) * (1.f - DefBreak), 0.f, 1.f);
+	// Item penetration (Chassis-Breaker Toolkit / Root Access Key): the hero's strongest item, combined with the skill's own.
+	float ItemPen = 0.f;
+	if (SourceHero && !Spec.bIsReflectedDamage)
+	{
+		ItemPen = Spec.Type == EKWDamageType::Magical ? SourceHero->GetItemMagicPen()
+			: (Spec.Type == EKWDamageType::Physical || Spec.Type == EKWDamageType::Siege) ? SourceHero->GetItemArmorPen() : 0.f;
+	}
+	const float Pen = FMath::Clamp(1.f - (1.f - FMath::Clamp(Spec.ArmorPenPct, 0.f, 1.f)) * (1.f - DefBreak) * (1.f - FMath::Clamp(ItemPen, 0.f, 0.5f)), 0.f, 1.f);
 	switch (Spec.Type)
 	{
 	case EKWDamageType::Physical:
@@ -414,6 +427,10 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 			if (TargetHero && TargetHero->GetSeraphinaDefStacks() > 0)
 			{
 				Amount /= (1.f + 0.03f * (float)TargetHero->GetSeraphinaDefStacks());
+			}
+			if (TargetHero)
+			{
+				Amount *= TargetHero->GetMagicStackMultiplier(); // Adaptive Voltage Regulator
 			}
 		}
 		break;
@@ -453,6 +470,20 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 	// Health (Kachi Seraphina Passive — Divine Grace: 1-hit or fatal attack leaves 1 HP + 20% regen surge for 3s)
 	const float OldHealth = TA->GetHealth();
 	float NewHealth = FMath::Max(0.f, OldHealth - Amount);
+	// Blue Screen Exploit: a direct hit that leaves an enemy hero below the line shuts it down. Untouchable heroes never got here;
+	// Seraphina's 1 HP save (below) and the Aegis revive (Die) still apply.
+	if (!bTick && !Spec.bIsReflectedDamage && SourceHero && TargetHero && SourceHero != TargetHero && SourceHero->GetTeam() != TargetHero->GetTeam()
+		&& NewHealth > 0.f && Amount > 0.f)
+	{
+		const float ExecPct = SourceHero->GetItemExecutePct();
+		if (ExecPct > 0.f && NewHealth <= TA->GetMaxHealth() * ExecPct)
+		{
+			NewHealth = 0.f;
+			Amount = OldHealth;
+			Ev.PopupText = NSLOCTEXT("KW", "BlueScreen", "BLUE SCREEN!");
+			Ev.PopupColor = KWColors::Hex(TEXT("3B82F6"));
+		}
+	}
 	bool bDivineGraceSaved = false;
 	if (TargetHero && TargetHero->GetClassDef().Id == TEXT("seraphina") && NewHealth <= 0.f)
 	{
@@ -536,6 +567,14 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 		&& Source->IsTargetable() && Source->GetKind() != EKWUnitKind::Structure
 		&& (Spec.bBasicAttack || Spec.Type == EKWDamageType::Physical))
 	{
+		if (Spec.bBasicAttack && TargetHero->GetItems())
+		{
+			const float SlowPct = TargetHero->GetItems()->GetItemStats().AttackerSlow;
+			if (SlowPct > 0.f)
+			{
+				Source->ApplySlow(SlowPct, 1.f); // Thornmail T2+: basic attackers are slowed
+			}
+		}
 		const float ReflectPct = TargetHero->GetDamageReflectPct();
 		if (ReflectPct > 0.f)
 		{
@@ -576,6 +615,7 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 		if (bPassiveHit)
 		{
 			SourceHero->OnPassiveHitDealt(Target, HitLocation, Spec, Ev);
+			SourceHero->OnItemHitDealt(Target, Spec, Ev);
 		}
 		return Ev;
 	}
@@ -642,6 +682,11 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 	if (bPassiveHit)
 	{
 		SourceHero->OnPassiveHitDealt(Target, HitLocation, Spec, Ev);
+		SourceHero->OnItemHitDealt(Target, Spec, Ev);
+	}
+	if (TargetHero && !TargetHero->IsDead() && Source && Source != Target && Source->GetTeam() != Target->GetTeam() && Dealt > 0.f)
+	{
+		TargetHero->OnItemDamageTaken(Spec, Ev);
 	}
 	return Ev;
 }

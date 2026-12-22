@@ -18,6 +18,7 @@
 #include "KWItemComponent.h"
 #include "KWItems.h"
 #include "KWPlayerController.h"
+#include "KWGameplayTags.h"
 #include "AbilitySystemComponent.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
@@ -107,6 +108,7 @@ namespace KWItemUseTest
 						if (Sit == ESituation::FullBars && !bPotion) continue;
 						Empty(H);
 						H->CancelRecall();
+						H->ClearStun(); // Sleep Mode Switch stuns its user for 2 s; every case here starts able to act
 						H->TeleportTo(Home, FRotator::ZeroRotator, false, true);
 						Items->AddItem(D.Id);
 						const float Part = Sit == ESituation::FullBars ? 1.f : 0.4f;
@@ -127,6 +129,7 @@ namespace KWItemUseTest
 						else if (D.ActiveId == TEXT("overclock") && H->GetOverdriveRemaining() <= 0.f) Why = TEXT("no overdrive");
 						else if (D.ActiveId == TEXT("fortress_stance") && !H->HasFortressStance()) Why = TEXT("no fortress");
 						else if (D.ActiveId == TEXT("blink") && FVector::Dist2D(H->GetActorLocation(), Home) < 100.f) Why = TEXT("did not move");
+						else if (D.ActiveId == TEXT("sleep_mode") && !(H->IsStunned() && H->GetAbilitySystemComponent()->HasMatchingGameplayTag(KWTags::State_Invulnerable))) Why = TEXT("no stasis");
 						else if (D.ActiveId == TEXT("town_portal"))
 						{
 							if (!H->IsRecalling()) Why = TEXT("not recalling");
@@ -139,6 +142,7 @@ namespace KWItemUseTest
 				}
 			}
 
+			H->ClearStun();
 			// Blink from random walkable points, the way heroes stand next to walls, towers and map edges.
 			int32 Tries = 0, Refused = 0, Off = 0, OffRefused = 0, BadLanding = 0;
 			FRandomStream Rng(7);

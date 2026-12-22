@@ -26,6 +26,8 @@ void AKWHeroCharacter::ResetPassive()
 	ForcedCrits = 0;
 	bPassiveEmpowered = false;
 	FrostbiteHits.Reset();
+	ChargedHitEnd = ChargedHitReadyTime = RegulatorEnd = FailsafeDrEnd = 0.f;
+	RegulatorStacks = 0;
 	RoyalOathArmor = 0.f;
 	TeamArmorBonus = TeamArmorRemaining = 0.f;
 	MoveSpeedBuffPct = MoveSpeedBuffRemaining = 0.f;
@@ -191,6 +193,7 @@ void AKWHeroCharacter::OnPassiveDamaged(const FKWDamageEvent& Event)
 
 void AKWHeroCharacter::OnPassiveSkillCast(const FKWSkillDef& Skill)
 {
+	OnItemSkillCast();
 	bPassiveEmpowered = false;
 	if (ClassDef.Passive != EKWHeroPassive::IonCharge)
 	{
@@ -238,6 +241,7 @@ void AKWHeroCharacter::OnPassiveAllyHealed(AKWHeroCharacter* Ally, float Amount)
 
 void AKWHeroCharacter::OnTakedown()
 {
+	OnItemTakedown();
 	if (HasAuthority() && !bDead && ClassDef.Passive == EKWHeroPassive::DragonSpirit)
 	{
 		SetPassiveStacks(FMath::Min(PassiveStacks + 1, KWPassive::DragonMaxStacks));
@@ -389,4 +393,5 @@ void AKWHeroCharacter::GetBuffBadges(TArray<FStatusBadge>& Out) const
 	if (BurnAmpRemaining > 0.f) Out.Add({ FString::Printf(TEXT("BURN +%d%% %.1fs"), FMath::RoundToInt(BurnAmpPct * 100.f), BurnAmpRemaining), KWColors::Hex(TEXT("FB923C")) });
 	if (AttackSpeedBuffRemaining > 0.f) Out.Add({ FString::Printf(TEXT("ATK SPEED %.1fs"), AttackSpeedBuffRemaining), KWColors::Hex(TEXT("FCA5A5")) });
 	if (ForcedCrits > 0) Out.Add({ FString::Printf(TEXT("CRIT x%d"), ForcedCrits), KWColors::Hex(TEXT("FACC15")) });
+	GetItemBadges(Out);
 }

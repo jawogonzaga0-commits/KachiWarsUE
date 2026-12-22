@@ -3,6 +3,7 @@
 #include "KWArenaDirector.h"
 #include "KWEnergyOrb.h"
 #include "KWEventsSubsystem.h"
+#include "KWAttributeSet.h"
 #include "KWGameMode.h"
 #include "KWGameState.h"
 #include "KWGoalZone.h"
@@ -1718,6 +1719,39 @@ FName AKWHeroAIController::NextBuildItem() const
 	{
 		return NAME_None;
 	}
+	// Counter-buy: enemies that heal (a support, or real lifesteal) get THROTTLED. One anti-heal part, once the core build has started.
+	if (Items->GetFreeSlotCount() > 0)
+	{
+		const FKWItemStats Own = Items->GetItemStats();
+		int32 Gear = 0;
+		for (const FName& Owned : Items->GetSlots())
+		{
+			const FKWItemDef* D = UKWItemData::Find(Owned);
+			Gear += (D && D->Charges <= 0) ? 1 : 0;
+		}
+		const bool bHasAntiHeal = Own.ThrottleOnPhysical > 0.f || Own.ThrottleOnMagic > 0.f || Own.AuraThrottle > 0.f;
+		const UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(Hero);
+		if (!bHasAntiHeal && Gear >= 2 && Events)
+		{
+			bool bEnemyHeals = false;
+			for (const AKWHeroCharacter* E : Events->GetHeroes())
+			{
+				if (E && E->GetTeam() != Hero->GetTeam() && (UKWHeroData::IsSupportClass(E->GetClassDef().Id)
+					|| E->GetAttributes()->GetLifesteal() >= 0.15f || E->GetAttributes()->GetSpellLifesteal() >= 0.15f))
+				{
+					bEnemyHeals = true;
+					break;
+				}
+			}
+			const FKWHeroClassDef& C = Hero->GetClassDef();
+			if (bEnemyHeals && !UKWHeroData::IsSupportClass(C.Id))
+			{
+				return C.Classification == EKWHeroAttr::Intelligence ? FName(TEXT("core_thermal_throttler"))
+					: C.Classification == EKWHeroAttr::Strength && C.BuildRole == EKWBuildRole::Tank ? FName(TEXT("tank_core_subambient_chiller"))
+					: FName(TEXT("core_dust_filter"));
+			}
+		}
+	}
 	for (const FName& Id : UKWItemData::GetBotBuild(Hero->GetClassDef().Id))
 	{
 		if (Items->HasItem(Id))
@@ -1921,6 +1955,15 @@ void AKWHeroAIController::Think()
 		}
 		if (Hero->GetSecondsSinceHeroDamage() < 2.5f)
 		{
+			// Sleep Mode Switch: 2 s untouchable when an enemy hero is about to finish us (lets a tower, ally or the Failsafe catch up).
+			if (Hp < 0.22f && Hero->GetSecondsSinceHeroDamage() < 1.0f)
+			{
+				const int32 SleepSlot = Items->FindActiveSlot(TEXT("sleep_mode"));
+				if (SleepSlot != INDEX_NONE && Items->GetSlotCooldownRemaining(SleepSlot) <= 0.f)
+				{
+					Items->UseItemSlot(SleepSlot);
+				}
+			}
 			if (Hp < 0.72f)
 			{
 				const int32 FortSlot = Items->FindActiveSlot(TEXT("fortress_stance"));

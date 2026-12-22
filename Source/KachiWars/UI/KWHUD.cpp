@@ -165,15 +165,17 @@ void AKWHUD::BeginPlay()
 		bScoreboardForced = Show.Contains(TEXT("scoreboard"));
 		bShopOpen = Show.Contains(TEXT("shop"));
 		if (Show.Contains(TEXT("shop_all")) || Show.Contains(TEXT("shop_secret"))) { bShopOpen = true; ShopTab = 0; bShopTabAutoPicked = true; }
-		else if (Show.Contains(TEXT("shop_core"))) { bShopOpen = true; ShopTab = 1; bShopTabAutoPicked = true; }
-		else if (Show.Contains(TEXT("shop_tank"))) { bShopOpen = true; ShopTab = 2; bShopTabAutoPicked = true; }
-		else if (Show.Contains(TEXT("shop_sup")) || Show.Contains(TEXT("shop_support"))) { bShopOpen = true; ShopTab = 3; bShopTabAutoPicked = true; }
-		else if (Show.Contains(TEXT("shop_t1")) || Show.Contains(TEXT("shop_str"))) { bShopOpen = true; ShopTab = 4; bShopTabAutoPicked = true; }
-		else if (Show.Contains(TEXT("shop_t2")) || Show.Contains(TEXT("shop_agi"))) { bShopOpen = true; ShopTab = 5; bShopTabAutoPicked = true; }
-		else if (Show.Contains(TEXT("shop_t3")) || Show.Contains(TEXT("shop_int"))) { bShopOpen = true; ShopTab = 6; bShopTabAutoPicked = true; }
-		else if (Show.Contains(TEXT("shop_t4")) || Show.Contains(TEXT("shop_fusions")) || Show.Contains(TEXT("shop_upgrades")) || Show.Contains(TEXT("shop_builds"))) { bShopOpen = true; ShopTab = 7; bShopTabAutoPicked = true; }
-		else if (Show.Contains(TEXT("shop_t5"))) { bShopOpen = true; ShopTab = 8; bShopTabAutoPicked = true; }
-		else if (Show.Contains(TEXT("shop_t6"))) { bShopOpen = true; ShopTab = 9; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_foryou"))) { bShopOpen = true; ShopTab = 1; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_core"))) { bShopOpen = true; ShopTab = 2; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_tank"))) { bShopOpen = true; ShopTab = 3; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_fighter")) || Show.Contains(TEXT("shop_str"))) { bShopOpen = true; ShopTab = 4; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_mage")) || Show.Contains(TEXT("shop_int"))) { bShopOpen = true; ShopTab = 5; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_marksman")) || Show.Contains(TEXT("shop_agi"))) { bShopOpen = true; ShopTab = 6; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_assassin"))) { bShopOpen = true; ShopTab = 7; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_sup")) || Show.Contains(TEXT("shop_support"))) { bShopOpen = true; ShopTab = 8; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_t1")) || Show.Contains(TEXT("shop_t2")) || Show.Contains(TEXT("shop_t3"))) { bShopOpen = true; ShopTab = 9; bShopTabAutoPicked = true; }
+		else if (Show.Contains(TEXT("shop_t4")) || Show.Contains(TEXT("shop_t5")) || Show.Contains(TEXT("shop_t6")) || Show.Contains(TEXT("shop_fusions"))
+			|| Show.Contains(TEXT("shop_upgrades")) || Show.Contains(TEXT("shop_builds"))) { bShopOpen = true; ShopTab = 9; bShopTabAutoPicked = true; }
 		else if (Show.Contains(TEXT("shop_use")) || Show.Contains(TEXT("shop_cons"))) { bShopOpen = true; ShopTab = 10; bShopTabAutoPicked = true; }
 		if (Show.Contains(TEXT("nobuildguide"))) { bBuildGuideOpen = false; }
 		else if (Show.Contains(TEXT("buildguide"))) { bBuildGuideOpen = true; }
@@ -801,7 +803,7 @@ void AKWHUD::ToggleShop()
 		else if (!bShopTabAutoPicked)
 		{
 			bShopTabAutoPicked = true;
-			ShopTab = 0; // ALL (full T1..T6 + CORE + USE catalog)
+			ShopTab = 1; // FOR YOU (the hero's own gear; ALL is one click away)
 		}
 	}
 }

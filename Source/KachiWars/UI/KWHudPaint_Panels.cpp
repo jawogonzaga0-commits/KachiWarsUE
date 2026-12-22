@@ -40,7 +40,25 @@ FString KWItemStatLine(const FKWItemStats& S)
 	if (S.MagicShield) P.Add(FString::Printf(TEXT("+%d MAGIC SHIELD"), FMath::RoundToInt(S.MagicShield)));
 	if (S.PhysicalReduction) P.Add(FString::Printf(TEXT("-%d%% PHYS DMG"), FMath::RoundToInt(S.PhysicalReduction * 100.f)));
 	if (S.ArmorShred) P.Add(FString::Printf(TEXT("-%d ENEMY ARM"), FMath::RoundToInt(S.ArmorShred)));
-	return FString::Join(P, TEXT("  "));
+	// effect parts go first: the card line is cut at its end
+	TArray<FString> Fx;
+	auto Pct = [](float V) { return FMath::RoundToInt(V * 100.f); };
+	if (S.ThrottleOnPhysical) Fx.Add(FString::Printf(TEXT("HITS THROTTLE %d%%"), Pct(S.ThrottleOnPhysical)));
+	if (S.ThrottleOnMagic) Fx.Add(FString::Printf(TEXT("SKILLS THROTTLE %d%%"), Pct(S.ThrottleOnMagic)));
+	if (S.OverheatPctMaxHp) Fx.Add(FString::Printf(TEXT("OVERHEAT %.1f%% HP"), S.OverheatPctMaxHp * 100.f));
+	if (S.AuraAttackSlow) Fx.Add(FString::Printf(TEXT("AURA -%d%% ATK SPD"), Pct(S.AuraAttackSlow)));
+	if (S.AuraThrottle) Fx.Add(FString::Printf(TEXT("AURA THROTTLE %d%%"), Pct(S.AuraThrottle)));
+	if (S.ArmorPen) Fx.Add(FString::Printf(TEXT("%d%% ARMOR PEN"), Pct(S.ArmorPen)));
+	if (S.MagicPen) Fx.Add(FString::Printf(TEXT("%d%% MAGIC PEN"), Pct(S.MagicPen)));
+	if (S.MagicStackReduction) Fx.Add(FString::Printf(TEXT("-%d%% MAGIC/STACK"), Pct(S.MagicStackReduction)));
+	if (S.LowHpShield) Fx.Add(FString::Printf(TEXT("LOW-HP SHIELD %d"), FMath::RoundToInt(S.LowHpShield)));
+	if (S.ChargedHitDamage) Fx.Add(FString::Printf(TEXT("CHARGED HIT +%d"), FMath::RoundToInt(S.ChargedHitDamage)));
+	if (S.ExecuteHpPct) Fx.Add(FString::Printf(TEXT("EXECUTE <%.0f%% HP"), S.ExecuteHpPct * 100.f));
+	if (S.AllyRescueShield) Fx.Add(FString::Printf(TEXT("ALLY SHIELD %d"), FMath::RoundToInt(S.AllyRescueShield)));
+	if (S.TakedownUltCut) Fx.Add(FString::Printf(TEXT("TAKEDOWN -%d%% R/F CD"), Pct(S.TakedownUltCut)));
+	if (S.AttackerSlow) Fx.Add(FString::Printf(TEXT("SLOWS ATTACKERS %d%%"), Pct(S.AttackerSlow)));
+	Fx.Append(P);
+	return FString::Join(Fx, TEXT("  "));
 }
 
 // -------------------------------------------------------------------------------------------------------- scoreboard
@@ -565,6 +583,58 @@ void AKWHUD::PaintScoreboard(FKWDraw& D)
 
 // -------------------------------------------------------------------------------------------------------------- shop
 
+namespace KWShopRoles
+{
+	enum ERole : uint8 { Fighter, Mage, Marksman, Assassin };
+	/** Which role tabs an item shows in (an item can be in several). Tank and support use the items' own flags. */
+	static bool IsFor(const FKWItemDef& D, ERole Role)
+	{
+		if (UKWItemData::IsSecretItem(D) || D.Shop == TEXT("consumables"))
+		{
+			return false;
+		}
+		const FKWItemStats& S = D.Stats;
+		const bool bSupportOrTank = UKWItemData::IsSupportItem(D) || UKWItemData::IsTankItem(D);
+		switch (Role)
+		{
+		case Mage:
+			return D.AttrFocus == EKWHeroAttr::Intelligence || S.SpellAmp > 0.f || S.Int > 0.f || S.MagicPen > 0.f || S.OverheatPctMaxHp > 0.f;
+		case Marksman:
+			return !bSupportOrTank && (S.AttackSpeed > 0.f || (S.Crit > 0.f && D.AttrFocus != EKWHeroAttr::Strength) || S.Agi > 0.f);
+		case Assassin:
+			return !bSupportOrTank && (S.ExecuteHpPct > 0.f || S.ArmorPen > 0.f || S.ChargedHitDamage > 0.f || S.CritMult > 0.f
+				|| (S.Atk > 0.f && S.MoveSpeed > 0.f) || (S.Agi > 0.f && S.Crit > 0.f));
+		case Fighter:
+		default:
+			return !UKWItemData::IsSupportItem(D) && (D.AttrFocus == EKWHeroAttr::Strength || S.Str > 0.f || S.Lifesteal > 0.f
+				|| (S.Atk > 0.f && (S.Hp > 0.f || S.Armor > 0.f)) || S.ThrottleOnPhysical > 0.f || S.LowHpShield > 0.f);
+		}
+	}
+	/** FOR YOU: the items that suit this hero (its attribute or universal; tank gear for STR heroes, support gear for supports). */
+	static bool IsForHero(const FKWItemDef& D, const AKWHeroCharacter* H)
+	{
+		if (!H || UKWItemData::IsSecretItem(D) || D.Shop == TEXT("consumables"))
+		{
+			return false;
+		}
+		const FKWHeroClassDef C = H->GetClassDef();
+		if (UKWItemData::IsOffSpecItem(D, C.Classification))
+		{
+			return false;
+		}
+		const bool bSupportHero = UKWHeroData::IsSupportClass(C.Id);
+		if (UKWItemData::IsSupportItem(D) && !bSupportHero)
+		{
+			return false;
+		}
+		if (UKWItemData::IsTankItem(D) && C.Classification != EKWHeroAttr::Strength)
+		{
+			return false;
+		}
+		return true;
+	}
+}
+
 void AKWHUD::PaintShop(FKWDraw& D)
 {
 	const int32 BaseL = D.L;
@@ -575,21 +645,21 @@ void AKWHUD::PaintShop(FKWDraw& D)
 	const float SecretPulse = 0.55f + 0.45f * FMath::Sin((float)Now() * 5.2f);
 	const FLinearColor SecretNeon = Lerp(Hex(TEXT("A855F7")), Cyan, 0.38f * SecretPulse);
 
-	// 11 compact tabs: 0:ALL, 1:CORE ★, 2:TANK, 3:SUP, 4:T1, 5:T2, 6:T3, 7:T4, 8:T5, 9:T6, 10:USE
+	// 11 compact tabs: 0:ALL, 1:FOR YOU, 2:CORE ★, 3:TANK, 4:FIGHTER, 5:MAGE, 6:MARKSMAN, 7:ASSASSIN, 8:SUPPORT, 9:BUILDS (T1-T6), 10:USE
 	static const TCHAR* TabNames[11] = {
-		TEXT("ALL"), TEXT("CORE \u2605"), TEXT("TANK"), TEXT("SUP"), TEXT("T1"), TEXT("T2"), TEXT("T3"), TEXT("T4"), TEXT("T5"), TEXT("T6"), TEXT("USE")
+		TEXT("ALL"), TEXT("FOR YOU"), TEXT("CORE \u2605"), TEXT("TANK"), TEXT("FIGHTER"), TEXT("MAGE"), TEXT("MARKSMAN"), TEXT("ASSASSIN"), TEXT("SUPPORT"), TEXT("BUILDS"), TEXT("USE")
 	};
 	const FLinearColor TabCols[11] = {
 		Cyan,
+		Hex(TEXT("A3E635")),
 		Gold,
 		Hex(TEXT("FF5A36")),
-		Hex(TEXT("34D399")),
-		Hex(TEXT("38BDF8")),
-		Hex(TEXT("FBBF24")),
-		Hex(TEXT("E879F9")),
 		Hex(TEXT("FB923C")),
-		Hex(TEXT("00E5FF")),
+		Hex(TEXT("A855F7")),
+		Hex(TEXT("38BDF8")),
 		Hex(TEXT("FF2D55")),
+		Hex(TEXT("34D399")),
+		Hex(TEXT("FBBF24")),
 		Emerald
 	};
 	ShopTab = FMath::Clamp(ShopTab, 0, 10);
@@ -601,15 +671,15 @@ void AKWHUD::PaintShop(FKWDraw& D)
 		switch (ShopTab)
 		{
 		case 0:  bInclude = true; break; // ALL
-		case 1:  bInclude = UKWItemData::IsCoreItem(Def); break; // CORE ★
-		case 2:  bInclude = !UKWItemData::IsSecretItem(Def) && UKWItemData::IsTankItem(Def); break; // TANK
-		case 3:  bInclude = !UKWItemData::IsSecretItem(Def) && UKWItemData::IsSupportItem(Def); break; // SUP
-		case 4:  bInclude = !UKWItemData::IsSecretItem(Def) && Def.Tier == 1; break; // T1
-		case 5:  bInclude = !UKWItemData::IsSecretItem(Def) && Def.Tier == 2; break; // T2
-		case 6:  bInclude = !UKWItemData::IsSecretItem(Def) && Def.Tier == 3; break; // T3
-		case 7:  bInclude = !UKWItemData::IsSecretItem(Def) && Def.Tier == 4; break; // T4
-		case 8:  bInclude = !UKWItemData::IsSecretItem(Def) && Def.Tier == 5; break; // T5
-		case 9:  bInclude = !UKWItemData::IsSecretItem(Def) && Def.Tier == 6; break; // T6
+		case 1:  bInclude = KWShopRoles::IsForHero(Def, H); break; // FOR YOU
+		case 2:  bInclude = UKWItemData::IsCoreItem(Def); break; // CORE ★
+		case 3:  bInclude = !UKWItemData::IsSecretItem(Def) && UKWItemData::IsTankItem(Def); break; // TANK
+		case 4:  bInclude = KWShopRoles::IsFor(Def, KWShopRoles::Fighter); break; // FIGHTER
+		case 5:  bInclude = KWShopRoles::IsFor(Def, KWShopRoles::Mage); break; // MAGE
+		case 6:  bInclude = KWShopRoles::IsFor(Def, KWShopRoles::Marksman); break; // MARKSMAN
+		case 7:  bInclude = KWShopRoles::IsFor(Def, KWShopRoles::Assassin); break; // ASSASSIN
+		case 8:  bInclude = !UKWItemData::IsSecretItem(Def) && UKWItemData::IsSupportItem(Def); break; // SUPPORT
+		case 9:  bInclude = !UKWItemData::IsSecretItem(Def) && !UKWItemData::IsCoreItem(Def) && Def.Tier >= 1 && Def.Shop != TEXT("consumables"); break; // BUILDS T1-T6
 		case 10: bInclude = Def.Shop == TEXT("consumables"); break; // USE
 		default: break;
 		}
@@ -634,6 +704,13 @@ void AKWHUD::PaintShop(FKWDraw& D)
 			return 15 + FMath::Clamp(D.Tier, 1, 6) * 10;
 		}
 		if (ShopTab == 1)
+		{
+			// FOR YOU: Core gear you can upgrade first, then cheapest first within each tier
+			const int32 Slot = Items ? Items->FindSlot(D.Id) : INDEX_NONE;
+			if (Slot != INDEX_NONE && UKWItemData::IsCoreItem(D) && Items->GetSlotLevel(Slot) < D.MaxUpgradeLevel) { return 0; }
+			return UKWItemData::IsCoreItem(D) ? 1 : 2 + FMath::Clamp(D.Tier, 0, 6);
+		}
+		if (ShopTab == 2)
 		{
 			const int32 Slot = Items ? Items->FindSlot(D.Id) : INDEX_NONE;
 			if (Slot != INDEX_NONE && Items->GetSlotLevel(Slot) < D.MaxUpgradeLevel) { return 0; }
@@ -685,7 +762,7 @@ void AKWHUD::PaintShop(FKWDraw& D)
 		const FBox2f R(FVector2f(Tx, Y + 56.f), FVector2f(Tx + TabW, Y + 83.f));
 		ShopTabRects.Add(R);
 		const bool bSel = I == ShopTab;
-		const bool bCoreTab = (I == 1);
+		const bool bCoreTab = (I == 2);
 		D.L = BaseL;
 		D.Chamfer(R.Min.X, R.Min.Y, R.GetSize().X, R.GetSize().Y, 7.f, 0.f, 0.f, 0.f,
 			bSel ? TabCols[I] : (R.IsInside(MouseRef) ? Hex(TEXT("22618A")) : (bCoreTab ? Hex(TEXT("2A1F08")) : Hex(TEXT("0A2438")))));
@@ -694,7 +771,7 @@ void AKWHUD::PaintShop(FKWDraw& D)
 			D.ChamferStroke(R.Min.X, R.Min.Y, R.GetSize().X, R.GetSize().Y, 7.f, 0.f, 0.f, 0.f, WithA(Gold, 0.85f), 1.2f);
 		}
 		D.L = BaseL + 2;
-		const FLinearColor TabTxtCol = bSel ? (I == 9 ? White : Ink) : (bCoreTab ? Gold : Silver);
+		const FLinearColor TabTxtCol = bSel ? (I == 7 ? White : Ink) : (bCoreTab ? Gold : Silver);
 		D.TextV(TabLabel, R.GetCenter().X, R.GetCenter().Y, TabF, TabTxtCol, EAlign::Center);
 		Tx = R.Max.X + 5.f;
 	}
@@ -747,15 +824,15 @@ void AKWHUD::PaintShop(FKWDraw& D)
 		switch (ShopTab)
 		{
 		case 0:  Tip = FString::Printf(TEXT("FULL PC WORTH CATALOG (%d ITEMS)  \u00B7  T1\u2013T6 Auto-Forge Builds, Tank, Support, Core Lv.1-5 & Secret Prototypes"), TabDefs.Num()); break;
-		case 1:  Tip = TEXT("CORE GEAR (UPGRADEABLE LV.1 \u2192 LV.5)  \u00B7  Includes Sanctuary Med-Hub & Fortress Surge Module (+35% stats per level!)"); break;
-		case 2:  Tip = FString::Printf(TEXT("TANK FRONTLINE ARMORY (%d ITEMS)  \u00B7  Thornmail Reflect, Fortress Unstoppable DR (-35%% DMG), Tenacity & Guardian Armor Auras"), TabDefs.Num()); break;
-		case 3:  Tip = FString::Printf(TEXT("SUPPORT SANCTUARY ARMORY (%d ITEMS)  \u00B7  Heal/Shield Power Amp, Team Sanctuary Wave, Rescue Cleanse & Guardian Auras (0%% Off-Spec Penalty)"), TabDefs.Num()); break;
-		case 4:  Tip = FString::Printf(TEXT("TIER 1 STARTER PARTS (%d)  \u00B7  Build foundations & upgradeable Core gear  \u00B7  Your Hero: %s"), TabDefs.Num(), *UKWHeroData::GetAttrFullName(HeroAttr)); break;
-		case 5:  Tip = TEXT("TIER 2 MID-RANGE PC BUILDS  \u00B7  Auto-forged from Tier 1 parts (owned parts auto-discount!)"); break;
-		case 6:  Tip = TEXT("TIER 3 FLAGSHIP RIGS  \u00B7  Upgraded from Tier 2 builds + Tier 1 components"); break;
-		case 7:  Tip = TEXT("TIER 4 EXASCALE BUILDS  \u00B7  Late-game powerhouses forged from Tier 3 Flagships"); break;
-		case 8:  Tip = TEXT("TIER 5 OMEGA ARCHITECTURE  \u00B7  Apex hyper-scaled builds forged from Tier 4 Exascale rigs"); break;
-		case 9:  Tip = TEXT("TIER 6 SINGULARITY ULTIMATES  \u00B7  Pinnacle endgame PC Worth builds forged from Tier 5 Omega rigs"); break;
+		case 1:  Tip = FString::Printf(TEXT("PICKED FOR YOUR HERO (%d)  \u00B7  %s gear and universal parts, no off-spec penalty  \u00B7  Core upgrades first"), TabDefs.Num(), *UKWHeroData::GetAttrFullName(HeroAttr)); break;
+		case 2:  Tip = TEXT("CORE GEAR (UPGRADEABLE LV.1 \u2192 LV.5)  \u00B7  +35% per level  \u00B7  Effect parts: anti-heal, penetration, execute, shields"); break;
+		case 3:  Tip = FString::Printf(TEXT("TANK FRONTLINE ARMORY (%d ITEMS)  \u00B7  Thornmail reflect + slow, cold auras, magic stacks, Fortress DR & armor auras"), TabDefs.Num()); break;
+		case 4:  Tip = FString::Printf(TEXT("FIGHTER GEAR (%d)  \u00B7  Attack with health or armor, lifesteal and anti-heal for the front line"), TabDefs.Num()); break;
+		case 5:  Tip = FString::Printf(TEXT("MAGE GEAR (%d)  \u00B7  Spell amp, mana, magic penetration and Overheat burns"), TabDefs.Num()); break;
+		case 6:  Tip = FString::Printf(TEXT("MARKSMAN GEAR (%d)  \u00B7  Attack speed, crit and agility for ranged damage"), TabDefs.Num()); break;
+		case 7:  Tip = FString::Printf(TEXT("ASSASSIN GEAR (%d)  \u00B7  Armor penetration, crit damage, charged hits and Blue Screen executes"), TabDefs.Num()); break;
+		case 8:  Tip = FString::Printf(TEXT("SUPPORT SANCTUARY ARMORY (%d ITEMS)  \u00B7  Heal/Shield Power, Sanctuary Wave, rescue shields & cleanse (0%% Off-Spec Penalty)"), TabDefs.Num()); break;
+		case 9:  Tip = FString::Printf(TEXT("PC BUILDS T1 \u2192 T6 (%d)  \u00B7  Each tier forges from the one before; owned parts auto-discount"), TabDefs.Num()); break;
 		case 10: Tip = TEXT("PC WORTH SUPPLIES & CONSUMABLES  \u00B7  Healing Paste, Energy Drinks, Overclock Chips, Recall & Vision Wards"); break;
 		default: break;
 		}

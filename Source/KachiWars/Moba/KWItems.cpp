@@ -29,6 +29,20 @@ void FKWItemStats::Accumulate(const FKWItemStats& O)
 	MagicShield += O.MagicShield;
 	PhysicalReduction = FMath::Min(0.35f, PhysicalReduction + O.PhysicalReduction);
 	ArmorShred = FMath::Max(ArmorShred, O.ArmorShred);
+	ThrottleOnPhysical = FMath::Max(ThrottleOnPhysical, O.ThrottleOnPhysical);
+	ThrottleOnMagic = FMath::Max(ThrottleOnMagic, O.ThrottleOnMagic);
+	OverheatPctMaxHp = FMath::Max(OverheatPctMaxHp, O.OverheatPctMaxHp);
+	AuraAttackSlow = FMath::Max(AuraAttackSlow, O.AuraAttackSlow);
+	AuraThrottle = FMath::Max(AuraThrottle, O.AuraThrottle);
+	ArmorPen = FMath::Max(ArmorPen, O.ArmorPen);
+	MagicPen = FMath::Max(MagicPen, O.MagicPen);
+	MagicStackReduction = FMath::Max(MagicStackReduction, O.MagicStackReduction);
+	LowHpShield = FMath::Max(LowHpShield, O.LowHpShield);
+	ChargedHitDamage = FMath::Max(ChargedHitDamage, O.ChargedHitDamage);
+	ExecuteHpPct = FMath::Max(ExecuteHpPct, O.ExecuteHpPct);
+	AllyRescueShield = FMath::Max(AllyRescueShield, O.AllyRescueShield);
+	TakedownUltCut = FMath::Max(TakedownUltCut, O.TakedownUltCut);
+	AttackerSlow = FMath::Max(AttackerSlow, O.AttackerSlow);
 }
 
 FKWItemStats FKWItemDef::GetStatsAtLevel(int32 Level) const
@@ -73,6 +87,19 @@ FKWItemStats FKWItemDef::GetStatsAtLevel(int32 Level) const
 	Out.MagicShield *= Mult;
 	Out.PhysicalReduction *= Mult;
 	Out.ArmorShred = FMath::RoundToFloat(Out.ArmorShred * Mult);
+	Out.ThrottleOnPhysical = FMath::Min(0.60f, Out.ThrottleOnPhysical * Mult);
+	Out.ThrottleOnMagic = FMath::Min(0.60f, Out.ThrottleOnMagic * Mult);
+	Out.OverheatPctMaxHp *= Mult;
+	Out.AuraAttackSlow = FMath::Min(0.30f, Out.AuraAttackSlow * Mult);
+	Out.AuraThrottle = FMath::Min(0.40f, Out.AuraThrottle * Mult);
+	Out.ArmorPen = FMath::Min(0.35f, Out.ArmorPen * Mult);
+	Out.MagicPen = FMath::Min(0.25f, Out.MagicPen * Mult);
+	Out.MagicStackReduction = FMath::Min(0.08f, Out.MagicStackReduction * Mult);
+	Out.LowHpShield *= Mult;
+	Out.ChargedHitDamage *= Mult;
+	Out.ExecuteHpPct = FMath::Min(0.08f, Out.ExecuteHpPct * Mult);
+	Out.AllyRescueShield *= Mult;
+	Out.TakedownUltCut = FMath::Min(0.35f, Out.TakedownUltCut * Mult);
 	return Out;
 }
 
@@ -123,6 +150,10 @@ float FKWItemDef::GetActiveCooldownAtLevel(int32 Level) const
 	if (Id == TEXT("blink_charm") || ActiveId == TEXT("blink"))
 	{
 		return FMath::Max(4.f, ActiveCooldown - 1.5f * (float)Steps);
+	}
+	if (ActiveId == TEXT("sleep_mode"))
+	{
+		return FMath::Max(70.f, ActiveCooldown - 5.0f * (float)Steps);
 	}
 	if (ActiveId == TEXT("team_barrier") || ActiveId == TEXT("fortress_stance") || ActiveId == TEXT("cleanse_haste"))
 	{
@@ -602,42 +633,42 @@ const TArray<FKWItemDef>& UKWItemData::GetItems()
 		Items.Add(D);
 	}
 	{
-		FKWItemDef D = MakeItem(TEXT("tank_t2_thornmail_chassis"), TEXT("Thornmail Armored Tower"), TEXT("TMT"), TEXT("tier2"), 2, 11800, TEXT("DC2626"), TEXT("Spiked Heatsink Plate + M.2 Armor Heatsink + 3,400 g. +28 STR, +820 HP, +36 ARM, +14% MR, +12% Tenacity. Thornmail: reflects 24% Physical/Basic damage."), EKWHeroAttr::Strength);
+		FKWItemDef D = MakeItem(TEXT("tank_t2_thornmail_chassis"), TEXT("Thornmail Armored Tower"), TEXT("TMT"), TEXT("tier2"), 2, 11800, TEXT("DC2626"), TEXT("Spiked Heatsink Plate + M.2 Armor Heatsink + 3,400 g. +28 STR, +820 HP, +36 ARM, +14% MR, +12% Tenacity. Thornmail: reflects 24% Physical/Basic damage. Basic attackers are slowed 15% for 1s."), EKWHeroAttr::Strength);
 		D.Components = { TEXT("tank_t1_thorn_heatsink"), TEXT("mithril_shield") };
 		D.RecipeFee = 3400;
-		D.Stats.Str = 28.f; D.Stats.Hp = 820.f; D.Stats.Armor = 36.f; D.Stats.MagicResist = 0.14f; D.Stats.Tenacity = 0.12f; D.Stats.DamageReflect = 0.24f;
+		D.Stats.Str = 28.f; D.Stats.Hp = 820.f; D.Stats.Armor = 36.f; D.Stats.MagicResist = 0.14f; D.Stats.Tenacity = 0.12f; D.Stats.DamageReflect = 0.24f; D.Stats.AttackerSlow = 0.15f;
 		D.bIsTankItem = true;
 		Items.Add(D);
 	}
 	{
-		FKWItemDef D = MakeItem(TEXT("tank_t3_cryo_bulwark"), TEXT("Cryo-Fortress Chassis"), TEXT("CFC"), TEXT("tier3"), 3, 19400, TEXT("0EA5E9"), TEXT("Thornmail Armored Tower + Cryo-Steel Bulkhead + 3,400 g. +46 STR, +1,450 HP, +54 ARM, +26% MR, +18% Tenacity, 30% Thornmail, +14 Aura ARM. Active (Fortress Mode, 28s CD)."), EKWHeroAttr::Strength);
+		FKWItemDef D = MakeItem(TEXT("tank_t3_cryo_bulwark"), TEXT("Cryo-Fortress Chassis"), TEXT("CFC"), TEXT("tier3"), 3, 19400, TEXT("0EA5E9"), TEXT("Thornmail Armored Tower + Cryo-Steel Bulkhead + 3,400 g. +46 STR, +1,450 HP, +54 ARM, +26% MR, +18% Tenacity, 30% Thornmail, +14 Aura ARM. Active (Fortress Mode, 28s CD). Basic attackers are slowed 15% for 1s."), EKWHeroAttr::Strength);
 		D.Components = { TEXT("tank_t2_thornmail_chassis"), TEXT("tank_t1_cryo_bulkhead") };
 		D.RecipeFee = 3400;
-		D.Stats.Str = 46.f; D.Stats.Hp = 1450.f; D.Stats.Armor = 54.f; D.Stats.MagicResist = 0.26f; D.Stats.Tenacity = 0.18f; D.Stats.DamageReflect = 0.30f; D.Stats.AllyAuraArmor = 14.f;
+		D.Stats.Str = 46.f; D.Stats.Hp = 1450.f; D.Stats.Armor = 54.f; D.Stats.MagicResist = 0.26f; D.Stats.Tenacity = 0.18f; D.Stats.DamageReflect = 0.30f; D.Stats.AllyAuraArmor = 14.f; D.Stats.AttackerSlow = 0.15f;
 		D.ActiveId = TEXT("fortress_stance"); D.ActiveCooldown = 28.f; D.bIsTankItem = true;
 		Items.Add(D);
 	}
 	{
-		FKWItemDef D = MakeItem(TEXT("tank_t4_obsidian_bastion"), TEXT("Obsidian Citadel Rig"), TEXT("OCR"), TEXT("tier4"), 4, 29800, TEXT("F97316"), TEXT("Tier 4 Exascale Tank: Cryo-Fortress Chassis + 1000W Gold PSU + 6,200 g. +68 STR, +2,350 HP, +78 ARM, +34% MR, +24% Tenacity, 34% Thornmail, +20 Aura ARM. Active (Fortress Mode, 26s CD)."), EKWHeroAttr::Strength);
+		FKWItemDef D = MakeItem(TEXT("tank_t4_obsidian_bastion"), TEXT("Obsidian Citadel Rig"), TEXT("OCR"), TEXT("tier4"), 4, 29800, TEXT("F97316"), TEXT("Tier 4 Exascale Tank: Cryo-Fortress Chassis + 1000W Gold PSU + 6,200 g. +68 STR, +2,350 HP, +78 ARM, +34% MR, +24% Tenacity, 34% Thornmail, +20 Aura ARM. Active (Fortress Mode, 26s CD). Basic attackers are slowed 15% for 1s."), EKWHeroAttr::Strength);
 		D.Components = { TEXT("tank_t3_cryo_bulwark"), TEXT("stone_of_health") };
 		D.RecipeFee = 6200;
-		D.Stats.Str = 68.f; D.Stats.Hp = 2350.f; D.Stats.Armor = 78.f; D.Stats.MagicResist = 0.34f; D.Stats.Tenacity = 0.24f; D.Stats.DamageReflect = 0.34f; D.Stats.AllyAuraArmor = 20.f;
+		D.Stats.Str = 68.f; D.Stats.Hp = 2350.f; D.Stats.Armor = 78.f; D.Stats.MagicResist = 0.34f; D.Stats.Tenacity = 0.24f; D.Stats.DamageReflect = 0.34f; D.Stats.AllyAuraArmor = 20.f; D.Stats.AttackerSlow = 0.15f;
 		D.ActiveId = TEXT("fortress_stance"); D.ActiveCooldown = 26.f; D.bIsTankItem = true;
 		Items.Add(D);
 	}
 	{
-		FKWItemDef D = MakeItem(TEXT("tank_t5_leviathan_hull"), TEXT("Leviathan Dreadnought"), TEXT("LVD"), TEXT("tier5"), 5, 42600, TEXT("FB7185"), TEXT("Tier 5 Omega Tank: Obsidian Citadel Rig + Spiked Heatsink Plate + 8,900 g. +95 STR, +3,450 HP, +108 ARM, +42% MR, +30% Tenacity, 38% Thornmail, +28 Aura ARM. Active (Fortress Mode, 24s CD)."), EKWHeroAttr::Strength);
+		FKWItemDef D = MakeItem(TEXT("tank_t5_leviathan_hull"), TEXT("Leviathan Dreadnought"), TEXT("LVD"), TEXT("tier5"), 5, 42600, TEXT("FB7185"), TEXT("Tier 5 Omega Tank: Obsidian Citadel Rig + Spiked Heatsink Plate + 8,900 g. +95 STR, +3,450 HP, +108 ARM, +42% MR, +30% Tenacity, 38% Thornmail, +28 Aura ARM. Active (Fortress Mode, 24s CD). Basic attackers are slowed 15% for 1s."), EKWHeroAttr::Strength);
 		D.Components = { TEXT("tank_t4_obsidian_bastion"), TEXT("tank_t1_thorn_heatsink") };
 		D.RecipeFee = 8900;
-		D.Stats.Str = 95.f; D.Stats.Hp = 3450.f; D.Stats.Armor = 108.f; D.Stats.MagicResist = 0.42f; D.Stats.Tenacity = 0.30f; D.Stats.DamageReflect = 0.38f; D.Stats.AllyAuraArmor = 28.f;
+		D.Stats.Str = 95.f; D.Stats.Hp = 3450.f; D.Stats.Armor = 108.f; D.Stats.MagicResist = 0.42f; D.Stats.Tenacity = 0.30f; D.Stats.DamageReflect = 0.38f; D.Stats.AllyAuraArmor = 28.f; D.Stats.AttackerSlow = 0.15f;
 		D.ActiveId = TEXT("fortress_stance"); D.ActiveCooldown = 24.f; D.bIsTankItem = true;
 		Items.Add(D);
 	}
 	{
-		FKWItemDef D = MakeItem(TEXT("tank_t6_immortal_colossus"), TEXT("Immortal Titan Bastion"), TEXT("ITB"), TEXT("tier6"), 6, 57800, TEXT("FF2D55"), TEXT("Tier 6 Singularity Tank Ultimate: Leviathan Dreadnought + Cryo-Steel Bulkhead + 11,000 g. +130 STR, +4,900 HP, +145 ARM, +50% MR, +35% Tenacity, 45% Thornmail, +38 Aura ARM. Active (Fortress Mode, 22s CD)."), EKWHeroAttr::Strength);
+		FKWItemDef D = MakeItem(TEXT("tank_t6_immortal_colossus"), TEXT("Immortal Titan Bastion"), TEXT("ITB"), TEXT("tier6"), 6, 57800, TEXT("FF2D55"), TEXT("Tier 6 Singularity Tank Ultimate: Leviathan Dreadnought + Cryo-Steel Bulkhead + 11,000 g. +130 STR, +4,900 HP, +145 ARM, +50% MR, +35% Tenacity, 45% Thornmail, +38 Aura ARM. Active (Fortress Mode, 22s CD). Basic attackers are slowed 15% for 1s."), EKWHeroAttr::Strength);
 		D.Components = { TEXT("tank_t5_leviathan_hull"), TEXT("tank_t1_cryo_bulkhead") };
 		D.RecipeFee = 11000;
-		D.Stats.Str = 130.f; D.Stats.Hp = 4900.f; D.Stats.Armor = 145.f; D.Stats.MagicResist = 0.50f; D.Stats.Tenacity = 0.35f; D.Stats.DamageReflect = 0.45f; D.Stats.AllyAuraArmor = 38.f;
+		D.Stats.Str = 130.f; D.Stats.Hp = 4900.f; D.Stats.Armor = 145.f; D.Stats.MagicResist = 0.50f; D.Stats.Tenacity = 0.35f; D.Stats.DamageReflect = 0.45f; D.Stats.AllyAuraArmor = 38.f; D.Stats.AttackerSlow = 0.15f;
 		D.ActiveId = TEXT("fortress_stance"); D.ActiveCooldown = 22.f; D.bIsTankItem = true;
 		Items.Add(D);
 	}
@@ -673,6 +704,81 @@ const TArray<FKWItemDef>& UKWItemData::GetItems()
 	{
 		FKWItemDef D = MakeItem(TEXT("core_breach_leech"), TEXT("Breach Leech Exploit"), TEXT("BLX"), TEXT("core"), 1, 5600, TEXT("F97316"), TEXT("Upgradeable Hybrid Core (Lv.1-5). +30 ATK, +8% Spell Amp. Minus Armor: every hit strips 6 armor from the enemy for 4s (14 at Lv.5), so your whole team hits it harder. Physical + Magic Lifesteal: heals 8% of all damage you deal (19% at Lv.5). Reduced on minions."));
 		D.Stats.Atk = 30.f; D.Stats.SpellAmp = 0.08f; D.Stats.ArmorShred = 6.f; D.Stats.Lifesteal = 0.08f; D.Stats.SpellLifesteal = 0.08f;
+		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5;
+		Items.Add(D);
+	}
+
+	// ---------------- Wave 1 effect parts (Kachi_Wars_Equipment_Update_Plan.md). Values at Lv.1, x2.4 at Lv.5 ----------------
+	{
+		FKWItemDef D = MakeItem(TEXT("core_dust_filter"), TEXT("Dust-Clogged Filter"), TEXT("DCF"), TEXT("core"), 1, 4600, TEXT("A8A29E"), TEXT("Upgradeable Anti-Heal Core (Lv.1-5). +30 ATK, +200 HP. THROTTLED: your physical hits on enemy heroes cut their healing, regen, lifesteal and new shields by 20% for 3s (48% at Lv.5). Strongest source counts."));
+		D.Stats.Atk = 30.f; D.Stats.Hp = 200.f; D.Stats.ThrottleOnPhysical = 0.20f;
+		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("core_thermal_throttler"), TEXT("Thermal Throttler"), TEXT("THR"), TEXT("core"), 1, 4800, TEXT("F97316"), TEXT("Upgradeable Mage Anti-Heal Core (Lv.1-5). +8% Spell Amp, +150 MP. Magic skill hits OVERHEAT the target: 1.5% of its max HP as magic damage over 3s (3.6% at Lv.5; capped on minions, camps and bosses) and THROTTLE enemy heroes 20% (48% at Lv.5)."), EKWHeroAttr::Intelligence);
+		D.Stats.SpellAmp = 0.08f; D.Stats.Mp = 150.f; D.Stats.OverheatPctMaxHp = 0.015f; D.Stats.ThrottleOnMagic = 0.20f;
+		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("tank_core_subambient_chiller"), TEXT("Sub-Ambient Chiller"), TEXT("SAC"), TEXT("core"), 1, 4800, TEXT("7DD3FC"), TEXT("Upgradeable Tank Core (Lv.1-5). +300 HP, +10 Armor. Cold aura: enemy heroes within 6m attack 8% slower (19% at Lv.5) and are THROTTLED 12% (29% at Lv.5)."), EKWHeroAttr::Strength);
+		D.Stats.Hp = 300.f; D.Stats.Armor = 10.f; D.Stats.AuraAttackSlow = 0.08f; D.Stats.AuraThrottle = 0.12f;
+		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5; D.bIsTankItem = true;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("core_chassis_toolkit"), TEXT("Chassis-Breaker Toolkit"), TEXT("CBT"), TEXT("core"), 1, 5200, TEXT("EAB308"), TEXT("Upgradeable Penetration Core (Lv.1-5). +30 ATK. Your physical damage ignores 12% of the target's armor (29% at Lv.5). Strongest penetration item counts."));
+		D.Stats.Atk = 30.f; D.Stats.ArmorPen = 0.12f;
+		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("core_root_access_key"), TEXT("Root Access Key"), TEXT("RAK"), TEXT("core"), 1, 5200, TEXT("8B5CF6"), TEXT("Upgradeable Mage Penetration Core (Lv.1-5). +10% Spell Amp. Your magic damage ignores 8% of the target's magic resist (19% at Lv.5)."), EKWHeroAttr::Intelligence);
+		D.Stats.SpellAmp = 0.10f; D.Stats.MagicPen = 0.08f;
+		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("tank_core_voltage_regulator"), TEXT("Adaptive Voltage Regulator"), TEXT("AVR"), TEXT("core"), 1, 4600, TEXT("38BDF8"), TEXT("Upgradeable Tank Core (Lv.1-5). +300 HP, +8% MR. Each magic hit you take: 3% less magic damage for 4s (7% at Lv.5), up to 4 stacks."), EKWHeroAttr::Strength);
+		D.Stats.Hp = 300.f; D.Stats.MagicResist = 0.08f; D.Stats.MagicStackReduction = 0.03f;
+		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5; D.bIsTankItem = true;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("core_thermal_failsafe"), TEXT("Thermal Failsafe"), TEXT("TFS"), TEXT("core"), 1, 5000, TEXT("FB923C"), TEXT("Upgradeable Survival Core (Lv.1-5). +250 HP, +8 Armor. Dropping below 35% HP from an enemy hit: a 400 shield for 5s (960 at Lv.5) and 20% less damage for 3s. 75s cooldown."));
+		D.Stats.Hp = 250.f; D.Stats.Armor = 8.f; D.Stats.LowHpShield = 400.f;
+		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("core_sleep_mode"), TEXT("Sleep Mode Switch"), TEXT("SLP"), TEXT("core"), 1, 5400, TEXT("93C5FD"), TEXT("Upgradeable Mage Core (Lv.1-5). +20 INT, +8 Armor. Active (Sleep Mode): 2s untouchable, but you cannot move, attack or cast. Cooldown 90s (70s at Lv.5)."), EKWHeroAttr::Intelligence);
+		D.Stats.Int = 20.f; D.Stats.Armor = 8.f;
+		D.ActiveId = TEXT("sleep_mode"); D.ActiveCooldown = 90.f;
+		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("core_macro_pad"), TEXT("Combo Macro Pad"), TEXT("CMP"), TEXT("core"), 1, 5200, TEXT("A78BFA"), TEXT("Upgradeable Spellblade Core (Lv.1-5). +30 ATK, +6% CDR. After a skill, your next basic attack within 5s deals +40 pure damage (96 at Lv.5) and gives 10% move speed for 2s."));
+		D.Stats.Atk = 30.f; D.Stats.Cdr = 0.06f; D.Stats.ChargedHitDamage = 40.f;
+		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("core_blue_screen"), TEXT("Blue Screen Exploit"), TEXT("BSE"), TEXT("core"), 1, 5400, TEXT("3B82F6"), TEXT("Upgradeable Finisher Core (Lv.1-5). +40 ATK. Your hits shut down enemy heroes left below 3% max HP (7% at Lv.5). Does not beat untouchable or revive effects."), EKWHeroAttr::Agility);
+		D.Stats.Atk = 40.f; D.Stats.ExecuteHpPct = 0.03f;
+		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("sup_core_hotswap_battery"), TEXT("Hot-Swap Battery"), TEXT("HSB"), TEXT("core"), 1, 5000, TEXT("34D399"), TEXT("Upgradeable Support Core (Lv.1-5). +200 HP, +8% Heal/Shield Power. An ally hero within 12m (or you) drops below 30% HP in a fight: a 350 shield for 5s (840 at Lv.5). 45s cooldown."));
+		D.Stats.Hp = 200.f; D.Stats.HealPower = 0.08f; D.Stats.AllyRescueShield = 350.f;
+		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5; D.bIsSupportItem = true;
+		Items.Add(D);
+	}
+	{
+		FKWItemDef D = MakeItem(TEXT("core_quickboot_chip"), TEXT("Quick-Boot Chip"), TEXT("QBC"), TEXT("core"), 1, 4800, TEXT("22D3EE"), TEXT("Upgradeable Cooldown Core (Lv.1-5). +8% CDR, +150 MP. Kill or assist: your R and F lose 12% of their remaining cooldown (29% at Lv.5)."));
+		D.Stats.Cdr = 0.08f; D.Stats.Mp = 150.f; D.Stats.TakedownUltCut = 0.12f;
 		D.bIsCoreUpgradeable = true; D.MaxUpgradeLevel = 5;
 		Items.Add(D);
 	}
@@ -1014,7 +1120,7 @@ const TArray<FName>& UKWItemData::GetBotBuild(FName ClassId)
 	// all the way through T2 -> T3 -> T4 -> T5 -> T6 Singularity flagships so late-game scaling stays smooth.
 	static const TArray<FName> AgiStriker = {
 		TEXT("greater_healing_potion"), TEXT("boots_of_speed"), TEXT("crimson_claws"), TEXT("gloves_of_haste"), TEXT("phantom_demon_edge"),
-		TEXT("core_blood_loop_gpu"), TEXT("blade_of_alacrity"), TEXT("pcworth_esports_apex"), TEXT("warriors_axe"), TEXT("zephyr_butterfly"), TEXT("pcworth_overdrive_rig"),
+		TEXT("core_blood_loop_gpu"), TEXT("core_blue_screen"), TEXT("blade_of_alacrity"), TEXT("pcworth_esports_apex"), TEXT("warriors_axe"), TEXT("zephyr_butterfly"), TEXT("pcworth_overdrive_rig"),
 		TEXT("blink_charm"),
 		TEXT("pcworth_t4_hyperion_720hz"), TEXT("pcworth_t4_nvme_phantom"),
 		TEXT("pcworth_t5_lightspeed_apex"), TEXT("pcworth_t5_chronos_overdrive"),
@@ -1022,7 +1128,7 @@ const TArray<FName>& UKWItemData::GetBotBuild(FName ClassId)
 	};
 	static const TArray<FName> AgiMarksman = {
 		TEXT("greater_healing_potion"), TEXT("boots_of_speed"), TEXT("blade_of_alacrity"), TEXT("warriors_axe"), TEXT("zephyr_butterfly"),
-		TEXT("core_blood_loop_gpu"), TEXT("pcworth_overdrive_rig"), TEXT("crimson_claws"), TEXT("gloves_of_haste"), TEXT("phantom_demon_edge"), TEXT("pcworth_esports_apex"),
+		TEXT("core_blood_loop_gpu"), TEXT("core_chassis_toolkit"), TEXT("pcworth_overdrive_rig"), TEXT("crimson_claws"), TEXT("gloves_of_haste"), TEXT("phantom_demon_edge"), TEXT("pcworth_esports_apex"),
 		TEXT("blink_charm"),
 		TEXT("pcworth_t4_nvme_phantom"), TEXT("pcworth_t4_hyperion_720hz"),
 		TEXT("pcworth_t5_chronos_overdrive"), TEXT("pcworth_t5_lightspeed_apex"),
@@ -1030,14 +1136,14 @@ const TArray<FName>& UKWItemData::GetBotBuild(FName ClassId)
 	};
 	static const TArray<FName> TankBastion = {
 		TEXT("greater_healing_potion"), TEXT("boots_of_speed"), TEXT("tank_core_fortress_module"), TEXT("tank_t1_thorn_heatsink"), TEXT("mithril_shield"),
-		TEXT("tank_core_blast_plate"), TEXT("tank_t2_thornmail_chassis"), TEXT("tank_core_arcane_firewall"), TEXT("tank_t1_cryo_bulkhead"), TEXT("tank_t3_cryo_bulwark"), TEXT("champion_belt"), TEXT("titan_gauntlet"),
+		TEXT("tank_core_blast_plate"), TEXT("tank_t2_thornmail_chassis"), TEXT("tank_core_subambient_chiller"), TEXT("tank_core_arcane_firewall"), TEXT("tank_t1_cryo_bulkhead"), TEXT("tank_t3_cryo_bulwark"), TEXT("champion_belt"), TEXT("titan_gauntlet"),
 		TEXT("colossus_heart"), TEXT("stone_of_health"), TEXT("tank_t4_obsidian_bastion"), TEXT("pcworth_juggernaut_rig"),
 		TEXT("tank_t5_leviathan_hull"), TEXT("pcworth_t4_behemoth_rack"),
 		TEXT("tank_t6_immortal_colossus"), TEXT("pcworth_t5_aegis_fortress"), TEXT("pcworth_t6_singularity_monolith")
 	};
 	static const TArray<FName> SupportSanctuary = {
 		TEXT("greater_healing_potion"), TEXT("boots_of_speed"), TEXT("sup_core_sanctuary_hub"), TEXT("sup_t1_med_ups"), TEXT("sup_t1_aegis_link"),
-		TEXT("sup_t2_prism_beacon"), TEXT("chrono_gem"), TEXT("sup_t3_cleanse_router"), TEXT("staff_of_wizardry"), TEXT("ethereal_scepter"),
+		TEXT("sup_t2_prism_beacon"), TEXT("sup_core_hotswap_battery"), TEXT("chrono_gem"), TEXT("sup_t3_cleanse_router"), TEXT("staff_of_wizardry"), TEXT("ethereal_scepter"),
 		TEXT("spellweaver_cloak"), TEXT("sup_t4_valkyrie_rack"), TEXT("pcworth_quantum_cluster"),
 		TEXT("sup_t5_seraph_mainframe"), TEXT("pcworth_t4_tensor_superpod"),
 		TEXT("sup_t6_genesis_sanctuary"), TEXT("pcworth_t5_neural_nexus"), TEXT("pcworth_t6_asi_mainframe")
@@ -1045,14 +1151,14 @@ const TArray<FName>& UKWItemData::GetBotBuild(FName ClassId)
 	static const TArray<FName> StrVanguard = {
 		TEXT("greater_healing_potion"), TEXT("boots_of_speed"), TEXT("champion_belt"), TEXT("titan_gauntlet"), TEXT("colossus_heart"),
 		TEXT("tank_t1_thorn_heatsink"), TEXT("mithril_shield"), TEXT("tank_t2_thornmail_chassis"), TEXT("warriors_axe"), TEXT("imperial_sword"),
-		TEXT("core_blood_loop_gpu"), TEXT("pcworth_warlord_rig"), TEXT("tank_t1_cryo_bulkhead"), TEXT("tank_t3_cryo_bulwark"),
+		TEXT("core_blood_loop_gpu"), TEXT("core_thermal_failsafe"), TEXT("pcworth_warlord_rig"), TEXT("tank_t1_cryo_bulkhead"), TEXT("tank_t3_cryo_bulwark"),
 		TEXT("pcworth_t4_liquid_titan"), TEXT("tank_t4_obsidian_bastion"),
 		TEXT("pcworth_t5_omega_warframe"), TEXT("tank_t5_leviathan_hull"),
 		TEXT("pcworth_t6_sovereign_colossus"), TEXT("tank_t6_immortal_colossus")
 	};
 	static const TArray<FName> IntArchmage = {
 		TEXT("greater_healing_potion"), TEXT("boots_of_speed"), TEXT("staff_of_wizardry"), TEXT("chrono_gem"), TEXT("ethereal_scepter"),
-		TEXT("core_soul_drain_chip"), TEXT("mana_crystal"), TEXT("pcworth_quantum_cluster"), TEXT("arcane_codex"), TEXT("spellweaver_cloak"), TEXT("void_aegis_grimoire"), TEXT("pcworth_cyber_datacenter"),
+		TEXT("core_soul_drain_chip"), TEXT("core_root_access_key"), TEXT("core_sleep_mode"), TEXT("mana_crystal"), TEXT("pcworth_quantum_cluster"), TEXT("arcane_codex"), TEXT("spellweaver_cloak"), TEXT("void_aegis_grimoire"), TEXT("pcworth_cyber_datacenter"),
 		TEXT("pcworth_t4_tensor_superpod"), TEXT("pcworth_t4_zero_trust_core"),
 		TEXT("pcworth_t5_neural_nexus"), TEXT("pcworth_t5_quantum_citadel"),
 		TEXT("pcworth_t6_asi_mainframe"), TEXT("pcworth_t6_eternal_protocol")

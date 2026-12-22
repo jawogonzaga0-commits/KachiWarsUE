@@ -207,6 +207,10 @@ void AKWHeroCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AKWHeroCharacter, RepClassId);
+	DOREPLIFETIME(AKWHeroCharacter, ChargedHitEnd);
+	DOREPLIFETIME(AKWHeroCharacter, RegulatorStacks);
+	DOREPLIFETIME(AKWHeroCharacter, RegulatorEnd);
+	DOREPLIFETIME(AKWHeroCharacter, FailsafeDrEnd);
 	DOREPLIFETIME(AKWHeroCharacter, PlayerProfileName);
 	DOREPLIFETIME(AKWHeroCharacter, bPlayerHero);
 	DOREPLIFETIME(AKWHeroCharacter, bBot);
@@ -496,7 +500,7 @@ void AKWHeroCharacter::OnClientItemsReplicated()
 				else if ((Arch == EKWHeroAttr::Strength && bHasAgi) || (Arch == EKWHeroAttr::Agility && bHasStr)) AsBonus += 0.15f;
 			}
 			AsBonus = UKWItemData::SoftCap(AsBonus, AsCap);
-			const float Interval = FMath::Max(UKWItemData::MinAttackInterval, ClassDef.AttackCD / (1.f + AsBonus));
+			const float Interval = FMath::Max(UKWItemData::MinAttackInterval, ClassDef.AttackCD / (1.f + AsBonus)) / FMath::Max(0.5f, 1.f - GetAttackSlowPct());
 			AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetAttackIntervalAttribute(), Interval);
 		}
 	}
@@ -1355,7 +1359,7 @@ void AKWHeroCharacter::RecomputeStats()
 	float SynAttrMult = 1.f, SynPowerMult = 1.f, SynAsBonus = 0.f, SynMsPct = 0.f;
 	ComputePairingSynergyBonuses(Arch, PairingSynergyMask, SynAttrMult, SynPowerMult, SynAsBonus, SynMsPct);
 
-	const float ClassDamageMult = UKWHeroData::IsMeleeAgilityClass(C.Id) ? UKWHeroData::MeleeAgilityDamageMult : 1.f;	// attacks and skills alike
+	const float ClassDamageMult = UKWHeroData::IsMeleeCarryClass(C.Id) ? UKWHeroData::MeleeCarryDamageMult : 1.f;	// attacks and skills alike
 	const float DamageScale = FMath::Max(0.40f, (1.f - OffSpecPenalty) * SynPowerMult) * ClassDamageMult;
 	const float L = (float)(Level - 1);
 	const float AllStats = (1.f + (AwakeningRemaining > 0.f ? AwakeningStatPct : 0.f)) * SynAttrMult;
@@ -1398,7 +1402,8 @@ void AKWHeroCharacter::RecomputeStats()
 	const float BuffAttackSpeed = GetPassiveAttackSpeed();
 	AsBonus += BuffAttackSpeed;
 	AsBonus = UKWItemData::SoftCap(AsBonus, UKWItemData::GetArchetypeMaxAsBonusCap(Arch));
-	const float Interval = FMath::Max(UKWItemData::MinAttackInterval, C.AttackCD / (1.f + AsBonus));
+	// Sub-Ambient Chiller: attacks take longer while attack-slowed.
+	const float Interval = FMath::Max(UKWItemData::MinAttackInterval, C.AttackCD / (1.f + AsBonus)) / FMath::Max(0.5f, 1.f - GetAttackSlowPct());
 	// MS (GDD) = (base + flat) x (1 + %), clamped 180..650 (900 awakened). Haste rune: +240 flat, +45 % (reaches the cap).
 	float MsGdd = (C.MoveSpeed * 50.f + (OverdriveRemaining > 0.f ? 60.f : 0.f) + It.MoveSpeed) * (1.f + SynMsPct);
 	if (HasteRemaining > 0.f)
@@ -2307,7 +2312,7 @@ void AKWHeroCharacter::UpdateBuffs(float Dt)
 		const float Missing = GetMaxHealth() - GetHealth();
 		if (Missing > 0.f)
 		{
-			SetHealth(GetHealth() + Missing * Pct * Dt);
+			SetHealth(GetHealth() + Missing * Pct * GetHealMultiplier() * Dt);
 		}
 		const bool bLow = GetHealthPct() < 0.35f;
 		if (bLow != bLowHpPassive)
@@ -2317,6 +2322,7 @@ void AKWHeroCharacter::UpdateBuffs(float Dt)
 		}
 	}
 	UpdatePairingSynergy(Dt);
+	TickItemEffects(Dt);
 	if (bRecompute)
 	{
 		RecomputeStats();

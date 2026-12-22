@@ -409,6 +409,7 @@ void AKWUnitBase::AddShield(float Amount, float Duration)
 	{
 		return;
 	}
+	Amount *= GetHealMultiplier(); // THROTTLED cuts new shields too
 	AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetShieldAttribute(), Attributes->GetShield() + Amount);
 	ShieldRemaining = FMath::Max(ShieldRemaining, Duration);
 	SyncReplicatedVitals();
@@ -452,6 +453,10 @@ void AKWUnitBase::Heal(float Amount, AKWUnitBase* Source, bool bShowPopup)
 	if (bDead || Amount <= 0.f)
 	{
 		return;
+	}
+	if (Source)
+	{
+		Amount *= GetHealMultiplier(); // THROTTLED; source-less heals (fountain, goal zone) are not cut
 	}
 	const float Old = Attributes->GetHealth();
 	SetHealth(Old + Amount);
@@ -528,13 +533,13 @@ void AKWUnitBase::SetDeadState(bool bNewDead)
 	}
 }
 
-void AKWUnitBase::ApplyStun(float Seconds, bool bIgnoreTenacity)
+void AKWUnitBase::ApplyStun(float Seconds, bool bIgnoreTenacity, bool bIgnoreImmunity)
 {
-	if (bDead || Seconds <= 0.f || AbilitySystem->HasMatchingGameplayTag(KWTags::Buff_Unstoppable))
+	if (bDead || Seconds <= 0.f || (!bIgnoreImmunity && AbilitySystem->HasMatchingGameplayTag(KWTags::Buff_Unstoppable)))
 	{
 		return;
 	}
-	if (AbilitySystem->HasMatchingGameplayTag(KWTags::Buff_StunImmune))
+	if (!bIgnoreImmunity && AbilitySystem->HasMatchingGameplayTag(KWTags::Buff_StunImmune))
 	{
 		UE_LOG(LogKachiWars, Log, TEXT("KWStunImmune: %s blocked a %.1fs stun"), *GetName(), Seconds);
 		return;
@@ -1339,7 +1344,7 @@ void AKWUnitBase::Tick(float DeltaSeconds)
 		const float HR = Attributes->GetHealthRegen();
 		if (HR > 0.f && Attributes->GetHealth() < Attributes->GetMaxHealth())
 		{
-			SetHealth(Attributes->GetHealth() + HR * DeltaSeconds);
+			SetHealth(Attributes->GetHealth() + HR * GetHealMultiplier() * DeltaSeconds);
 		}
 		const float MR = Attributes->GetManaRegen();
 		if (MR > 0.f && Attributes->GetMana() < Attributes->GetMaxMana())

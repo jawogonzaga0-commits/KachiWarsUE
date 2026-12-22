@@ -96,7 +96,7 @@ enum class EKWAllyScope : uint8
 
 /** Damage over time effects. Burn is magical, Bleed and Poison are physical. */
 UENUM(BlueprintType)
-enum class EKWDotKind : uint8 { None, Burn, Bleed, Poison };
+enum class EKWDotKind : uint8 { None, Burn, Bleed, Poison, Overheat };
 
 /** Innate passive of a hero (the first 12 heroes have theirs in their own code paths). */
 UENUM(BlueprintType)
@@ -179,6 +179,14 @@ struct KACHIWARS_API FKWUnitStatus
 	/** Armor points taken away (flat, e.g. 8 = -8 armor; armor can go below zero). */
 	UPROPERTY() float ArmorShred = 0.f;
 	UPROPERTY() float ArmorShredEnd = 0.f;
+	/** Item burn (Thermal Throttler): magical damage over time, separate from the heroes' own burns. */
+	UPROPERTY() float OverheatEnd = 0.f;
+	/** THROTTLED (item anti-heal): healing, regeneration, lifesteal and new shields are cut by ThrottlePct. Strongest counts. */
+	UPROPERTY() float ThrottlePct = 0.f;
+	UPROPERTY() float ThrottleEnd = 0.f;
+	/** Attack interval longer by AttackSlowPct (Sub-Ambient Chiller aura). Strongest counts. */
+	UPROPERTY() float AttackSlowPct = 0.f;
+	UPROPERTY() float AttackSlowEnd = 0.f;
 };
 
 UENUM(BlueprintType)
