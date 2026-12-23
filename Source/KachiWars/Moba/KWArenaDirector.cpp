@@ -241,6 +241,12 @@ void AKWArenaDirector::InitTeleportPads(const FKWArenaMarkers& Markers, float In
 	bPadsInitialized = true;
 	bThreeLaneMode = Markers.Get(TEXT("KW.Map.ThreeLane"), ThreeLaneMarker) || LvlName.Contains(TEXT("3Lane"), ESearchCase::IgnoreCase);
 	bSkybridgeMode = !bThreeLaneMode && (Markers.Get(TEXT("KW.Map.Skybridge"), SkybridgeMarker) || LvlName.Contains(TEXT("Skybridge"), ESearchCase::IgnoreCase));
+	if (bThreeLaneMode)
+	{
+		// No teleport pads on the 3-Lane map (removed 2026-12-23): heroes walk the lanes or recall.
+		UE_LOG(LogKachiWars, Display, TEXT("KWTeleport: no pads on the 3-Lane map"));
+		return;
+	}
 
 	for (uint8 T = 0; T < 2; ++T)
 	{
@@ -249,15 +255,7 @@ void AKWArenaDirector::InitTeleportPads(const FKWArenaMarkers& Markers, float In
 		bPad[T][1] = Markers.Get(FString::Printf(TEXT("KW.Teleport.%s.Mid"), *Team), Pads[T][1]);
 
 		// Map-aware fallback pairs when a level does not have baked KW.Teleport.* TargetPoints yet
-		if ((!bPad[T][0] || !bPad[T][1]) && bThreeLaneMode)
-		{
-			const float Sign = (T == KWTeam::Red) ? 1.f : -1.f;
-			Pads[T][0] = FVector(-6050.f * Sign, 6550.f * Sign, 120.f);
-			Pads[T][1] = FVector(-2350.f * Sign, 2350.f * Sign, 0.f);
-			bPad[T][0] = true;
-			bPad[T][1] = true;
-		}
-		else if ((!bPad[T][0] || !bPad[T][1]) && bSkybridgeMode)
+		if ((!bPad[T][0] || !bPad[T][1]) && bSkybridgeMode)
 		{
 			const float Sign = (T == KWTeam::Red) ? 1.f : -1.f;
 			Pads[T][0] = FVector(-5150.f * Sign, -720.f * Sign, 0.f);
@@ -293,7 +291,7 @@ void AKWArenaDirector::InitTeleportPads(const FKWArenaMarkers& Markers, float In
 				// Seat the armored plinth flush on the static floor surface (GroundAt adds +5 cm safety offset)
 				const FVector FloorLoc(Pads[T][k].X, Pads[T][k].Y, Pads[T][k].Z - 5.f);
 				const FVector LinkedLoc = Pads[T][1 - k];
-				const FString OutpostLabel = (!bThreeLaneMode && !bSkybridgeMode) ? TEXT("CORNER") : TEXT("MID");
+				const FString OutpostLabel = !bSkybridgeMode ? TEXT("CORNER") : TEXT("MID");
 				const FString DestLabel = (k == 0) ? OutpostLabel : TEXT("BASE");
 				if (AKWTeleportPad* Pad = World->SpawnActor<AKWTeleportPad>(AKWTeleportPad::StaticClass(), FloorLoc, FRotator::ZeroRotator, SP))
 				{
@@ -304,8 +302,8 @@ void AKWArenaDirector::InitTeleportPads(const FKWArenaMarkers& Markers, float In
 			}
 		}
 	}
-	UE_LOG(LogKachiWars, Display, TEXT("KWTeleport: initialized %d holographic pads (3lane=%d skybridge=%d red=%d/%d blue=%d/%d)"),
-		SpawnedCount, bThreeLaneMode ? 1 : 0, bSkybridgeMode ? 1 : 0, bPad[0][0], bPad[0][1], bPad[1][0], bPad[1][1]);
+	UE_LOG(LogKachiWars, Display, TEXT("KWTeleport: initialized %d holographic pads (skybridge=%d red=%d/%d blue=%d/%d)"),
+		SpawnedCount, bSkybridgeMode ? 1 : 0, bPad[0][0], bPad[0][1], bPad[1][0], bPad[1][1]);
 }
 
 void AKWArenaDirector::StartDirector(const FKWArenaMarkers& Markers, float InGroundZ)

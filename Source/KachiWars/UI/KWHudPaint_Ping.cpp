@@ -18,12 +18,20 @@ namespace
 	FVector2f Dir(float A) { return FVector2f(FMath::Cos(A), FMath::Sin(A)); }
 }
 
-void AKWHUD::OpenPingWheel()
+void AKWHUD::OpenPingWheel(bool bOnMap)
 {
 	// The wheel sits in the middle of the screen; the choice is read from how far the mouse moves after the press,
 	// so it works wherever the cursor was (the ping itself goes to the ground point under the cursor at press time).
 	PingWheelCenter = RefSize * 0.5f;
 	PingPressMouse = MouseRef;
+	bPingWheelOnMap = bOnMap;
+	if (bOnMap)
+	{
+		// The map sits in a screen corner with no room to flick outward, so the wheel opens round the cursor, pushed on screen.
+		const float R = (WheelOuter + 36.f) * GetHudScaleFactor();
+		PingWheelCenter.X = FMath::Clamp(MouseRef.X, R, FMath::Max(R, RefSize.X - R));
+		PingWheelCenter.Y = FMath::Clamp(MouseRef.Y, R, FMath::Max(R, RefSize.Y - R));
+	}
 	PingWheelTime = GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.0;
 	bPingWheelOpen = true;
 }
@@ -41,7 +49,11 @@ void AKWHUD::DebugOpenPingWheel(int32 Sector)
 
 int32 AKWHUD::PingHoverSector() const
 {
-	const FVector2f D = MouseRef - PingPressMouse;
+	if (bPingWheelOnMap && (MouseRef - PingPressMouse).Size() < 12.f * GetHudScaleFactor())
+	{
+		return -1;     // not moved yet: a tap is a plain ping
+	}
+	const FVector2f D = MouseRef - (bPingWheelOnMap ? PingWheelCenter : PingPressMouse);
 	if (D.Size() < WheelInner * GetHudScaleFactor())
 	{
 		return -1;
@@ -217,8 +229,14 @@ void AKWHUD::PaintPingWheel(FKWDraw& D)
 	const FString Lbl = KWPing::Label(Sel);
 	const FSlateFontInfo F = D.FitFont(Lbl, Font(TEXT("BoldCondensed"), 13.f * K), (Ri - 8.f * K) * 2.f);
 	D.TextV(Lbl, C.X, C.Y + 14.f * K, F, WithA(SC, A), EAlign::Center);
+	if (bPingWheelOnMap)
+	{
+		// the chosen map spot stays marked under the wheel
+		D.Ring(PingPressMouse, 5.f * K, 6.6f * K, WithA(White, 0.9f * A));
+		D.Disc(PingPressMouse, 2.f * K, WithA(SC, A));
+	}
 	// tether from the centre toward the cursor
-	if (Hover >= 0)
+	if (Hover >= 0 && !bPingWheelOnMap)
 	{
 		const FVector2f Dv = MouseRef - PingPressMouse;
 		const float Len = FMath::Min(Dv.Size(), Ro);

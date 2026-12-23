@@ -178,6 +178,7 @@ void AKWDefenseTower::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(AKWDefenseTower, bTargetingHero);
 	DOREPLIFETIME(AKWDefenseTower, ConsecutiveHitStacks);
 	DOREPLIFETIME(AKWDefenseTower, bFortifiedNoMinions);
+	DOREPLIFETIME(AKWDefenseTower, bLateWeakened);
 	DOREPLIFETIME(AKWDefenseTower, bUseAuthoredVisuals);
 }
 
@@ -969,6 +970,22 @@ void AKWDefenseTower::Tick(float DeltaSeconds)
 				UpdateTrueSightScan();
 				UpdateNoMinionFortification();
 				NextTrueSightScanTime = Now + 0.20;
+
+				const AKWGameState* GS = World ? World->GetGameState<AKWGameState>() : nullptr;
+				if (!bLateWeakened && LateWeakenTime > 0.f && GS && GS->GetMatchTime() >= LateWeakenTime && AbilitySystem)
+				{
+					bLateWeakened = true;
+					const float OldArmor = AbilitySystem->GetNumericAttributeBase(UKWAttributeSet::GetArmorAttribute());
+					const float OldResist = AbilitySystem->GetNumericAttributeBase(UKWAttributeSet::GetMagicResistAttribute());
+					AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetArmorAttribute(), OldArmor * LateDefenseMult);
+					AbilitySystem->SetNumericAttributeBase(UKWAttributeSet::GetMagicResistAttribute(), OldResist * LateDefenseMult);
+					UE_LOG(LogKachiWars, Display, TEXT("KWTower: %s weakened at %.0f s, armor %.1f -> %.1f, magic resist %.3f -> %.3f"), *DisplayName.ToString(),
+						GS->GetMatchTime(), OldArmor, GetAttributes()->GetArmor(), OldResist, GetAttributes()->GetMagicResist());
+					if (AKWGameMode* GM = World->GetAuthGameMode<AKWGameMode>())
+					{
+						GM->NotifyTowersWeakened();
+					}
+				}
 			}
 
 			// Dota 2 Backdoor Protection regen: while fortified without AI-controlled enemy lane creeps nearby,

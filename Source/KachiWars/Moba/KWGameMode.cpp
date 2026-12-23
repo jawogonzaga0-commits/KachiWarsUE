@@ -4402,6 +4402,7 @@ void AKWGameMode::SpawnStructures()
 						if (AKWDefenseTower* T = World->SpawnActor<AKWDefenseTower>(AKWDefenseTower::StaticClass(), SnapToGround(TP, 210.f), FRotator::ZeroRotator, SP))
 						{
 							T->InitTower(Team, Tier, FName(LaneNames[L]));
+							T->LateWeakenTime = AKWDefenseTower::ThreeLaneWeakenTime;
 							// Same tower combat rules as Skybridge ARAM: closest target, sticky hero-aggro, defense pen, same-target ramp.
 							T->EnableSkybridgeRules(0.40f, 0.40f, 3);
 							++TowersSpawned;
@@ -4418,6 +4419,7 @@ void AKWGameMode::SpawnStructures()
 					if (AKWDefenseTower* T = World->SpawnActor<AKWDefenseTower>(AKWDefenseTower::StaticClass(), SnapToGround(TP, 210.f), FRotator::ZeroRotator, SP))
 					{
 						T->InitTower(Team, 4, TEXT("Core"));
+						T->LateWeakenTime = AKWDefenseTower::ThreeLaneWeakenTime;
 						T->EnableSkybridgeRules(0.40f, 0.40f, 3);
 						++TowersSpawned;
 					}
@@ -4683,6 +4685,17 @@ void AKWGameMode::SpawnHeroes()
 			AssignHumanPlayerToMatch(PC);
 		}
 	}
+}
+
+void AKWGameMode::NotifyTowersWeakened()
+{
+	if (bTowersWeakenedAnnounced)
+	{
+		return;
+	}
+	bTowersWeakenedAnnounced = true;
+	Announce(TEXT("towers_weakened"), NSLOCTEXT("KW", "TowersWeakened", "TOWERS WEAKENED!"),
+		NSLOCTEXT("KW", "TowersWeakenedSub", "All tower defense drops to 25% - push now"), FLinearColor(1.f, 0.35f, 0.08f), KWTeam::Neutral, 7);
 }
 
 void AKWGameMode::Announce(FName Id, const FText& Title, const FText& Subtitle, const FLinearColor& Color, uint8 Team, int32 Priority, AKWUnitBase* Killer, AKWUnitBase* Victim)

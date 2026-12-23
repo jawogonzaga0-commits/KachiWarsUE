@@ -129,6 +129,8 @@ public:
 	/** All heroes (both teams, spawn order). */
 	const TArray<TObjectPtr<AKWHeroCharacter>>& GetHeroes() const { return Heroes; }
 	/** Banner for objectives (camps / boss / runes). Same payload as the kill-race banners (OnAnnouncement). */
+	/** Called by each 3-Lane tower when its defense drops at 10:00; announces once per match. */
+	void NotifyTowersWeakened();
 	void AnnounceObjective(FName Id, const FText& Title, const FText& Subtitle, const FLinearColor& Color, uint8 Team, int32 Priority) { Announce(Id, Title, Subtitle, Color, Team, Priority); }
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "KW|Match") int32 KillLimit = 50;
@@ -195,6 +197,7 @@ protected:
 	UPROPERTY() TObjectPtr<class AKWFogOfWarManager> FogOfWarManager;
 	TArray<FVector> SecretShops;
 	bool bThreeLaneMap = false;
+	bool bTowersWeakenedAnnounced = false;
 	bool bSkybridgeMap = false;
 	bool bTropicalUniteMode = false;
 	float UniteMatchDurationSec = 600.f;

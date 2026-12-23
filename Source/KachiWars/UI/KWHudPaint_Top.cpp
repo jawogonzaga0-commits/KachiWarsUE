@@ -21,6 +21,7 @@ using namespace KWUI;
 void AKWHUD::GatherArena()
 {
 	bArenaGathered = true;
+	MinimapZoom = 1.f;
 	MapMarkers.Reset();
 	FKWArenaMarkers M;
 	M.Gather(GetWorld());
@@ -111,9 +112,10 @@ void AKWHUD::GatherArena()
 
 FVector2f AKWHUD::WorldToMinimap(const FVector& W) const
 {
-	const FVector2D Sz = ArenaBounds.GetSize();
-	const float U = (float)((W.X - ArenaBounds.Min.X) / FMath::Max(1.0, Sz.X));
-	const float V = (float)((W.Y - ArenaBounds.Min.Y) / FMath::Max(1.0, Sz.Y));
+	const FBox2D View = GetMinimapView();
+	const FVector2D Sz = View.GetSize();
+	const float U = (float)((W.X - View.Min.X) / FMath::Max(1.0, Sz.X));
+	const float V = (float)((W.Y - View.Min.Y) / FMath::Max(1.0, Sz.Y));
 	return FVector2f(FMath::Lerp(MinimapRect.Min.X, MinimapRect.Max.X, U), FMath::Lerp(MinimapRect.Min.Y, MinimapRect.Max.Y, V));
 }
 
@@ -122,7 +124,59 @@ FVector AKWHUD::MinimapToWorld(FVector2f P) const
 	const FVector2f S = MinimapRect.GetSize();
 	const double U = (P.X - MinimapRect.Min.X) / FMath::Max(1.f, S.X);
 	const double V = (P.Y - MinimapRect.Min.Y) / FMath::Max(1.f, S.Y);
-	return FVector(FMath::Lerp(ArenaBounds.Min.X, ArenaBounds.Max.X, U), FMath::Lerp(ArenaBounds.Min.Y, ArenaBounds.Max.Y, V), 0.0);
+	const FBox2D View = GetMinimapView();
+	return FVector(FMath::Lerp(View.Min.X, View.Max.X, U), FMath::Lerp(View.Min.Y, View.Max.Y, V), 0.0);
+}
+
+FBox2D AKWHUD::GetMinimapView() const
+{
+	if (MinimapZoom <= 1.f)
+	{
+		return ArenaBounds;
+	}
+	const FVector2D Half = ArenaBounds.GetExtent() / (double)MinimapZoom;
+	return FBox2D(MinimapViewCenter - Half, MinimapViewCenter + Half);
+}
+
+void AKWHUD::ClampMinimapView()
+{
+	const FVector2D Half = ArenaBounds.GetExtent() / (double)FMath::Max(1.f, MinimapZoom);
+	MinimapViewCenter.X = FMath::Clamp(MinimapViewCenter.X, ArenaBounds.Min.X + Half.X, ArenaBounds.Max.X - Half.X);
+	MinimapViewCenter.Y = FMath::Clamp(MinimapViewCenter.Y, ArenaBounds.Min.Y + Half.Y, ArenaBounds.Max.Y - Half.Y);
+}
+
+void AKWHUD::ZoomMinimapAt(FVector2f P, float Steps)
+{
+	const FVector Anchor = MinimapToWorld(P);
+	MinimapZoom = FMath::Clamp(MinimapZoom * FMath::Pow(1.25f, Steps), 1.f, MinimapMaxZoom);
+	if (MinimapZoom < 1.05f)
+	{
+		MinimapZoom = 1.f;
+	}
+	const FVector2f S = MinimapRect.GetSize();
+	const FVector2D Off((P.X - MinimapRect.Min.X) / FMath::Max(1.f, S.X) - 0.5f, (P.Y - MinimapRect.Min.Y) / FMath::Max(1.f, S.Y) - 0.5f);
+	MinimapViewCenter = FVector2D(Anchor.X, Anchor.Y) - Off * (ArenaBounds.GetSize() / (double)MinimapZoom);
+	ClampMinimapView();
+}
+
+bool AKWHUD::GetMinimapSpotUnderMouse(FVector& Out) const
+{
+	if (!GetSettingsData().bShowMinimap || MinimapRect.GetSize().X < 4.f || !MinimapRect.IsInside(MouseRef)
+		|| (bShopOpen && ShopPanelRect.IsInside(MouseRef)) || (IsScoreboardOpen() && ScoreboardPanelRect.IsInside(MouseRef)))
+	{
+		return false;
+	}
+	Out = MinimapToWorld(MouseRef);
+	return true;
+}
+
+float AKWHUD::DebugPointAtMinimap(const FVector& World, float ZoomSteps)
+{
+	MinimapZoom = 1.f;
+	MouseRef = WorldToMinimap(World);
+	const FVector Before = MinimapToWorld(MouseRef);
+	HandleMouseWheel(MouseRef, ZoomSteps);
+	return (float)FVector::Dist2D(Before, MinimapToWorld(MouseRef));
 }
 
 // ---------------------------------------------------------------------------------------------------------- minimap
@@ -140,8 +194,84 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 	const float MW = 308.f, MH = 224.f;
 	const float PW = MW + 20.f, PH = MH + 40.f;
 	const float PX = 12.f, PY = D.Size.Y - PH - 10.f;
-	DrawPanel(D, PX, PY, PW, PH, 12.f, bTropicalNow ? Gold : Cyan, false);
 	MinimapRect = FBox2f(FVector2f(PX + 10.f, PY + 30.f), FVector2f(PX + 10.f + MW, PY + 30.f + MH));
+
+	// Zoomed in: dragging against a map edge scrolls the view (and the camera with it).
+	if (bMinimapDrag && MinimapZoom > 1.f)
+	{
+		constexpr float Edge = 16.f;
+		const FVector2D Push(
+			MouseRef.X < MinimapRect.Min.X + Edge ? -1.0 : (MouseRef.X > MinimapRect.Max.X - Edge ? 1.0 : 0.0),
+			MouseRef.Y < MinimapRect.Min.Y + Edge ? -1.0 : (MouseRef.Y > MinimapRect.Max.Y - Edge ? 1.0 : 0.0));
+		if (!Push.IsNearlyZero() && GetWorld())
+		{
+			MinimapViewCenter += Push * GetMinimapView().GetSize() * 0.9 * (double)GetWorld()->GetDeltaSeconds();
+			ClampMinimapView();
+			HandleMouseMove(MouseRef);
+		}
+	}
+
+	// The panel and the map are submitted on their own, so the zoomed map can be clipped to its frame.
+	{
+		FKWDraw PanelD(D.Out, MinimapPanelBuffers, D.Geo, D.BaseLayer, D.PxPerUnit);
+		PanelD.L = BaseL;
+		DrawPanel(PanelD, PX, PY, PW, PH, 12.f, bTropicalNow ? Gold : Cyan, false);
+	}
+	D.Out.PushClip(FSlateClippingZone(D.Geo.ToPaintGeometry(FVector2f(MW + 2.f, MH + 2.f), FSlateLayoutTransform(MinimapRect.Min - FVector2f(1.f, 1.f)))));
+	{
+		FKWDraw MapD(D.Out, MinimapBuffers, D.Geo, D.BaseLayer, D.PxPerUnit);
+		MapD.L = BaseL;
+		PaintMinimapContent(MapD, bTropicalNow);
+	}
+	D.Out.PopClip();
+	const FString ZoomTag = MinimapZoom > 1.f ? FString::Printf(TEXT("  %.1fx"), MinimapZoom) : FString();
+
+	// ---- header: title + day/night badge (or Unite countdown badge on Tropical) ----
+	if (bTropicalNow && GS)
+	{
+		const float UniteRem = GS->GetUniteTimeRemaining();
+		const bool bFinal2M = GS->IsFinalTwoMinutes() || UniteRem <= 120.f;
+		const float PulseM = 0.55f + 0.45f * FMath::Sin((float)Now() * 6.5f);
+		const FLinearColor TimerC = bFinal2M ? Lerp(Gold, Hex(TEXT("FF4D52")), PulseM) : Cyan;
+		const FVector2f Orb(PX + PW - 102.f, PY + 15.f);
+		D.Diamond(Orb, 5.5f, TimerC);
+		D.Diamond(Orb, 2.6f, White);
+		D.L = BaseL + 2;
+		D.TextV(TEXT("TROPICAL UNITE") + ZoomTag, PX + 14.f, PY + 15.f, Font(TEXT("Black"), 8.5f), Gold);
+		D.TextV(FString::Printf(TEXT("%s  %s"), bFinal2M ? TEXT("2X") : TEXT("TIME"), *FormatClock(UniteRem)), Orb.X + 12.f, Orb.Y, Font(TEXT("Black"), 7.8f), TimerC);
+	}
+	else
+	{
+		const float MatchT = GS ? GS->GetMatchTime() : 0.f;
+		const float Cyc = FMath::Fmod(MatchT, 240.f);
+		const bool bNight = Cyc >= 120.f;                    // spec §2: 240 s cycle, 0-120 day, 120-240 night
+		const float PhaseLeft = bNight ? 240.f - Cyc : 120.f - Cyc;
+		const FVector2f Orb(PX + PW - 98.f, PY + 15.f);
+		if (bNight)
+		{
+			D.Disc(Orb, 7.f, Hex(TEXT("C7D2FE")));
+			D.Disc(Orb + FVector2f(3.5f, -2.5f), 6.f, Hex(TEXT("0B2236")));
+		}
+		else
+		{
+			D.Disc(Orb, 5.5f, Gold);
+			for (int32 I = 0; I < 8; ++I)
+			{
+				const float A = I * PI / 4.f;
+				D.Line(Orb + FVector2f(FMath::Cos(A), FMath::Sin(A)) * 7.5f, Orb + FVector2f(FMath::Cos(A), FMath::Sin(A)) * 10.f, Gold, 1.4f);
+			}
+		}
+		D.L = BaseL + 2;
+		D.TextV(TEXT("TACTICAL MAP") + ZoomTag, PX + 14.f, PY + 15.f, Font(TEXT("Black"), 8.5f), Light);
+		D.TextV(FString::Printf(TEXT("%s  %s"), bNight ? TEXT("NIGHT") : TEXT("DAY"), *FormatClock(PhaseLeft)), Orb.X + 14.f, Orb.Y, Font(TEXT("Bold"), 7.5f), bNight ? Hex(TEXT("C7D2FE")) : Gold);
+	}
+	D.L = BaseL;
+}
+
+void AKWHUD::PaintMinimapContent(FKWDraw& D, bool bTropicalNow)
+{
+	const int32 BaseL = D.L;
+	const float MW = MinimapRect.GetSize().X, MH = MinimapRect.GetSize().Y;
 	auto M = [&](float Xm, float Ym) { return WorldToMinimap(FVector(Xm * 100.f, Ym * 100.f, 0.f)); };
 
 	// ---- deck outline (Tropical Unite Island Oval, 3-Lane Cyber Rift, Skybridge ARAM, OR Classic Coliseum) ----
@@ -338,20 +468,20 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 			D.Line(M(-Hx, Gy), M(Hx, Gy), Hex(TEXT("22618A"), 0.14f), 0.7f);
 		}
 		// Diagonal plasma-coolant river (NW -> SE)
-		D.Line(M(-68.f, -68.f), M(68.f, 68.f), WithA(Cyan, 0.24f), 11.f);
-		D.Line(M(-68.f, -68.f), M(68.f, 68.f), WithA(Hex(TEXT("38BDF8")), 0.65f), 3.f);
+		D.Line(M(-68.f, -68.f), M(68.f, 68.f), WithA(Cyan, 0.24f), 11.f * MinimapZoom);
+		D.Line(M(-68.f, -68.f), M(68.f, 68.f), WithA(Hex(TEXT("38BDF8")), 0.65f), 3.f * MinimapZoom);
 		// Three main lanes (Top, Mid, Bot)
 		const FLinearColor LaneCol = Hex(TEXT("64748B"), 0.55f);
 		const FLinearColor LaneTrim = WithA(Cyan, 0.35f);
 		// Top lane: Red base -> (-62, -62) -> Blue base
-		D.Line(M(-62.f, 52.f), M(-62.f, -62.f), LaneCol, 6.f);
-		D.Line(M(-62.f, -62.f), M(52.f, -62.f), LaneCol, 6.f);
+		D.Line(M(-62.f, 52.f), M(-62.f, -62.f), LaneCol, 6.f * MinimapZoom);
+		D.Line(M(-62.f, -62.f), M(52.f, -62.f), LaneCol, 6.f * MinimapZoom);
 		// Mid lane: diagonal SW -> NE
-		D.Line(M(-52.f, 52.f), M(52.f, -52.f), LaneCol, 6.f);
+		D.Line(M(-52.f, 52.f), M(52.f, -52.f), LaneCol, 6.f * MinimapZoom);
 		D.Line(M(-52.f, 52.f), M(52.f, -52.f), LaneTrim, 1.4f);
 		// Bot lane: Red base -> (+62, +62) -> Blue base
-		D.Line(M(-52.f, 62.f), M(62.f, 62.f), LaneCol, 6.f);
-		D.Line(M(62.f, 62.f), M(62.f, -52.f), LaneCol, 6.f);
+		D.Line(M(-52.f, 62.f), M(62.f, 62.f), LaneCol, 6.f * MinimapZoom);
+		D.Line(M(62.f, 62.f), M(62.f, -52.f), LaneCol, 6.f * MinimapZoom);
 		// Bottom-Left Red/Radiant Citadel Base & Top-Right Blue/Dire Citadel Base
 		{
 			const FVector2f RA = M(-75.f, 40.f), RB = M(-40.f, 75.f);
@@ -789,7 +919,7 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 							const bool bClassicMap = !bTropicalNow && !bIsSkybridgeMap && !bIsThreeLaneMap;
 							const float FogAlpha = bTropicalNow
 								? ((Vis == AKWFogOfWarManager::VisUnexplored) ? 0.42f : 0.24f)
-								: (bClassicMap
+								: ((bClassicMap || bIsThreeLaneMap)     // light enough to read the lanes when aiming a ping
 									? ((Vis == AKWFogOfWarManager::VisUnexplored) ? 0.68f : 0.42f)
 									: ((Vis == AKWFogOfWarManager::VisUnexplored) ? 0.88f : 0.64f));
 							const FLinearColor FogTint = bTropicalNow
@@ -806,8 +936,8 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 	}
 
 	// ---- Teleportation Pads on minimap (drawn POST-FoW so allied portals shine cleanly even through Fog of War;
-	// skipped on Tropical Unite where Base Jump Pads draw their own Unite pad badges) ----
-	if (!bTropicalNow)
+	// skipped on Tropical Unite where Base Jump Pads draw their own Unite pad badges, and on 3-Lane, which has none) ----
+	if (!bTropicalNow && !bIsThreeLaneMap)
 	{
 		const float TpPulse = 0.5f + 0.5f * FMath::Sin((float)Now() * 4.6f);
 		const AKWHeroCharacter* TpMe = GetViewHero();
@@ -1173,66 +1303,24 @@ void AKWHUD::PaintMinimap(FKWDraw& D)
 		if (bHasCam)
 		{
 			const FVector2f Center = WorldToMinimap(FocusW);
-			const float PxPerMeterX = MW / FMath::Max(1.f, (float)ArenaBounds.GetSize().X / 100.f);
-			const float PxPerMeterY = MH / FMath::Max(1.f, (float)ArenaBounds.GetSize().Y / 100.f);
-			const float Radius = FMath::Clamp(ZoomM * 0.62f * FMath::Min(PxPerMeterX, PxPerMeterY), 18.f, 64.f);
+			const float PxPerMeterX = MW / FMath::Max(1.f, (float)GetMinimapView().GetSize().X / 100.f);
+			const float PxPerMeterY = MH / FMath::Max(1.f, (float)GetMinimapView().GetSize().Y / 100.f);
+			const float Radius = FMath::Clamp(ZoomM * 0.62f * FMath::Min(PxPerMeterX, PxPerMeterY), 18.f, 64.f * MinimapZoom);
 			constexpr int32 Segs = 40;
 			FVector2f Pts[Segs];
 			for (int32 I = 0; I < Segs; ++I)
 			{
 				const float Ang = (2.f * PI * I) / Segs;
 				const FVector2f Raw = Center + FVector2f(FMath::Cos(Ang), FMath::Sin(Ang)) * Radius;
-				Pts[I] = FVector2f(FMath::Clamp(Raw.X, MinimapRect.Min.X, MinimapRect.Max.X), FMath::Clamp(Raw.Y, MinimapRect.Min.Y, MinimapRect.Max.Y));
+				Pts[I] = Raw;     // clipped to the map frame by the caller
 			}
 			++D.L;
 			D.Poly(Pts, Segs, FLinearColor(0.75f, 0.94f, 1.f, 0.08f), false);
 			D.Stroke(Pts, Segs, true, FLinearColor(0.95f, 0.99f, 1.f, 0.88f), 1.5f);
-			const FVector2f ClampedC(FMath::Clamp(Center.X, MinimapRect.Min.X, MinimapRect.Max.X), FMath::Clamp(Center.Y, MinimapRect.Min.Y, MinimapRect.Max.Y));
-			D.Disc(ClampedC, 2.f, WithA(Cyan, 0.85f), 8);
+			D.Disc(Center, 2.f, WithA(Cyan, 0.85f), 8);
 			--D.L;
 		}
 	}
-
-	// ---- header: title + day/night badge (or Unite countdown badge on Tropical) ----
-	if (bTropicalNow && GS)
-	{
-		const float UniteRem = GS->GetUniteTimeRemaining();
-		const bool bFinal2M = GS->IsFinalTwoMinutes() || UniteRem <= 120.f;
-		const float PulseM = 0.55f + 0.45f * FMath::Sin((float)Now() * 6.5f);
-		const FLinearColor TimerC = bFinal2M ? Lerp(Gold, Hex(TEXT("FF4D52")), PulseM) : Cyan;
-		const FVector2f Orb(PX + PW - 102.f, PY + 15.f);
-		D.Diamond(Orb, 5.5f, TimerC);
-		D.Diamond(Orb, 2.6f, White);
-		D.L = BaseL + 2;
-		D.TextV(TEXT("TROPICAL UNITE"), PX + 14.f, PY + 15.f, Font(TEXT("Black"), 8.5f), Gold);
-		D.TextV(FString::Printf(TEXT("%s  %s"), bFinal2M ? TEXT("2X") : TEXT("TIME"), *FormatClock(UniteRem)), Orb.X + 12.f, Orb.Y, Font(TEXT("Black"), 7.8f), TimerC);
-	}
-	else
-	{
-		const float MatchT = GS ? GS->GetMatchTime() : 0.f;
-		const float Cyc = FMath::Fmod(MatchT, 240.f);
-		const bool bNight = Cyc >= 120.f;                    // spec §2: 240 s cycle, 0-120 day, 120-240 night
-		const float PhaseLeft = bNight ? 240.f - Cyc : 120.f - Cyc;
-		const FVector2f Orb(PX + PW - 98.f, PY + 15.f);
-		if (bNight)
-		{
-			D.Disc(Orb, 7.f, Hex(TEXT("C7D2FE")));
-			D.Disc(Orb + FVector2f(3.5f, -2.5f), 6.f, Hex(TEXT("0B2236")));
-		}
-		else
-		{
-			D.Disc(Orb, 5.5f, Gold);
-			for (int32 I = 0; I < 8; ++I)
-			{
-				const float A = I * PI / 4.f;
-				D.Line(Orb + FVector2f(FMath::Cos(A), FMath::Sin(A)) * 7.5f, Orb + FVector2f(FMath::Cos(A), FMath::Sin(A)) * 10.f, Gold, 1.4f);
-			}
-		}
-		D.L = BaseL + 2;
-		D.TextV(TEXT("TACTICAL MAP"), PX + 14.f, PY + 15.f, Font(TEXT("Black"), 8.5f), Light);
-		D.TextV(FString::Printf(TEXT("%s  %s"), bNight ? TEXT("NIGHT") : TEXT("DAY"), *FormatClock(PhaseLeft)), Orb.X + 14.f, Orb.Y, Font(TEXT("Bold"), 7.5f), bNight ? Hex(TEXT("C7D2FE")) : Gold);
-	}
-	D.L = BaseL;
 }
 
 // ---------------------------------------------------------------------------------------------------------- top bar

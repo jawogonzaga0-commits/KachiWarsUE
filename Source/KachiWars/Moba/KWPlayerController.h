@@ -117,6 +117,8 @@ public:
 	// ---- Ping wheel (hold H, flick toward a choice, release; tap = plain ping). See KWPlayerController_Ping.cpp ----
 	/** Type is EKWPing (UI/KWPing.h). Sent to the sender's team only, rate limited (6 per 5 s). */
 	void RequestPing(uint8 Type, const FVector& Location);
+	/** kw.TestMapPing */
+	void DebugMapPing(const FVector& World, float ZoomSteps, bool bHold);
 	UFUNCTION(Server, Reliable) void ServerPing(uint8 Type, FVector_NetQuantize Location);
 	UFUNCTION(Client, Reliable) void ClientReceivePing(uint8 Type, FVector_NetQuantize Location, const FString& SenderName, const FString& HeroName, uint8 Team);
 

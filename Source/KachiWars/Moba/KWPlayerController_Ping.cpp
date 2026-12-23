@@ -1,5 +1,5 @@
 // Kachi Wars — ping wheel input + network routing (see UI/KWPing.h for the types, UI/KWHudPaint_Ping.cpp for drawing).
-// Hold H: the wheel opens at the cursor and the ground point under it is remembered. Flick the mouse toward a choice and
+// Over the minimap, H pings the map spot under the cursor instead. Hold H: the wheel opens at the cursor and the ground point under it is remembered. Flick the mouse toward a choice and
 // release; releasing in the centre (or a quick tap) sends a plain ping. The server sends it to the sender's team only.
 #include "KWPlayerController.h"
 #include "KWAudioSubsystem.h"
@@ -36,6 +36,32 @@ static FAutoConsoleCommandWithWorldAndArgs GKWPingDemo(TEXT("kw.PingDemo"), TEXT
 		UE_LOG(LogTemp, Display, TEXT("KWPing: demo sent %d pings, wheel open"), (int32)EKWPing::Count);
 	}));
 
+// Test: "kw.TestMapPing X Y [zoomsteps] [hold]" points at world X,Y on the minimap, zooms in and pings it with H (hold = leave the wheel open).
+static FAutoConsoleCommandWithWorldAndArgs GKWTestMapPing(TEXT("kw.TestMapPing"), TEXT("Minimap ping test: X Y [zoomsteps] [hold]"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		if (AKWPlayerController* PC = World ? Cast<AKWPlayerController>(World->GetFirstPlayerController()) : nullptr; PC && Args.Num() >= 2)
+		{
+			PC->DebugMapPing(FVector(FCString::Atod(*Args[0]), FCString::Atod(*Args[1]), 0.0), Args.Num() > 2 ? FCString::Atof(*Args[2]) : 0.f, Args.Num() > 3);
+		}
+	}));
+
+void AKWPlayerController::DebugMapPing(const FVector& World, float ZoomSteps, bool bHold)
+{
+	AKWHUD* Hud = Cast<AKWHUD>(GetHUD());
+	if (!Hud)
+	{
+		return;
+	}
+	const float Drift = Hud->DebugPointAtMinimap(World, ZoomSteps);
+	OnPingPressed();
+	UE_LOG(LogTemp, Display, TEXT("KWPing: map test wanted %.0f,%.0f got %s, zoom drift %.1f cm, wheel %d"), World.X, World.Y, *PingWorld.ToString(), Drift, Hud->IsPingWheelOpen() ? 1 : 0);
+	if (!bHold)
+	{
+		OnPingReleased();
+	}
+}
+
 void AKWPlayerController::OnPingPressed()
 {
 	AKWHUD* Hud = Cast<AKWHUD>(GetHUD());
@@ -43,11 +69,24 @@ void AKWPlayerController::OnPingPressed()
 	{
 		return;
 	}
-	if (!GetCursorGround(PingWorld))
+	FVector Spot;
+	const bool bOnMap = Hud->GetMinimapSpotUnderMouse(Spot);
+	if (bOnMap)
+	{
+		// Cursor on the minimap: ping that place, on the ground there.
+		PingWorld = FVector(Spot.X, Spot.Y, GetHero()->GetActorLocation().Z);
+		FHitResult Hit;
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(KWMapPingGround), false);
+		if (GetWorld()->LineTraceSingleByChannel(Hit, FVector(Spot.X, Spot.Y, 3000.0), FVector(Spot.X, Spot.Y, -3000.0), ECC_WorldStatic, Q))
+		{
+			PingWorld = Hit.ImpactPoint;
+		}
+	}
+	else if (!GetCursorGround(PingWorld))
 	{
 		return;
 	}
-	Hud->OpenPingWheel();
+	Hud->OpenPingWheel(bOnMap);
 }
 
 void AKWPlayerController::OnPingReleased()

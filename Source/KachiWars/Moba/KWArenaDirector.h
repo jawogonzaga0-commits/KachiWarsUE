@@ -112,7 +112,7 @@ public:
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
-	/** Resolve & spawn replicated 3D holographic teleport pads on all 3 maps (idempotent; safe during PreMatch). */
+	/** Resolve & spawn replicated 3D holographic teleport pads on Classic and Skybridge; none on 3-Lane (idempotent; safe during PreMatch). */
 	void InitTeleportPads(const FKWArenaMarkers& Markers, float InGroundZ);
 	/** Initialize Pokémon UNITE Tropical Arena Goal Zones (10), Base Jump Pads, and 3 landing targets per team (idempotent). */
 	void InitTropicalUnite(const FKWArenaMarkers& Markers, float InGroundZ);

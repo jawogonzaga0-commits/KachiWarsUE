@@ -124,6 +124,14 @@ public:
 	UPROPERTY(Replicated, EditAnywhere, BlueprintReadWrite, Category = "KW|Tower")
 	bool bSkybridgeRules = false;
 
+	/** 3-Lane towers only: from this match time (s) armor and magic resist drop to LateDefenseMult of their normal value. 0 = never. */
+	float LateWeakenTime = 0.f;
+	static constexpr float ThreeLaneWeakenTime = 600.f;
+	static constexpr float LateDefenseMult = 0.25f;
+
+	UPROPERTY(Replicated)
+	bool bLateWeakened = false;
+
 	/** Fractional defense penetration (0..1) applied to tower bolts (0.40 = 40% Armor/MR ignored on Skybridge ARAM). */
 	UPROPERTY(Replicated, EditAnywhere, BlueprintReadWrite, Category = "KW|Tower")
 	float DefensePenetrationPct = 0.f;

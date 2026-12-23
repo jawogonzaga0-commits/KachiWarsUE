@@ -20,6 +20,7 @@
 #include "Styling/SlateBrush.h"
 #include "KWTypes.h"
 #include "KWSettingsSubsystem.h"
+#include "UI/KWHudDraw.h"
 #include "KWHUD.generated.h"
 
 class FKWDraw;
@@ -92,7 +93,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "KW|HUD") void CloseMatchChat(bool bClearInput = false);
 
 	// ---- ping wheel (KWHudPaint_Ping.cpp) ----
-	void OpenPingWheel();
+	/** bOnMap: opened on the minimap; the wheel opens next to the cursor (kept on screen) and the slice under the cursor is chosen. */
+	void OpenPingWheel(bool bOnMap = false);
+	/** World point under the cursor when it is over the minimap (Z is 0). */
+	bool GetMinimapSpotUnderMouse(FVector& Out) const;
+	/** Test hook (kw.TestMapPing): puts the cursor on a world point of the minimap, zoomed in; returns how far the zoom moved that point (cm). */
+	float DebugPointAtMinimap(const FVector& World, float ZoomSteps);
 	/** Closes the wheel; returns the chosen EKWPing (centre = plain ping), or -1 if it was not open. */
 	int32 ClosePingWheel();
 	bool IsPingWheelOpen() const { return bPingWheelOpen; }
@@ -110,6 +116,7 @@ protected:
 	};
 	TArray<FPingMarker> PingMarkers;
 	bool bPingWheelOpen = false;
+	bool bPingWheelOnMap = false;
 	FVector2f PingWheelCenter = FVector2f::ZeroVector;
 	/** Cursor position when the wheel opened: the pick is the mouse move from here. */
 	FVector2f PingPressMouse = FVector2f::ZeroVector;
@@ -213,6 +220,16 @@ protected:
 	void GatherArena();
 	FVector2f WorldToMinimap(const FVector& W) const;
 	FVector MinimapToWorld(FVector2f P) const;
+	/** World area the minimap shows now: the whole arena at 1x, a smaller part when zoomed in. */
+	FBox2D GetMinimapView() const;
+	/** Zooms the minimap and keeps the world point under P in place. */
+	void ZoomMinimapAt(FVector2f P, float Steps);
+	void ClampMinimapView();
+	void PaintMinimapContent(FKWDraw& D, bool bTropicalNow);
+	static constexpr float MinimapMaxZoom = 4.f;
+	float MinimapZoom = 1.f;
+	FVector2D MinimapViewCenter = FVector2D::ZeroVector;
+	FKWDrawBuffers MinimapPanelBuffers, MinimapBuffers;
 	double Now() const;
 	float MvpScore(const AKWHeroCharacter* Hero, int32 WinningTeam) const;
 	static FString FormatClock(float Seconds);

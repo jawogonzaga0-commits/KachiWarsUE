@@ -1222,6 +1222,10 @@ void AKWHUD::PaintUnitStatusTooltip(FKWDraw& D, const AKWUnitBase* Unit, const F
 			const int32 FortDrPct = FMath::RoundToInt(Tower->GetNoMinionDamageReductionPct() * 100.f);
 			Pills.Add({ FString::Printf(TEXT("FORTIFIED (NO MINIONS): +%d%% DMG \u00B7 -%d%% DMG TAKEN"), FortDmgPct, FortDrPct), Hex(TEXT("F59E0B")), Ink, true });
 		}
+		if (Tower->bLateWeakened)
+		{
+			Pills.Add({ FString::Printf(TEXT("WEAKENED: DEFENSE AT %d%%"), FMath::RoundToInt(AKWDefenseTower::LateDefenseMult * 100.f)), HpLow, White, true });
+		}
 		Pills.Add({ FString::Printf(TEXT("TRUE SIGHT %.0fm"), Tower->TrueSightRadiusCm / 100.f), Cyan, White, false });
 		if (Tower->IsSkybridgeRules())
 		{

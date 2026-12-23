@@ -20,6 +20,7 @@
 #include "KWMinion.h"
 #include "KWNewHeroes.h"
 #include "KWPlayerController.h"
+#include "KWGameState.h"
 #include "KWStructures.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -532,5 +533,16 @@ namespace KWOrderTest
 			UKWCombat::ApplyDamage(H, Enemy, Hit);
 		}));
 }
+
+	// Jumps the match clock (server / offline): kw.SetMatchTime 598
+	static FAutoConsoleCommandWithWorldAndArgs GSetMatchTime(TEXT("kw.SetMatchTime"), TEXT("Sets the match clock in seconds"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			AKWGameState* GS = World ? World->GetGameState<AKWGameState>() : nullptr;
+			if (GS && GS->HasAuthority() && Args.Num() > 0)
+			{
+				GS->MatchStartTime = GS->GetServerWorldTimeSeconds() - FCString::Atod(*Args[0]);
+			}
+		}));
 
 #endif

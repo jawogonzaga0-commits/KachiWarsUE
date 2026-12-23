@@ -2774,10 +2774,19 @@ bool AKWHUD::HandleMouseWheel(FVector2f P, float Delta)
 		}
 		return true;
 	}
-	return IsInMainMenu() || IsInRoomLobby() || IsInHeroSelect() || IsPauseMenuOpen() || IsOptionsOpen() || bControlsOpen
+	if (IsInMainMenu() || IsInRoomLobby() || IsInHeroSelect() || IsPauseMenuOpen() || IsOptionsOpen() || bControlsOpen
 		|| (IsScoreboardOpen() && ScoreboardPanelRect.IsInside(P))
 		|| (bShopOpen && ShopPanelRect.IsInside(P))
-		|| (!IsSpectating() && bBuildGuideOpen && BuildGuidePanelRect.GetSize().X > 1.f && BuildGuidePanelRect.IsInside(P));
+		|| (!IsSpectating() && bBuildGuideOpen && BuildGuidePanelRect.GetSize().X > 1.f && BuildGuidePanelRect.IsInside(P)))
+	{
+		return true;
+	}
+	if (GetSettingsData().bShowMinimap && MinimapRect.GetSize().X > 4.f && MinimapRect.IsInside(P))
+	{
+		ZoomMinimapAt(P, Delta);
+		return true;
+	}
+	return false;
 }
 
 bool AKWHUD::HandleKeyChar(TCHAR Ch)

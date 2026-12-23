@@ -2523,7 +2523,7 @@ void AKWHUD::PaintControlsOverlay(FKWDraw& D)
 		{ TEXT("X"), TEXT("Score Energy in Enemy Goal (Unite)") },
 		{ TEXT("1 - 6"), TEXT("Use Active Inventory Items") },
 		{ TEXT("N / TAB"), TEXT("PC Worth Store / Hold for Scoreboard") },
-		{ TEXT("H"), TEXT("Hold for Ping Wheel · Flick · Release") },
+		{ TEXT("H"), TEXT("Hold for Ping Wheel (also on the Map; Wheel zooms it)") },
 		{ TEXT("SPACE / F1"), TEXT("Center & Select Hero + Attack Range (Y Lock)") },
 		{ TEXT("ESC / F10"), TEXT("Game Menu / Options") },
 	};
