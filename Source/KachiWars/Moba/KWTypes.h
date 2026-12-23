@@ -555,6 +555,8 @@ struct KACHIWARS_API FKWDamageSpec
 	UPROPERTY(BlueprintReadWrite) float ControlledBonusPct = 0.f;
 	/** Fractional defense penetration (0..1): ignores this fraction of positive target Armor / Magic Resist. */
 	UPROPERTY(BlueprintReadWrite) float ArmorPenPct = 0.f;
+	/** Skips the hero's own damage reductions too (guard, Fortress Mode, Thermal Failsafe). Shields, dodges and parries still work. */
+	UPROPERTY(BlueprintReadWrite) bool bIgnoreReductions = false;
 	/** seconds (before tenacity) */
 	UPROPERTY(BlueprintReadWrite) float Stun = 0.f;
 	/** metres, pushed away from KnockOrigin; wall slam if it hits a pillar / wall */

@@ -289,6 +289,26 @@ AKWUnitBase* AKWInhibitor::AcquireTarget()
 	return Best[0] ? Best[0] : Best[1];
 }
 
+bool AKWInhibitor::HasSupport(const AKWUnitBase* Hero) const
+{
+	const UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
+	if (!Events)
+	{
+		return true;
+	}
+	for (const TObjectPtr<AKWUnitBase>& UnitPtr : Events->GetUnits())
+	{
+		const AKWUnitBase* U = UnitPtr.Get();
+		if (U && U != Hero && !U->IsDead() && U->GetTeam() == Hero->GetTeam()
+			&& (U->GetKind() == EKWUnitKind::Minion || U->GetKind() == EKWUnitKind::Hero)
+			&& FVector::Dist2D(GetActorLocation(), U->GetActorLocation()) <= SupportRangeCm)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void AKWInhibitor::HitTarget()
 {
 	HitStacks = LastHit.Get() == Target ? FMath::Min(HitStacks + 1, MaxStacks) : 0;
@@ -296,7 +316,27 @@ void AKWInhibitor::HitTarget()
 	FKWDamageSpec Spec;
 	Spec.RawAmount = HitDamage * DamageMultiplier(HitStacks);
 	Spec.Type = EKWDamageType::Pure;	// ignores all defence
+	Spec.bIgnoreReductions = true;	// and guard, Fortress Mode, Thermal Failsafe
 	Spec.Slot = EKWSkillSlot::Basic;
+	const AKWHeroCharacter* Hero = Cast<AKWHeroCharacter>(Target.Get());
+	if (Hero)
+	{
+		Spec.RawAmount *= HeroLevelMultiplier(Hero->GetHeroLevel());
+	}
+	if (Hero && !HasSupport(Hero))
+	{
+		const double Now = GetWorld()->GetTimeSeconds();
+		LoneHits = LoneHero.Get() == Hero && Now - LastLoneHitTime <= LoneMemorySeconds ? LoneHits + 1 : 1;
+		LoneHero = Target;
+		LastLoneHitTime = Now;
+		const float HpShare = FMath::Min(1.f, LoneHeroHpStep * (float)LoneHits);
+		Spec.RawAmount = FMath::Max(Spec.RawAmount, Hero->GetMaxHealth() * HpShare) + Hero->GetShield();
+	}
+	else
+	{
+		LoneHits = 0;
+		LoneHero.Reset();
+	}
 	const FLinearColor Col = KWTeam::Color(TeamId);
 	if (Target->IsHero())
 	{
@@ -306,8 +346,13 @@ void AKWInhibitor::HitTarget()
 		}
 		const AKWUnitBase* Victim = Target;
 		const FKWDamageEvent Ev = UKWCombat::ApplyDamage(this, Target, Spec);
-		UE_LOG(LogKachiWars, Verbose, TEXT("KWInhibitor: team %d burns %s raw %.0f dealt %.0f (stack %d, aggro %d)"),
-			(int32)TeamId, *Victim->GetDisplayName().ToString(), Spec.RawAmount, Ev.Amount + Ev.ShieldAbsorbed, HitStacks, AggroHero.Get() == Victim ? 1 : 0);
+		UE_LOG(LogKachiWars, Verbose, TEXT("KWInhibitor: team %d burns %s lv %d raw %.0f dealt %.0f (stack %d, aggro %d, lone %d, killed %d)"),
+			(int32)TeamId, *Victim->GetDisplayName().ToString(), Hero->GetHeroLevel(), Spec.RawAmount, Ev.Amount + Ev.ShieldAbsorbed, HitStacks, AggroHero.Get() == Victim ? 1 : 0, LoneHits, Ev.bKilled ? 1 : 0);
+		if (Ev.bKilled)
+		{
+			LoneHits = 0;
+			LoneHero.Reset();
+		}
 	}
 	else if (AKWProjectile* Bolt = UKWProjectilePool::Fire(this, Target, Spec, Col, 2600.f))
 	{

@@ -52,9 +52,12 @@ protected:
 
 /**
  * Crystal inhibitor that replaces the Ancient Core in the Classic Coliseum (same spot, destroying it still wins the match).
- *  - 50,000 HP. One hit per second, pure damage: armour, magic resist and team-defence buffs are ignored.
+ *  - 50,000 HP. One hit per second, pure damage: armour, magic resist, team-defence buffs, guard and
+ *    damage-reduction items are ignored (shields still absorb).
  *  - Target order: enemy hero who is attacking an allied hero, then minions, then (no enemy minions left) the closest hero.
  *  - Heroes are burned by a continuous beam; every further hit on the same target adds +20 % damage, up to +200 %.
+ *  - Heroes take +10 % of the base hit per hero level above 1.
+ *  - A hero with no allied hero or minion near is executed: hits of at least 25 / 50 / 75 / 100 % max HP, through shields.
  */
 UCLASS()
 class KACHIWARS_API AKWInhibitor : public AKWCore
@@ -72,13 +75,23 @@ public:
 	int32 GetHitStacks() const { return HitStacks; }
 	static float DamageMultiplier(int32 Stacks) { return 1.f + RampPerHit * (float)Stacks; }
 	static constexpr float MaxHP = 50000.f;
-	static constexpr float HitDamage = 130.f;
+	static constexpr float HitDamage = 195.f;	// was 130, +50% (2026-12-23)
 	static constexpr float HitInterval = 1.f;
 	static constexpr float RangeCm = 950.f;
 	static constexpr float RampPerHit = 0.20f;
 	static constexpr int32 MaxStacks = 10;
+	/** Extra damage to heroes per level above 1. */
+	static constexpr float HeroLevelBonus = 0.10f;
+	static float HeroLevelMultiplier(int32 HeroLevel) { return 1.f + HeroLevelBonus * (float)FMath::Max(0, HeroLevel - 1); }
+	/** Lone heroes: share of max HP added per hit in a row (4th hit = 100 %), so no healing outlasts it. */
+	static constexpr float LoneHeroHpStep = 0.25f;
+	/** The lone-hero count survives a dash or a step out of range for this long. */
+	static constexpr float LoneMemorySeconds = 5.f;
+	/** Living allies this close to the inhibitor count as support (a bit past its range, so ranged allies count). */
+	static constexpr float SupportRangeCm = 1400.f;
 protected:
 	virtual void ApplyTint(const FLinearColor& Tint) override;
+	bool HasSupport(const AKWUnitBase* Hero) const;
 	bool IsInRange(const AKWUnitBase* Unit) const;
 	AKWUnitBase* AcquireTarget();
 	void HitTarget();
@@ -92,6 +105,10 @@ protected:
 	UPROPERTY(Replicated) int32 HitStacks = 0;
 	TWeakObjectPtr<AKWUnitBase> AggroHero;
 	TWeakObjectPtr<AKWUnitBase> LastHit;
+	/** Hits in a row on a hero without support; separate from HitStacks so losing the last minion does not one-shot. */
+	int32 LoneHits = 0;
+	TWeakObjectPtr<AKWUnitBase> LoneHero;
+	double LastLoneHitTime = 0.0;
 	double NextHitTime = 0.0;
 };
 

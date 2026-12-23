@@ -11,6 +11,8 @@
 #include "EngineUtils.h"
 #include "KWCombat.h"
 #include "KWEventsSubsystem.h"
+#include "KWGameplayTags.h"
+#include "AbilitySystemComponent.h"
 #include "KWHeroAIController.h"
 #include "KWHeroCharacter.h"
 #include "KWHeroData.h"
@@ -325,6 +327,11 @@ namespace KWOrderTest
 				const FVector Side = H->GetTeam() == KWTeam::Red ? FVector(-1, 0, 0) : FVector(1, 0, 0);
 				FVector Spot = Inhib->GetActorLocation() + Side * 700.f; Spot.Z = H->GetActorLocation().Z;
 				if (FVector::Dist2D(Spot, H->GetActorLocation()) > 150.f) { H->TeleportTo(Spot, FRotator::ZeroRotator, false, true); if (AKWCameraPawn* Cam = P->GetCameraPawn()) Cam->CenterOnActor(H, true); }
+				if (Step == 50 || Step == 60)
+				{
+					H->GetAbilitySystemComponent()->SetLooseGameplayTagCount(KWTags::State_Guarding, Step == 50 ? 1 : 0);
+					UE_LOG(LogKachiWars, Display, TEXT("KWInhibTest: guard %s"), Step == 50 ? TEXT("on") : TEXT("off"));
+				}
 				if (Step >= 28)
 				{
 					if (!S->Minion.IsValid() || !S->Minion->IsTargetable() || S->Minion->GetTeam() != H->GetTeam())
@@ -354,7 +361,7 @@ namespace KWOrderTest
 				}
 				UE_LOG(LogKachiWars, Display, TEXT("KWInhibTest: step %d phase %s hp %.0f/%.0f target %s stacks %d x%.1f"), Step, Step < 28 ? TEXT("alone") : (Step < 40 ? TEXT("with-minion") : TEXT("hero-attack")),
 					Inhib->GetHealth(), Inhib->GetMaxHealth(), *Describe(Inhib->GetCurrentTarget()), Inhib->GetHitStacks(), AKWInhibitor::DamageMultiplier(Inhib->GetHitStacks()));
-				if (Step >= 50) { UE_LOG(LogKachiWars, Display, TEXT("KWInhibTest: done")); P->GetWorldTimerManager().ClearTimer(S->Timer); }
+				if (Step >= 60) { UE_LOG(LogKachiWars, Display, TEXT("KWInhibTest: done")); P->GetWorldTimerManager().ClearTimer(S->Timer); }
 			}), 0.5f, true);
 		}));
 

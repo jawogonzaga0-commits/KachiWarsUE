@@ -278,18 +278,18 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 		Broadcast();
 		return Ev;
 	}
-	if (TASC->HasMatchingGameplayTag(KWTags::State_Guarding))
+	if (!Spec.bIgnoreReductions && TASC->HasMatchingGameplayTag(KWTags::State_Guarding))
 	{
 		Ev.bGuarded = true;
 		PostMitigationMult *= 0.4f;
 	}
 	// Tank Item Active — Fortress Mode: 35% Damage Reduction while Unstoppable Fortress Stance is active.
-	if (TargetHero && TargetHero->HasFortressStance())
+	if (!Spec.bIgnoreReductions && TargetHero && TargetHero->HasFortressStance())
 	{
 		PostMitigationMult *= 0.65f;
 	}
 	// Thermal Failsafe: 20 % less damage for 3 s after it triggers.
-	if (TargetHero)
+	if (!Spec.bIgnoreReductions && TargetHero)
 	{
 		PostMitigationMult *= TargetHero->GetFailsafeDamageMult();
 	}

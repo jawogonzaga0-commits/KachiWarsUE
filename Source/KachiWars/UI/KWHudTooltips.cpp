@@ -1175,6 +1175,7 @@ void AKWHUD::PaintUnitStatusTooltip(FKWDraw& D, const AKWUnitBase* Unit, const F
 		StatCells.Add({ TEXT("DAMAGE TYPE"), TEXT("IGNORES DEFENSE"), Orange, Hex(TEXT("FDBA74")) });
 		StatCells.Add({ TEXT("SAME-TARGET RAMP"), FString::Printf(TEXT("+%d%%/HIT (MAX %.1fx)"), FMath::RoundToInt(AKWInhibitor::RampPerHit * 100.f),
 			AKWInhibitor::DamageMultiplier(AKWInhibitor::MaxStacks)), Hex(TEXT("FF8A8D")), Hex(TEXT("FCA5A5")) });
+		StatCells.Add({ TEXT("VS HEROES"), FString::Printf(TEXT("+%d%% / HERO LEVEL"), FMath::RoundToInt(AKWInhibitor::HeroLevelBonus * 100.f)), Hex(TEXT("FF8A8D")), Hex(TEXT("FCA5A5")) });
 	}
 	else if (Unit->GetGoldBounty() > 0.f)
 	{
@@ -1246,6 +1247,7 @@ void AKWHUD::PaintUnitStatusTooltip(FKWDraw& D, const AKWUnitBase* Unit, const F
 		if (const AKWInhibitor* Inhib = Cast<AKWInhibitor>(Core))
 		{
 			Pills.Add({ TEXT("BURNS HEROES WHEN NO MINIONS ARE NEAR"), Orange, White, false });
+			Pills.Add({ TEXT("KILLS HEROES WHO COME ALONE"), HpLow, White, false });
 			if (Inhib->GetHitStacks() > 0)
 			{
 				Pills.Add({ FString::Printf(TEXT("HEAT x%d (%.1fx DMG)"), Inhib->GetHitStacks(), AKWInhibitor::DamageMultiplier(Inhib->GetHitStacks())), HpLow, White, true });
