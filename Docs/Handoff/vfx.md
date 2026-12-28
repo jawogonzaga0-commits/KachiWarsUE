@@ -182,3 +182,5 @@ exempt.
 
 The basic attacks of Sylvan and Glacia use plain meshes from `/Game/KachiWars/VFX/Arrows` where Effekseer is missing (`UKWSkillEffectSubsystem::LaunchArrow`).
 Rebuild them with `Tools/Scripts/vfx/arrows/gen_arrows.py`, then `import_arrows.py`. To see them on Windows, start the game with `-dpcvars=kw.SkillEffects=0`.
+
+- **Fourth set and hero auras (2026-12-28, after v1.3.42):** 23 more skill effects on 31 skills (`buildset4.py`), and 16 looping auras in `HeroAuras` (`buildset5.py`). The auras are in `AuraTable` in `KWSkillEffects.cpp`: they are local to each player, follow `IsHidden()` / `IsDead()` and can be turned off with `kw.HeroAuras 0`. Stop a looping effect with `Stop`, not `StopRoot`. Test: `kw.TestAuras`.

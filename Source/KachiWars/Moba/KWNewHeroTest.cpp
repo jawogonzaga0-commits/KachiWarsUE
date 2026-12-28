@@ -16,6 +16,7 @@
 #include "KWMinion.h"
 #include "KWNewHeroes.h"
 #include "KWPlayerController.h"
+#include "KWSkillEffects.h"
 #include "KWTeleportPad.h"
 #include "AbilitySystemComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -517,6 +518,55 @@ namespace KWNewHeroTest
 					}
 				}
 			}), 0.03f, true, 0.1f);
+		}));
+
+	// `kw.TestAuras` (e.g. -KWExecAt=10:kw.TestAuras): a picture of every hero that carries an aura in Saved/KWNewHeroShots/aura_<id>.png, then checks that it goes when the hero is hidden or dead.
+	FAutoConsoleCommandWithWorldAndArgs AuraCmd(TEXT("kw.TestAuras"), TEXT("Pictures of the hero auras and a check that they follow visibility and death; see the log."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			AKWPlayerController* PC = World ? Cast<AKWPlayerController>(World->GetFirstPlayerController()) : nullptr;
+			AKWHeroCharacter* H = PC ? PC->GetHero() : nullptr;
+			if (!H) return;
+			struct FAuraRun { TArray<FName> Ids; int32 Step = -1; FVector Spot; FTimerHandle Timer; TWeakObjectPtr<AKWHeroCharacter> Hero; TWeakObjectPtr<AKWPlayerController> PC; };
+			TSharedRef<FAuraRun> R = MakeShared<FAuraRun>();
+			R->Hero = H; R->PC = PC;
+			for (const FKWHeroClassDef& D : UKWHeroData::GetClasses()) if (UKWSkillEffectSubsystem::HasAura(D.Id)) R->Ids.Add(D.Id);
+			R->Spot = FindOpenSpot(World, H->GetActorLocation() - FVector(0.f, 0.f, H->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
+			World->GetTimerManager().SetTimer(R->Timer, FTimerDelegate::CreateLambda([R]()
+			{
+				AKWHeroCharacter* Me = R->Hero.Get(); AKWPlayerController* P = R->PC.Get();
+				UKWSkillEffectSubsystem* Fx = UKWSkillEffectSubsystem::Get(Me);
+				if (!Me || !P || !Fx) return;
+				int32 Tracked = 0, Drawn = 0;
+				Fx->CountAuras(Me, Tracked, Drawn);
+				const int32 Hero = R->Step / 2, Last = R->Ids.Num() * 2;
+				if (R->Step >= 0 && R->Step < Last && R->Step % 2 == 1)
+				{
+					UE_LOG(LogKachiWars, Display, TEXT("KWAuraTest: %s tracked %d drawn %d%s"), *R->Ids[Hero].ToString(), Tracked, Drawn, Tracked == 1 && Drawn == 1 ? TEXT(" ok") : TEXT(" MISSING"));
+				}
+				if (++R->Step < Last)
+				{
+					const FName Id = R->Ids[R->Step / 2];
+					if (R->Step % 2 == 0)
+					{
+						Me->SwapPreviewClass(Id); Me->RecomputeStats(); Me->SetHealth(Me->GetMaxHealth());
+						Place(Me, R->Spot, R->Spot + FVector(-300.f, 300.f, 0.f));
+						if (AKWCameraPawn* Cam = P->GetCameraPawn()) { Cam->SetZoom(AKWCameraPawn::MinZoom); Cam->CenterOnActor(Me, true); }
+					}
+					else FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("KWNewHeroShots") / FString::Printf(TEXT("aura_%s.png"), *Id.ToString()), false, false);
+					return;
+				}
+				switch (R->Step - Last)
+				{
+				case 0: Me->SetActorHiddenInGame(true); Fx->Tick(0.f); Fx->CountAuras(Me, Tracked, Drawn);
+					UE_LOG(LogKachiWars, Display, TEXT("KWAuraTest: hidden hero: tracked %d%s"), Tracked, Tracked == 0 ? TEXT(" ok") : TEXT(" MISSING"));
+					Me->SetActorHiddenInGame(false); break;
+				case 1: UE_LOG(LogKachiWars, Display, TEXT("KWAuraTest: shown again: drawn %d%s"), Drawn, Drawn == 1 ? TEXT(" ok") : TEXT(" MISSING")); Me->Die(nullptr); break;
+				case 2: UE_LOG(LogKachiWars, Display, TEXT("KWAuraTest: dead %d, tracked %d%s"), Me->IsDead(), Tracked, Tracked == 0 ? TEXT(" ok") : TEXT(" MISSING"));
+					FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("KWNewHeroShots/aura_dead.png"), false, false); break;
+				default: P->GetWorldTimerManager().ClearTimer(R->Timer);
+				}
+			}), 1.6f, true, 0.1f);
 		}));
 }
 

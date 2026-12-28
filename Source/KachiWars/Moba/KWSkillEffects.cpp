@@ -6,6 +6,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
 #include "Misc/Paths.h"
@@ -16,6 +17,8 @@
 
 static TAutoConsoleVariable<int32> CVarKWSkillEffects(
 	TEXT("kw.SkillEffects"), 1, TEXT("1 = Effekseer skill effects, 0 = the older Niagara effects."));
+static TAutoConsoleVariable<int32> CVarKWHeroAuras(
+	TEXT("kw.HeroAuras"), 1, TEXT("1 = some heroes carry a magic circle or shield, 0 = none."));
 
 // <folder>/<effect> under /Game/KachiWars/EffekseerVFX. Tools/Scripts/vfx/import_effekseer.py reads these names from this file.
 #define EFK(x) TEXT(x)
@@ -105,6 +108,59 @@ namespace
 		{ TEXT("raven"), S::E, EFK("ShadowWings/ShadowWings_Ally"), P::Caster, 1.1f, 2.f },
 		{ TEXT("raven"), S::D, EFK("SoulBurst/SoulBurst"), P::Area, 5.f, 14.f },
 		{ TEXT("raven"), S::F, EFK("ClawOrbPurple/ClawOrbPurple"), P::Caster, 1.1f, 12.f },
+		// fourth set (buildset4.py)
+		{ TEXT("kachi"), S::W, EFK("WindFunnel/WindFunnel"), P::Area, 4.2f, 8.f },
+		{ TEXT("kachi"), S::D, EFK("BlessingLight/BlessingLight_Sun"), P::Caster, 1.f, 2.f },
+		{ TEXT("ryuji"), S::Q, EFK("CrossBlades/CrossBlades_Missile"), P::Missile, 1.f, 0.f, 1.f, 0.f, EFK("CrossBlades/CrossBlades_Hit") },
+		{ TEXT("ryuji"), S::D, EFK("PrismSlash/PrismSlash"), P::Area, 3.8f, 6.f },
+		{ TEXT("seraphina"), S::Q, EFK("HeartCharm/HeartCharm_Missile"), P::Missile, 1.f, 0.f, 1.f, 0.f, EFK("HeartCharm/HeartCharm_Hit") },
+		{ TEXT("seraphina"), S::F, EFK("BlessingLight/BlessingLight_Pink"), P::Caster, 1.f, 2.f },
+		{ TEXT("vex"), S::Q, EFK("GreenGale/GreenGale"), P::Area, 4.3f, 8.f },
+		{ TEXT("vex"), S::E, EFK("DuckPond/DuckPond"), P::Area, 5.f, 4.f },
+		{ TEXT("vex"), S::D, EFK("VoidLink/VoidLink"), P::Beam, 10.f, 8.f },
+		{ TEXT("vex"), S::F, EFK("CosmicVortex/CosmicVortex"), P::Area, 4.9f, 8.f },
+		{ TEXT("kage"), S::E, EFK("ThornRing/ThornRing"), P::Area, 5.f, 12.f },
+		{ TEXT("ignis"), S::F, EFK("LightTrap/LightTrap"), P::Area, 4.3f, 40.f },
+		{ TEXT("volt"), S::Q, EFK("ThunderHoop/ThunderHoop"), P::Area, 4.6f, 8.f },
+		{ TEXT("volt"), S::E, EFK("SparkSwarm/SparkSwarm"), P::Area, 4.4f, 8.f },
+		{ TEXT("volt"), S::F, EFK("SummonGate/SummonGate"), P::Area, 4.2f, 10.f },
+		{ TEXT("titan"), S::E, EFK("BubbleShield/BubbleShield"), P::Caster, 1.f, 5.f },
+		{ TEXT("reaper"), S::D, EFK("BlessingLight/BlessingLight_Rose"), P::Caster, 1.f, 2.f },
+		{ TEXT("vanguard"), S::E, EFK("ManaLeash/ManaLeash"), P::Beam, 9.f, 9.f },
+		{ TEXT("havoc"), S::F, EFK("SunLaser/SunLaser"), P::Beam, 12.f, 10.f },
+		{ TEXT("havoc"), S::D, EFK("BlessingLight/BlessingLight_Green"), P::Caster, 1.f, 2.f },
+		{ TEXT("azure"), S::D, EFK("BlessingLight/BlessingLight_Frost"), P::Caster, 1.f, 2.f },
+		{ TEXT("sylvan"), S::E, EFK("VerdantRise/VerdantRise"), P::Caster, 1.f, 4.f },
+		{ TEXT("glacia"), S::D, EFK("FrostLance/FrostLance_Missile"), P::Missile, 0.9f, 0.f, 1.f, 0.f, EFK("FrostLance/FrostLance_Hit") },
+		{ TEXT("nightshade"), S::D, EFK("SwordMark/SwordMark"), P::Area, 3.7f, 18.f },
+		{ TEXT("nightshade"), S::F, EFK("BlessingLight/BlessingLight_Violet"), P::Caster, 1.f, 2.f },
+		{ TEXT("maverick"), S::D, EFK("BlessingLight/BlessingLight"), P::Caster, 1.f, 2.f },
+		{ TEXT("pulsar"), S::E, EFK("BlessingLight/BlessingLight_Aqua"), P::Caster, 1.f, 2.f },
+		{ TEXT("ember"), S::Q, EFK("EmberMark/EmberMark"), P::Beam, 10.f, 8.f },
+		{ TEXT("ember"), S::E, EFK("BlessingLight/BlessingLight_Ember"), P::Caster, 1.f, 2.f },
+		{ TEXT("jade"), S::Q, EFK("SpiritOrb/SpiritOrb"), P::Forward, 9.f, 24.f },
+		{ TEXT("jade"), S::E, EFK("SpiritMist/SpiritMist"), P::Caster, 1.f, 2.f },
+	};
+
+	// hero -> looping aura (buildset5.py)
+	const TPair<const TCHAR*, const TCHAR*> AuraTable[] =
+	{
+		{ TEXT("sylvan"), EFK("HeroAuras/LeafCircle") },
+		{ TEXT("pulsar"), EFK("HeroAuras/CellCircle") },
+		{ TEXT("ember"), EFK("HeroAuras/BurnCircle") },
+		{ TEXT("azure"), EFK("HeroAuras/TideCircle") },
+		{ TEXT("kachi"), EFK("HeroAuras/GoldFlame") },
+		{ TEXT("seraphina"), EFK("HeroAuras/ThornCircle") },
+		{ TEXT("vex"), EFK("HeroAuras/CardRing") },
+		{ TEXT("stella"), EFK("HeroAuras/StarCircle") },
+		{ TEXT("ignis"), EFK("HeroAuras/LavaCircle") },
+		{ TEXT("volt"), EFK("HeroAuras/VoltSpikes") },
+		{ TEXT("reaper"), EFK("HeroAuras/BloodRings") },
+		{ TEXT("aegis"), EFK("HeroAuras/SunShield") },
+		{ TEXT("shogun"), EFK("HeroAuras/SunBurst") },
+		{ TEXT("jade"), EFK("HeroAuras/SpiritEye") },
+		{ TEXT("ryuji"), EFK("HeroAuras/EightSigns") },
+		{ TEXT("nightshade"), EFK("HeroAuras/RoseSphere") },
 	};
 	constexpr float MissileCmPerSec = 3000.f;
 }
@@ -198,6 +254,10 @@ void UKWSkillEffectSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		{
 			LoadQueue.AddUnique(D.HitAsset);
 		}
+	}
+	for (const auto& A : AuraTable)
+	{
+		LoadQueue.AddUnique(A.Value);
 	}
 #endif
 }
@@ -451,6 +511,102 @@ void UKWSkillEffectSubsystem::TickArrows(float DeltaTime)
 	}
 }
 
+bool UKWSkillEffectSubsystem::HasAura(FName HeroId)
+{
+	for (const auto& A : AuraTable)
+	{
+		if (HeroId == A.Key)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void UKWSkillEffectSubsystem::CountAuras(const AKWHeroCharacter* Of, int32& Tracked, int32& Drawn) const
+{
+	Tracked = Drawn = 0;
+#if WITH_KW_EFFEKSEER
+	for (const auto& A : Auras)
+	{
+		if (Of && A.Key.Get() != Of)
+		{
+			continue;
+		}
+		++Tracked;
+		FEffekseerHandle H;
+		H.Effect = Cast<UEffekseerEffect>(Effects.FindRef(A.Value.Key));
+		H.System = Cast<UEffekseerSystemComponent>(SystemComponent);
+		H.ID = A.Value.Value;
+		Drawn += H.System && H.System->Exists(H) ? 1 : 0;
+	}
+#endif
+}
+
+void UKWSkillEffectSubsystem::TickAuras()
+{
+#if WITH_KW_EFFEKSEER
+	UEffekseerSystemComponent* Sys = Cast<UEffekseerSystemComponent>(SystemComponent);
+	if (!Sys)
+	{
+		return;
+	}
+	const bool bOn = IsReady() && CVarKWHeroAuras.GetValueOnGameThread() != 0 && LoadQueue.Num() == 0;
+	auto Handle = [this, Sys](const TPair<const TCHAR*, int32>& A)
+	{
+		FEffekseerHandle H;
+		H.Effect = Cast<UEffekseerEffect>(LoadEffect(A.Key));
+		H.System = Sys;
+		H.ID = A.Value;
+		return H;
+	};
+	auto Wanted = [bOn](const AKWHeroCharacter* Hero) -> const TCHAR*
+	{
+		if (!bOn || !IsValid(Hero) || Hero->IsHidden() || Hero->IsDead())
+		{
+			return nullptr;
+		}
+		const FName Id = Hero->GetClassDef().Id;
+		for (const auto& A : AuraTable)
+		{
+			if (Id == A.Key)
+			{
+				return A.Value;
+			}
+		}
+		return nullptr;
+	};
+	for (auto It = Auras.CreateIterator(); It; ++It)
+	{
+		const AKWHeroCharacter* Hero = It.Key().Get();
+		if (Wanted(Hero) != It.Value().Key)
+		{
+			Sys->Stop(Handle(It.Value()));	// not StopRoot: the parts of a looping effect would live on
+			It.RemoveCurrent();
+		}
+	}
+	for (TActorIterator<AKWHeroCharacter> It(GetWorld()); It; ++It)
+	{
+		const TCHAR* Asset = Wanted(*It);
+		if (!Asset)
+		{
+			continue;
+		}
+		const FQuat Rot(FVector::UpVector, FMath::DegreesToRadians(It->GetActorRotation().Yaw) - UE_HALF_PI);
+		if (const TPair<const TCHAR*, int32>* A = Auras.Find(*It))
+		{
+			const FEffekseerHandle H = Handle(*A);
+			Sys->SetEffectPosition(H, It->GetFeetLocation());
+			Sys->SetEffectRotation(H, Rot);
+		}
+		else if (const int32 Id = Start(Asset, It->GetFeetLocation(), Rot, 1.f, 1.f); Id >= 0)
+		{
+			Auras.Add(*It, { Asset, Id });
+		}
+	}
+#endif
+}
+
 void UKWSkillEffectSubsystem::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
@@ -465,6 +621,7 @@ void UKWSkillEffectSubsystem::Tick(float DeltaTime)
 	{
 		LoadEffect(LoadQueue.Pop(EAllowShrinking::No));	// one per frame, behind the loading screen
 	}
+	TickAuras();
 	auto Handle = [Sys](const FPlaying& X, const TCHAR* Asset, UObject* E)
 	{
 		FEffekseerHandle H;

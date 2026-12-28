@@ -58,6 +58,9 @@ public:
 
 	/** True when this machine shows the Effekseer effects, so the Niagara effect of a skill in the table must not play as well. */
 	bool IsReady() const;
+	/** How many heroes carry their aura right now, and how many of those effects really exist (dev test). */
+	void CountAuras(const AKWHeroCharacter* Of, int32& Tracked, int32& Drawn) const;
+	static bool HasAura(FName HeroId);
 
 	/** Server / standalone: plays the effect of a cast here and on every client. HitDelay = seconds until the skill hits. */
 	static void PlayCast(AKWHeroCharacter* Hero, const FKWSkillDef& Skill, const FVector& Origin, const FVector& Target, float HitDelay);
@@ -78,6 +81,9 @@ private:
 		bool bStarted = false, bHit = false;
 	};
 	TArray<FPlaying> Playing;
+	/** The magic circle or shield some heroes always carry (table Auras in the cpp): it follows what this player sees, so it is gone while the hero is dead or hidden by fog and grass. */
+	void TickAuras();
+	TMap<TWeakObjectPtr<AKWHeroCharacter>, TPair<const TCHAR*, int32>> Auras;
 	/** Plain-mesh arrow of a basic attack, for machines without Effekseer. Its two components are ArrowParts[2 * index] (arrow) and [+ 1] (trail). */
 	struct FArrow
 	{
