@@ -71,22 +71,31 @@ if (-not $ZipOnly) {
   }
   Start-Sleep -Seconds 2
 
-  & $RunUAT BuildCookRun `
-    "-project=$UProject" `
-    -noP4 `
-    -platform=Win64 `
-    "-clientconfig=$Config" `
-    "-serverconfig=$Config" `
-    "-map=$Maps" `
-    -skipbuild `
-    -cook `
-    -stage `
-    -pak `
-    -iostore `
-    -archive `
-    "-archivedirectory=$ArchiveDir" `
-    -utf8output `
-    -unattended
+  # The Effekseer effects are cooked for Windows only: the setting is put in place just for this cook
+  $CookIni = Join-Path $ProjectDir 'Config\Windows\WindowsGame.ini'
+  if (Test-Path $CookIni) { throw "$CookIni already exists; it would be overwritten" }
+  New-Item -ItemType Directory -Force (Split-Path -Parent $CookIni) | Out-Null
+  Copy-Item (Join-Path $ProjectDir 'Tools\WindowsCook_Effekseer.ini') $CookIni
+  try {
+    & $RunUAT BuildCookRun `
+      "-project=$UProject" `
+      -noP4 `
+      -platform=Win64 `
+      "-clientconfig=$Config" `
+      "-serverconfig=$Config" `
+      "-map=$Maps" `
+      -skipbuild `
+      -cook `
+      -stage `
+      -pak `
+      -iostore `
+      -archive `
+      "-archivedirectory=$ArchiveDir" `
+      -utf8output `
+      -unattended
+  } finally {
+    Remove-Item $CookIni -Force
+  }
   if ($LASTEXITCODE -ne 0) {
     throw "RunUAT BuildCookRun failed with exit code $LASTEXITCODE"
   }

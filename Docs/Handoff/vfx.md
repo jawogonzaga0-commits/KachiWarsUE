@@ -172,7 +172,7 @@ exempt.
 - Slot `Basic` is a basic-attack missile (Sylvan, Glacia). It follows the target like the gameplay bolt.
 - Area and Forward rows: a smaller size value makes the effect bigger.
 - Web and Linux builds have no Effekseer (`WITH_KW_EFFEKSEER=0`) and play the Niagara effects.
-- Effects are imported with `Tools/Scripts/vfx/import_effekseer.py` into `Content/KachiWars/EffekseerVFX`. `Config/Windows/WindowsGame.ini` puts them in the package.
+- Effects are imported with `Tools/Scripts/vfx/import_effekseer.py` into `Content/KachiWars/EffekseerVFX`. `Tools/Build_Windows_ZIP.ps1` puts them in the Windows package (it applies `Tools/WindowsCook_Effekseer.ini` during its cook only; in `Config/Windows` it would break the web and Linux cooks). A package made another way has no Effekseer effects.
 - Local plugin fixes: `Plugins/Effekseer/KACHIWARS_CHANGES.md`.
 - `MulticastSpawnVfx` changed and `MulticastSkillEffect` is new: update server and clients together.
 - Switch: `kw.SkillEffects 0` shows the Niagara effects again.
