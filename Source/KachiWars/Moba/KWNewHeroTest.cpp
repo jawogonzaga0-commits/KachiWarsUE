@@ -1,5 +1,5 @@
 // Kachi Wars - dev-only check that every skill and passive of the heroes of KWNewHeroes.cpp does what its data says.
-// `kw.TestNewHeroes [shots] [shotat=0.2,0.35] [id ...]` (e.g. -KWExecAt=8:kw.TestNewHeroes; shots = one picture per cast in Saved/KWNewHeroShots) casts all six skills of each hero on two enemy heroes next to
+// `kw.TestNewHeroes [shots] [basic] [shotat=0.2,0.35] [id ...]` (e.g. -KWExecAt=8:kw.TestNewHeroes; shots = one picture per cast in Saved/KWNewHeroShots) casts all six skills of each hero on two enemy heroes next to
 // an ally and logs "KWNewHeroTest:" lines; a line that ends in MISSING names what did not happen.
 #include "CoreMinimal.h"
 
@@ -98,6 +98,7 @@ namespace KWNewHeroTest
 		double T0 = 0.;
 		FWatch W, WE, WE2, WA;
 		float CdAtCast = 0.f;
+		bool bBasic = false;	// `basic`: basic attacks instead of the skills
 		bool bShots = false;
 		float FarCm = 0.f;	// `far=12`: both enemies start this many metres away (magnet skills)
 		TArray<float> ShotTimes = { 0.42f };	// seconds after the cast; `shotat=0.2,0.35` takes one picture at each
@@ -417,6 +418,7 @@ namespace KWNewHeroTest
 				for (const FString& T : Times) R->ShotTimes.Add(FCString::Atof(*T));
 				R->ShotTimes.Sort();
 			}
+			if (Args.Contains(TEXT("basic"))) { ++Options; R->bBasic = true; }
 			const bool bAll = Args.Num() == Options;
 			for (const FKWHeroClassDef& D : UKWHeroData::GetClasses())
 			{
@@ -435,7 +437,7 @@ namespace KWNewHeroTest
 				AKWHeroCharacter* E = R->Enemy.Get(); AKWHeroCharacter* E2 = R->Enemy2.Get(); AKWHeroCharacter* A = R->Ally.Get();
 				if (!Me || !E || !E2 || !A) return;
 				const double Now = P->GetWorld()->GetTimeSeconds();
-				for (AKWHeroCharacter* X : { Me, E, E2, A }) X->StartCooldown(EKWSkillSlot::Basic, 1.f); // no basic attacks in the numbers
+				for (AKWHeroCharacter* X : { Me, E, E2, A }) if (!R->bBasic || X != Me) X->StartCooldown(EKWSkillSlot::Basic, 1.f); // no basic attacks in the numbers
 				for (AKWHeroCharacter* X : UKWEventsSubsystem::Get(P)->GetHeroes())
 				{
 					// the match start wakes the bots up: keep every one of them out of the measurement
@@ -453,8 +455,13 @@ namespace KWNewHeroTest
 					const float Since = (float)(Now - R->T0);
 					if (!bPassive)
 					{
+						if (R->bBasic && R->ShotTimes.Num() > 0 && R->ShotsTaken == 0 && Since > R->ShotTimes[R->Step % R->ShotTimes.Num()])
+						{
+							R->ShotsTaken = 100;	// one picture per attack, each at the next of the given times
+							FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("KWNewHeroShots") / FString::Printf(TEXT("%s_basic_%03d.png"), *R->Ids[R->Hero].ToString(), FMath::RoundToInt(R->ShotTimes[R->Step % R->ShotTimes.Num()] * 1000.f)), false, false);
+						}
 						R->W.Sample(Since); R->WE.Sample(Since); R->WE2.Sample(Since); R->WA.Sample(Since);
-						if (R->bShots && R->ShotTimes.IsValidIndex(R->ShotsTaken) && Since > R->ShotTimes[R->ShotsTaken])
+						if (R->bShots && !R->bBasic && R->ShotTimes.IsValidIndex(R->ShotsTaken) && Since > R->ShotTimes[R->ShotsTaken])
 						{
 							const FString Suffix = R->ShotTimes.Num() > 1 ? FString::Printf(TEXT("_%03d"), FMath::RoundToInt(R->ShotTimes[R->ShotsTaken] * 1000.f)) : FString();
 							++R->ShotsTaken;
@@ -463,7 +470,11 @@ namespace KWNewHeroTest
 						if (R->CdAtCast <= 0.f) R->CdAtCast = Me->GetCooldownRemaining(Slots[R->Step]);
 					}
 					if (Since < (bPassive ? 5.4f : CastSeconds)) return;
-					if (bPassive) TestPassive(*R, Me, E, A);
+					if (R->bBasic)
+					{
+						if (!bPassive) UE_LOG(LogKachiWars, Display, TEXT("KWNewHeroTest: %s basic attack: enemy lost %.0f"), *R->Ids[R->Hero].ToString(), E->GetMaxHealth() - E->GetHealth());
+					}
+					else if (bPassive) TestPassive(*R, Me, E, A);
 					else FinishCast(*R, Me, Me->GetSkillDef(Slots[R->Step]));
 				}
 				if (++R->Step > 6) { R->Step = 0; ++R->Hero; }
@@ -498,7 +509,7 @@ namespace KWNewHeroTest
 				R->W.Begin(Me); R->WE.Begin(E); R->WE2.Begin(E2); R->WA.Begin(A);
 				if (R->Step < 6)
 				{
-					const EKWSkillSlot Slot = Slots[R->Step];
+					const EKWSkillSlot Slot = R->bBasic ? EKWSkillSlot::Basic : Slots[R->Step];
 					Me->StartCooldown(Slot, 0.f);
 					if (!Me->CastSlot(Slot, E->GetActorLocation(), E))
 					{

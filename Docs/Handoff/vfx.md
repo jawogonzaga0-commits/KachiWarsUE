@@ -165,3 +165,14 @@ exempt.
 - Shields are a clear sphere round the whole body (`SM_AU_Bubble`, radius 50 round its centre; `M_AU_Bubble`: fresnel rim + thin edge line + slow noise wobble, no fill). Used by `NS_AuraShield_Loop` (size 260, centre z 100) and `NS_Shield` (replaces the hex dome). Built by `ref/aura` (`gen.py bubble` writes the mesh).
 - Magic circles are drawn in thin lines only: `T_KW_RuneCircle` (`gen_textures.py rune`), `T_ThuGlyph`, `T_JdSeal`, `T_JdPulse`, `T_Pu_Ring`. Lines are ~1.3 px at 1024; they still read at game camera distance.
 - `Tools/Scripts/vfx/reimport_textures.py` swaps regenerated PNGs into existing textures and keeps their settings, so effects need no rebuild.
+
+## Effekseer skill effects (2026-12-28, Windows only)
+
+- `Source/KachiWars/Moba/KWSkillEffects.cpp` holds the table: hero, skill, effect, place, size, hit frame. The effect's hit frame is timed to the skill's damage. Damage and cooldowns are untouched.
+- Slot `Basic` is a basic-attack missile (Sylvan, Glacia). It follows the target like the gameplay bolt.
+- Area and Forward rows: a smaller size value makes the effect bigger.
+- Web and Linux builds have no Effekseer (`WITH_KW_EFFEKSEER=0`) and play the Niagara effects.
+- Effects are imported with `Tools/Scripts/vfx/import_effekseer.py` into `Content/KachiWars/EffekseerVFX`. `Config/Windows/WindowsGame.ini` puts them in the package.
+- Local plugin fixes: `Plugins/Effekseer/KACHIWARS_CHANGES.md`.
+- `MulticastSpawnVfx` changed and `MulticastSkillEffect` is new: update server and clients together.
+- Switch: `kw.SkillEffects 0` shows the Niagara effects again.

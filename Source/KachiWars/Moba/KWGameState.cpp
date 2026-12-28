@@ -1,6 +1,7 @@
 #include "KWGameState.h"
 #include "KWAudioSubsystem.h"
 #include "KWEventsSubsystem.h"
+#include "KWSkillEffects.h"
 #include "KWHeroCharacter.h"
 #include "KWMinion.h"
 #include "KWArenaDirector.h"
@@ -220,15 +221,32 @@ bool AKWGameState::IsInShopZone(uint8 Team, FVector Location) const
 	return false;
 }
 
-void AKWGameState::MulticastSpawnVfx_Implementation(FName Name, FVector Location, FRotator Rotation, FLinearColor Color, float Scale, float RadiusCm, bool bHasTarget, FVector Target, float Duration)
+void AKWGameState::MulticastSpawnVfx_Implementation(FName Name, FVector Location, FRotator Rotation, FLinearColor Color, float Scale, float RadiusCm, bool bHasTarget, FVector Target, float Duration, bool bCovered)
 {
 	if (HasAuthority())
 	{
 		return; // Host already spawned locally inside UKWEventsSubsystem::SpawnVfx
 	}
+	if (const UKWSkillEffectSubsystem* Fx = bCovered ? UKWSkillEffectSubsystem::Get(this) : nullptr; Fx && Fx->IsReady())
+	{
+		return; // this machine shows the Effekseer effect of the skill instead
+	}
 	if (UKWEventsSubsystem* Ev = UKWEventsSubsystem::Get(this))
 	{
 		Ev->SpawnVfxLocal(Name, Location, Rotation, Color, Scale, RadiusCm, bHasTarget ? &Target : nullptr, Duration);
+	}
+}
+
+void AKWGameState::MulticastSkillEffect_Implementation(AKWHeroCharacter* Hero, FName HeroId, EKWSkillSlot Slot, FVector From, FVector To, float Scale, float HitDelay, AActor* Aim)
+{
+	if (HasAuthority())
+	{
+		return;
+	}
+	UKWSkillEffectSubsystem* Fx = UKWSkillEffectSubsystem::Get(this);
+	if (const FKWSkillEffectDef* Def = Fx ? UKWSkillEffectSubsystem::Find(HeroId, Slot) : nullptr)
+	{
+		Fx->PlayLocal(*Def, Hero, From, To, Scale, HitDelay, Aim);
 	}
 }
 

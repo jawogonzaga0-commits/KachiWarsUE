@@ -1,0 +1,432 @@
+#include "KWSkillEffects.h"
+#include "KachiWars.h"
+#include "KWGameState.h"
+#include "KWHeroCharacter.h"
+#include "Components/CapsuleComponent.h"
+#include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/App.h"
+#if WITH_KW_EFFEKSEER
+#include "EffekseerEffect.h"
+#include "EffekseerSystemComponent.h"
+#endif
+
+static TAutoConsoleVariable<int32> CVarKWSkillEffects(
+	TEXT("kw.SkillEffects"), 1, TEXT("1 = Effekseer skill effects, 0 = the older Niagara effects."));
+
+// <folder>/<effect> under /Game/KachiWars/EffekseerVFX. Tools/Scripts/vfx/import_effekseer.py reads these names from this file.
+#define EFK(x) TEXT(x)
+
+namespace
+{
+	using P = EKWEfkPlace;
+	using S = EKWSkillSlot;
+	const FKWSkillEffectDef Table[] =
+	{
+		// hero, skill, effect, place, size, hit frame, tail speed, reach, hit effect
+		{ TEXT("kachi"), S::E, EFK("EarthSpikes/EarthSpikes"), P::Area, 6.f, 14.f, 1.4f },
+		{ TEXT("kachi"), S::R, EFK("Meteor/Meteor"), P::Area, 11.f, 50.f, 2.2f },
+		{ TEXT("ryuji"), S::W, EFK("CrimsonLine/CrimsonLine"), P::Forward, 11.4f, 14.f, 1.f, 0.5f },
+		{ TEXT("ryuji"), S::F, EFK("BladeBloomRed/BladeBloomRed"), P::Area, 5.5f, 12.f },
+		{ TEXT("aegis"), S::W, EFK("LionGuard/LionGuard_Shield"), P::Caster, 1.2f, 6.f, 0.8f },
+		{ TEXT("aegis"), S::D, EFK("StormRing/StormRing"), P::Area, 6.5f, 20.f },
+		{ TEXT("seraphina"), S::W, EFK("SpiritCall/SpiritCall"), P::Area, 5.5f, 34.f },
+		{ TEXT("seraphina"), S::D, EFK("GoldenRain/GoldenRain"), P::Area, 7.f, 14.f, 1.3f },
+		{ TEXT("seraphina"), S::R, EFK("PinkLotus/PinkLotus"), P::Area, 5.5f, 38.f, 1.1f },
+		{ TEXT("vex"), S::W, EFK("TimeWarp/TimeWarp"), P::Area, 5.5f, 12.f, 1.5f },
+		{ TEXT("vex"), S::R, EFK("BlackHole/BlackHole"), P::Area, 6.5f, 15.f, 1.1f },
+		{ TEXT("nova"), S::W, EFK("AzureSpears/AzureSpears"), P::Area, 6.5f, 18.f },
+		{ TEXT("nova"), S::F, EFK("ArcaneBeam/ArcaneBeam"), P::Beam, 14.f, 30.f, 1.f, 0.4f },
+		{ TEXT("kage"), S::W, EFK("ChainMaces/ChainMaces"), P::Area, 7.5f, 60.f },
+		{ TEXT("kage"), S::D, EFK("OctopusBind/OctopusBind"), P::Area, 5.5f, 20.f, 1.6f },
+		{ TEXT("freya"), S::Q, EFK("IceBeam/IceBeam"), P::Beam, 10.f, 19.f, 1.3f },
+		{ TEXT("freya"), S::W, EFK("FrostNova/FrostNova"), P::Area, 7.f, 16.f },
+		{ TEXT("freya"), S::R, EFK("TidalBurst/TidalBurst"), P::Area, 7.f, 12.f },
+		{ TEXT("ignis"), S::Q, EFK("FireBlast/FireBlast_Orb"), P::Missile, 0.75f, 0.f, 1.2f, 50.f, EFK("FireBlast/FireBlast_Hit") },
+		{ TEXT("ignis"), S::W, EFK("FlameRing/FlameRing"), P::Area, 6.f, 26.f },
+		{ TEXT("ignis"), S::E, EFK("Flamethrower/Flamethrower"), P::Beam, 12.f, 25.f, 1.2f, 0.3f },
+		{ TEXT("ignis"), S::D, EFK("FireLine/FireLine"), P::Forward, 11.6f, 16.f, 1.2f, 0.4f },
+		{ TEXT("volt"), S::W, EFK("StormRing/StormRing"), P::Area, 6.5f, 20.f },
+		{ TEXT("volt"), S::D, EFK("WaterShield/WaterShield"), P::Caster, 0.95f, 2.f },
+		{ TEXT("volt"), S::R, EFK("LightningStorm/LightningStorm"), P::Area, 6.2f, 8.f },
+		{ TEXT("titan"), S::W, EFK("EarthSpikes/EarthSpikes"), P::Area, 6.f, 14.f, 1.4f },
+		{ TEXT("titan"), S::R, EFK("SandBurst/SandBurst"), P::Area, 6.f, 12.f },
+		{ TEXT("brutus"), S::R, EFK("BloodDrop/BloodDrop"), P::Area, 4.5f, 45.f },
+		{ TEXT("reaper"), S::Q, EFK("BloodReap/BloodReap"), P::Forward, 7.5f, 8.f, 1.f, 0.4f },
+		{ TEXT("reaper"), S::W, EFK("SpiritBloom/SpiritBloom"), P::Forward, 10.f, 18.f, 1.2f },
+		{ TEXT("reaper"), S::R, EFK("MoonFallRed/MoonFallRed"), P::Area, 6.2f, 48.f, 1.5f },
+		{ TEXT("reaper"), S::F, EFK("BloodVerdict/BloodVerdict"), P::Area, 3.8f, 26.f },
+		{ TEXT("vanguard"), S::Q, EFK("ComicHit/ComicHit"), P::Target, 1.2f, 2.f },
+		{ TEXT("vanguard"), S::F, EFK("NuclearExplosion/NuclearExplosion"), P::Area, 8.f, 3.f, 1.6f },
+		{ TEXT("havoc"), S::W, EFK("FireLine/FireLine"), P::Forward, 11.6f, 16.f, 1.f, 0.4f },
+		{ TEXT("havoc"), S::R, EFK("FallingFire/FallingFire"), P::Area, 7.f, 13.f, 1.3f },
+		{ TEXT("azure"), S::Q, EFK("AzureBlades/AzureBlades"), P::Forward, 10.f, 12.f, 1.f, 0.8f },
+		{ TEXT("azure"), S::R, EFK("HeavensJudgment/HeavensJudgment"), P::Area, 7.5f, 93.f, 1.1f },
+		{ TEXT("shogun"), S::W, EFK("FlameSlash/FlameSlash"), P::Forward, 2.6f, 49.f },
+		{ TEXT("shogun"), S::R, EFK("BladeComet/BladeComet"), P::Forward, 10.f, 42.f },
+		{ TEXT("sylvan"), S::Basic, EFK("BowArrow/BowArrow_Missile"), P::Missile, 0.75f, 0.f, 1.5f, 0.f, EFK("BowArrow/BowArrow_Hit") },
+		{ TEXT("sylvan"), S::Q, EFK("BowArrow/BowArrow_Missile"), P::Missile, 1.f, 0.f, 1.f, 0.f, EFK("BowArrow/BowArrow_Hit") },
+		{ TEXT("sylvan"), S::W, EFK("BindingVines/BindingVines"), P::Area, 6.5f, 20.f, 1.8f },
+		{ TEXT("sylvan"), S::F, EFK("LotusField/LotusField"), P::Area, 5.2f, 32.f, 1.2f },
+		{ TEXT("glacia"), S::Basic, EFK("IceArrow/IceArrow_Missile"), P::Missile, 0.75f, 0.f, 1.6f, 0.f, EFK("IceArrow/IceArrow_Hit") },
+		{ TEXT("glacia"), S::Q, EFK("IceArrow/IceArrow_Missile"), P::Missile, 1.f, 0.f, 1.3f, 0.f, EFK("IceArrow/IceArrow_Hit") },
+		{ TEXT("glacia"), S::R, EFK("IceRain/IceRain"), P::Area, 5.f, 24.f, 1.2f },
+		{ TEXT("glacia"), S::F, EFK("FrostNova/FrostNova"), P::Area, 7.f, 16.f },
+		{ TEXT("nightshade"), S::W, EFK("VenomClaw/VenomClaw"), P::Forward, 5.f, 6.f, 1.f, 0.5f },
+		{ TEXT("tigra"), S::W, EFK("FlameClaw/FlameClaw"), P::Forward, 5.f, 6.f, 1.f, 1.f },
+		{ TEXT("maverick"), S::E, EFK("ComicHit/ComicHit"), P::Target, 1.4f, 2.f },
+		{ TEXT("pulsar"), S::W, EFK("ThunderCircle/ThunderCircle"), P::Area, 6.f, 19.f },
+		{ TEXT("pulsar"), S::D, EFK("ArcaneBeam/ArcaneBeam"), P::Beam, 14.f, 30.f },
+		{ TEXT("stella"), S::W, EFK("StarSpires/StarSpires"), P::Area, 6.5f, 20.f, 1.1f },
+		{ TEXT("stella"), S::D, EFK("StarVeil/StarVeil"), P::Caster, 0.6f, 12.f },
+		{ TEXT("stella"), S::R, EFK("StarfallCircle/StarfallCircle"), P::Area, 6.f, 29.f, 1.2f },
+		{ TEXT("ember"), S::W, EFK("FlameRing/FlameRing"), P::Area, 6.f, 26.f },
+		{ TEXT("ember"), S::F, EFK("SunTotem/SunTotem"), P::Area, 7.5f, 20.f, 1.1f },
+		{ TEXT("jade"), S::R, EFK("FrostTotemJade/FrostTotemJade"), P::Area, 7.5f, 20.f, 1.1f },
+		{ TEXT("raven"), S::E, EFK("ShadowWings/ShadowWings_Ally"), P::Caster, 1.1f, 2.f },
+		{ TEXT("raven"), S::D, EFK("SoulBurst/SoulBurst"), P::Area, 5.f, 14.f },
+	};
+	constexpr float MissileCmPerSec = 3000.f;
+}
+
+UKWSkillEffectSubsystem* UKWSkillEffectSubsystem::Get(const UObject* WorldContext)
+{
+	const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+	return World ? World->GetSubsystem<UKWSkillEffectSubsystem>() : nullptr;
+}
+
+const FKWSkillEffectDef* UKWSkillEffectSubsystem::Find(FName Hero, EKWSkillSlot Slot)
+{
+	for (const FKWSkillEffectDef& D : Table)
+	{
+		if (D.Slot == Slot && Hero == D.Hero)
+		{
+			return &D;
+		}
+	}
+	return nullptr;
+}
+
+bool UKWSkillEffectSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+{
+	const UWorld* World = Cast<UWorld>(Outer);
+	return World && World->IsGameWorld() && !IsRunningDedicatedServer();
+}
+
+TStatId UKWSkillEffectSubsystem::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UKWSkillEffectSubsystem, STATGROUP_Tickables);
+}
+
+bool UKWSkillEffectSubsystem::IsReady() const
+{
+	return SystemComponent != nullptr && CVarKWSkillEffects.GetValueOnGameThread() != 0;
+}
+
+void UKWSkillEffectSubsystem::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+#if WITH_KW_EFFEKSEER
+	if (!FApp::CanEverRender())
+	{
+		return;		// headless game server (-nullrhi): nothing would ever draw or finish the effects
+	}
+	// menus have no units and need no effects
+	if (!InWorld.GetGameState<AKWGameState>() && InWorld.GetNetMode() != NM_Client)
+	{
+		return;
+	}
+	UClass* Cls = LoadClass<AActor>(nullptr, TEXT("/Effekseer/BluePrints/BP_EffekseerSystem.BP_EffekseerSystem_C"));
+	if (!Cls)
+	{
+		UE_LOG(LogKachiWars, Warning, TEXT("KW: Effekseer system blueprint missing, the skills use their Niagara effects"));
+		return;
+	}
+	FActorSpawnParameters Params;
+	Params.ObjectFlags |= RF_Transient;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	SystemActor = InWorld.SpawnActor<AActor>(Cls, FTransform::Identity, Params);
+	if (UEffekseerSystemComponent* Sys = SystemActor ? SystemActor->FindComponentByClass<UEffekseerSystemComponent>() : nullptr)
+	{
+		Sys->bDrawAllEffects = true;
+		Sys->MarkRenderStateDirty();
+		SystemComponent = Sys;
+	}
+	for (const FKWSkillEffectDef& D : Table)
+	{
+		LoadQueue.AddUnique(D.Asset);
+		if (D.HitAsset)
+		{
+			LoadQueue.AddUnique(D.HitAsset);
+		}
+	}
+#endif
+}
+
+UObject* UKWSkillEffectSubsystem::LoadEffect(const TCHAR* Asset)
+{
+#if WITH_KW_EFFEKSEER
+	if (const TObjectPtr<UObject>* Found = Effects.Find(Asset))
+	{
+		return *Found;
+	}
+	FString Folder, Name;
+	FString(Asset).Split(TEXT("/"), &Folder, &Name);
+	UEffekseerEffect* E = LoadObject<UEffekseerEffect>(nullptr, *FString::Printf(TEXT("/Game/KachiWars/EffekseerVFX/%s/%s.%s"), *Folder, *Name, *Name));
+	if (E)
+	{
+		// creates the materials now instead of in the first cast
+		CastChecked<UEffekseerSystemComponent>(SystemComponent)->AssignMaterials(E, nullptr);
+	}
+	else
+	{
+		UE_LOG(LogKachiWars, Warning, TEXT("KW: skill effect missing: %s"), Asset);
+	}
+	Effects.Add(Asset, E);
+	return E;
+#else
+	return nullptr;
+#endif
+}
+
+int32 UKWSkillEffectSubsystem::Start(const TCHAR* Asset, const FVector& Location, const FQuat& Rot, float Scale, float Rate)
+{
+#if WITH_KW_EFFEKSEER
+	UEffekseerEffect* E = Cast<UEffekseerEffect>(LoadEffect(Asset));
+	UEffekseerSystemComponent* Sys = Cast<UEffekseerSystemComponent>(SystemComponent);
+	if (E && Sys)
+	{
+		const FEffekseerHandle H = Sys->Play(E, Location);
+		Sys->SetEffectRotation(H, Rot);
+		Sys->SetEffectScaling(H, FVector(Scale));
+		Sys->SetEffectSpeed(H, Rate);
+		return H.ID;
+	}
+#endif
+	return -1;
+}
+
+void UKWSkillEffectSubsystem::PlayCast(AKWHeroCharacter* Hero, const FKWSkillDef& Skill, const FVector& Origin, const FVector& Target, float HitDelay)
+{
+	const FKWSkillEffectDef* Def = Hero ? Find(Hero->GetClassDef().Id, Skill.Slot) : nullptr;
+	if (!Def)
+	{
+		return;
+	}
+	const FVector Feet(0.f, 0.f, Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	const float RadiusCm = KW_M(FMath::Max(3.f, Skill.Radius));
+	FVector Dir = (Target - Origin).GetSafeNormal2D();
+	if (Dir.IsNearlyZero())
+	{
+		Dir = Hero->GetActorForwardVector().GetSafeNormal2D();
+	}
+	FVector To = Target - Feet;
+	if (Skill.Shape == EKWSkillShape::DashCorridor)
+	{
+		To = Origin - Feet + Dir * KW_M(Skill.DashDist);
+	}
+	else if (Skill.Shape == EKWSkillShape::LineShot)
+	{
+		To = Origin - Feet + Dir * KW_M(Skill.Range);
+	}
+	else if (Skill.Shape == EKWSkillShape::SelfCircle)
+	{
+		To = Origin - Feet;
+	}
+	FVector From = Origin - Feet;
+	float Scale = Def->SizeM;
+	switch (Def->Place)
+	{
+	case EKWEfkPlace::Area:
+		Scale = FMath::Clamp(RadiusCm / KW_M(Def->SizeM), 0.4f, 1.8f);
+		From = To;
+		break;
+	case EKWEfkPlace::Target:
+		From = To;
+		break;
+	case EKWEfkPlace::Beam:
+		From = Origin + Dir * 70.f;
+		To.Z = From.Z;
+		[[fallthrough]];
+	case EKWEfkPlace::Forward:
+		Scale = FMath::Clamp((FVector::Dist2D(From, To) + Def->Reach * RadiusCm) / KW_M(Def->SizeM), 0.45f, Def->SizeM < 4.f ? 1.8f : 1.3f);
+		To = From + Dir * 100.f;	// only the direction is used
+		break;
+	case EKWEfkPlace::Missile:
+		From = Origin + Dir * 70.f;
+		To.Z = From.Z;
+		break;
+	default:
+		break;
+	}
+	if (UKWSkillEffectSubsystem* Self = Get(Hero))
+	{
+		Self->PlayLocal(*Def, Hero, From, To, Scale, HitDelay);
+	}
+	const UWorld* W = Hero->GetWorld();
+	if (W->GetNetMode() == NM_ListenServer || W->GetNetMode() == NM_DedicatedServer)
+	{
+		if (AKWGameState* GS = W->GetGameState<AKWGameState>())
+		{
+			GS->MulticastSkillEffect(Hero, Hero->GetClassDef().Id, Skill.Slot, From, To, Scale, HitDelay, nullptr);
+		}
+	}
+}
+
+void UKWSkillEffectSubsystem::PlayBasicMissile(AKWHeroCharacter* Hero, AActor* Aim, const FVector& From, const FVector& To, float FlightTime)
+{
+	const FKWSkillEffectDef* Def = Hero ? Find(Hero->GetClassDef().Id, EKWSkillSlot::Basic) : nullptr;
+	if (!Def)
+	{
+		return;
+	}
+	if (UKWSkillEffectSubsystem* Self = Get(Hero))
+	{
+		Self->PlayLocal(*Def, Hero, From, To, Def->SizeM, FlightTime, Aim);
+	}
+	const UWorld* W = Hero->GetWorld();
+	if (W->GetNetMode() == NM_ListenServer || W->GetNetMode() == NM_DedicatedServer)
+	{
+		if (AKWGameState* GS = W->GetGameState<AKWGameState>())
+		{
+			GS->MulticastSkillEffect(Hero, Hero->GetClassDef().Id, EKWSkillSlot::Basic, From, To, Def->SizeM, FlightTime, Aim);
+		}
+	}
+}
+
+void UKWSkillEffectSubsystem::PlayLocal(const FKWSkillEffectDef& Def, AKWHeroCharacter* Hero, const FVector& Location, const FVector& Target, float Scale, float HitDelay, AActor* Aim)
+{
+	if (!IsReady())
+	{
+		return;
+	}
+	FPlaying& X = Playing.AddDefaulted_GetRef();
+	X.Def = &Def;
+	X.Hero = Hero;
+	X.Aim = Aim;
+	X.From = Location;
+	X.To = Target;
+	X.Scale = Scale;
+	X.HitDelay = FMath::Max(0.02f, HitDelay);
+	FVector Dir = (Target - Location).GetSafeNormal();
+	if (Dir.IsNearlyZero() && Hero)
+	{
+		Dir = Hero->GetActorForwardVector();
+	}
+	// the effects face +Z in Effekseer, which is +Y in Unreal
+	X.Rot = FQuat(FVector::UpVector, FMath::Atan2(Dir.Y, Dir.X) - UE_HALF_PI);
+	X.Lead = Def.Slot == EKWSkillSlot::Basic ? X.HitDelay : Def.Place == EKWEfkPlace::Missile
+		? FMath::Clamp((float)FVector::Dist(Location, Target) / MissileCmPerSec, 0.08f, X.HitDelay)
+		: Def.HitFrame / 60.f;
+}
+
+void UKWSkillEffectSubsystem::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+#if WITH_KW_EFFEKSEER
+	UEffekseerSystemComponent* Sys = Cast<UEffekseerSystemComponent>(SystemComponent);
+	if (!Sys)
+	{
+		return;
+	}
+	if (LoadQueue.Num() > 0)
+	{
+		LoadEffect(LoadQueue.Pop(EAllowShrinking::No));	// one per frame, behind the loading screen
+	}
+	auto Handle = [Sys](const FPlaying& X, const TCHAR* Asset, UObject* E)
+	{
+		FEffekseerHandle H;
+		H.Effect = Cast<UEffekseerEffect>(E);
+		H.System = Sys;
+		H.ID = X.Handle;
+		return H;
+	};
+	for (int32 i = Playing.Num() - 1; i >= 0; --i)
+	{
+		FPlaying& X = Playing[i];
+		X.Age += DeltaTime;
+		const EKWEfkPlace Place = X.Def->Place;
+		const AKWHeroCharacter* Hero = X.Hero.Get();
+		// a basic attack that has left the weapon lands even if the shooter dies
+		const bool bGone = X.Def->Slot != EKWSkillSlot::Basic && (!Hero || Hero->IsDead());
+		if (!X.bStarted)
+		{
+			if (bGone)
+			{
+				Playing.RemoveAtSwap(i);
+				continue;
+			}
+			if (X.Age < X.HitDelay - X.Lead)
+			{
+				continue;
+			}
+			// an effect with a longer wind-up than the skill plays its wind-up faster, so its hit lands with the damage
+			const float Left = FMath::Max(0.02f, X.HitDelay - X.Age);
+			X.Handle = Start(X.Def->Asset, X.From, X.Rot, X.Scale, Place == EKWEfkPlace::Missile ? 1.f : FMath::Clamp(X.Lead / Left, 0.5f, 6.f));
+			X.bStarted = true;
+			if (X.Handle < 0)
+			{
+				Playing.RemoveAtSwap(i);
+				continue;
+			}
+		}
+		const FEffekseerHandle H = Handle(X, X.Def->Asset, LoadEffect(X.Def->Asset));
+		if (!X.bHit && bGone)
+		{
+			Sys->Stop(H);	// the caster died in the wind-up: the skill never lands
+			Playing.RemoveAtSwap(i);
+			continue;
+		}
+		if (Place == EKWEfkPlace::Caster && Hero)
+		{
+			Sys->SetEffectPosition(H, Hero->GetFeetLocation());
+			Sys->SetEffectRotation(H, FQuat(FVector::UpVector, FMath::DegreesToRadians(Hero->GetActorRotation().Yaw) - UE_HALF_PI));
+			if (bGone)
+			{
+				Sys->StopRoot(H);
+			}
+		}
+		if (Place == EKWEfkPlace::Missile && !X.bHit)
+		{
+			if (const AActor* Aim = X.Aim.Get(); Aim && !Aim->IsHidden())
+			{
+				X.To = Aim->GetActorLocation();
+				const FVector D = X.To - X.From;
+				X.Rot = FQuat(FVector::UpVector, FMath::Atan2(D.Y, D.X) - UE_HALF_PI);
+				Sys->SetEffectRotation(H, X.Rot);
+			}
+			const float T = FMath::Clamp(1.f - (X.HitDelay - X.Age) / X.Lead, 0.f, 1.f);
+			Sys->SetEffectPosition(H, FMath::Lerp(X.From, X.To, T));
+		}
+		if (!X.bHit && X.Age >= X.HitDelay)
+		{
+			X.bHit = true;
+			if (Place != EKWEfkPlace::Missile)
+			{
+				Sys->SetEffectSpeed(H, X.Def->TailRate);
+			}
+			else if (X.Def->HitAsset)
+			{
+				// Reach of a missile row = how far its burst leans back (degrees), so the high game camera sees its face
+				const FQuat Lean(X.Rot.GetAxisX(), FMath::DegreesToRadians(X.Def->Reach));
+				Start(X.Def->HitAsset, X.To, Lean * X.Rot, X.Scale, X.Def->TailRate);
+			}
+		}
+		if (Place == EKWEfkPlace::Missile && X.bHit)
+		{
+			// the missile loops until stopped: fade it out inside the flash of the burst
+			const float Fade = 1.f - (X.Age - X.HitDelay) / 0.12f;
+			if (Fade > 0.f)
+			{
+				Sys->SetEffectAllColor(H, FColor(255, 255, 255, (uint8)(255.f * Fade)));
+				continue;
+			}
+			Sys->Stop(H);
+		}
+		if (X.bHit && (!Sys->Exists(H) || X.Age > 12.f || Place != EKWEfkPlace::Caster))
+		{
+			Playing.RemoveAtSwap(i);
+		}
+	}
+#endif
+}

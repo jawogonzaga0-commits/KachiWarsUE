@@ -95,6 +95,8 @@ public:
 	UNiagaraComponent* SpawnVfx(FName Name, const FVector& Location, const FRotator& Rotation = FRotator::ZeroRotator,
 		const FLinearColor& Color = FLinearColor(0.f, 0.9f, 1.f), float Scale = 1.f, float RadiusCm = 0.f,
 		const FVector* Target = nullptr, float Duration = 0.f);
+	/** Set while a skill that has an Effekseer effect (KWSkillEffects) spawns its Niagara effects: they then play only on machines without Effekseer. */
+	bool bCoveredBySkillEffect = false;
 	/** Local-only Niagara spawn (used directly for client click feedback and NetMulticast receivers). */
 	UNiagaraComponent* SpawnVfxLocal(FName Name, const FVector& Location, const FRotator& Rotation = FRotator::ZeroRotator,
 		const FLinearColor& Color = FLinearColor(0.f, 0.9f, 1.f), float Scale = 1.f, float RadiusCm = 0.f,

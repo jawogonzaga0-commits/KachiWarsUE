@@ -46,6 +46,14 @@ public class KachiWars : ModuleRules
 			PrivateDependencyModuleNames.Add("WebSockets");
 		}
 
+		// Effekseer skill effects (KWSkillEffects): Windows only, the other platforms play the Niagara effects
+		bool bEffekseer = Target.Platform == UnrealTargetPlatform.Win64 && Target.Type != TargetType.Server;
+		if (bEffekseer)
+		{
+			PrivateDependencyModuleNames.Add("Effekseer");
+		}
+		PrivateDefinitions.Add("WITH_KW_EFFEKSEER=" + (bEffekseer ? "1" : "0"));
+
 		PublicIncludePaths.AddRange(new string[] {
 			"KachiWars",
 			"KachiWars/Moba",

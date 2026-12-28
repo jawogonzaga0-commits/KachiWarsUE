@@ -4,6 +4,7 @@
 #include "KWAudioSubsystem.h"
 #include "KWCombat.h"
 #include "KWEventsSubsystem.h"
+#include "KWSkillEffects.h"
 #include "KWGameState.h"
 #include "KWGameplayTags.h"
 #include "KWHeroAIController.h"
@@ -209,7 +210,8 @@ void UKWGameplayAbility::PlayAction(AKWHeroCharacter* Hero, FName MontageName, F
 	{
 		Hero->PlayFallbackAnim(FallbackSequence, Rate);
 	}
-	GetWorld()->GetTimerManager().SetTimer(HitTimer, FTimerDelegate::CreateUObject(this, &UKWGameplayAbility::TriggerHit), FMath::Max(0.01f, Delay), false);
+	ActionHitDelay = FMath::Max(0.01f, Delay);
+	GetWorld()->GetTimerManager().SetTimer(HitTimer, FTimerDelegate::CreateUObject(this, &UKWGameplayAbility::TriggerHit), ActionHitDelay, false);
 }
 
 void UKWGameplayAbility::HandleMontageNotify(FName NotifyName, const FBranchingPointNotifyPayload& Payload)
@@ -530,6 +532,7 @@ bool UKWAbility_Skill::BeginAction(AKWHeroCharacter* Hero)
 	// Match v1.3.8: play each character's full skill montage (Q/W/E/D/R/F & GunSkill/GunUlt) without MoveLock cutting off follow-through.
 	PlayAction(Hero, MontageToPlay, MontageSection, FallbackForArchetype(Def.AnimArchetype), MontageRate);
 	Hero->SkillAnimLockUntil = 0.0;
+	UKWSkillEffectSubsystem::PlayCast(Hero, Def, CastOrigin, CastTarget, ActionHitDelay + (Def.Shape == EKWSkillShape::SkyStrike ? 0.36f : 0.f));
 	if (Hero->GetClassDef().Id == TEXT("seraphina"))
 	{
 		SpawnSeraphinaCastVfx(Hero, FallbackHitDelay);
@@ -544,6 +547,7 @@ void UKWAbility_Skill::SpawnSeraphinaCastVfx(AKWHeroCharacter* Hero, float HitDe
 	{
 		return;
 	}
+	const TGuardValue<bool> Covered(Events->bCoveredBySkillEffect, UKWSkillEffectSubsystem::Find(Hero->GetClassDef().Id, Slot) != nullptr);
 	const FVector StaffTip = Hero->GetWeaponTipLocation();
 	const FVector Ground = CastTarget - FVector(0.f, 0.f, Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 	const float RadiusCm = KW_M(FMath::Max(3.f, Def.Radius));
@@ -845,13 +849,16 @@ void UKWAbility_Skill::SpawnLayers(AKWHeroCharacter* Hero, const FVector& StartG
 		}
 		const float R = RadiusCm * L.RadiusScale;
 		// Runs now, or after L.Delay so a slash lines up with the weapon swing; a Caster layer then follows the hero.
-		auto Spawn = [L, R, Shape, StartGround, ImpactGround](AKWHeroCharacter* H)
+		// the streak of a dash stays; everything else gives way to the skill's Effekseer effect
+		const bool bCovered = UKWSkillEffectSubsystem::Find(Hero->GetClassDef().Id, Slot) && !(L.Anchor == EKWVfxAnchor::DashStart && Shape == EKWSkillShape::DashCorridor);
+		auto Spawn = [L, R, Shape, StartGround, ImpactGround, bCovered](AKWHeroCharacter* H)
 		{
 			UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(H);
 			if (!Events)
 			{
 				return;
 			}
+			const TGuardValue<bool> Covered(Events->bCoveredBySkillEffect, bCovered);
 			const FRotator Facing = H->GetActorRotation();
 			const FVector Up(0.f, 0.f, L.HeightCm);
 			auto Turn = [&L](const FRotator& Base) { return (Base.Quaternion() * L.RotOffset.Quaternion()).Rotator(); };
@@ -1002,6 +1009,7 @@ void UKWAbility_Skill::ExecuteCircle(AKWHeroCharacter* Hero, const FVector& Cent
 		SpawnLayers(Hero, Hero->GetFeetLocation(), bSelf ? Hero->GetFeetLocation() : Ground, RadiusCm, false);
 		return;
 	}
+	const TGuardValue<bool> Covered(Events->bCoveredBySkillEffect, UKWSkillEffectSubsystem::Find(Hero->GetClassDef().Id, Slot) != nullptr);
 	static const FName MeteorName(TEXT("NS_MeteorCrash"));
 	static const FName ProjectileName(TEXT("NS_BasicProjectile"));
 	if (Hero->GetClassDef().Id == TEXT("seraphina"))
@@ -1335,6 +1343,7 @@ void UKWAbility_Skill::OnHit(AKWHeroCharacter* Hero)
 			}
 			else if (Def.Vfx == TEXT("NS_MeteorCrash"))
 			{
+				const TGuardValue<bool> Covered(Events->bCoveredBySkillEffect, UKWSkillEffectSubsystem::Find(Hero->GetClassDef().Id, Slot) != nullptr);
 				Events->SpawnVfx(Def.Vfx, Ground, Hero->GetActorRotation(), Def.VfxColor, 1.f, KW_M(Def.Radius));
 			}
 		}

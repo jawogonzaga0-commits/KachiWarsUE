@@ -70,7 +70,11 @@ public:
 
 	// ---- Multicast event bridges (server -> LAN clients; no-op on server to avoid double-firing) ----
 	UFUNCTION(NetMulticast, Unreliable)
-	void MulticastSpawnVfx(FName Name, FVector Location, FRotator Rotation, FLinearColor Color, float Scale, float RadiusCm, bool bHasTarget, FVector Target, float Duration);
+	void MulticastSpawnVfx(FName Name, FVector Location, FRotator Rotation, FLinearColor Color, float Scale, float RadiusCm, bool bHasTarget, FVector Target, float Duration, bool bCovered);
+
+	/** The Effekseer effect of a cast (KWSkillEffects); machines without Effekseer ignore it and show the Niagara effect. */
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastSkillEffect(class AKWHeroCharacter* Hero, FName HeroId, EKWSkillSlot Slot, FVector From, FVector To, float Scale, float HitDelay, AActor* Aim);
 
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastDamageEvent(const FKWDamageEvent& Event);

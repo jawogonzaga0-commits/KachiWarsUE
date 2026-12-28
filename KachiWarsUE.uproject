@@ -45,6 +45,13 @@
 			"Enabled": true
 		},
 		{
+			"Name": "Effekseer",
+			"Enabled": true,
+			"PlatformAllowList": [
+				"Win64"
+			]
+		},
+		{
 			"Name": "ProceduralMeshComponent",
 			"Enabled": true
 		},

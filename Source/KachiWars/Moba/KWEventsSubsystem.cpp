@@ -7,6 +7,7 @@
 #include "UObject/Package.h"
 #include "KachiWars.h"
 #include "KWGameState.h"
+#include "KWSkillEffects.h"
 #include "KWUnitBase.h"
 #include "KWHeroCharacter.h"
 #include "KWFogOfWar.h"
@@ -441,7 +442,8 @@ UNiagaraComponent* UKWEventsSubsystem::SpawnVfxLocal(FName Name, const FVector& 
 
 UNiagaraComponent* UKWEventsSubsystem::SpawnVfx(FName Name, const FVector& Location, const FRotator& Rotation, const FLinearColor& Color, float Scale, float RadiusCm, const FVector* Target, float Duration)
 {
-	UNiagaraComponent* C = SpawnVfxLocal(Name, Location, Rotation, Color, Scale, RadiusCm, Target, Duration);
+	const UKWSkillEffectSubsystem* Fx = bCoveredBySkillEffect ? UKWSkillEffectSubsystem::Get(this) : nullptr;
+	UNiagaraComponent* C = Fx && Fx->IsReady() ? nullptr : SpawnVfxLocal(Name, Location, Rotation, Color, Scale, RadiusCm, Target, Duration);
 	UWorld* W = GetWorld();
 	if (W && (W->GetNetMode() == NM_ListenServer || W->GetNetMode() == NM_DedicatedServer))
 	{
@@ -452,7 +454,7 @@ UNiagaraComponent* UKWEventsSubsystem::SpawnVfx(FName Name, const FVector& Locat
 		{
 			if (AKWGameState* GS = W->GetGameState<AKWGameState>())
 			{
-				GS->MulticastSpawnVfx(Name, Location, Rotation, Color, Scale, RadiusCm, Target != nullptr, Target ? *Target : FVector::ZeroVector, Duration);
+				GS->MulticastSpawnVfx(Name, Location, Rotation, Color, Scale, RadiusCm, Target != nullptr, Target ? *Target : FVector::ZeroVector, Duration, bCoveredBySkillEffect);
 			}
 		}
 	}

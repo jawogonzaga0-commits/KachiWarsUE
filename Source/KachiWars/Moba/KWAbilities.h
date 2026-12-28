@@ -56,6 +56,8 @@ protected:
 
 	EKWSkillSlot Slot = EKWSkillSlot::Basic;
 	float FallbackHitDelay = 0.25f;
+	/** seconds from the start of the running action to its hit (set by PlayAction) */
+	float ActionHitDelay = 0.25f;
 	float SafetyHitDelay = 1.2f;
 	float RecoveryAfterHit = 0.12f;
 
