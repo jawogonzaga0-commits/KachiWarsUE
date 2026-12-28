@@ -176,6 +176,7 @@ exempt.
 - Local plugin fixes: `Plugins/Effekseer/KACHIWARS_CHANGES.md`.
 - `MulticastSpawnVfx` changed and `MulticastSkillEffect` is new: update server and clients together.
 - Switch: `kw.SkillEffects 0` shows the Niagara effects again.
+- Third set (`buildset3.py` / `texset3.py` in the Vfx library's Scripts): kachi F, ryuji R, nova R, azure W F, shogun D, sylvan R, glacia W, nightshade R, tigra D, pulsar F, stella F, ember D, jade W D F, raven F. The auras are `Caster` rows: they follow the hero for about 2.4 s, not for the whole buff.
 
 ## Arrows without Effekseer (web, Linux)
 
