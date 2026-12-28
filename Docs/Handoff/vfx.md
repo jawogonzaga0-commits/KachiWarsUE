@@ -176,3 +176,8 @@ exempt.
 - Local plugin fixes: `Plugins/Effekseer/KACHIWARS_CHANGES.md`.
 - `MulticastSpawnVfx` changed and `MulticastSkillEffect` is new: update server and clients together.
 - Switch: `kw.SkillEffects 0` shows the Niagara effects again.
+
+## Arrows without Effekseer (web, Linux)
+
+The basic attacks of Sylvan and Glacia use plain meshes from `/Game/KachiWars/VFX/Arrows` where Effekseer is missing (`UKWSkillEffectSubsystem::LaunchArrow`).
+Rebuild them with `Tools/Scripts/vfx/arrows/gen_arrows.py`, then `import_arrows.py`. To see them on Windows, start the game with `-dpcvars=kw.SkillEffects=0`.

@@ -60,17 +60,18 @@ void AKWProjectile::Launch(AKWUnitBase* InSource, AKWUnitBase* InTarget, const F
 		const FVector From = GetActorLocation();
 		const FVector Aim = LastTargetLoc;
 		const float Flight = FMath::Max(0.05f, FVector::Dist(From, Aim) / FMath::Max(1.f, Speed));
-		// heroes with a missile of their own in KWSkillEffects; machines without Effekseer still get the Niagara bolt
+		// heroes with a missile of their own in KWSkillEffects (an Effekseer arrow, or a mesh arrow where Effekseer is missing)
 		AKWHeroCharacter* Shooter = Cast<AKWHeroCharacter>(InSource);
 		const bool bOwnMissile = Shooter && UKWSkillEffectSubsystem::Find(Shooter->GetClassDef().Id, EKWSkillSlot::Basic);
 		if (bOwnMissile)
 		{
 			UKWSkillEffectSubsystem::PlayBasicMissile(Shooter, InTarget, From, Aim, Flight);
-			const UKWSkillEffectSubsystem* Fx = UKWSkillEffectSubsystem::Get(this);
-			bHasVfx = Fx && Fx->IsReady();
+			bHasVfx = true;
 		}
-		const TGuardValue<bool> Covered(Events->bCoveredBySkillEffect, bOwnMissile);
-		bHasVfx |= Events->SpawnVfx(TEXT("NS_BasicProjectile"), From, (Aim - From).Rotation(), Color, 1.f, 30.f, &Aim, Flight) != nullptr;
+		else
+		{
+			bHasVfx = Events->SpawnVfx(TEXT("NS_BasicProjectile"), From, (Aim - From).Rotation(), Color, 1.f, 30.f, &Aim, Flight) != nullptr;
+		}
 	}
 	SetActorHiddenInGame(bHasVfx);
 }

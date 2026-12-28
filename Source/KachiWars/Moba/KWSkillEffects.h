@@ -6,6 +6,8 @@
 #include "KWSkillEffects.generated.h"
 
 class AKWHeroCharacter;
+class UStaticMesh;
+class UStaticMeshComponent;
 
 /** Where and how a skill effect is placed. */
 enum class EKWEfkPlace : uint8
@@ -37,7 +39,8 @@ struct FKWSkillEffectDef
 
 /**
  * Plays the hand-made Effekseer skill effects (/Game/KachiWars/EffekseerVFX). Only the Windows game has the Effekseer plugin;
- * everywhere else (web, Linux) IsReady() is false and the skill's Niagara effect plays instead.
+ * everywhere else (web, Linux) IsReady() is false and the skill's Niagara effect plays instead. The missiles of the basic attacks
+ * are shown there as plain arrow meshes (/Game/KachiWars/VFX/Arrows, made by Tools/Scripts/vfx/arrows).
  */
 UCLASS()
 class KACHIWARS_API UKWSkillEffectSubsystem : public UTickableWorldSubsystem
@@ -75,11 +78,28 @@ private:
 		bool bStarted = false, bHit = false;
 	};
 	TArray<FPlaying> Playing;
+	/** Plain-mesh arrow of a basic attack, for machines without Effekseer. Its two components are ArrowParts[2 * index] (arrow) and [+ 1] (trail). */
+	struct FArrow
+	{
+		TWeakObjectPtr<AActor> Aim;
+		FVector From = FVector::ZeroVector, To = FVector::ZeroVector;
+		float Age = 0.f, FlightTime = 0.f, Scale = 1.f;
+		bool bFlying = false;
+	};
+	TArray<FArrow> Arrows;
+	void LaunchArrow(const TCHAR* Asset, AActor* Aim, const FVector& From, const FVector& To, float Scale, float FlightTime);
+	void TickArrows(float DeltaTime);
+	void PlaceArrow(int32 Index);
+
 	int32 Start(const TCHAR* Asset, const FVector& Location, const FQuat& Rot, float Scale, float Rate);
 	UObject* LoadEffect(const TCHAR* Asset);
 
 	UPROPERTY(Transient) TObjectPtr<AActor> SystemActor;
 	UPROPERTY(Transient) TObjectPtr<UObject> SystemComponent;
 	UPROPERTY(Transient) TMap<FString, TObjectPtr<UObject>> Effects;
+	/** arrow and trail mesh of every basic-attack missile, by name */
+	UPROPERTY(Transient) TMap<FString, TObjectPtr<UStaticMesh>> ArrowMeshes;
+	UPROPERTY(Transient) TObjectPtr<AActor> ArrowActor;
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> ArrowParts;
 	TArray<const TCHAR*> LoadQueue;
 };

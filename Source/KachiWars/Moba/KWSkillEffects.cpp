@@ -3,9 +3,12 @@
 #include "KWGameState.h"
 #include "KWHeroCharacter.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
+#include "Misc/Paths.h"
 #if WITH_KW_EFFEKSEER
 #include "EffekseerEffect.h"
 #include "EffekseerSystemComponent.h"
@@ -126,7 +129,6 @@ bool UKWSkillEffectSubsystem::IsReady() const
 void UKWSkillEffectSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
-#if WITH_KW_EFFEKSEER
 	if (!FApp::CanEverRender())
 	{
 		return;		// headless game server (-nullrhi): nothing would ever draw or finish the effects
@@ -136,6 +138,26 @@ void UKWSkillEffectSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	{
 		return;
 	}
+	for (const FKWSkillEffectDef& D : Table)
+	{
+		if (D.Slot != EKWSkillSlot::Basic)
+		{
+			continue;
+		}
+		const FString Name = FPaths::GetPath(D.Asset);
+		for (const FString& N : { Name, Name + TEXT("Trail") })
+		{
+			if (UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/KachiWars/VFX/Arrows/SM_KW_%s.SM_KW_%s"), *N, *N)))
+			{
+				ArrowMeshes.Add(N, M);
+			}
+			else
+			{
+				UE_LOG(LogKachiWars, Warning, TEXT("KW: arrow mesh missing: %s"), *N);
+			}
+		}
+	}
+#if WITH_KW_EFFEKSEER
 	UClass* Cls = LoadClass<AActor>(nullptr, TEXT("/Effekseer/BluePrints/BP_EffekseerSystem.BP_EffekseerSystem_C"));
 	if (!Cls)
 	{
@@ -298,6 +320,10 @@ void UKWSkillEffectSubsystem::PlayLocal(const FKWSkillEffectDef& Def, AKWHeroCha
 {
 	if (!IsReady())
 	{
+		if (Def.Slot == EKWSkillSlot::Basic)
+		{
+			LaunchArrow(Def.Asset, Aim, Location, Target, Scale, HitDelay);
+		}
 		return;
 	}
 	FPlaying& X = Playing.AddDefaulted_GetRef();
@@ -320,9 +346,98 @@ void UKWSkillEffectSubsystem::PlayLocal(const FKWSkillEffectDef& Def, AKWHeroCha
 		: Def.HitFrame / 60.f;
 }
 
+void UKWSkillEffectSubsystem::LaunchArrow(const TCHAR* Asset, AActor* Aim, const FVector& From, const FVector& To, float Scale, float FlightTime)
+{
+	const FString Name = FPaths::GetPath(Asset);
+	UStaticMesh* Meshes[2] = { ArrowMeshes.FindRef(Name), ArrowMeshes.FindRef(Name + TEXT("Trail")) };
+	if (!Meshes[0] || !Meshes[1])
+	{
+		return;
+	}
+	if (!ArrowActor)
+	{
+		FActorSpawnParameters Params;
+		Params.ObjectFlags |= RF_Transient;
+		ArrowActor = GetWorld()->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, Params);
+		if (!ArrowActor)
+		{
+			return;
+		}
+	}
+	int32 Index = Arrows.IndexOfByPredicate([](const FArrow& A) { return !A.bFlying; });
+	if (Index == INDEX_NONE)
+	{
+		Index = Arrows.AddDefaulted();
+		for (int32 i = 0; i < 2; ++i)
+		{
+			UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(ArrowActor);
+			C->SetMobility(EComponentMobility::Movable);
+			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			C->SetCanEverAffectNavigation(false);
+			C->SetCastShadow(false);
+			C->RegisterComponent();
+			ArrowParts.Add(C);
+		}
+	}
+	FArrow& A = Arrows[Index];
+	A.Aim = Aim;
+	A.From = From;
+	A.To = To;
+	A.Age = 0.f;
+	A.FlightTime = FMath::Max(0.05f, FlightTime);
+	A.Scale = Scale;
+	A.bFlying = true;
+	for (int32 i = 0; i < 2; ++i)
+	{
+		ArrowParts[2 * Index + i]->SetStaticMesh(Meshes[i]);
+	}
+	PlaceArrow(Index);
+	for (int32 i = 0; i < 2; ++i)
+	{
+		ArrowParts[2 * Index + i]->SetVisibility(true);
+	}
+}
+
+void UKWSkillEffectSubsystem::PlaceArrow(int32 Index)
+{
+	const FArrow& A = Arrows[Index];
+	const FVector Pos = FMath::Lerp(A.From, A.To, FMath::Clamp(A.Age / A.FlightTime, 0.f, 1.f));
+	const FQuat Rot = (A.To - A.From).ToOrientationQuat();
+	// the trail is 520 cm long and grows out of the bow
+	const float Grown = FMath::Clamp((float)FVector::Dist(A.From, Pos) / (520.f * A.Scale), 0.05f, 1.f);
+	ArrowParts[2 * Index]->SetWorldTransform(FTransform(Rot, Pos, FVector(A.Scale)));
+	ArrowParts[2 * Index + 1]->SetWorldTransform(FTransform(Rot, Pos, FVector(A.Scale * Grown, A.Scale, A.Scale)));
+}
+
+void UKWSkillEffectSubsystem::TickArrows(float DeltaTime)
+{
+	for (int32 i = 0; i < Arrows.Num(); ++i)
+	{
+		FArrow& A = Arrows[i];
+		if (!A.bFlying)
+		{
+			continue;
+		}
+		A.Age += DeltaTime;
+		if (A.Age >= A.FlightTime)
+		{
+			A.bFlying = false;
+			ArrowParts[2 * i]->SetVisibility(false);
+			ArrowParts[2 * i + 1]->SetVisibility(false);
+			continue;
+		}
+		if (const AActor* Aim = A.Aim.Get(); Aim && !Aim->IsHidden())
+		{
+			A.To = Aim->GetActorLocation();
+		}
+		PlaceArrow(i);
+	}
+}
+
 void UKWSkillEffectSubsystem::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	TickArrows(DeltaTime);
 #if WITH_KW_EFFEKSEER
 	UEffekseerSystemComponent* Sys = Cast<UEffekseerSystemComponent>(SystemComponent);
 	if (!Sys)
