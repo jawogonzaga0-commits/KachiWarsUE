@@ -34,6 +34,7 @@ struct FKWSkillEffectDef
 	float TailRate = 1.f;
 	/** Forward / Beam: how many skill radii past the target spot the effect should reach; Missile: degrees the burst leans back toward the camera */
 	float Reach = 0.f;
+	/** Missile: plays where it lands. Caster: worn on the back (wings), fixed between the shoulder blades and turning with the hero */
 	const TCHAR* HitAsset = nullptr;
 };
 
@@ -78,6 +79,7 @@ private:
 		FQuat Rot = FQuat::Identity;
 		float Scale = 1.f, Age = 0.f, HitDelay = 0.f, Lead = 0.f;
 		int32 Handle = -1;
+		int32 BackHandle = -1;	// Caster rows with a HitAsset: the wings worn on the back
 		bool bStarted = false, bHit = false;
 	};
 	TArray<FPlaying> Playing;

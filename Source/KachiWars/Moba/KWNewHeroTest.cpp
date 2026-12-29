@@ -520,6 +520,51 @@ namespace KWNewHeroTest
 			}), 0.03f, true, 0.1f);
 		}));
 
+	// `kw.TestWings` (e.g. -KWExecAt=10:kw.TestWings): the wings worn by Azure (W, F) and Raven (E) from four sides, in Saved/KWNewHeroShots/wings_<id>_<slot>_<yaw>.png
+	FAutoConsoleCommandWithWorldAndArgs WingCmd(TEXT("kw.TestWings"), TEXT("Pictures of the worn wings with the hero facing four directions."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			AKWPlayerController* PC = World ? Cast<AKWPlayerController>(World->GetFirstPlayerController()) : nullptr;
+			AKWHeroCharacter* H = PC ? PC->GetHero() : nullptr;
+			if (!H) return;
+			struct FWingRun { int32 Step = -1; bool bShot = false; double T0 = 0.0; FVector Spot; FTimerHandle Timer; TWeakObjectPtr<AKWHeroCharacter> Hero; TWeakObjectPtr<AKWPlayerController> PC; };
+			TSharedRef<FWingRun> R = MakeShared<FWingRun>();
+			R->Hero = H; R->PC = PC;
+			R->Spot = FindOpenSpot(World, H->GetActorLocation() - FVector(0.f, 0.f, H->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
+			World->GetTimerManager().SetTimer(R->Timer, FTimerDelegate::CreateLambda([R]()
+			{
+				static const TPair<const TCHAR*, EKWSkillSlot> Worn[] = { { TEXT("azure"), EKWSkillSlot::W }, { TEXT("azure"), EKWSkillSlot::F }, { TEXT("raven"), EKWSkillSlot::E } };
+				AKWHeroCharacter* Me = R->Hero.Get(); AKWPlayerController* P = R->PC.Get();
+				UKWSkillEffectSubsystem* Fx = UKWSkillEffectSubsystem::Get(Me);
+				if (!Me || !P || !Fx) return;
+				const double Now = P->GetWorld()->GetTimeSeconds();
+				if (R->Step >= 0)
+				{
+					const auto& Row = Worn[R->Step / 4];
+					if (!R->bShot && Now - R->T0 > 1.2)
+					{
+						R->bShot = true;
+						FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("KWNewHeroShots") / FString::Printf(TEXT("wings_%s_%s_%03d.png"), Row.Key, *Key(Row.Value), (R->Step % 4) * 90), false, false);
+					}
+					if (Now - R->T0 < 3.2) return;
+				}
+				if (++R->Step >= 4 * UE_ARRAY_COUNT(Worn))
+				{
+					UE_LOG(LogKachiWars, Display, TEXT("KWWingTest: done"));
+					P->GetWorldTimerManager().ClearTimer(R->Timer);
+					return;
+				}
+				const auto& Row = Worn[R->Step / 4];
+				if (R->Step % 4 == 0) { Me->SwapPreviewClass(Row.Key); Me->RecomputeStats(); }
+				if (AKWHeroAIController* C = Me->GetHeroController(); C && C->IsBrainEnabled()) C->SetBrainEnabled(false);
+				const FVector Fwd = FRotator(0.f, (R->Step % 4) * 90.f, 0.f).Vector();
+				Place(Me, R->Spot, R->Spot + Fwd * 300.f);
+				if (AKWCameraPawn* Cam = P->GetCameraPawn()) { Cam->SetZoom(AKWCameraPawn::MinZoom); Cam->CenterOnActor(Me, true); }
+				if (const FKWSkillEffectDef* Def = UKWSkillEffectSubsystem::Find(Row.Key, Row.Value)) Fx->PlayLocal(*Def, Me, R->Spot, R->Spot + Fwd * 100.f, Def->SizeM, 0.1f);
+				R->T0 = Now; R->bShot = false;
+			}), 0.03f, true, 0.1f);
+		}));
+
 	// `kw.TestAuras` (e.g. -KWExecAt=10:kw.TestAuras): a picture of every hero that carries an aura in Saved/KWNewHeroShots/aura_<id>.png, then checks that it goes when the hero is hidden or dead.
 	FAutoConsoleCommandWithWorldAndArgs AuraCmd(TEXT("kw.TestAuras"), TEXT("Pictures of the hero auras and a check that they follow visibility and death; see the log."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)

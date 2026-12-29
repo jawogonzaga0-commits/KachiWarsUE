@@ -3,6 +3,7 @@
 #include "KWGameState.h"
 #include "KWHeroCharacter.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -71,8 +72,8 @@ namespace
 		{ TEXT("havoc"), S::R, EFK("FallingFire/FallingFire"), P::Area, 7.f, 13.f, 1.3f },
 		{ TEXT("azure"), S::Q, EFK("AzureBlades/AzureBlades"), P::Forward, 10.f, 12.f, 1.f, 0.8f },
 		{ TEXT("azure"), S::R, EFK("HeavensJudgment/HeavensJudgment"), P::Area, 7.5f, 93.f, 1.1f },
-		{ TEXT("azure"), S::W, EFK("WingAura/WingAura_Small"), P::Caster, 1.f, 4.f },
-		{ TEXT("azure"), S::F, EFK("WingAura/WingAura"), P::Caster, 1.15f, 4.f },
+		{ TEXT("azure"), S::W, EFK("WingAura/WingAura_Small"), P::Caster, 1.f, 4.f, 1.f, 0.f, EFK("WingAura/WingAura_SmallBack") },
+		{ TEXT("azure"), S::F, EFK("WingAura/WingAura"), P::Caster, 1.15f, 4.f, 1.f, 0.f, EFK("WingAura/WingAura_Back") },
 		{ TEXT("shogun"), S::W, EFK("FlameSlash/FlameSlash"), P::Forward, 2.6f, 49.f },
 		{ TEXT("shogun"), S::R, EFK("BladeComet/BladeComet"), P::Forward, 10.f, 42.f },
 		{ TEXT("shogun"), S::D, EFK("LotusAura/LotusAura"), P::Caster, 1.f, 2.f },
@@ -105,7 +106,7 @@ namespace
 		{ TEXT("jade"), S::W, EFK("HealBloom/HealBloom"), P::Area, 7.f, 4.f },
 		{ TEXT("jade"), S::D, EFK("JadeWard/JadeWard"), P::Caster, 1.f, 12.f },
 		{ TEXT("jade"), S::F, EFK("LotusAuraJade/LotusAuraJade"), P::Caster, 1.3f, 2.f },
-		{ TEXT("raven"), S::E, EFK("ShadowWings/ShadowWings_Ally"), P::Caster, 1.1f, 2.f },
+		{ TEXT("raven"), S::E, EFK("ShadowWings/ShadowWings_Ally"), P::Caster, 1.1f, 2.f, 1.f, 0.f, EFK("ShadowWings/ShadowWings_AllyBack") },
 		{ TEXT("raven"), S::D, EFK("SoulBurst/SoulBurst"), P::Area, 5.f, 14.f },
 		{ TEXT("raven"), S::F, EFK("ClawOrbPurple/ClawOrbPurple"), P::Caster, 1.1f, 12.f },
 		// fourth set (buildset4.py)
@@ -140,6 +141,59 @@ namespace
 		{ TEXT("ember"), S::E, EFK("BlessingLight/BlessingLight_Ember"), P::Caster, 1.f, 2.f },
 		{ TEXT("jade"), S::Q, EFK("SpiritOrb/SpiritOrb"), P::Forward, 9.f, 24.f },
 		{ TEXT("jade"), S::E, EFK("SpiritMist/SpiritMist"), P::Caster, 1.f, 2.f },
+		// Cosmic combat set (CosmicVoid, CosmicRed, CosmicRose, CosmicGhost): one picture set per colour, on skills that had no Effekseer effect.
+		{ TEXT("kachi"), S::Q, EFK("CosmicRed/RedComet"), P::Beam, 10.f, 9.f },
+		{ TEXT("ryuji"), S::E, EFK("CosmicRed/RedCurl"), P::Area, 4.2f, 4.f },
+		{ TEXT("aegis"), S::Q, EFK("CosmicGhost/GhostFang"), P::Area, 4.3f, 6.f },
+		{ TEXT("aegis"), S::R, EFK("CosmicGhost/GhostBurst"), P::Area, 5.f, 1.f },
+		{ TEXT("aegis"), S::F, EFK("CosmicRed/RedMeteor"), P::Area, 5.6f, 14.f },
+		{ TEXT("seraphina"), S::E, EFK("CosmicRose/RoseMeteor"), P::Area, 4.4f, 14.f },
+		{ TEXT("nova"), S::Q, EFK("CosmicGhost/GhostBeam"), P::Beam, 10.f, 10.f },
+		{ TEXT("nova"), S::E, EFK("CosmicVoid/VoidBeam"), P::Beam, 10.f, 10.f },
+		{ TEXT("nova"), S::D, EFK("CosmicRed/RedSparks"), P::Beam, 10.f, 6.f },
+		{ TEXT("kage"), S::Q, EFK("CosmicVoid/VoidSparks"), P::Beam, 10.f, 6.f },
+		{ TEXT("kage"), S::R, EFK("CosmicVoid/VoidBurst"), P::Area, 5.f, 1.f },
+		{ TEXT("kage"), S::F, EFK("CosmicRed/RedNova"), P::Area, 4.5f, 2.f },
+		{ TEXT("freya"), S::E, EFK("CosmicGhost/GhostFang"), P::Area, 4.3f, 6.f },
+		{ TEXT("freya"), S::D, EFK("CosmicGhost/GhostBurst"), P::Area, 5.f, 1.f },
+		{ TEXT("freya"), S::F, EFK("CosmicVoid/VoidBolts"), P::Area, 4.5f, 6.f },
+		{ TEXT("ignis"), S::R, EFK("CosmicRed/RedWeb"), P::Area, 4.4f, 8.f },
+		{ TEXT("titan"), S::Q, EFK("CosmicGhost/GhostBeam"), P::Beam, 10.f, 10.f },
+		{ TEXT("titan"), S::D, EFK("CosmicGhost/GhostFang"), P::Area, 4.3f, 6.f },
+		{ TEXT("titan"), S::F, EFK("CosmicGhost/GhostBurst"), P::Area, 5.f, 1.f },
+		{ TEXT("brutus"), S::Q, EFK("CosmicRed/RedBeam"), P::Beam, 10.f, 10.f },
+		{ TEXT("brutus"), S::W, EFK("CosmicRed/RedCurl"), P::Area, 4.2f, 4.f },
+		{ TEXT("brutus"), S::E, EFK("CosmicRed/RedComet"), P::Beam, 10.f, 9.f },
+		{ TEXT("brutus"), S::D, EFK("CosmicRed/RedNova"), P::Area, 4.5f, 2.f },
+		{ TEXT("brutus"), S::F, EFK("CosmicRed/RedHalo"), P::Area, 4.5f, 5.f },
+		{ TEXT("reaper"), S::E, EFK("CosmicRed/RedSparks"), P::Beam, 10.f, 6.f },
+		{ TEXT("vanguard"), S::W, EFK("CosmicVoid/VoidRift"), P::Area, 4.4f, 3.f },
+		{ TEXT("vanguard"), S::R, EFK("CosmicVoid/VoidBurst"), P::Area, 5.f, 1.f },
+		{ TEXT("havoc"), S::Q, EFK("CosmicRed/RedComet"), P::Beam, 10.f, 9.f },
+		{ TEXT("havoc"), S::E, EFK("CosmicRed/RedNova"), P::Area, 4.5f, 2.f },
+		{ TEXT("azure"), S::E, EFK("CosmicGhost/GhostBeam"), P::Beam, 10.f, 10.f },
+		{ TEXT("shogun"), S::Q, EFK("CosmicRed/RedBeam"), P::Beam, 10.f, 10.f },
+		{ TEXT("shogun"), S::E, EFK("CosmicRed/RedCurl"), P::Area, 4.2f, 4.f },
+		{ TEXT("shogun"), S::F, EFK("CosmicRed/RedHalo"), P::Area, 4.5f, 5.f },
+		{ TEXT("sylvan"), S::D, EFK("CosmicGhost/GhostFang"), P::Area, 4.3f, 6.f },
+		{ TEXT("glacia"), S::E, EFK("CosmicGhost/GhostBeam"), P::Beam, 10.f, 10.f },
+		{ TEXT("nightshade"), S::Q, EFK("CosmicVoid/VoidRail"), P::Beam, 10.f, 8.f },
+		{ TEXT("nightshade"), S::E, EFK("CosmicVoid/VoidHalo"), P::Caster, 0.7f, 5.f },
+		{ TEXT("tigra"), S::Q, EFK("CosmicRed/RedCurl"), P::Area, 4.2f, 4.f },
+		{ TEXT("tigra"), S::E, EFK("CosmicRed/RedNova"), P::Area, 4.5f, 2.f },
+		{ TEXT("tigra"), S::R, EFK("CosmicRed/RedComet"), P::Beam, 10.f, 9.f },
+		{ TEXT("tigra"), S::F, EFK("CosmicRed/RedWeb"), P::Area, 4.4f, 8.f },
+		{ TEXT("maverick"), S::Q, EFK("CosmicRed/RedSparks"), P::Beam, 10.f, 6.f },
+		{ TEXT("maverick"), S::R, EFK("CosmicRed/RedWeb"), P::Area, 4.4f, 8.f },
+		{ TEXT("maverick"), S::F, EFK("CosmicRed/RedBeam"), P::Beam, 10.f, 10.f },
+		{ TEXT("pulsar"), S::Q, EFK("CosmicGhost/GhostBeam"), P::Beam, 10.f, 10.f },
+		{ TEXT("pulsar"), S::R, EFK("CosmicVoid/VoidBolts"), P::Area, 4.5f, 6.f },
+		{ TEXT("stella"), S::Q, EFK("CosmicVoid/VoidBlade"), P::Area, 4.2f, 8.f },
+		{ TEXT("stella"), S::E, EFK("CosmicVoid/VoidSparks"), P::Beam, 10.f, 6.f },
+		{ TEXT("ember"), S::R, EFK("CosmicRed/RedMeteor"), P::Area, 5.6f, 14.f },
+		{ TEXT("raven"), S::Q, EFK("CosmicVoid/VoidFang"), P::Area, 4.3f, 6.f },
+		{ TEXT("raven"), S::W, EFK("CosmicVoid/VoidHalo"), P::Area, 4.5f, 5.f },
+		{ TEXT("raven"), S::R, EFK("CosmicVoid/VoidPortal"), P::Area, 4.4f, 10.f },
 	};
 
 	// hero -> looping aura (buildset5.py)
@@ -163,6 +217,20 @@ namespace
 		{ TEXT("nightshade"), EFK("HeroAuras/RoseSphere") },
 	};
 	constexpr float MissileCmPerSec = 3000.f;
+
+	/** The point between the shoulder blades, where worn wings are fixed. It follows the animated body. */
+	FVector BackOf(const AKWHeroCharacter& Hero)
+	{
+		const USkeletalMeshComponent* Mesh = Hero.GetMesh();
+		for (const TCHAR* Bone : { TEXT("spine_05"), TEXT("spine_04"), TEXT("spine_03") })
+		{
+			if (Mesh && Mesh->GetBoneIndex(Bone) != INDEX_NONE)
+			{
+				return Mesh->GetBoneLocation(Bone);
+			}
+		}
+		return Hero.GetFeetLocation() + FVector(0.f, 0.f, 135.f);
+	}
 }
 
 UKWSkillEffectSubsystem* UKWSkillEffectSubsystem::Get(const UObject* WorldContext)
@@ -653,6 +721,10 @@ void UKWSkillEffectSubsystem::Tick(float DeltaTime)
 			const float Left = FMath::Max(0.02f, X.HitDelay - X.Age);
 			X.Handle = Start(X.Def->Asset, X.From, X.Rot, X.Scale, Place == EKWEfkPlace::Missile ? 1.f : FMath::Clamp(X.Lead / Left, 0.5f, 6.f));
 			X.bStarted = true;
+			if (Place == EKWEfkPlace::Caster && X.Def->HitAsset)
+			{
+				X.BackHandle = Start(X.Def->HitAsset, BackOf(*Hero), X.Rot, X.Scale, 1.f);
+			}
 			if (X.Handle < 0)
 			{
 				Playing.RemoveAtSwap(i);
@@ -660,19 +732,40 @@ void UKWSkillEffectSubsystem::Tick(float DeltaTime)
 			}
 		}
 		const FEffekseerHandle H = Handle(X, X.Def->Asset, LoadEffect(X.Def->Asset));
+		FEffekseerHandle Back;
+		if (X.BackHandle >= 0)
+		{
+			Back = Handle(X, X.Def->HitAsset, LoadEffect(X.Def->HitAsset));
+			Back.ID = X.BackHandle;
+		}
 		if (!X.bHit && bGone)
 		{
 			Sys->Stop(H);	// the caster died in the wind-up: the skill never lands
+			if (X.BackHandle >= 0)
+			{
+				Sys->Stop(Back);
+			}
 			Playing.RemoveAtSwap(i);
 			continue;
 		}
 		if (Place == EKWEfkPlace::Caster && Hero)
 		{
 			Sys->SetEffectPosition(H, Hero->GetFeetLocation());
-			Sys->SetEffectRotation(H, FQuat(FVector::UpVector, FMath::DegreesToRadians(Hero->GetActorRotation().Yaw) - UE_HALF_PI));
+			const FQuat Facing(FVector::UpVector, FMath::DegreesToRadians(Hero->GetActorRotation().Yaw) - UE_HALF_PI);
+			Sys->SetEffectRotation(H, Facing);
+			if (X.BackHandle >= 0)
+			{
+				Sys->SetEffectPosition(Back, BackOf(*Hero));
+				Sys->SetEffectRotation(Back, Facing);
+			}
 			if (bGone)
 			{
 				Sys->StopRoot(H);
+				if (X.BackHandle >= 0)
+				{
+					Sys->Stop(Back);
+					X.BackHandle = -1;
+				}
 			}
 		}
 		if (Place == EKWEfkPlace::Missile && !X.bHit)
@@ -712,7 +805,7 @@ void UKWSkillEffectSubsystem::Tick(float DeltaTime)
 			}
 			Sys->Stop(H);
 		}
-		if (X.bHit && (!Sys->Exists(H) || X.Age > 12.f || Place != EKWEfkPlace::Caster))
+		if (X.bHit && ((!Sys->Exists(H) && (X.BackHandle < 0 || !Sys->Exists(Back))) || X.Age > 12.f || Place != EKWEfkPlace::Caster))
 		{
 			Playing.RemoveAtSwap(i);
 		}
