@@ -12,7 +12,7 @@ namespace KWPorted
 
 	static const TMap<FName, FKWPortedBody>& All()
 	{
-		static const TMap<FName, FKWPortedBody> Table = []
+		static const TMap<FName, FKWPortedBody> BodyTable = []
 		{
 			TMap<FName, FKWPortedBody> Bodies;
 			if (FParse::Param(FCommandLine::Get(), TEXT("KWOldBodies")) || FParse::Param(FCommandLine::Get(), TEXT("KWClassicBodies")))
@@ -29,7 +29,7 @@ namespace KWPorted
 			}
 			return Bodies;
 		}();
-		return Table;
+		return BodyTable;
 	}
 
 	const FKWPortedBody* Find(FName ClassId)

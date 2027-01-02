@@ -23,10 +23,10 @@ namespace
 	struct FLayer { int32 Shape, Mode; float Size, Height, Delay, Seconds, First, Last, White, Strength, Tall; };
 	const TMap<FName, TArray<FLayer>>& Recipes()
 	{
-		static const TMap<FName, TArray<FLayer>> Table = {
+		static const TMap<FName, TArray<FLayer>> LayerTable = {
 #include "KWSmallFx.inl"
 		};
-		return Table;
+		return LayerTable;
 	}
 
 	constexpr int32 MaxSprites = 256;
