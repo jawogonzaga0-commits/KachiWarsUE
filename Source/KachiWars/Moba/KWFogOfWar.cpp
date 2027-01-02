@@ -755,6 +755,10 @@ bool AKWFogOfWarManager::IsUnitVisibleToTeam(const AKWUnitBase* Unit, uint8 View
 	{
 		return true;
 	}
+	if (const AKWHeroCharacter* Hero = Kind == EKWUnitKind::Hero ? Cast<AKWHeroCharacter>(Unit) : nullptr; Hero && Hero->GetInvisibleRemaining() > 0.f)
+	{
+		return false;
+	}
 	const FVector UnitLoc = Unit->GetActorLocation();
 	const bool bInVision = IsWorldPointVisible(ViewerTeam, UnitLoc);
 
@@ -1044,6 +1048,19 @@ void AKWFogOfWarManager::SetupFogTextureAndOverlay()
 			FogOverlayMid->SetScalarParameterValue(TEXT("Metallic"), 0.0f);
 			FogOverlayMid->SetScalarParameterValue(TEXT("Specular"), 0.0f);
 			FogOverlayMid->SetScalarParameterValue(TEXT("EmissiveStrength"), 0.0f);
+		}
+
+		// A decal does not draw on water: the water's own material darkens itself from the same picture.
+		for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+		{
+			UStaticMeshComponent* Water = It->ActorHasTag(TEXT("KW.Water")) ? It->FindComponentByClass<UStaticMeshComponent>() : nullptr;
+			if (UMaterialInstanceDynamic* Mid = Water ? Water->CreateDynamicMaterialInstance(0) : nullptr)
+			{
+				bPaintedMap = true;
+				Mid->SetTextureParameterValue(TEXT("FogTexture"), FogTexture);
+				Mid->SetVectorParameterValue(TEXT("FogRect"), FLinearColor(ArenaMin.X, ArenaMin.Y, ArenaMax.X - ArenaMin.X, ArenaMax.Y - ArenaMin.Y));
+				Mid->SetScalarParameterValue(TEXT("FogOn"), 1.f);
+			}
 		}
 	}
 
@@ -1458,6 +1475,15 @@ void AKWFogOfWarManager::ResolveLocalViewer(uint8& OutTeam, bool& OutRevealAll) 
 	OutTeam = KWTeam::Red;
 	OutRevealAll = false;
 
+#if !UE_BUILD_SHIPPING
+	static const bool bReview = FParse::Param(FCommandLine::Get(), TEXT("KWNoFog"));	// pictures of the whole map
+	if (bReview)
+	{
+		OutRevealAll = true;
+		return;
+	}
+#endif
+
 	const UWorld* World = GetWorld();
 	if (!World)
 	{
@@ -1564,7 +1590,8 @@ void AKWFogOfWarManager::UpdateLocalActorVisibility(uint8 LocalTeam, bool bRevea
 				if (Kind == EKWUnitKind::Hero && U->GetTeam() == LocalTeam && LocalTeam <= KWTeam::Blue)
 				{
 					const uint8 EnemyTeam = (LocalTeam == KWTeam::Red) ? KWTeam::Blue : KWTeam::Red;
-					const bool bConcealed = !bRevealAll && IsUnitHiddenInGrass(U, EnemyTeam);
+					const AKWHeroCharacter* Ally = Cast<AKWHeroCharacter>(U);
+					const bool bConcealed = !bRevealAll && (IsUnitHiddenInGrass(U, EnemyTeam) || (Ally && Ally->GetInvisibleRemaining() > 0.f));
 					U->SetStealthGrassRingActive(bConcealed);
 				}
 				continue;
@@ -1804,8 +1831,8 @@ void AKWFogOfWarManager::UploadFogTexture()
 					const float DArena = FMath::Min(FMath::Min(DOct, DBase), FMath::Min(DAlcNE, DAlcSW));
 					ArenaMask = 1.f - FMath::SmoothStep(-35.f, 35.f, DArena);
 				}
-				const float MaxUnexploredAlpha = bClassicOctagonMask ? 182.f : 248.f;
-				const float MaxShroudAlpha = bClassicOctagonMask ? 124.f : 204.f;
+				const float MaxUnexploredAlpha = bClassicOctagonMask ? 182.f : (bPaintedMap ? 200.f : 248.f);
+				const float MaxShroudAlpha = bClassicOctagonMask ? 124.f : (bPaintedMap ? 184.f : 204.f);
 				if (VisNorm <= ShroudNorm)
 				{
 					// Tactical Fog of War: Unexplored -> Explored Shroud

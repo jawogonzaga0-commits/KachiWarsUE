@@ -101,6 +101,7 @@ namespace
 		if (Idx == 21) return &S.SelectAlly1Key;
 		if (Idx == 22) return &S.SelectAlly2Key;
 		if (Idx == 23) return &S.StopKey;
+		if (Idx == 24) return &S.PingKey;
 		return nullptr;
 	}
 
@@ -438,7 +439,7 @@ void AKWHUD::PaintOptions(FKWDraw& D)
 		if (bOptionsAdditionalExpanded)
 		{
 			struct FAddRow { int32 RebindIdx; const TCHAR* Name; };
-			static const FAddRow AddRows[9] = {
+			static const FAddRow AddRows[10] = {
 				{ 15, TEXT("Select Self (Center Hero)") },
 				{ 21, TEXT("Select Ally 1 (Center)") },
 				{ 22, TEXT("Select Ally 2 (Center)") },
@@ -448,9 +449,10 @@ void AKWHUD::PaintOptions(FKWDraw& D)
 				{ 18, TEXT("Open / Close Shop") },
 				{ 19, TEXT("Match Scoreboard") },
 				{ 20, TEXT("Target Heroes Only") },
+				{ 24, TEXT("Ping Wheel (Hold)") },
 			};
 			const float ColW = (CardW - 14.f) * 0.5f;
-			for (int32 I = 0; I < 9; ++I)
+			for (int32 I = 0; I < 10; ++I)
 			{
 				const int32 Col = I / 5;
 				const int32 Row = I % 5;
@@ -513,7 +515,7 @@ void AKWHUD::PaintOptions(FKWDraw& D)
 		};
 
 		static const TCHAR* Modes[3] = { TEXT("WINDOWED"), TEXT("BORDERLESS"), TEXT("FULLSCREEN") };
-		static const TCHAR* Ress[4] = { TEXT("1280 x 720"), TEXT("1600 x 900"), TEXT("1920 x 1080"), TEXT("2560 x 1440") };
+		static const TCHAR* Ress[4] = { TEXT("1200 x 900"), TEXT("1600 x 900"), TEXT("1920 x 1080"), TEXT("2560 x 1440") };
 		static const TCHAR* Quals[4] = { TEXT("LOW"), TEXT("MEDIUM"), TEXT("HIGH"), TEXT("EPIC") };
 		static const TCHAR* Fpss[4] = { TEXT("60 FPS"), TEXT("120 FPS"), TEXT("144 FPS"), TEXT("UNLIMITED") };
 

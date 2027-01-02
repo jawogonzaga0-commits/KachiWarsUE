@@ -2,6 +2,7 @@
 #include "KachiWars.h"
 #include "KWAttributeSet.h"
 #include "KWAudioSubsystem.h"
+#include "KWBossDropItem.h"
 #include "KWEventsSubsystem.h"
 #include "KWGameMode.h"
 #include "KWGameState.h"
@@ -20,6 +21,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/App.h"
+#include "Misc/PackageName.h"
 #include "NiagaraComponent.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
@@ -66,12 +68,15 @@ AKWPowerRune::AKWPowerRune()
 
 FText AKWPowerRune::GetRuneName() const
 {
-	return RuneId == TEXT("haste") ? NSLOCTEXT("KW", "RuneHaste", "Haste Rune") : NSLOCTEXT("KW", "RuneDD", "Double Damage Rune");
+	return RuneId == TEXT("haste") ? NSLOCTEXT("KW", "RuneHaste", "Haste Rune")
+		: RuneId == TEXT("regen") ? NSLOCTEXT("KW", "RuneRegen", "Regeneration Rune")
+		: RuneId == TEXT("invisible") ? NSLOCTEXT("KW", "RuneInvisible", "Invisibility Rune")
+		: NSLOCTEXT("KW", "RuneDD", "Double Damage Rune");
 }
 
 FLinearColor AKWPowerRune::GetRuneColor() const
 {
-	return RuneId == TEXT("haste") ? KWColors::Hex(TEXT("EF4444")) : KWColors::Hex(TEXT("3B82F6"));
+	return KWColors::Hex(RuneId == TEXT("haste") ? TEXT("EF4444") : RuneId == TEXT("regen") ? TEXT("34D399") : RuneId == TEXT("invisible") ? TEXT("C084FC") : TEXT("3B82F6"));
 }
 
 void AKWPowerRune::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -103,7 +108,28 @@ void AKWPowerRune::ApplyRuneVisual()
 	}
 	bRuneVisualApplied = true;
 	const FLinearColor C = GetRuneColor();
-	if (UMaterialInterface* Emissive = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/EmissiveMeshMaterial.EmissiveMeshMaterial")))
+	// The 3-lane map has the sculpted runes (Tools/Scripts/godot_port/g21_props.py); the other maps have a pedestal of their own.
+	const FString Path = FString::Printf(TEXT("/Game/KachiWars/Arena3LaneG/Props/SM_KWG_Rune_%s_"), *RuneId.ToString());
+	UStaticMesh* Base = nullptr;
+	UStaticMesh* Core = nullptr;
+	if (UGameplayStatics::GetCurrentLevelName(this, true).Contains(TEXT("3Lane")) && FPackageName::DoesPackageExist(Path + TEXT("Base")))
+	{
+		Base = LoadObject<UStaticMesh>(nullptr, *(Path + TEXT("Base")));
+		Core = LoadObject<UStaticMesh>(nullptr, *(Path + TEXT("Core")));
+	}
+	bSculpted = Base && Core;
+	if (bSculpted)
+	{
+		Halo->SetStaticMesh(Base);
+		Crystal->SetStaticMesh(Core);
+		for (UStaticMeshComponent* Part : { Halo.Get(), Crystal.Get() })
+		{
+			Part->SetRelativeLocation(FVector(0, 0, -6.f));		// GroundAt() stays 5 cm above the ground
+			Part->SetRelativeScale3D(FVector::OneVector);
+			Part->SetCastShadow(true);
+		}
+	}
+	else if (UMaterialInterface* Emissive = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/EmissiveMeshMaterial.EmissiveMeshMaterial")))
 	{
 		if (UMaterialInstanceDynamic* M = Crystal->CreateDynamicMaterialInstance(0, Emissive)) { M->SetVectorParameterValue(TEXT("Color"), C * 8.f); Mids.Add(M); }
 		if (UMaterialInstanceDynamic* M = Halo->CreateDynamicMaterialInstance(0, Emissive)) { M->SetVectorParameterValue(TEXT("Color"), C * 1.5f); Mids.Add(M); }
@@ -134,6 +160,11 @@ void AKWPowerRune::Tick(float DeltaSeconds)
 		return;
 	}
 	Phase += DeltaSeconds;
+	if (bSculpted)
+	{
+		Crystal->SetRelativeLocationAndRotation(FVector(0, 0, -6.f + 9.f * FMath::Sin(Phase * 1.7f)), FRotator(0.f, Phase * 40.f, 0.f));
+		return;
+	}
 	Crystal->SetRelativeLocation(FVector(0, 0, 130.f + 18.f * FMath::Sin(Phase * 2.2f)));
 	Crystal->SetRelativeRotation(FRotator(0.f, Phase * 90.f, 0.f));
 }
@@ -803,6 +834,31 @@ void AKWArenaDirector::EscalateCamps()
 	UE_LOG(LogKachiWars, Display, TEXT("KWCamp: escalation %d — camps now spawn %d creeps (global %d/%d)"), Escalation, FMath::Min(5, 3 + Escalation), GetCreepCount(), GlobalCreepCap);
 }
 
+#if !UE_BUILD_SHIPPING
+// "kw.ShowProps X Y": all power runes and boss drops in two rows, to look at; "kw.ShowProps" alone also gives the player the two newest runes
+static FAutoConsoleCommandWithWorldAndArgs GKWShowProps(TEXT("kw.ShowProps"), TEXT("Puts every power rune and boss drop at X Y"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		if (!World)
+		{
+			return;
+		}
+		const FVector At(Args.Num() > 0 ? FCString::Atof(*Args[0]) : 0.f, Args.Num() > 1 ? FCString::Atof(*Args[1]) : 0.f, 0.f);
+		const TCHAR* Ids[] = { TEXT("double_damage"), TEXT("haste"), TEXT("regen"), TEXT("invisible") };
+		for (int32 I = 0; I < 4; ++I)
+		{
+			FHitResult Hit;
+			FVector P = At + FVector(0.f, (I - 1.5f) * 420.f, 0.f);
+			if (World->LineTraceSingleByChannel(Hit, P + FVector(0, 0, 1500.f), P - FVector(0, 0, 1500.f), ECC_WorldStatic)) { P = Hit.ImpactPoint + FVector(0, 0, 5.f); }
+			if (AKWPowerRune* R = World->SpawnActor<AKWPowerRune>(P, FRotator::ZeroRotator)) { R->InitRune(Ids[I], TEXT("Show")); }
+		}
+		for (int32 I = 0; I < 3; ++I)
+		{
+			AKWBossDropItem::SpawnDrop(World, static_cast<EKWBossDropType>(I), At + FVector(-480.f, (I - 1.f) * 420.f, 0.f));
+		}
+	}));
+#endif
+
 void AKWArenaDirector::SpawnRunes()
 {
 	for (AKWPowerRune* R : Runes)
@@ -811,13 +867,14 @@ void AKWArenaDirector::SpawnRunes()
 	}
 	Runes.Reset();
 	FString Names;
-	// One Haste and one Double Damage per spawn, sides chosen at random (per-shrine RandBool produced the same type at
-	// both shrines in 7 of 7 autoplay spawns).
-	bool bHasteFirst = FMath::FRand() < 0.5f;
+	// Two different powers per spawn
+	static const FName Kinds[] = { TEXT("double_damage"), TEXT("haste"), TEXT("regen"), TEXT("invisible") };
+	constexpr int32 NumKinds = UE_ARRAY_COUNT(Kinds);
+	int32 Kind = FMath::RandRange(0, NumKinds - 1);
 	for (const TPair<FName, FVector>& Shrine : RuneShrines)
 	{
-		const FName RuneId = bHasteFirst ? FName(TEXT("haste")) : FName(TEXT("double_damage"));
-		bHasteFirst = !bHasteFirst;
+		const FName RuneId = Kinds[Kind];
+		Kind = (Kind + FMath::RandRange(1, NumKinds - 1)) % NumKinds;
 		FActorSpawnParameters SP;
 		SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		const FVector P = GroundAt(Shrine.Value, 0.f);

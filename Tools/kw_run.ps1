@@ -7,7 +7,7 @@ editor, game) or compiles it MUST go through this script, which holds a project-
 has the game DLL loaded.
 
 Usage (PowerShell):
-  & "<project>\Tools\kw_run.ps1" build
+  & "<project>\Tools\kw_run.ps1" build [-BuildArgs "-NoUBA"]   ("-NoUBA -MaxParallelActions=3": many compilers at once thrash a slow disk)
   & "<project>\Tools\kw_run.ps1" py   <absolute path to script.py> [-ScriptArgs "a b c"]
   & "<project>\Tools\kw_run.ps1" shot <map e.g. /Game/KachiWars/Maps/L_Arena> <absolute out.png> [-Seconds 8] [-Cam "X,Y,Z,Pitch,Yaw"] [-Res 1600x900] [-GameArgs "-KWAutoPlay -KWTimeScale=2"]
 
@@ -24,6 +24,7 @@ param(
   [string]$Cam = '',
   [string]$Res = '1600x900',
   [string]$GameArgs = '',
+  [string]$BuildArgs = '',
   [int]$LockWaitMinutes = 30,
   [switch]$AllowRender
 )
@@ -64,7 +65,7 @@ try {
   switch ($Mode) {
     'build' {
       $ubt = Join-Path $Engine 'Binaries\DotNET\UnrealBuildTool\UnrealBuildTool.exe'
-      & $ubt KachiWarsEditor Win64 Development "-Project=$UProject" -WaitMutex *> $Log
+      & $ubt KachiWarsEditor Win64 Development "-Project=$UProject" -WaitMutex @($BuildArgs -split '\s+' | Where-Object { $_ }) *> $Log
       $code = $LASTEXITCODE
       Select-String -Path $Log -Pattern 'error C\d+|error LNK|: error|Result:' | Select-Object -First 40 | ForEach-Object { $_.Line }
     }

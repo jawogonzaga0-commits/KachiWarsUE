@@ -2,6 +2,8 @@
 #include "KachiWars.h"
 #include "KWGameState.h"
 #include "KWHeroCharacter.h"
+#include "KWHeroData.h"
+#include "KWSmallFx.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -63,8 +65,8 @@ namespace
 		{ TEXT("titan"), S::R, EFK("SandBurst/SandBurst"), P::Area, 6.f, 12.f },
 		{ TEXT("brutus"), S::R, EFK("BloodDrop/BloodDrop"), P::Area, 4.5f, 45.f },
 		{ TEXT("reaper"), S::Q, EFK("BloodReap/BloodReap"), P::Forward, 7.5f, 8.f, 1.f, 0.4f },
-		{ TEXT("reaper"), S::W, EFK("SpiritBloom/SpiritBloom"), P::Forward, 10.f, 18.f, 1.2f },
-		{ TEXT("reaper"), S::R, EFK("MoonFallRed/MoonFallRed"), P::Area, 6.2f, 48.f, 1.5f },
+		{ TEXT("reaper"), S::W, nullptr, P::Blood, 1.f, 0.f },
+		{ TEXT("reaper"), S::R, nullptr, P::Blood, 1.f, 0.f },
 		{ TEXT("reaper"), S::F, EFK("BloodVerdict/BloodVerdict"), P::Area, 3.8f, 26.f },
 		{ TEXT("vanguard"), S::Q, EFK("ComicHit/ComicHit"), P::Target, 1.2f, 2.f },
 		{ TEXT("vanguard"), S::F, EFK("NuclearExplosion/NuclearExplosion"), P::Area, 8.f, 3.f, 1.6f },
@@ -91,7 +93,7 @@ namespace
 		{ TEXT("nightshade"), S::R, EFK("ShadowRush/ShadowRush"), P::Target, 1.f, 9.f },
 		{ TEXT("tigra"), S::W, EFK("FlameClaw/FlameClaw"), P::Forward, 5.f, 6.f, 1.f, 1.f },
 		{ TEXT("tigra"), S::D, EFK("ClawOrb/ClawOrb"), P::Caster, 1.f, 12.f },
-		{ TEXT("maverick"), S::E, EFK("ComicHit/ComicHit"), P::Target, 1.4f, 2.f },
+		{ TEXT("maverick"), S::E, nullptr, P::Guns, 1.f, 0.f },
 		{ TEXT("pulsar"), S::W, EFK("ThunderCircle/ThunderCircle"), P::Area, 6.f, 19.f },
 		{ TEXT("pulsar"), S::D, EFK("ArcaneBeam/ArcaneBeam"), P::Beam, 14.f, 30.f },
 		{ TEXT("pulsar"), S::F, EFK("GravityOrb/GravityOrb"), P::Area, 7.f, 14.f },
@@ -126,7 +128,7 @@ namespace
 		{ TEXT("volt"), S::E, EFK("SparkSwarm/SparkSwarm"), P::Area, 4.4f, 8.f },
 		{ TEXT("volt"), S::F, EFK("SummonGate/SummonGate"), P::Area, 4.2f, 10.f },
 		{ TEXT("titan"), S::E, EFK("BubbleShield/BubbleShield"), P::Caster, 1.f, 5.f },
-		{ TEXT("reaper"), S::D, EFK("BlessingLight/BlessingLight_Rose"), P::Caster, 1.f, 2.f },
+		{ TEXT("reaper"), S::D, EFK("BloodDrop/BloodDrop"), P::Area, 4.5f, 45.f, 1.2f },
 		{ TEXT("vanguard"), S::E, EFK("ManaLeash/ManaLeash"), P::Beam, 9.f, 9.f },
 		{ TEXT("havoc"), S::F, EFK("SunLaser/SunLaser"), P::Beam, 12.f, 10.f },
 		{ TEXT("havoc"), S::D, EFK("BlessingLight/BlessingLight_Green"), P::Caster, 1.f, 2.f },
@@ -142,7 +144,9 @@ namespace
 		{ TEXT("jade"), S::Q, EFK("SpiritOrb/SpiritOrb"), P::Forward, 9.f, 24.f },
 		{ TEXT("jade"), S::E, EFK("SpiritMist/SpiritMist"), P::Caster, 1.f, 2.f },
 		// Cosmic combat set (CosmicVoid, CosmicRed, CosmicRose, CosmicGhost): one picture set per colour, on skills that had no Effekseer effect.
-		{ TEXT("kachi"), S::Q, EFK("CosmicRed/RedComet"), P::Beam, 10.f, 9.f },
+		{ TEXT("kachi"), S::Q, EFK("FireBlast/FireBlast_Comet"), P::Fist, 0.3f, 0.f, 1.f, 0.4f, EFK("FireBlast/FireBlast_Hit") },
+		{ TEXT("aegis"), S::E, EFK("CosmicGhost/GhostBurst"), P::Area, 5.f, 1.f },
+		{ TEXT("vanguard"), S::D, EFK("BlessingLight/BlessingLight_Aqua"), P::Caster, 1.f, 2.f },
 		{ TEXT("ryuji"), S::E, EFK("CosmicRed/RedCurl"), P::Area, 4.2f, 4.f },
 		{ TEXT("aegis"), S::Q, EFK("CosmicGhost/GhostFang"), P::Area, 4.3f, 6.f },
 		{ TEXT("aegis"), S::R, EFK("CosmicGhost/GhostBurst"), P::Area, 5.f, 1.f },
@@ -166,7 +170,7 @@ namespace
 		{ TEXT("brutus"), S::E, EFK("CosmicRed/RedComet"), P::Beam, 10.f, 9.f },
 		{ TEXT("brutus"), S::D, EFK("CosmicRed/RedNova"), P::Area, 4.5f, 2.f },
 		{ TEXT("brutus"), S::F, EFK("CosmicRed/RedHalo"), P::Area, 4.5f, 5.f },
-		{ TEXT("reaper"), S::E, EFK("CosmicRed/RedSparks"), P::Beam, 10.f, 6.f },
+		{ TEXT("reaper"), S::E, nullptr, P::Blood, 1.f, 0.f },
 		{ TEXT("vanguard"), S::W, EFK("CosmicVoid/VoidRift"), P::Area, 4.4f, 3.f },
 		{ TEXT("vanguard"), S::R, EFK("CosmicVoid/VoidBurst"), P::Area, 5.f, 1.f },
 		{ TEXT("havoc"), S::Q, EFK("CosmicRed/RedComet"), P::Beam, 10.f, 9.f },
@@ -183,9 +187,11 @@ namespace
 		{ TEXT("tigra"), S::E, EFK("CosmicRed/RedNova"), P::Area, 4.5f, 2.f },
 		{ TEXT("tigra"), S::R, EFK("CosmicRed/RedComet"), P::Beam, 10.f, 9.f },
 		{ TEXT("tigra"), S::F, EFK("CosmicRed/RedWeb"), P::Area, 4.4f, 8.f },
-		{ TEXT("maverick"), S::Q, EFK("CosmicRed/RedSparks"), P::Beam, 10.f, 6.f },
+		{ TEXT("maverick"), S::Q, nullptr, P::Guns, 1.f, 0.f },
+		{ TEXT("maverick"), S::W, nullptr, P::Guns, 1.f, 0.f },
 		{ TEXT("maverick"), S::R, EFK("CosmicRed/RedWeb"), P::Area, 4.4f, 8.f },
-		{ TEXT("maverick"), S::F, EFK("CosmicRed/RedBeam"), P::Beam, 10.f, 10.f },
+		{ TEXT("maverick"), S::F, nullptr, P::Guns, 1.f, 0.f },
+		{ TEXT("maverick"), S::Basic, nullptr, P::Guns, 1.f, 0.f },
 		{ TEXT("pulsar"), S::Q, EFK("CosmicGhost/GhostBeam"), P::Beam, 10.f, 10.f },
 		{ TEXT("pulsar"), S::R, EFK("CosmicVoid/VoidBolts"), P::Area, 4.5f, 6.f },
 		{ TEXT("stella"), S::Q, EFK("CosmicVoid/VoidBlade"), P::Area, 4.2f, 8.f },
@@ -217,6 +223,37 @@ namespace
 		{ TEXT("nightshade"), EFK("HeroAuras/RoseSphere") },
 	};
 	constexpr float MissileCmPerSec = 3000.f;
+	constexpr float BeamSpeed = 2.2f;	// beams are over quickly: a long one would swing about with the weapon of a caster who walks on
+	constexpr float MostTurn = 1.f;		// radians a beam turns to keep pointing at its spot when the caster walks past it
+
+	/** Their beams and shots leave the tip of the staff or the mouth of the gun; the others' come from the chest. */
+	bool FromWeapon(FName Id)
+	{
+		static const TSet<FName> Ids = { TEXT("freya"), TEXT("nova"), TEXT("volt"), TEXT("havoc"), TEXT("pulsar"), TEXT("maverick"), TEXT("ember"), TEXT("seraphina"), TEXT("stella"), TEXT("jade"), TEXT("sylvan"), TEXT("glacia") };
+		return Ids.Contains(Id);
+	}
+	/** Their dashes leave a streak. */
+	bool LeavesStreak(FName Id)
+	{
+		static const TSet<FName> Ids = { TEXT("vanguard"), TEXT("havoc"), TEXT("azure"), TEXT("shogun"), TEXT("sylvan"), TEXT("glacia"), TEXT("nightshade"), TEXT("tigra"), TEXT("pulsar"), TEXT("stella"), TEXT("ember"), TEXT("jade"), TEXT("raven") };
+		return Ids.Contains(Id);
+	}
+	/** The other beams are drawn 1 m above their own origin. */
+	bool IsFlatBeam(const TCHAR* Asset)
+	{
+		const FStringView A(Asset);
+		return A == TEXTVIEW("IceBeam/IceBeam") || A == TEXTVIEW("ArcaneBeam/ArcaneBeam") || A == TEXTVIEW("Flamethrower/Flamethrower");
+	}
+	const FKWSkillDef* SkillOf(FName Id, EKWSkillSlot Slot)
+	{
+		return UKWHeroData::GetClassSkills(Id).FindByPredicate([Slot](const FKWSkillDef& D) { return D.Slot == Slot; });
+	}
+	FVector FistOf(const AKWHeroCharacter& Hero)
+	{
+		static const FName Bone(TEXT("hand_r"));
+		const USkeletalMeshComponent* Mesh = Hero.GetMesh();
+		return Mesh && Mesh->GetBoneIndex(Bone) != INDEX_NONE ? Mesh->GetBoneLocation(Bone) : Hero.GetActorLocation() + Hero.GetActorForwardVector() * 80.f;
+	}
 
 	/** The point between the shoulder blades, where worn wings are fixed. It follows the animated body. */
 	FVector BackOf(const AKWHeroCharacter& Hero)
@@ -281,7 +318,7 @@ void UKWSkillEffectSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	}
 	for (const FKWSkillEffectDef& D : Table)
 	{
-		if (D.Slot != EKWSkillSlot::Basic)
+		if (D.Slot != EKWSkillSlot::Basic || !D.Asset)
 		{
 			continue;
 		}
@@ -317,7 +354,10 @@ void UKWSkillEffectSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	}
 	for (const FKWSkillEffectDef& D : Table)
 	{
-		LoadQueue.AddUnique(D.Asset);
+		if (D.Asset)
+		{
+			LoadQueue.AddUnique(D.Asset);
+		}
 		if (D.HitAsset)
 		{
 			LoadQueue.AddUnique(D.HitAsset);
@@ -404,6 +444,11 @@ void UKWSkillEffectSubsystem::PlayCast(AKWHeroCharacter* Hero, const FKWSkillDef
 	float Scale = Def->SizeM;
 	switch (Def->Place)
 	{
+	case EKWEfkPlace::Guns:
+	case EKWEfkPlace::Blood:
+		From = To;
+		Scale = RadiusCm;
+		break;
 	case EKWEfkPlace::Area:
 		Scale = FMath::Clamp(RadiusCm / KW_M(Def->SizeM), 0.4f, 1.8f);
 		From = To;
@@ -417,7 +462,10 @@ void UKWSkillEffectSubsystem::PlayCast(AKWHeroCharacter* Hero, const FKWSkillDef
 		[[fallthrough]];
 	case EKWEfkPlace::Forward:
 		Scale = FMath::Clamp((FVector::Dist2D(From, To) + Def->Reach * RadiusCm) / KW_M(Def->SizeM), 0.45f, Def->SizeM < 4.f ? 1.8f : 1.3f);
-		To = From + Dir * 100.f;	// only the direction is used
+		if (Def->Place == EKWEfkPlace::Forward)
+		{
+			To = From + Dir * 100.f;	// only the direction is used
+		}
 		break;
 	case EKWEfkPlace::Missile:
 		From = Origin + Dir * 70.f;
@@ -463,6 +511,25 @@ void UKWSkillEffectSubsystem::PlayBasicMissile(AKWHeroCharacter* Hero, AActor* A
 
 void UKWSkillEffectSubsystem::PlayLocal(const FKWSkillEffectDef& Def, AKWHeroCharacter* Hero, const FVector& Location, const FVector& Target, float Scale, float HitDelay, AActor* Aim)
 {
+	UKWSmallFxSubsystem* Small = UKWSmallFxSubsystem::Get(this);
+	if (Def.Place == EKWEfkPlace::Guns)
+	{
+		if (Small && (IsReady() || Def.Slot == EKWSkillSlot::Basic))
+		{
+			Small->CastGuns(Hero, Def.Slot, Target, Scale, HitDelay, Aim);
+		}
+		return;
+	}
+	if (Small && IsReady() && Hero && Def.Slot != EKWSkillSlot::Basic && FCString::Strcmp(Def.Hero, TEXT("reaper")) == 0)
+	{
+		// the blood adds to the other effects of Reaper
+		const FKWSkillDef* Skill = SkillOf(Def.Hero, Def.Slot);
+		Small->CastBlood(Hero, Def.Slot, Target, Skill ? KW_M(Skill->Radius) : 300.f, HitDelay);
+	}
+	if (!Def.Asset)
+	{
+		return;
+	}
 	if (!IsReady())
 	{
 		if (Def.Slot == EKWSkillSlot::Basic)
@@ -488,7 +555,77 @@ void UKWSkillEffectSubsystem::PlayLocal(const FKWSkillEffectDef& Def, AKWHeroCha
 	X.Rot = FQuat(FVector::UpVector, FMath::Atan2(Dir.Y, Dir.X) - UE_HALF_PI);
 	X.Lead = Def.Slot == EKWSkillSlot::Basic ? X.HitDelay : Def.Place == EKWEfkPlace::Missile
 		? FMath::Clamp((float)FVector::Dist(Location, Target) / MissileCmPerSec, 0.08f, X.HitDelay)
-		: Def.HitFrame / 60.f;
+		: Def.Place == EKWEfkPlace::Fist ? X.HitDelay
+		: Def.HitFrame / 60.f / (Def.Place == EKWEfkPlace::Beam ? BeamSpeed : 1.f);
+	if (!Hero || Def.Slot == EKWSkillSlot::Basic)
+	{
+		return;
+	}
+	const FName Id(Def.Hero);
+	const FKWSkillDef* Skill = SkillOf(Id, Def.Slot);
+	const bool bDash = Skill && Skill->Shape == EKWSkillShape::DashCorridor;
+	X.Start = Hero->GetActorLocation();
+	X.Dir = Dir.GetSafeNormal2D();
+	X.bStreak = bDash && LeavesStreak(Id);
+	if (Def.Place == EKWEfkPlace::Beam)
+	{
+		X.bHeld = true;
+		X.bTip = FromWeapon(Id) && !bDash;
+		X.bAims = Skill && (Skill->Shape == EKWSkillShape::GroundCircle || Skill->Shape == EKWSkillShape::SkyStrike);
+		X.Length = KW_M(Def.SizeM);
+	}
+	else
+	{
+		X.bLeavesTip = FromWeapon(Id) && Def.Place == EKWEfkPlace::Missile;
+		if (Small && FromWeapon(Id) && Def.Place == EKWEfkPlace::Area && Skill && Skill->Shape != EKWSkillShape::SelfCircle && !bDash && FVector::Dist2D(X.Start, Target) > 250.0)
+		{
+			// a spell that lands elsewhere is shot there
+			const FLinearColor Color = Hero->GetClassDef().Color;
+			Small->Play(TEXT("muzzle"), Hero->GetWeaponTipLocation(), Color, 0.8f);
+			Small->Streak(Hero->GetWeaponTipLocation(), Target + FVector(0, 0, 40.f), Color, 70.f, 0.3f);
+		}
+	}
+}
+
+FVector UKWSkillEffectSubsystem::BeamOrigin(const FPlaying& X)
+{
+	return IsFlatBeam(X.Def->Asset) ? X.From : X.From - X.Rot.RotateVector(FVector(0, 0, 100.f * X.Scale));
+}
+
+void UKWSkillEffectSubsystem::HoldBeam(FPlaying& X, const AKWHeroCharacter& Hero, float DeltaTime) const
+{
+	const FVector Chest = Hero.GetActorLocation();
+	if (X.bHit)
+	{
+		X.From = Chest + X.Arm;		// fired: it only moves with the caster, whatever the weapon does now
+		return;
+	}
+	float Yaw = FMath::Atan2(X.Dir.Y, X.Dir.X);
+	double Way = FVector::Dist2D(X.To, X.Start);
+	if (X.bAims && FVector::Dist2D(X.To, Chest) > 100.0)
+	{
+		const FVector D = X.To - Chest;
+		Yaw += FMath::Clamp(FMath::FindDeltaAngleRadians(Yaw, static_cast<float>(FMath::Atan2(D.Y, D.X))), -MostTurn, MostTurn);
+		Way = D.Size2D();
+	}
+	const FVector Dir(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.f);
+	if (X.bTip)
+	{
+		const FVector Arm = Hero.GetWeaponTipLocation() - Chest;
+		X.Arm = X.bArm ? FMath::Lerp(X.Arm, Arm, 1.f - FMath::Exp(-60.f * DeltaTime)) : Arm;
+		X.bArm = true;
+	}
+	else
+	{
+		X.Arm = Dir * 70.f;
+	}
+	X.From = Chest + X.Arm;
+	const FVector End = Chest + Dir * FMath::Max(Way, 300.0), Shot = X.bTip ? End - X.From : Dir;
+	// +Y of the effect looks along the shot
+	X.Rot = FRotationMatrix::MakeFromYZ(Shot.GetSafeNormal(), FVector::UpVector).ToQuat();
+	const FKWSkillDef* Skill = SkillOf(X.Def->Hero, X.Def->Slot);
+	const float Radius = KW_M(FMath::Max(3.f, Skill ? Skill->Radius : 3.f));
+	X.Scale = FMath::Clamp(static_cast<float>(FVector::Dist(X.From, End) + X.Def->Reach * Radius) / FMath::Max(1.f, X.Length), 0.45f, X.Def->SizeM < 4.f ? 1.8f : 1.3f);
 }
 
 void UKWSkillEffectSubsystem::LaunchArrow(const TCHAR* Asset, AActor* Aim, const FVector& From, const FVector& To, float Scale, float FlightTime)
@@ -717,9 +854,26 @@ void UKWSkillEffectSubsystem::Tick(float DeltaTime)
 			{
 				continue;
 			}
+			if (X.bHeld && Hero)
+			{
+				HoldBeam(X, *Hero, DeltaTime);
+			}
+			else if (X.bLeavesTip && Hero)
+			{
+				X.From = Hero->GetWeaponTipLocation();
+				if (UKWSmallFxSubsystem* Small = UKWSmallFxSubsystem::Get(this))
+				{
+					Small->Play(TEXT("muzzle"), X.From, Hero->GetClassDef().Color, 0.8f);
+				}
+			}
+			else if (Place == EKWEfkPlace::Fist && Hero)
+			{
+				X.From = FistOf(*Hero);
+			}
 			// an effect with a longer wind-up than the skill plays its wind-up faster, so its hit lands with the damage
 			const float Left = FMath::Max(0.02f, X.HitDelay - X.Age);
-			X.Handle = Start(X.Def->Asset, X.From, X.Rot, X.Scale, Place == EKWEfkPlace::Missile ? 1.f : FMath::Clamp(X.Lead / Left, 0.5f, 6.f));
+			const float Pace = Place == EKWEfkPlace::Beam ? BeamSpeed : 1.f;
+			X.Handle = Start(X.Def->Asset, X.bHeld ? BeamOrigin(X) : X.From, X.Rot, X.Scale, Place == EKWEfkPlace::Missile || Place == EKWEfkPlace::Fist ? 1.f : FMath::Clamp(Pace * X.Lead / Left, 0.5f, 6.f));
 			X.bStarted = true;
 			if (Place == EKWEfkPlace::Caster && X.Def->HitAsset)
 			{
@@ -768,6 +922,21 @@ void UKWSkillEffectSubsystem::Tick(float DeltaTime)
 				}
 			}
 		}
+		if (X.bHeld && Hero)
+		{
+			HoldBeam(X, *Hero, DeltaTime);
+			Sys->SetEffectPosition(H, BeamOrigin(X));
+			Sys->SetEffectRotation(H, X.Rot);
+			Sys->SetEffectScaling(H, FVector(X.Scale));
+			if (bGone || Hero->IsHidden())
+			{
+				Sys->Stop(H);		// into the fog or the grass: nothing may lead there
+			}
+		}
+		if (Place == EKWEfkPlace::Fist && Hero)
+		{
+			Sys->SetEffectPosition(H, FistOf(*Hero));
+		}
 		if (Place == EKWEfkPlace::Missile && !X.bHit)
 		{
 			if (const AActor* Aim = X.Aim.Get(); Aim && !Aim->IsHidden())
@@ -783,9 +952,23 @@ void UKWSkillEffectSubsystem::Tick(float DeltaTime)
 		if (!X.bHit && X.Age >= X.HitDelay)
 		{
 			X.bHit = true;
-			if (Place != EKWEfkPlace::Missile)
+			if (X.bStreak && Hero)
 			{
-				Sys->SetEffectSpeed(H, X.Def->TailRate);
+				if (UKWSmallFxSubsystem* Small = UKWSmallFxSubsystem::Get(this))
+				{
+					Small->Streak(X.Start, Hero->GetActorLocation(), Hero->GetClassDef().Color, 100.f, 0.4f);
+				}
+			}
+			if (Place == EKWEfkPlace::Fist)
+			{
+				Sys->Stop(H);	// the flame dies down on the fist
+				Start(X.Def->HitAsset, FistOf(*Hero) + Hero->GetActorForwardVector() * 40.f, X.Rot, X.Def->Reach, 1.f);
+			}
+			else if (Place != EKWEfkPlace::Missile)
+			{
+				Sys->SetEffectSpeed(H, X.Def->TailRate * (Place == EKWEfkPlace::Beam ? BeamSpeed : 1.f));
+				const FKWSkillDef* Skill = X.bHeld ? SkillOf(X.Def->Hero, X.Def->Slot) : nullptr;
+				X.bHeld = X.bHeld && !(Skill && Skill->DashDist > 0.f);		// the caster now flies along it: it stays as their trail
 			}
 			else if (X.Def->HitAsset)
 			{
@@ -805,7 +988,7 @@ void UKWSkillEffectSubsystem::Tick(float DeltaTime)
 			}
 			Sys->Stop(H);
 		}
-		if (X.bHit && ((!Sys->Exists(H) && (X.BackHandle < 0 || !Sys->Exists(Back))) || X.Age > 12.f || Place != EKWEfkPlace::Caster))
+		if (X.bHit && ((!Sys->Exists(H) && (X.BackHandle < 0 || !Sys->Exists(Back))) || X.Age > 12.f || (Place != EKWEfkPlace::Caster && !X.bHeld)))
 		{
 			Playing.RemoveAtSwap(i);
 		}

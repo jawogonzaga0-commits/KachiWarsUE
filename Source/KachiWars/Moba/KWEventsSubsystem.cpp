@@ -1,4 +1,5 @@
 #include "KWEventsSubsystem.h"
+#include "Moba/Equipment/KWPortedBodies.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/AssetData.h"
 #include "Animation/AnimMontage.h"
@@ -375,11 +376,22 @@ UNiagaraSystem* UKWEventsSubsystem::GetVfx(FName Name)
 	return Sys;
 }
 
-UAnimMontage* UKWEventsSubsystem::GetMontage(const FString& Folder, FName Name)
+UAnimMontage* UKWEventsSubsystem::GetMontage(const FString& Folder, FName Name, FName ClassId)
 {
 	if (Name.IsNone())
 	{
 		return nullptr;
+	}
+	if (KWPorted::Find(ClassId))
+	{
+		const FString Package = FString::Printf(TEXT("%sMontages/%s/%s"), KWPorted::Folder, *ClassId.ToString().ToLower(), *Name.ToString());
+		if (FPackageName::DoesPackageExist(Package))
+		{
+			if (UAnimMontage* Own = Cast<UAnimMontage>(LoadSoft(Package + TEXT(".") + Name.ToString(), UAnimMontage::StaticClass())))
+			{
+				return Own;
+			}
+		}
 	}
 	const FString Path = FString::Printf(TEXT("%s/%s.%s"), *Folder, *Name.ToString(), *Name.ToString());
 	return Cast<UAnimMontage>(LoadSoft(Path, UAnimMontage::StaticClass()));

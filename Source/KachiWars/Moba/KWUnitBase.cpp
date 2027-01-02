@@ -1,4 +1,5 @@
 #include "KWUnitBase.h"
+#include "Moba/Equipment/KWPortedBodies.h"
 #include "KachiWars.h"
 #include "KWAttributeSet.h"
 #include "KWGameplayTags.h"
@@ -1030,10 +1031,9 @@ void AKWUnitBase::SetupVisual(const TCHAR* MeshPath, const TCHAR* AnimClassPath,
 	{
 		SkMesh->SetAnimInstanceClass(AnimClass);
 	}
-	const FBoxSphereBounds B = SkelAsset->GetBounds();
-	const float MeshHeight = FMath::Max(10.f, B.BoxExtent.Z * 2.f);
-	const float MinZ = B.Origin.Z - B.BoxExtent.Z;
-	const float Scale = TargetHeightCm / MeshHeight;
+	const float MeshHeight = SkelAsset->GetBounds().BoxExtent.Z * 2.f;
+	float Scale = 1.f, MinZ = 0.f;
+	KWPorted::FitHeight(SkelAsset, TargetHeightCm, Scale, MinZ);
 	const float HalfHeight = GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
 	MeshRelScale = FVector(Scale);
 	MeshRelLocation = FVector(0.f, 0.f, -HalfHeight - MinZ * Scale);
@@ -1056,7 +1056,7 @@ void AKWUnitBase::SetupVisual(const TCHAR* MeshPath, const TCHAR* AnimClassPath,
 	const bool bAllowPonytailSim = bRunSecondaryHairPhysics;
 #endif
 	static const FName Ponytail(TEXT("ponytail_01"));
-	if (bAllowPonytailSim && SkMesh->GetBoneIndex(Ponytail) != INDEX_NONE && SkMesh->GetPhysicsAsset() && SkMesh->GetBodyInstance(Ponytail))
+	if (bAllowPonytailSim && !KWPorted::FindByMesh(SkelAsset) && SkMesh->GetBoneIndex(Ponytail) != INDEX_NONE && SkMesh->GetPhysicsAsset() && SkMesh->GetBodyInstance(Ponytail))
 	{
 		// Bodies need physics collision to simulate; ignore every channel so the hair never blocks anything.
 		SkMesh->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);

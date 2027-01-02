@@ -1,5 +1,6 @@
 ﻿// Kachi Wars - class armour / weapons on a Kachi body (see header).
 #include "Moba/Equipment/KWClassEquipmentComponent.h"
+#include "Moba/Equipment/KWPortedBodies.h"
 #include "Moba/Equipment/KWGripMeshComponent.h"
 #include "Moba/Equipment/KWWeaponTrailComponent.h"
 #include "Moba/KWHeroData.h"
@@ -39,6 +40,14 @@ UKWClassEquipmentComponent::UKWClassEquipmentComponent()
 
 FString UKWClassEquipmentComponent::GetAnimClassPath(FName ClassId)
 {
+	if (KWPorted::Find(ClassId))
+	{
+		const FString Own = FString::Printf(TEXT("ABP_Kachi_%s"), *ClassId.ToString().ToLower());
+		if (FPackageName::DoesPackageExist(KWPorted::Folder + Own))
+		{
+			return KWPorted::Folder + Own + TEXT(".") + Own + TEXT("_C");
+		}
+	}
 	if (ClassId == TEXT("volt") || ClassId == TEXT("nova"))
 	{
 		return TEXT("/Game/KachiWars/Characters/Kachi/ABP_Kachi_Gun.ABP_Kachi_Gun_C");
@@ -62,6 +71,11 @@ FString UKWClassEquipmentComponent::GetAnimClassPath(FName ClassId)
 
 FString UKWClassEquipmentComponent::GetBodyMeshPath(FName ClassId)
 {
+	if (KWPorted::Find(ClassId))
+	{
+		const FString Own = FString::Printf(TEXT("SKM_Kachi_%s"), *ClassId.ToString().ToLower());
+		return KWPorted::Folder + Own + TEXT(".") + Own;
+	}
 	static const bool bClassic = FParse::Param(FCommandLine::Get(), TEXT("KWClassicBodies"));
 	if (!bClassic && !ClassId.IsNone())
 	{
@@ -77,7 +91,7 @@ FString UKWClassEquipmentComponent::GetBodyMeshPath(FName ClassId)
 
 bool UKWClassEquipmentComponent::IsClassBody(const USkeletalMesh* Mesh)
 {
-	return Mesh && Mesh->GetPathName().StartsWith(KWGear::ClassBodyFolder);
+	return Mesh && (Mesh->GetPathName().StartsWith(KWGear::ClassBodyFolder) || KWPorted::FindByMesh(Mesh));
 }
 
 UKWClassEquipmentComponent* UKWClassEquipmentComponent::EquipClass(ACharacter* Character, FName ClassId, FLinearColor TeamColor)
@@ -247,6 +261,29 @@ bool UKWClassEquipmentComponent::ApplyClass(FName ClassId, FLinearColor TeamColo
 	}
 	EquippedClass = ClassId;
 	AActor* Owner = GetOwner();
+	if (const FKWPortedBody* Ported = KWPorted::FindByMesh(Body->GetSkeletalMeshAsset()))
+	{
+		// weapon, hair and cloth are in the mesh; their bones move in UKWGripMeshComponent
+		if (UKWGripMeshComponent* GripBody = Cast<UKWGripMeshComponent>(Body))
+		{
+			FKWGripSetup Grip;
+			Grip.bFloatingBook = Ported->bBook;
+			GripBody->SetGrip(Grip);
+		}
+		WeaponTipAttach = Ported->TipBone;
+		WeaponTipSocketLocal = FTransform(Ported->Tip);
+		const EKWWeaponStyle PortedStyle = UKWHeroData::GetClassDef(ClassId).WeaponStyle;
+		const bool bBlade = PortedStyle == EKWWeaponStyle::Default || PortedStyle == EKWWeaponStyle::TwoHand || PortedStyle == EKWWeaponStyle::Twin;
+		if (FApp::CanEverRender() && bBlade && ClassId != TEXT("titan") && !UKWHeroData::IsRangedClass(ClassId))
+		{
+			UKWWeaponTrailComponent* Trail = NewObject<UKWWeaponTrailComponent>(Owner, MakeUniqueObjectName(Owner, UKWWeaponTrailComponent::StaticClass(), TEXT("KWSwordTrail")));
+			Trail->RegisterComponent();
+			Trail->InitTrail(this, Body, UKWHeroData::GetClassDef(ClassId).Color);
+			Spawned.Add(Trail);
+		}
+		UE_LOG(LogKWGear, Log, TEXT("KWGear: %s wears the ported body of '%s' (%d moving parts)"), *GetNameSafe(Owner), *ClassId.ToString(), Ported->Kits.Num());
+		return true;
+	}
 	const bool bClassBody = IsClassBody(Body->GetSkeletalMeshAsset());
 
 	// 1) merged armour, leader-posed to the body

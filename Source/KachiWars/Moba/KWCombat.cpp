@@ -223,6 +223,10 @@ FKWDamageEvent UKWCombat::ApplyDamage(AKWUnitBase* Source, AKWUnitBase* Target, 
 	// Battle visibility: attacking or clashing in battle reveals combatants out of Stealth Grass & near Fog edges.
 	if (!bTick && Source && Source != Target && Source->GetTeam() != Target->GetTeam())
 	{
+		if (SourceHero)
+		{
+			SourceHero->EndInvisibility();
+		}
 		Source->NotifyBattleReveal(2.5f);
 		if (Target->IsHero())
 		{

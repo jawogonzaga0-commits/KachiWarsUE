@@ -50,6 +50,30 @@ private:
 		float UpperLen = 0.f, LowerLen = 0.f;
 	};
 
+	/** Hair, skirt or ribbon of a ported body: a row of bones that swings behind the body (match/hero_springs.gd of the Godot version). */
+	struct FSpring
+	{
+		TArray<int32> Bones;
+		TArray<FVector> Tail;						// end of each bone, in its own space
+		TArray<FVector> Now, Before;				// of those ends, world space
+		float Stiffness = 0.f, Drag = 0.f, Gravity = 0.f, Radius = 0.f;
+		bool bHair = false;
+	};
+	struct FHull { int32 From = INDEX_NONE, To = INDEX_NONE; float Radius = 0.f; };
+	void BuildPorted();
+	void MoveKits(TArray<FTransform>& Pose);
+	void SwingSprings(TArray<FTransform>& Pose);
+	const struct FKWPortedBody* Ported = nullptr;
+	TWeakObjectPtr<const USkeletalMesh> PortedFor;
+	TArray<FSpring> Springs;
+	TArray<FHull> Hulls;
+	TArray<int32> KitBones;
+	FQuat HeadRefInv = FQuat::Identity;
+	int32 HeadIdx = INDEX_NONE;
+	FVector LastRoot = FVector::ZeroVector;
+	double LastSwing = -1.0;
+	float SwingLeft = 0.f;
+
 	void BuildCache();
 	void CloseHand(const FArm& Arm, float Side, TArray<FTransform>& Pose) const;
 	void SolveArm(const FArm& Arm, const FTransform& HandTarget, const FVector& ElbowHint, TArray<FTransform>& Pose) const;

@@ -201,6 +201,7 @@ void AKWDefenseTower::BeginPlay()
 	{
 		ApplyAuthoredVisualState();
 	}
+	ApplySculptedBody();
 
 	if (bDead)
 	{
@@ -251,6 +252,7 @@ void AKWDefenseTower::InitTower(uint8 InTeam, int32 InTier, FName InLane)
 	}
 	ApplyTierScaleAndMaterials();
 	ApplyTint(KWTeam::Color(TeamId));
+	ApplySculptedBody();
 
 	UE_LOG(LogKachiWars, Display, TEXT("KWTower: Init %s (Tier %d, Lane %s, Mult %.2fx, HP %.0f, ATK %.0f, ARM %.0f, Bounty %.0fg)"),
 		*DisplayName.ToString(), TowerTier, *LaneId.ToString(), TierStatMultiplier, Stats.MaxHP, Stats.ATK, Stats.Armor, TeamGoldBounty);
@@ -324,10 +326,70 @@ void AKWDefenseTower::ApplyAuthoredVisualState()
 	}
 }
 
+namespace
+{
+	constexpr float SculptedHeight = 640.f;
+	constexpr float SculptedRuin = 115.f;		// what stays of a fallen tower
+	constexpr float SculptedFallSeconds = 0.9f;
+}
+
+void AKWDefenseTower::ApplySculptedBody()
+{
+	const UWorld* World = GetWorld();
+	if (IsRunningDedicatedServer() || !World || !World->GetMapName().Contains(TEXT("3Lane"), ESearchCase::IgnoreCase))
+	{
+		return;
+	}
+	const TCHAR* Look = TeamId == KWTeam::Red ? TEXT("cyan") : TEXT("orange");
+	const FString MeshPath = FString::Printf(TEXT("/Game/KachiWars/Arena3LaneG/Meshes/SM_KWG_Tower_%s"), Look);
+	const FString MatPath = FString::Printf(TEXT("/Game/KachiWars/Arena3LaneG/Materials/MI_KWG_Tower_%s"), Look);
+	if (!FPackageName::DoesPackageExist(MeshPath) || !FPackageName::DoesPackageExist(MatPath))
+	{
+		return;
+	}
+	UStaticMesh* BodyMesh = LoadObject<UStaticMesh>(nullptr, *MeshPath);
+	UMaterialInterface* BodyMat = LoadObject<UMaterialInterface>(nullptr, *MatPath);
+	if (!BodyMesh || !BodyMat)
+	{
+		return;
+	}
+	if (!SculptedBody)
+	{
+		SculptedBody = NewObject<UStaticMeshComponent>(this, TEXT("SculptedBody"));
+		SculptedBody->SetupAttachment(GetCapsuleComponent());
+		SculptedBody->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		SculptedBody->SetCanEverAffectNavigation(false);
+		SculptedBody->SetRelativeLocation(FVector(0.f, 0.f, -210.f));	// spawned 210 cm above the ground (SpawnStructures)
+		SculptedBody->RegisterComponent();
+	}
+	SculptedBody->SetStaticMesh(BodyMesh);
+	SculptedMid = SculptedBody->CreateDynamicMaterialInstance(0, BodyMat);
+	for (UStaticMeshComponent* Comp : { BasePedestal.Get(), PedestalTrim.Get(), PylonColumn.Get(), TierEnergyCore.Get(), TierRingLow.Get(), TierRingHigh.Get(), TurretHead.Get(), TurretBarrel.Get(), MuzzleCrystal.Get() })
+	{
+		if (Comp)
+		{
+			Comp->SetVisibility(false);
+		}
+	}
+	if (TurretPivot)
+	{
+		TurretPivot->SetRelativeLocation(FVector(0.f, 0.f, SculptedHeight - 210.f - 60.f));
+	}
+	if (MuzzleCrystal)
+	{
+		MuzzleCrystal->SetRelativeLocation(FVector::ZeroVector);
+	}
+	if (TowerLight)
+	{
+		TowerLight->SetRelativeLocation(FVector(0.f, 0.f, SculptedHeight - 210.f));
+	}
+}
+
 void AKWDefenseTower::OnRep_TowerConfig()
 {
 	ApplyTierScaleAndMaterials();
 	ApplyTint(KWTeam::Color(TeamId));
+	ApplySculptedBody();
 }
 
 void AKWDefenseTower::OnRep_HeroAggro()
@@ -499,6 +561,10 @@ FVector AKWDefenseTower::GetMuzzleWorldLocation() const
 bool AKWDefenseTower::IsUnitInAttackRange(const AKWUnitBase* Unit) const
 {
 	if (!Unit || !Unit->IsTargetable())
+	{
+		return false;
+	}
+	if (const AKWHeroCharacter* Hero = Cast<AKWHeroCharacter>(Unit); Hero && Hero->GetInvisibleRemaining() > 0.f)
 	{
 		return false;
 	}
@@ -942,6 +1008,13 @@ void AKWDefenseTower::UpdateRangeRingVisual(float DeltaSeconds)
 void AKWDefenseTower::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (FallTime >= 0.f && FallTime < SculptedFallSeconds && SculptedMid)
+	{
+		FallTime += DeltaSeconds;
+		const float Alpha = FMath::Clamp(FallTime / SculptedFallSeconds, 0.f, 1.f);
+		SculptedMid->SetScalarParameterValue(TEXT("Cut"), FMath::Lerp(SculptedHeight, SculptedRuin, Alpha * Alpha));
+		SculptedMid->SetScalarParameterValue(TEXT("Glow"), 1.f - Alpha);
+	}
 	if (bDead)
 	{
 		return;
@@ -1077,6 +1150,14 @@ void AKWDefenseTower::Tick(float DeltaSeconds)
 
 void AKWDefenseTower::ApplyDestroyedVisualState()
 {
+	if (SculptedBody && FallTime < 0.f)
+	{
+		FallTime = 0.f;
+		if (BasePedestal)
+		{
+			BasePedestal->SetHiddenInGame(true);
+		}
+	}
 	for (UStaticMeshComponent* Comp : { PedestalTrim.Get(), PylonColumn.Get(), TierEnergyCore.Get(), TierRingLow.Get(), TierRingHigh.Get(), TurretHead.Get(), TurretBarrel.Get(), MuzzleCrystal.Get(), RangeRing.Get() })
 	{
 		if (Comp)

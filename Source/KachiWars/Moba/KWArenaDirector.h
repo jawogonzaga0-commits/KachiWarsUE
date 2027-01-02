@@ -98,6 +98,7 @@ protected:
 	UPROPERTY(Replicated) FName ShrineId;
 	UFUNCTION() void OnRep_RuneInit();
 	void ApplyRuneVisual();
+	bool bSculpted = false;		// Halo = the carved stone, Crystal = what hovers over it
 	bool bRuneVisualApplied = false;
 	float Phase = 0.f;
 };

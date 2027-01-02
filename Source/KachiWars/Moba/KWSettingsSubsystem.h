@@ -46,6 +46,7 @@ struct KACHIWARS_API FKWUserSettingsData
 	FKey ShopKey = EKeys::N;
 	FKey ScoreboardKey = EKeys::Tab;
 	FKey TargetHeroesOnlyKey = EKeys::Tilde;
+	FKey PingKey = EKeys::H;		// hold for the ping wheel
 
 	// Quick Cast with Indicator (hold previews reticle, release casts; false = instant cast on press)
 	bool bQuickCastWithIndicator = true;
@@ -68,7 +69,7 @@ struct KACHIWARS_API FKWUserSettingsData
 
 	// ---------------- Video ----------------
 	int32 WindowMode = 0;       // 0 = Windowed, 1 = Borderless, 2 = Fullscreen
-	int32 ResolutionIndex = 1;  // 0 = 1280x720, 1 = 1600x900, 2 = 1920x1080, 3 = 2560x1440
+	int32 ResolutionIndex = 1;  // 0 = 1200x900, 1 = 1600x900, 2 = 1920x1080, 3 = 2560x1440
 	int32 QualityLevel = 2;     // 0 = Low, 1 = Medium, 2 = High, 3 = Epic
 	bool bVSync = false;
 	int32 FrameRateIndex = 1;   // 0 = 60, 1 = 120, 2 = 144, 3 = Unlimited

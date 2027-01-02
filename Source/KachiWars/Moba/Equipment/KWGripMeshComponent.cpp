@@ -1,4 +1,5 @@
 #include "Moba/Equipment/KWGripMeshComponent.h"
+#include "Moba/Equipment/KWPortedBodies.h"
 
 #include "Animation/AnimInstance.h"
 #include "Engine/SkeletalMesh.h"
@@ -388,8 +389,203 @@ void UKWGripMeshComponent::SolveTwoHanded(TArray<FTransform>& Pose)
 	SolveArm(L, FTransform(RotL, GripNow - Blade * Setup.TwoHandSpacing - WristOffL), ElbowL, Pose);
 }
 
+void UKWGripMeshComponent::BuildPorted()
+{
+	const USkeletalMesh* Mesh = GetSkeletalMeshAsset();
+	PortedFor = Mesh;
+	Ported = KWPorted::FindByMesh(Mesh);
+	Springs.Reset();
+	Hulls.Reset();
+	KitBones.Reset();
+	LastSwing = -1.0;
+	if (!Ported)
+	{
+		return;
+	}
+	const FReferenceSkeleton& Ref = Mesh->GetRefSkeleton();
+	for (const FKWPortedKit& Kit : Ported->Kits)
+	{
+		KitBones.Add(Ref.FindBoneIndex(Kit.Bone));
+	}
+	// start of the name: stiffness, drag, gravity (per second), radius in cm
+	struct FKind { const TCHAR* Name; float Stiffness, Drag, Gravity, Radius; };
+	static const FKind Kinds[] = {
+		{ TEXT("ponytail"), 2.6f, .5f, .8f, 3.f }, { TEXT("skirt"), 3.4f, .5f, .6f, 3.f }, { TEXT("front_panel"), 2.2f, .5f, .8f, 2.f }, { TEXT("tail_left"), 1.8f, .5f, .8f, 1.f },
+		{ TEXT("tail_right"), 1.8f, .5f, .8f, 1.f }, { TEXT("cloth"), 3.f, .5f, .7f, 2.f }, { TEXT("scarf_tail"), 2.4f, .5f, .8f, 2.f }, { TEXT("cape"), 2.8f, .5f, .8f, 2.f },
+		{ TEXT("veil"), 1.8f, .5f, .9f, 1.f }, { TEXT("charm"), 2.f, .5f, 1.f, 1.f }, { TEXT("sleeve"), 1.8f, .5f, .9f, 1.f }, { TEXT("ribbon"), 1.8f, .5f, .9f, 1.f },
+		{ TEXT("strap"), 2.f, .5f, 1.f, 1.f }, { TEXT("fringe"), 2.4f, .5f, .8f, 1.f }, { TEXT("pendant"), 2.f, .5f, 1.f, 1.f }, { TEXT("tassel"), 2.f, .5f, 1.f, 1.f }, { TEXT("panel"), 2.4f, .5f, .8f, 2.f } };
+	TMap<FString, int32> Rows;
+	for (int32 i = 0; i < Ref.GetNum(); ++i)
+	{
+		const FString Name = Ref.GetBoneName(i).ToString();
+		const FKind* Kind = nullptr;
+		for (const FKind& K : Kinds)
+		{
+			if (Name.StartsWith(K.Name))
+			{
+				Kind = &K;
+				break;
+			}
+		}
+		int32 Cut = INDEX_NONE;
+		const FString Plain = Name.Contains(TEXT("__")) ? Name.Left(Name.Find(TEXT("__"))) : Name;
+		if (!Kind || !Plain.FindLastChar(TEXT('_'), Cut))
+		{
+			continue;
+		}
+		int32& Row = Rows.FindOrAdd(Plain.Left(Cut), INDEX_NONE);
+		if (Row == INDEX_NONE || Springs[Row].Bones.Last() != Ref.GetParentIndex(i))
+		{
+			Row = Springs.AddDefaulted();
+			FSpring& S = Springs[Row];
+			S.Stiffness = Kind->Stiffness; S.Drag = Kind->Drag; S.Gravity = Kind->Gravity; S.Radius = Kind->Radius;
+			S.bHair = Name.StartsWith(TEXT("ponytail"));
+		}
+		Springs[Row].Bones.Add(i);
+	}
+	for (FSpring& S : Springs)
+	{
+		for (int32 k = 0; k < S.Bones.Num(); ++k)
+		{
+			// the last bone goes on for 8 cm in the direction it came from
+			const FVector Came = Ref.GetRefBonePose()[S.Bones[k]].GetLocation();
+			S.Tail.Add(k + 1 < S.Bones.Num() ? Ref.GetRefBonePose()[S.Bones[k + 1]].GetLocation()
+				: Ref.GetRefBonePose()[S.Bones[k]].GetRotation().UnrotateVector(Came).GetSafeNormal(UE_SMALL_NUMBER, FVector::YAxisVector) * 8.f);
+		}
+		S.Now.SetNumZeroed(S.Bones.Num());
+		S.Before.SetNumZeroed(S.Bones.Num());
+	}
+	static const struct { const TCHAR* From; const TCHAR* To; float Radius; } Legs[] = {
+		{ TEXT("thigh_l"), TEXT("calf_l"), 8.5f }, { TEXT("thigh_r"), TEXT("calf_r"), 8.5f }, { TEXT("calf_l"), TEXT("foot_l"), 6.5f }, { TEXT("calf_r"), TEXT("foot_r"), 6.5f }, { TEXT("spine_02"), TEXT("neck_01"), 10.f } };
+	for (const auto& L : Legs)
+	{
+		const FHull H{ Ref.FindBoneIndex(L.From), Ref.FindBoneIndex(L.To), L.Radius };
+		if (H.From != INDEX_NONE && H.To != INDEX_NONE)
+		{
+			Hulls.Add(H);
+		}
+	}
+	HeadIdx = Ref.FindBoneIndex(TEXT("head"));
+	FQuat Head = FQuat::Identity;
+	for (int32 i = HeadIdx; i != INDEX_NONE; i = Ref.GetParentIndex(i))
+	{
+		Head = Ref.GetRefBonePose()[i].GetRotation() * Head;
+	}
+	HeadRefInv = Head.Inverse();
+}
+
+void UKWGripMeshComponent::MoveKits(TArray<FTransform>& Pose)
+{
+	const FReferenceSkeleton& Ref = GetSkeletalMeshAsset()->GetRefSkeleton();
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	FTransform Book;
+	const bool bBook = GetBookTransform(Book);
+	for (int32 k = 0; k < KitBones.Num(); ++k)
+	{
+		const int32 Bone = KitBones[k];
+		const FKWPortedKit& Kit = Ported->Kits[k];
+		if (!Pose.IsValidIndex(Bone))
+		{
+			continue;
+		}
+		const float Spin = FMath::DegreesToRadians(static_cast<float>(FMath::Fmod(Kit.Spin * Now, 360.0)));
+		if (Kit.Floats != 0)
+		{
+			if (bBook && RefCS.IsValidIndex(Bone))
+			{
+				const bool bRing = Kit.Floats == 2;
+				const FVector N = bRing ? FVector(0, 1, 0) : FVector(-0.55, 0.45, 0.70).GetSafeNormal();
+				const FVector Top = bRing ? FVector(1, 0, 0) : FVector::VectorPlaneProject(FVector(-1, 0, 0), N).GetSafeNormal();
+				const FQuat Turn = bRing ? FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(static_cast<float>(FMath::Fmod(Kit.Spin * 0.4 * Now, 360.0)))) : FQuat::Identity;
+				Pose[Bone].SetRotation((Book.GetRotation() * Turn * FRotationMatrix::MakeFromZY(N, Top).ToQuat().Inverse() * RefCS[Bone].GetRotation()).GetNormalized());
+				Pose[Bone].SetLocation(Book.GetLocation() - Book.GetRotation().GetAxisZ() * (bRing ? 7.0 : 0.0));
+			}
+			continue;
+		}
+		FQuat Q = Kit.Spin != 0.f ? FQuat(Kit.SpinAxis.GetSafeNormal(), Spin) : FQuat::Identity;
+		if (Kit.Swing != 0.f)
+		{
+			Q = FQuat(Kit.SwingAxis.GetSafeNormal(), FMath::DegreesToRadians(Kit.Swing * FMath::Sin(UE_TWO_PI * Kit.SwingHz * Now))) * Q;
+		}
+		const int32 Parent = Ref.GetParentIndex(Bone);
+		const FTransform Local = FTransform(Q, Kit.BobAxis * (Kit.Bob * FMath::Sin(UE_TWO_PI * Kit.BobHz * Now))) * Ref.GetRefBonePose()[Bone];
+		Pose[Bone] = Parent == INDEX_NONE ? Local : Local * Pose[Parent];
+	}
+}
+
+void UKWGripMeshComponent::SwingSprings(TArray<FTransform>& Pose)
+{
+	constexpr float Step = 1.f / 60.f;
+	const FReferenceSkeleton& Ref = GetSkeletalMeshAsset()->GetRefSkeleton();
+	const FTransform World = GetComponentTransform();
+	const float Size = FMath::Max(0.01f, static_cast<float>(World.GetMaximumAxisScale()));
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	// a flash, a respawn or a long time out of sight: the hair must not trail across the map
+	const bool bStart = LastSwing < 0.0 || Now - LastSwing > 0.5 || FVector::DistSquared(World.GetLocation(), LastRoot) > FMath::Square(200.0);
+	SwingLeft = bStart ? 0.f : FMath::Min(SwingLeft + static_cast<float>(Now - LastSwing), Step * 4.f);
+	LastSwing = Now;
+	LastRoot = World.GetLocation();
+	const int32 Steps = FMath::FloorToInt32(SwingLeft / Step);
+	SwingLeft -= Steps * Step;
+	FVector Wall = FVector::ZeroVector, WallOut = FVector::ZeroVector;
+	if (Pose.IsValidIndex(HeadIdx))
+	{
+		const FQuat Head = Pose[HeadIdx].GetRotation() * HeadRefInv;
+		Wall = World.TransformPosition(Pose[HeadIdx].GetLocation() + Head.RotateVector(FVector(0, -3, 10)));
+		WallOut = World.TransformVectorNoScale(Head.RotateVector(FVector(0, -1, 0)));
+	}
+	for (FSpring& S : Springs)
+	{
+		for (int32 k = 0; k < S.Bones.Num(); ++k)
+		{
+			const int32 Bone = S.Bones[k];
+			const int32 Parent = Ref.GetParentIndex(Bone);
+			FTransform Rest = Ref.GetRefBonePose()[Bone] * (Parent == INDEX_NONE ? FTransform::Identity : Pose[Parent]);
+			const FVector From = World.TransformPosition(Rest.GetLocation());
+			const FVector Aim = World.TransformVectorNoScale(Rest.GetRotation().RotateVector(S.Tail[k])).GetSafeNormal();
+			const float Length = S.Tail[k].Size() * Size;
+			if (bStart)
+			{
+				S.Now[k] = S.Before[k] = From + Aim * Length;
+			}
+			for (int32 i = 0; i < Steps; ++i)
+			{
+				FVector Next = S.Now[k] + (S.Now[k] - S.Before[k]) * (1.f - S.Drag) + (Aim * S.Stiffness - FVector::ZAxisVector * S.Gravity) * (Step * 100.f * Size);
+				Next = From + (Next - From).GetSafeNormal(UE_SMALL_NUMBER, Aim) * Length;
+				for (const FHull& H : Hulls)
+				{
+					const FVector On = FMath::ClosestPointOnSegment(Next, World.TransformPosition(Pose[H.From].GetLocation()), World.TransformPosition(Pose[H.To].GetLocation()));
+					const double Least = (H.Radius + S.Radius) * Size;
+					if (FVector::DistSquared(On, Next) < Least * Least)
+					{
+						Next = On + (Next - On).GetSafeNormal(UE_SMALL_NUMBER, Aim) * Least;
+						Next = From + (Next - From).GetSafeNormal(UE_SMALL_NUMBER, Aim) * Length;
+					}
+				}
+				if (S.bHair)
+				{
+					const double In = S.Radius * Size - FVector::DotProduct(Next - Wall, WallOut);
+					if (In > 0.0)
+					{
+						Next = From + (Next + WallOut * In - From).GetSafeNormal(UE_SMALL_NUMBER, Aim) * Length;
+					}
+				}
+				S.Before[k] = S.Now[k];
+				S.Now[k] = Next;
+			}
+			const FVector To = World.InverseTransformVectorNoScale(S.Now[k] - From).GetSafeNormal(UE_SMALL_NUMBER, FVector::ZAxisVector);
+			Rest.SetRotation((FQuat::FindBetweenNormals(Rest.GetRotation().RotateVector(S.Tail[k]).GetSafeNormal(), To) * Rest.GetRotation()).GetNormalized());
+			Pose[Bone] = Rest;
+		}
+	}
+}
+
 void UKWGripMeshComponent::FinalizeBoneTransform()
 {
+	if (PortedFor.Get() != GetSkeletalMeshAsset())
+	{
+		BuildPorted();
+	}
 	const bool bActive = Setup.bCloseRight || Setup.bCloseLeft || Setup.TwoHandSpacing > 0.f || Setup.bFloatingBook;
 	if (bActive && GetSkeletalMeshAsset())
 	{
@@ -421,6 +617,15 @@ void UKWGripMeshComponent::FinalizeBoneTransform()
 			{
 				CloseHand(Arms[1], 1.f, Pose);
 			}
+		}
+	}
+	if (Ported && GetSkeletalMeshAsset())
+	{
+		TArray<FTransform>& Pose = GetEditableComponentSpaceTransforms();
+		if (Pose.Num() == GetSkeletalMeshAsset()->GetRefSkeleton().GetNum())
+		{
+			MoveKits(Pose);
+			SwingSprings(Pose);
 		}
 	}
 	Super::FinalizeBoneTransform();

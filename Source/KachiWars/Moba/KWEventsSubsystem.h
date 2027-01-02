@@ -87,7 +87,8 @@ public:
 
 	// ---------------- soft-loaded assets (cached, missing => warning once) ----------------
 	UNiagaraSystem* GetVfx(FName Name);
-	UAnimMontage* GetMontage(const FString& Folder, FName Name);
+	/** ClassId: the hero's own version in <Folder>/../Heroes/Montages/<id>/, made for its body, comes first (KWPortedBodies.h). */
+	UAnimMontage* GetMontage(const FString& Folder, FName Name, FName ClassId = NAME_None);
 	UObject* LoadSoft(const FString& ObjectPath, UClass* Class);
 
 	/** Spawn a Contracts §5 Niagara system (pooled) at ground level. Sets User.Color / User.Scale / User.Radius (cm) / User.Target

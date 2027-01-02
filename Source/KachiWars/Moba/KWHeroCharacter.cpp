@@ -1,4 +1,5 @@
 #include "KWHeroCharacter.h"
+#include "Moba/Equipment/KWPortedBodies.h"
 #include "KachiWars.h"
 #include "KWAbilities.h"
 #include "KWArenaDirector.h"
@@ -142,6 +143,21 @@ namespace
 	/** Montages named in the hero data (KWNewHeroes.cpp), or their fallbacks. */
 	void PreloadClassMontages(const UObject* WorldContext, const FKWHeroClassDef& Class, const TArray<FKWSkillDef>& Skills)
 	{
+		if (const FKWPortedBody* Ported = KWPorted::Find(Class.Id))
+		{
+			if (UKWEventsSubsystem* Own = UKWEventsSubsystem::Get(WorldContext))
+			{
+				for (const TCHAR* Name : { TEXT("FlashStep"), TEXT("Parry"), TEXT("Recall"), TEXT("Stun"), TEXT("Death"), TEXT("Victory"), Ported->Basic.Clip })
+				{
+					Own->GetMontage(KachiMontageFolder, FName(*(FString(TEXT("AM_Kachi_")) + Name)), Class.Id);
+				}
+				for (const FKWPortedPlay& Play : Ported->Skills)
+				{
+					Own->GetMontage(KachiMontageFolder, FName(*(FString(TEXT("AM_Kachi_")) + Play.Clip)), Class.Id);
+				}
+			}
+			return;
+		}
 		UKWEventsSubsystem* Events = Class.BasicMontage.IsNone() ? nullptr : UKWEventsSubsystem::Get(WorldContext);
 		if (!Events)
 		{
@@ -244,6 +260,8 @@ void AKWHeroCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 	DOREPLIFETIME(AKWHeroCharacter, bInFountain);
 	DOREPLIFETIME(AKWHeroCharacter, HasteRemaining);
 	DOREPLIFETIME(AKWHeroCharacter, DoubleDamageRemaining);
+	DOREPLIFETIME(AKWHeroCharacter, RuneRegenRemaining);
+	DOREPLIFETIME(AKWHeroCharacter, InvisibleRemaining);
 	DOREPLIFETIME(AKWHeroCharacter, DivineDefenseBonus);
 	DOREPLIFETIME(AKWHeroCharacter, DivineDefenseRemaining);
 	DOREPLIFETIME(AKWHeroCharacter, SeraphinaDefStacks);
@@ -619,10 +637,8 @@ void AKWHeroCharacter::SwapPreviewClass(FName ClassId)
 		}
 		if (Skel->GetSkeletalMeshAsset())
 		{
-			const FBoxSphereBounds B = Skel->GetSkeletalMeshAsset()->GetBounds();
-			const float MeshH = FMath::Max(1.f, B.BoxExtent.Z * 2.f);
-			const float MinZ = B.Origin.Z - B.BoxExtent.Z;
-			const float Scale = HeightCm / MeshH;
+			float Scale = 1.f, MinZ = 0.f;
+			KWPorted::FitHeight(Skel->GetSkeletalMeshAsset(), HeightCm, Scale, MinZ);
 			MeshRelScale = FVector(Scale);
 			MeshRelLocation = FVector(0.f, 0.f, -Half - MinZ * Scale);
 			Skel->SetRelativeScale3D(MeshRelScale);
@@ -901,6 +917,7 @@ bool AKWHeroCharacter::CastSlot(EKWSkillSlot Slot, FVector TargetLocation, AKWUn
 		if (Slot != EKWSkillSlot::Recall)
 		{
 			CancelRecall();
+			EndInvisibility();
 			NotifyBattleReveal(2.1f);
 		}
 		if (HasAuthority())
@@ -928,6 +945,7 @@ bool AKWHeroCharacter::TryBasicAttack(AKWUnitBase* Target)
 	{
 		CancelScoreChannel(false);
 		CancelRecall();
+		EndInvisibility();
 		NotifyBattleReveal(2.4f);
 	}
 	return bOk;
@@ -1539,14 +1557,7 @@ void AKWHeroCharacter::Awaken(float Seconds, float StatPct)
 	AwakeningStatPct = FMath::Max(bWas ? AwakeningStatPct : 0.f, StatPct);
 	AbilitySystem->SetLooseGameplayTagCount(KWTags::Buff_Awakened, 1);
 	RecomputeStats();
-	if (!AuraVfx)
-	{
-		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
-		{
-			const FLinearColor AuraCol = (ClassDef.Id == TEXT("seraphina")) ? KWColors::Hex(TEXT("FBBF24")) : KWColors::Hex(TEXT("00E5FF"));
-			AuraVfx = Events->SpawnVfxAttached(TEXT("NS_SupercyanAura_Loop"), GetRootComponent(), AuraCol, 1.f, GetUnitRadius() * 2.5f);
-		}
-	}
+	// No aura effect here: Godot draws nothing on an awakened hero, and the white fire hid the whole body for 14 s. The buff shows as a status pill.
 }
 
 void AKWHeroCharacter::StartLimitBreak(float Seconds)
@@ -1628,7 +1639,7 @@ void AKWHeroCharacter::BeginRecall(float Seconds, bool bTicket)
 	ClearDirectMove();
 	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 	{
-		if (UAnimMontage* M = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Recall")))
+		if (UAnimMontage* M = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Recall"), ClassDef.Id))
 		{
 			// Looping: played locally on server and via reliable OnRep_Recalling on clients so an unreliable
 			// multicast can never arrive after CancelRecall and leave Kachi_Recall_Loop stuck while walking.
@@ -1652,7 +1663,7 @@ void AKWHeroCharacter::OnRep_Recalling()
 	{
 		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 		{
-			if (UAnimMontage* M = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Recall")))
+			if (UAnimMontage* M = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Recall"), ClassDef.Id))
 			{
 				PlayUnitMontageLocal(M, 1.f, NAME_None, 0.2f);
 			}
@@ -1668,7 +1679,7 @@ void AKWHeroCharacter::OnRep_Recalling()
 		if (RecallVfx) { RecallVfx->DeactivateImmediate(); RecallVfx->ReleaseToPool(); RecallVfx = nullptr; }
 		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 		{
-			if (UAnimMontage* M = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Recall")))
+			if (UAnimMontage* M = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Recall"), ClassDef.Id))
 			{
 				StopUnitMontageLocal(M, 0.2f);
 			}
@@ -1682,7 +1693,7 @@ void AKWHeroCharacter::OnRep_RecallRemaining()
 	{
 		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 		{
-			if (UAnimMontage* M = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Recall")))
+			if (UAnimMontage* M = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Recall"), ClassDef.Id))
 			{
 				StopUnitMontageLocal(M, 0.2f);
 			}
@@ -1706,7 +1717,7 @@ void AKWHeroCharacter::CancelRecall()
 	if (RecallVfx) { RecallVfx->DeactivateImmediate(); RecallVfx->ReleaseToPool(); RecallVfx = nullptr; }
 	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 	{
-		if (UAnimMontage* M = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Recall")))
+		if (UAnimMontage* M = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Recall"), ClassDef.Id))
 		{
 			StopUnitMontage(M, 0.2f);
 		}
@@ -1804,6 +1815,15 @@ float AKWHeroCharacter::GetNetWorth() const
 	return Items ? Items->GetGold() + Items->GetItemValue() : 0.f;
 }
 
+void AKWHeroCharacter::EndInvisibility()
+{
+	if (InvisibleRemaining > 0.f && HasAuthority())
+	{
+		InvisibleRemaining = 0.f;
+		ForceNetUpdate();
+	}
+}
+
 void AKWHeroCharacter::ApplyRune(FName RuneId)
 {
 	if (bDead)
@@ -1826,6 +1846,16 @@ void AKWHeroCharacter::ApplyRune(FName RuneId)
 		{
 			DoubleDamageVfx = Events->SpawnVfxAttached(TEXT("NS_RuneDoubleDamage_Loop"), GetRootComponent(), KWColors::Hex(TEXT("3B82F6")), GetVfxBodyScale(), GetUnitRadius() * 2.f);
 		}
+	}
+	else if (RuneId == TEXT("regen"))
+	{
+		RuneRegenRemaining = 25.f;
+		RuneRegenFrom = GetWorld()->GetTimeSeconds();
+	}
+	else if (RuneId == TEXT("invisible"))
+	{
+		InvisibleRemaining = 30.f;
+		ForceNetUpdate();
 	}
 	RecomputeStats();
 }
@@ -1992,7 +2022,7 @@ void AKWHeroCharacter::OnStunChanged(bool bStunned)
 		{
 			if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 			{
-				if (UAnimMontage* M = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Stun")))
+				if (UAnimMontage* M = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Stun"), ClassDef.Id))
 				{
 					// Play locally on server and via reliable OnRep_Stunned on clients so an unreliable multicast
 					// can never arrive late after stun ends and lock the hero in Kachi_Stun_Loop while walking.
@@ -2005,7 +2035,7 @@ void AKWHeroCharacter::OnStunChanged(bool bStunned)
 	{
 		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 		{
-			if (UAnimMontage* M = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Stun")))
+			if (UAnimMontage* M = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Stun"), ClassDef.Id))
 			{
 				StopUnitMontage(M, 0.15f);
 			}
@@ -2051,7 +2081,7 @@ void AKWHeroCharacter::Die(AKWUnitBase* Killer)
 	Super::Die(Killer);
 	OverdriveRemaining = AwakeningRemaining = LimitBreakRemaining = 0.f;
 	GuardRemaining = PerfectParryRemaining = IFramesRemaining = InvulnRemaining = UnstoppableRemaining = StunImmuneRemaining = 0.f;
-	HasteRemaining = DoubleDamageRemaining = HotRemaining = 0.f;
+	HasteRemaining = DoubleDamageRemaining = HotRemaining = RuneRegenRemaining = InvisibleRemaining = 0.f;
 	DivineDefenseBonus = DivineDefenseRemaining = 0.f;
 	SeraphinaDefStacks = 0;
 	SeraphinaDefStackTimer = SeraphinaFatalRegenRemaining = SeraphinaFatalGraceRemaining = 0.f;
@@ -2068,7 +2098,7 @@ void AKWHeroCharacter::Die(AKWUnitBase* Killer)
 	if (AuraVfx) { AuraVfx->DeactivateImmediate(); AuraVfx->ReleaseToPool(); AuraVfx = nullptr; }
 	if (GuardVfx) { GuardVfx->DeactivateImmediate(); GuardVfx->ReleaseToPool(); GuardVfx = nullptr; }
 	UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this);
-	UAnimMontage* DeathMontage = Events ? Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Death")) : nullptr;
+	UAnimMontage* DeathMontage = Events ? Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Death"), ClassDef.Id) : nullptr;
 	if (!DeathMontage || !PlayUnitMontage(DeathMontage))
 	{
 		EnableRagdoll();
@@ -2199,6 +2229,24 @@ void AKWHeroCharacter::UpdateBuffs(float Dt)
 			if (HasteVfx) { HasteVfx->Deactivate(); HasteVfx->ReleaseToPool(); HasteVfx = nullptr; }
 		}
 	}
+	if (RuneRegenRemaining > 0.f)
+	{
+		RuneRegenRemaining = FMath::Max(0.f, RuneRegenRemaining - Dt);
+		if (HasAuthority())
+		{
+			const bool bFull = GetHealth() >= GetMaxHealth() && GetMana() >= GetMaxMana();
+			if (LastHeroDamageTime > RuneRegenFrom || bFull)
+			{
+				RuneRegenRemaining = 0.f;
+			}
+			else
+			{
+				Heal(GetMaxHealth() * 0.05f * Dt, this, false);
+				RestoreMana(GetMaxMana() * 0.05f * Dt);
+			}
+		}
+	}
+	InvisibleRemaining = FMath::Max(0.f, InvisibleRemaining - Dt);
 	if (DoubleDamageRemaining > 0.f)
 	{
 		DoubleDamageRemaining -= Dt;
@@ -2735,7 +2783,7 @@ void AKWHeroCharacter::CancelScoreChannel(bool bInterruptedByDamage)
 	{
 		if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 		{
-			if (UAnimMontage* StunM = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Stun")))
+			if (UAnimMontage* StunM = Events->GetMontage(KachiMontageFolder, TEXT("AM_Kachi_Stun"), ClassDef.Id))
 			{
 				StopUnitMontage(StunM, 0.15f);
 			}

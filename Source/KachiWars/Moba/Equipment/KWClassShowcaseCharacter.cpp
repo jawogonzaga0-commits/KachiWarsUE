@@ -1,4 +1,5 @@
 ﻿#include "Moba/Equipment/KWClassShowcaseCharacter.h"
+#include "Moba/Equipment/KWPortedBodies.h"
 
 #include "Moba/Equipment/KWClassEquipmentComponent.h"
 #include "Moba/Equipment/KWGripMeshComponent.h"
@@ -56,10 +57,8 @@ void AKWClassShowcaseCharacter::BeginPlay()
 	GetCapsuleComponent()->SetCapsuleSize(FMath::Clamp(HeightCm * 0.18f, 34.f, 60.f), Half);
 	USkeletalMeshComponent* SkMesh = GetMesh();
 	SkMesh->SetSkeletalMesh(KachiMesh);
-	const FBoxSphereBounds B = KachiMesh->GetBounds();
-	const float MeshHeight = FMath::Max(10.f, static_cast<float>(B.BoxExtent.Z * 2.f));
-	const float MinZ = static_cast<float>(B.Origin.Z - B.BoxExtent.Z);
-	const float Scale = HeightCm / MeshHeight;
+	float Scale = 1.f, MinZ = 0.f;
+	KWPorted::FitHeight(KachiMesh, HeightCm, Scale, MinZ);
 	SkMesh->SetRelativeScale3D(FVector(Scale));
 	SkMesh->SetRelativeLocationAndRotation(FVector(0.f, 0.f, -Half - MinZ * Scale), FRotator(0.f, -90.f, 0.f));
 	if (UAnimationAsset* Anim = PoseAnim.LoadSynchronous())

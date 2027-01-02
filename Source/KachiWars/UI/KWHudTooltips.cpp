@@ -659,6 +659,14 @@ void AKWHUD::PaintHeroStatusTooltip(FKWDraw& D, const AKWHeroCharacter* Hero, co
 	{
 		StatusPills.Add({ FString::Printf(TEXT("DOUBLE DAMAGE (%.0fs)"), Hero->GetDoubleDamageRemaining()), Blue, White, true });
 	}
+	if (Hero->GetRuneRegenRemaining() > 0.f)
+	{
+		StatusPills.Add({ FString::Printf(TEXT("REGENERATION (%.0fs)"), Hero->GetRuneRegenRemaining()), Emerald, Ink, true });
+	}
+	if (Hero->GetInvisibleRemaining() > 0.f)
+	{
+		StatusPills.Add({ FString::Printf(TEXT("INVISIBLE (%.0fs)"), Hero->GetInvisibleRemaining()), Hex(TEXT("C084FC")), Ink, true });
+	}
 	if (Hero->HasPairingSynergy())
 	{
 		StatusPills.Add({ FString::Printf(TEXT("\u2605 %s (%s)"), *Hero->GetPairingSynergyLabel(), *Hero->GetPairingSynergyDetail()), Emerald, Ink, true });

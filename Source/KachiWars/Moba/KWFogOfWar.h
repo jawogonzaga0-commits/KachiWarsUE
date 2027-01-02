@@ -307,6 +307,7 @@ protected:
 	bool bBoundsInitialized = false;
 	bool bHeightGridBaked = false;
 	bool bOverlayUsesPlane = false;
+	bool bPaintedMap = false;	// the sculpted 3-lane map: fog leaves a quarter of the light
 	bool bTextureDirty = true;
 	float TextureUploadAccum = 0.f;
 };

@@ -5213,13 +5213,13 @@ void AKWGameMode::EndMatch(uint8 WinningTeam, const FString& Reason)
 		{
 			const TCHAR* VictoryFolder = TEXT("/Game/KachiWars/Characters/Kachi/Montages");
 			const FName VictoryId = H->GetClassDef().Id;
-			UAnimMontage* M = VictoryId == TEXT("tigra") ? Events->GetMontage(VictoryFolder, TEXT("AM_Kachi_TigerVictory"))	// handstand flip
-				: VictoryId == TEXT("raven") ? Events->GetMontage(VictoryFolder, TEXT("AM_Kachi_SpearVictory"))				// spear whirl, then at rest
-				: VictoryId == TEXT("ryuji") ? Events->GetMontage(VictoryFolder, TEXT("AM_Kachi_KatanaVictory"))				// last cut, blade put away
+			UAnimMontage* M = VictoryId == TEXT("tigra") ? Events->GetMontage(VictoryFolder, TEXT("AM_Kachi_TigerVictory"), VictoryId)	// handstand flip
+				: VictoryId == TEXT("raven") ? Events->GetMontage(VictoryFolder, TEXT("AM_Kachi_SpearVictory"), VictoryId)				// spear whirl, then at rest
+				: VictoryId == TEXT("ryuji") ? Events->GetMontage(VictoryFolder, TEXT("AM_Kachi_KatanaVictory"), VictoryId)				// last cut, blade put away
 				: nullptr;
 			if (!M)
 			{
-				M = Events->GetMontage(VictoryFolder, TEXT("AM_Kachi_Victory"));
+				M = Events->GetMontage(VictoryFolder, TEXT("AM_Kachi_Victory"), VictoryId);
 			}
 			if (M)
 			{

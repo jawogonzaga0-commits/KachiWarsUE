@@ -61,7 +61,7 @@ if (-not $ZipOnly) {
 
   # Build Win64 binary via UBT first so RunUAT -skipbuild avoids UE 5.9's AutoSDK UBT mutex race
   Write-Host "[build] Building KachiWars Win64 $Config via Build.bat..." -ForegroundColor Cyan
-  & $BuildBat KachiWars Win64 $Config "-Project=$UProject" -NoHotReload -WaitMutex
+  & $BuildBat KachiWars Win64 $Config "-Project=$UProject" -NoHotReload -WaitMutex -NoUBA -MaxParallelActions=3   # the distributed build hangs when the project sits on a slow disk
   if ($LASTEXITCODE -ne 0) {
     throw "KachiWars Win64 $Config build failed with exit code $LASTEXITCODE"
   }

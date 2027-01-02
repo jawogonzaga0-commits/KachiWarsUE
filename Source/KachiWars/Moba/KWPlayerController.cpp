@@ -1661,7 +1661,7 @@ void AKWPlayerController::RebuildInputMappings()
 	SafeMap(IA_Guard, S.GuardKey);
 	SafeMap(IA_Recall, S.RecallKey);
 	SafeMap(IA_ScoreGoal, EKeys::X);
-	SafeMap(IA_Ping, EKeys::H);
+	SafeMap(IA_Ping, S.PingKey);
 	SafeMap(IA_AttackMove, S.AttackMoveKey);
 	SafeMap(IA_Stop, S.StopKey);
 	SafeMap(IA_CameraLock, S.CameraLockKey);

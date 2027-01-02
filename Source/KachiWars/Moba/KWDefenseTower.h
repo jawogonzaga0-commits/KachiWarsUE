@@ -172,6 +172,8 @@ protected:
 	void UpdateNoMinionFortification();
 	void ApplyTierScaleAndMaterials();
 	void ApplyAuthoredVisualState();
+	/** Three-lane map: one sculpted tower (cyan or orange) in place of the built-up turret. */
+	void ApplySculptedBody();
 	void UpdateRangeRingVisual(float DeltaSeconds);
 	void ApplyDestroyedVisualState();
 
@@ -188,6 +190,11 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "KW|Tower") TObjectPtr<UStaticMeshComponent> MuzzleCrystal;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "KW|Tower") TObjectPtr<UStaticMeshComponent> RangeRing;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "KW|Tower") TObjectPtr<UPointLightComponent> TowerLight;
+
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> SculptedBody;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> SculptedMid;
+	/** Seconds since the sculpted tower fell; negative while it stands. It sinks to a stump. */
+	float FallTime = -1.f;
 
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> ArmorMid;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> ColumnMid;

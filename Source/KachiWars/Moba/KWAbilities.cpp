@@ -1,4 +1,5 @@
 #include "KWAbilities.h"
+#include "Moba/Equipment/KWPortedBodies.h"
 #include "KachiWars.h"
 #include "KWAttributeSet.h"
 #include "KWAudioSubsystem.h"
@@ -186,7 +187,7 @@ void UKWGameplayAbility::PlayAction(AKWHeroCharacter* Hero, FName MontageName, F
 	float MoveLock, float MoveLockAfterHit)
 {
 	UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(Hero);
-	UAnimMontage* M = Events ? Events->GetMontage(KachiMontages, MontageName) : nullptr;
+	UAnimMontage* M = Events ? Events->GetMontage(KachiMontages, MontageName, Hero->GetClassDef().Id) : nullptr;
 	float Delay = FallbackHitDelay;
 	float MontageDelay = 0.f;
 	if (M)
@@ -315,7 +316,11 @@ bool UKWAbility_BasicAttack::BeginAction(AKWHeroCharacter* Hero)
 	};
 	const FName* ClassBasic = ClassBasics.Find(HeroId);
 	FName Section = Sections[Combo % 3];
-	const FName BasicMontage = !OwnBasic.IsNone() ? OwnMontageOr(Hero, OwnBasic, Hero->GetClassDef().BasicMontageFallback, NAME_None, Section) : bGun ? FName(TEXT("AM_Kachi_GunAttack")) : (ClassBasic ? *ClassBasic : FName(TEXT("AM_Kachi_BasicAttack")));
+	FName BasicMontage = !OwnBasic.IsNone() ? OwnMontageOr(Hero, OwnBasic, Hero->GetClassDef().BasicMontageFallback, NAME_None, Section) : bGun ? FName(TEXT("AM_Kachi_GunAttack")) : (ClassBasic ? *ClassBasic : FName(TEXT("AM_Kachi_BasicAttack")));
+	if (const FKWPortedBody* Ported = KWPorted::Find(HeroId))
+	{
+		BasicMontage = FName(*(FString(TEXT("AM_Kachi_")) + Ported->Basic.Clip));
+	}
 	// v1.3.8 basic attack feel: play the full A1/A2/A3 attack montage cleanly without MoveCancel cutting swings off mid-animation.
 	PlayAction(Hero, BasicMontage, Section,
 		bKick ? AnimAttack2 : AnimAttack1, Rate * (bGun ? 1.15f : 1.25f));
@@ -528,6 +533,14 @@ bool UKWAbility_Skill::BeginAction(AKWHeroCharacter* Hero)
 			MontageSection = TEXT("A2");
 			MontageRate = (Slot == EKWSkillSlot::R || Slot == EKWSkillSlot::F) ? 0.75f : 1.f;
 		}
+	}
+	const FKWPortedBody* Ported = KWPorted::Find(Hero->GetClassDef().Id);
+	if (Ported && Ported->Skills.IsValidIndex(KWSkillIndex(Slot)))
+	{
+		const FKWPortedPlay& Play = Ported->Skills[KWSkillIndex(Slot)];
+		MontageToPlay = FName(*(FString(TEXT("AM_Kachi_")) + Play.Clip));
+		MontageSection = Play.Section == INDEX_NONE ? NAME_None : FName(*FString::Printf(TEXT("A%d"), Play.Section + 1));
+		MontageRate = Play.Rate;
 	}
 	// Match v1.3.8: play each character's full skill montage (Q/W/E/D/R/F & GunSkill/GunUlt) without MoveLock cutting off follow-through.
 	PlayAction(Hero, MontageToPlay, MontageSection, FallbackForArchetype(Def.AnimArchetype), MontageRate);
@@ -1262,7 +1275,7 @@ void UKWAbility_Skill::TickMagnet()
 	}
 	if (Tick == FMath::RoundToInt((Def.MagnetSeconds - MagnetSlamLead) / MagnetTick))
 	{
-		if (UAnimMontage* M = Events->GetMontage(KachiMontages, MagnetSlamMontage))
+		if (UAnimMontage* M = Events->GetMontage(KachiMontages, MagnetSlamMontage, Hero->GetClassDef().Id))
 		{
 			Hero->PlayUnitMontage(M, 1.2f);
 		}
@@ -1397,7 +1410,7 @@ bool UKWAbility_FlashStep::BeginAction(AKWHeroCharacter* Hero)
 		const FVector Feet(0, 0, Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 		const FVector End = Hero->GetActorLocation() - Feet;
 		Events->SpawnVfx(TEXT("NS_FlashStep"), From - Feet, Dir.Rotation(), KWColors::Hex(TEXT("00E5FF")), 1.f, Hero->GetUnitRadius() * 2.f, &End);
-		if (UAnimMontage* M = Events->GetMontage(KachiMontages, TEXT("AM_Kachi_FlashStep")))
+		if (UAnimMontage* M = Events->GetMontage(KachiMontages, TEXT("AM_Kachi_FlashStep"), Hero->GetClassDef().Id))
 		{
 			Hero->PlayUnitMontage(M);
 		}
@@ -1444,7 +1457,7 @@ bool UKWAbility_Guard::BeginAction(AKWHeroCharacter* Hero)
 	Hero->GetCharacterMovement()->StopMovementImmediately();
 	if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(Hero))
 	{
-		if (UAnimMontage* M = Events->GetMontage(KachiMontages, TEXT("AM_Kachi_Parry")))
+		if (UAnimMontage* M = Events->GetMontage(KachiMontages, TEXT("AM_Kachi_Parry"), Hero->GetClassDef().Id))
 		{
 			Hero->PlayUnitMontage(M);
 		}

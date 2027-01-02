@@ -13,6 +13,7 @@
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Misc/PackageName.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -199,6 +200,29 @@ void AKWBossDropItem::ApplyDropVisual()
 
 	const FLinearColor Color = GetDropColor();
 
+	// The sculpted artifacts (Tools/Scripts/godot_port/g21_props.py)
+	const FString Path = FString::Printf(TEXT("/Game/KachiWars/Arena3LaneG/Props/SM_KWG_Drop_%s_"),
+		DropType == EKWBossDropType::OverclockCheese ? TEXT("cheese") : DropType == EKWBossDropType::RefresherCore ? TEXT("refresher") : TEXT("aegis"));
+	UStaticMesh* Base = FPackageName::DoesPackageExist(Path + TEXT("Base")) ? LoadObject<UStaticMesh>(nullptr, *(Path + TEXT("Base"))) : nullptr;
+	UStaticMesh* Core = Base ? LoadObject<UStaticMesh>(nullptr, *(Path + TEXT("Core"))) : nullptr;
+	bSculpted = Base && Core && ArtifactCore && GroundRing;
+	if (bSculpted)
+	{
+		GroundRing->SetStaticMesh(Base);
+		ArtifactCore->SetStaticMesh(Core);
+		for (UStaticMeshComponent* Part : { GroundRing.Get(), ArtifactCore.Get() })
+		{
+			Part->EmptyOverrideMaterials();
+			Part->SetRelativeLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
+			Part->SetRelativeScale3D(FVector::OneVector);
+			Part->SetCastShadow(true);
+		}
+		if (ArtifactRing) ArtifactRing->SetStaticMesh(nullptr);
+		if (BeaconBeam) BeaconBeam->SetStaticMesh(nullptr);
+		if (BeaconLight) BeaconLight->SetLightColor(Color);
+		return;		// it shines by itself
+	}
+
 	// Give each artifact type a recognizable cyberpunk silhouette.
 	if (ArtifactCore)
 	{
@@ -346,8 +370,12 @@ void AKWBossDropItem::Tick(float DeltaSeconds)
 	}
 
 	VisualPhase += DeltaSeconds;
+	if (bSculpted)
+	{
+		ArtifactCore->SetRelativeLocationAndRotation(FVector(0.f, 0.f, 9.f * FMath::Sin(VisualPhase * 1.7f)), FRotator(0.f, VisualPhase * 40.f, 0.f));
+	}
 	const float BobZ = 115.f + 18.f * FMath::Sin(VisualPhase * 2.6f);
-	if (ArtifactCore)
+	if (ArtifactCore && !bSculpted)
 	{
 		ArtifactCore->SetRelativeLocation(FVector(0.f, 0.f, BobZ));
 		ArtifactCore->SetRelativeRotation(FRotator(35.f * FMath::Sin(VisualPhase * 1.4f), VisualPhase * 105.f, 45.f));

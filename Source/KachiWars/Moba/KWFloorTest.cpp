@@ -29,7 +29,7 @@ namespace KWFloorTest
 	{
 		if (!World) return;
 		TArray<AKWUnitBase*> Units;
-		for (TActorIterator<AKWUnitBase> It(World); It; ++It) if (!It->IsDead() && It->GetKind() != EKWUnitKind::Structure) Units.Add(*It);
+		for (TActorIterator<AKWUnitBase> It(World); It; ++It) if (!It->IsDead() && It->GetKind() != EKWUnitKind::Structure && It->GetActorLocation().Z > -15000.f /* spare pooled units wait at -20000 */) Units.Add(*It);
 		if (Units.Num() == 0) { UE_LOG(LogKachiWars, Display, TEXT("KWFloorTest: no units in %s"), *World->GetMapName()); return; }
 
 		FBox2D Area(ForceInit);

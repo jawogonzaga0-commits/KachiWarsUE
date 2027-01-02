@@ -17,7 +17,10 @@ enum class EKWEfkPlace : uint8
 	Beam,		// the same from chest height
 	Target,		// on the target spot at a fixed size (SizeM = scale)
 	Caster,		// on the caster and following it at a fixed size (SizeM = scale)
-	Missile		// flies from the chest to the target (SizeM = scale), then HitAsset plays there
+	Missile,	// flies from the chest to the target (SizeM = scale), then HitAsset plays there
+	Fist,		// around the striking fist until the hit (SizeM = scale), then HitAsset bursts there (scale Reach)
+	Guns,		// Maverick's guns, drawn by KWSmallFx; no asset
+	Blood		// Reaper's blood alone, drawn by KWSmallFx; no asset
 };
 
 /** One row of the table in KWSkillEffects.cpp: the Effekseer effect of one hero skill. */
@@ -81,7 +84,14 @@ private:
 		int32 Handle = -1;
 		int32 BackHandle = -1;	// Caster rows with a HitAsset: the wings worn on the back
 		bool bStarted = false, bHit = false;
+		// beams stay on their caster, who can walk while casting
+		FVector Start = FVector::ZeroVector, Arm = FVector::ZeroVector, Dir = FVector::ForwardVector;
+		float Length = 0.f;		// cm at scale 1
+		bool bHeld = false, bTip = false, bArm = false, bAims = false, bStreak = false, bLeavesTip = false;
 	};
+	/** Keeps a beam on its caster: at the tip of the weapon, or before the chest. Its damage starts there too. */
+	void HoldBeam(FPlaying& X, const AKWHeroCharacter& Hero, float DeltaTime) const;
+	static FVector BeamOrigin(const FPlaying& X);
 	TArray<FPlaying> Playing;
 	/** The magic circle or shield some heroes always carry (table Auras in the cpp): it follows what this player sees, so it is gone while the hero is dead or hidden by fog and grass. */
 	void TickAuras();

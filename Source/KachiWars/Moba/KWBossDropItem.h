@@ -103,6 +103,7 @@ public:
 
 protected:
 	void ApplyDropVisual();
+	bool bSculpted = false;		// GroundRing = the plate with its beam, ArtifactCore = what hovers over it
 	void SetDropVisualsVisible(bool bVisible);
 	void CheckHeroPickup();
 	void CollectByHero(AKWHeroCharacter* Hero);

@@ -630,7 +630,7 @@ void AKWHeroAIController::UpdateOrder()
 	}
 	default:
 		// Idle player hero: auto-attack anything hostile in range (respects Options -> Game -> Auto attack and S-Stop hold). Never while channelling recall or scoring.
-		if (!bBrainEnabled && !bHoldPosition && Hero->bAutoAttackEnabled && !Hero->IsRecalling() && !Hero->IsScoring() && Hero->IsBasicAttackReady())
+		if (!bBrainEnabled && !bHoldPosition && Hero->bAutoAttackEnabled && Hero->GetInvisibleRemaining() <= 0.f && !Hero->IsRecalling() && !Hero->IsScoring() && Hero->IsBasicAttackReady())
 		{
 			if (UKWEventsSubsystem* Events = UKWEventsSubsystem::Get(this))
 			{

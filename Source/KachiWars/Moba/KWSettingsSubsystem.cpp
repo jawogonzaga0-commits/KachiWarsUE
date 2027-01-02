@@ -22,7 +22,7 @@ namespace
 	const TCHAR* SettingsSection = TEXT("/Script/KachiWars.KWUserSettings");
 
 	const FIntPoint GResolutions[4] = {
-		FIntPoint(1280, 720),
+		FIntPoint(1200, 900),
 		FIntPoint(1600, 900),
 		FIntPoint(1920, 1080),
 		FIntPoint(2560, 1440)
@@ -69,6 +69,7 @@ void FKWUserSettingsData::ResetToDefaults()
 	ShopKey = EKeys::N;
 	ScoreboardKey = EKeys::Tab;
 	TargetHeroesOnlyKey = EKeys::Tilde;
+	PingKey = EKeys::H;
 
 	bQuickCastWithIndicator = true;
 
@@ -403,6 +404,7 @@ void UKWSettingsSubsystem::LoadFromDisk()
 	ReadKey(TEXT("ShopKey"), Data.ShopKey);
 	ReadKey(TEXT("ScoreboardKey"), Data.ScoreboardKey);
 	ReadKey(TEXT("TargetHeroesOnlyKey"), Data.TargetHeroesOnlyKey);
+	ReadKey(TEXT("PingKey"), Data.PingKey);
 	// Key layout 2 (v1.3.27): Space became "centre + select hero", so Flash saved on the old default Space moves to V.
 	int32 KeyLayout = 1;
 	Cfg.GetInt(SettingsSection, TEXT("KeyLayout"), KeyLayout);
@@ -489,6 +491,7 @@ void UKWSettingsSubsystem::SaveToDisk() const
 	WriteKey(TEXT("ShopKey"), Data.ShopKey);
 	WriteKey(TEXT("ScoreboardKey"), Data.ScoreboardKey);
 	WriteKey(TEXT("TargetHeroesOnlyKey"), Data.TargetHeroesOnlyKey);
+	WriteKey(TEXT("PingKey"), Data.PingKey);
 	WriteInt(TEXT("KeyLayout"), 2);
 	WriteBool(TEXT("QuickCastWithIndicator"), Data.bQuickCastWithIndicator);
 

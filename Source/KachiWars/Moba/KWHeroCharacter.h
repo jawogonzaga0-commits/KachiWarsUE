@@ -297,6 +297,11 @@ public:
 	void SetInFountain(bool bIn);
 	/** Power rune pick-up: "haste" | "double_damage". */
 	void ApplyRune(FName RuneId);
+	/** Regeneration rune: 5% of health and mana per second until full or hit by an enemy hero. */
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetRuneRegenRemaining() const { return RuneRegenRemaining; }
+	/** Invisibility rune: enemies, their minions and their towers do not see the hero until it attacks or casts. */
+	UFUNCTION(BlueprintCallable, Category = "KW|Hero") float GetInvisibleRemaining() const { return InvisibleRemaining; }
+	void EndInvisibility();
 	/** Instant blink toward Target (max MaxDistCm), projected on the nav mesh; NS_FlashStep. */
 	bool BlinkTo(const FVector& Target, float MaxDistCm, bool bVfx = true);
 	/** Blink/flash destination on the navmesh connected to the hero's floor: never onto nav islands on top of hidden blockers, never across walls. Returns capsule-centre location. */
@@ -419,6 +424,9 @@ protected:
 	float HideCorpseTimer = 0.f;
 	UPROPERTY(Replicated) float HasteRemaining = 0.f;
 	UPROPERTY(Replicated) float DoubleDamageRemaining = 0.f;
+	UPROPERTY(Replicated) float RuneRegenRemaining = 0.f;
+	UPROPERTY(Replicated) float InvisibleRemaining = 0.f;
+	double RuneRegenFrom = 0.0;
 	UPROPERTY(Replicated) float DivineDefenseBonus = 0.f;
 	UPROPERTY(Replicated) float DivineDefenseRemaining = 0.f;
 	UPROPERTY(Replicated) int32 SeraphinaDefStacks = 0;
